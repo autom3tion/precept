@@ -38,8 +38,10 @@ jobs:
       - name: Test the framework
         run: dotnet test --project tests/Precept.Tests/Precept.Tests.csproj --configuration Release --no-build
 
-      - name: Test the sample
-        run: dotnet test --project samples/Precept.Sample.Tests/Precept.Sample.Tests.csproj --configuration Release --no-build
+      # The sample is built above but not run here. It is a demonstration of the runner's outcome
+      # surface — it deliberately contains skipped, pending and retried tests — so a non-zero exit
+      # is expected behaviour rather than a regression, and its web scenarios need Playwright
+      # browsers that are not installed on the runner. Compilation is the coverage CI wants from it.
 
       # Packs, then installs the result into a consumer project that has no ProjectReference to this
       # repo. This is what catches packaging regressions the builds above cannot see, such as build
