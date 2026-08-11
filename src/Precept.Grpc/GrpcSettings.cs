@@ -106,13 +106,7 @@ public static class PreceptGrpcServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        services.AddSingleton(provider =>
-        {
-            var settings = new PreceptGrpcSettings();
-            configure?.Invoke(settings);
-            return settings;
-        });
-
+        services.AddPreceptSettings<PreceptGrpcSettings>(configure: configure);
         services.AddSingleton<GrpcChannelFactory>();
         return services;
     }

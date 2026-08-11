@@ -32,6 +32,92 @@ public sealed class PreceptSettings
     /// <summary>Named database connection strings for the data module.</summary>
     public Dictionary<string, string> ConnectionStrings { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// The configuration these settings were bound from, including sections Precept knows nothing
+    /// about. Read your own sections through <see cref="GetSection{T}"/> rather than going through
+    /// this directly.
+    /// </summary>
+    public IConfiguration Configuration { get; private set; } = EmptyConfiguration;
+
+    private static readonly IConfiguration EmptyConfiguration = new ConfigurationBuilder().Build();
+
+    /// <summary>
+    /// Binds a configuration section onto a new <typeparamref name="T"/>. This is how a project adds
+    /// settings of its own — auth credentials, feature flags, a service address — without Precept
+    /// having to know the shape in advance.
+    /// </summary>
+    /// <typeparam name="T">Settings class with a parameterless constructor and settable properties.</typeparam>
+    /// <param name="section">
+    /// Section name. Defaults to the type's name with a <c>Precept</c> prefix and a
+    /// <c>Settings</c> or <c>Options</c> suffix removed, so <c>AuthSettings</c> reads <c>"Auth"</c>.
+    /// </param>
+    /// <remarks>
+    /// A missing section is not an error: you get an instance carrying its own property defaults, so
+    /// a settings class with sensible defaults needs no entry in <c>precept.json</c> at all. Sections
+    /// are overlaid and overridden by environment variables the same way the built-in ones are —
+    /// <c>PRECEPT_AUTH__CLIENTSECRET</c> sets <c>Auth:ClientSecret</c>.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// public sealed class AuthSettings
+    /// {
+    ///     public string? TokenEndpoint { get; set; }
+    ///     public string? ClientId { get; set; }
+    ///     public string? ClientSecret { get; set; }
+    /// }
+    ///
+    /// var auth = settings.GetSection&lt;AuthSettings&gt;();
+    /// </code>
+    /// </example>
+    public T GetSection<T>(string? section = null) where T : new()
+    {
+        var value = new T();
+        Configuration.GetSection(section ?? SectionNameFor(typeof(T))).Bind(value);
+        return value;
+    }
+
+    /// <summary>
+    /// The configuration section a settings type binds to by default: its name without a
+    /// <c>Precept</c> prefix or a <c>Settings</c>/<c>Options</c> suffix. <c>PreceptGrpcSettings</c>
+    /// gives <c>Grpc</c>; a type left with nothing after trimming keeps its full name.
+    /// </summary>
+    public static string SectionNameFor(Type type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+
+        var name = type.Name.AsSpan();
+
+        if (name.StartsWith("Precept", StringComparison.Ordinal))
+        {
+            name = name["Precept".Length..];
+        }
+
+        foreach (var suffix in (ReadOnlySpan<string>)["Settings", "Options", "Configuration", "Config"])
+        {
+            if (name.EndsWith(suffix, StringComparison.Ordinal))
+            {
+                name = name[..^suffix.Length];
+                break;
+            }
+        }
+
+        return name.IsEmpty ? type.Name : name.ToString();
+    }
+
+    /// <summary>
+    /// Binds settings from a configuration you built yourself, rather than from the standard sources.
+    /// Useful when a suite already has a configuration pipeline, and in tests over settings classes.
+    /// </summary>
+    public static PreceptSettings FromConfiguration(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        var settings = new PreceptSettings();
+        configuration.Bind(settings);
+        settings.Configuration = configuration;
+        return settings;
+    }
+
     /// <summary>Loads settings using the standard Precept configuration sources.</summary>
     public static PreceptSettings Load(string? basePath = null)
     {
@@ -51,6 +137,7 @@ public sealed class PreceptSettings
 
         var settings = new PreceptSettings { Environment = environment };
         configuration.Bind(settings);
+        settings.Configuration = configuration;
 
         if (settings.MaxParallelism <= 0)
         {
