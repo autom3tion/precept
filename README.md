@@ -255,6 +255,16 @@ internal sealed class PageContext : IPageContext
 
 `PreceptTestContext.Current` is ambient for the running test and flows across `await`. `Log(...)` lines are attached to the test report on failure; `AttachAsync(...)` records files. `RegisterForDisposal(...)` ties a resource to the test — disposed after the after-scenario hook, so hooks can still capture diagnostics from it.
 
+Recorded files are reported to the platform as file artifacts of the test that produced them. With `--report-trx` they are copied next to the `.trx` and listed as `<ResultFile>` entries of that test's result, which is what Azure DevOps' `PublishTestResults` task uploads as attachments:
+
+```yaml
+- task: PublishTestResults@2
+  inputs:
+    testResultsFormat: VSTest
+    testResultsFiles: '**/*.trx'
+    publishRunAttachments: true
+```
+
 ## Execution model
 
 Tests are grouped by declaring class. Classes run in parallel up to `MaxParallelism`; tests within one class run sequentially, so feature-level state is predictable. Anything marked `[PreceptNonParallelizable]` runs afterwards, one class at a time.

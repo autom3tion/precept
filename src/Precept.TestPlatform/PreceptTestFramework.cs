@@ -245,10 +245,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
             node.Properties.Add(new TestMetadataProperty("precept.attempts", result.Attempts.ToString()));
         }
 
-        foreach (var artifact in result.Artifacts)
-        {
-            node.Properties.Add(new TestMetadataProperty("precept.artifact", artifact.Path));
-        }
+        AddArtifacts(node, result);
 
         node.Properties.Add(result.Outcome switch
         {
@@ -262,6 +259,37 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
         });
 
         await context.MessageBus.PublishAsync(this, new TestNodeUpdateMessage(sessionUid, node)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Records the files a test produced — screenshots, traces, request logs — on its result node.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="FileArtifactProperty"/> is what report writers pick up: the TRX report copies each
+    /// file next to the .trx and lists it as a <c>&lt;ResultFile&gt;</c> of this test, which is what
+    /// Azure DevOps' <c>PublishTestResults</c> task uploads as an attachment of the test result.
+    /// The metadata entry is kept as well, so anything reading the property bag directly — a custom
+    /// reporter, the server mode protocol — still sees the paths.
+    /// </remarks>
+    internal static void AddArtifacts(TestNode node, PreceptTestResult result)
+    {
+        foreach (var artifact in result.Artifacts)
+        {
+            node.Properties.Add(new TestMetadataProperty("precept.artifact", artifact.Path));
+
+            // A recorded file that no longer exists (a module wrote it to a directory that its own
+            // cleanup then removed) would make the TRX writer log a copy failure into the report;
+            // dropping it here keeps the report about the test rather than about the plumbing.
+            if (!File.Exists(artifact.Path))
+            {
+                continue;
+            }
+
+            node.Properties.Add(new FileArtifactProperty(
+                new FileInfo(artifact.Path),
+                artifact.Description,
+                $"Captured by '{node.DisplayName}'."));
+        }
     }
 
     private static string BuildFailureExplanation(PreceptTestResult result)
