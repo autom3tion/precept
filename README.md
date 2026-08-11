@@ -29,7 +29,7 @@ Microsoft.Testing.Platform → dotnet test / IDE / TRX
 | `Precept.Grpc` | Pooled channels, typed clients, and assertions over status codes, deadlines and streaming. |
 | `Precept.Containers` | Docker-backed dependencies for a run, via Testcontainers, overridable by configuration. |
 | `Precept.Sample.Tests` | Working sample: plain C# tests plus Gherkin scenarios driving the API and web modules. |
-| `Precept.Tests` | The framework's own test suite — 61 tests covering discovery, execution, source location and tag parsing, run on Precept itself. |
+| `Precept.Tests` | The framework's own test suite — 64 tests covering discovery, execution, source location and tag parsing, run on Precept itself. |
 | `Precept.PackageTests` | Consumes the built packages the way an outside project would, to prove they install and work. Lives in `eng/package-tests`, outside the solution. |
 
 ## Installing

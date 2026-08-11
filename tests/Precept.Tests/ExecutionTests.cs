@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Precept.TestPlatform;
 using Precept.TestPlatform.Discovery;
 using Precept.TestPlatform.Execution;
 using Precept.Tests.Fixtures;
@@ -31,13 +32,12 @@ public class ExecutionTests
         return services.BuildServiceProvider();
     }
 
-    private static PreceptTestCase Case<T>(string method)
-    {
-        var testClass = PreceptTestDiscoverer.Discover(typeof(BasicFixture).Assembly, Settings)
+    private static PreceptTestClass ClassOf<T>() =>
+        PreceptTestDiscoverer.Discover(typeof(BasicFixture).Assembly, Settings)
             .Single(c => c.Type == typeof(T));
 
-        return testClass.Tests.First(t => t.Method.Name == method);
-    }
+    private static PreceptTestCase Case<T>(string method) =>
+        ClassOf<T>().Tests.First(t => t.Method.Name == method);
 
     private static Task<PreceptTestResult> RunAsync(PreceptTestCase test) =>
         new PreceptTestExecutor(Services).RunAsync(test, CancellationToken.None);
@@ -97,6 +97,35 @@ public class ExecutionTests
         // The body throws InvalidOperationException, so reaching it would show up as Failed.
         Check.Equal(PreceptOutcome.Skipped, result.Outcome, "the body is never entered");
         Check.Equal("because the fixture says so", result.SkipReason, "the declared reason is reported");
+    }
+
+    [PreceptScenario("A [PreceptBeforeFeature] hook that ignores the feature skips its tests")]
+    public void SetupIgnoreSkipsTheClass()
+    {
+        var result = PreceptTestFramework.SetupOutcome(
+            new PreceptIgnoreException("no browser on this agent"), ClassOf<BasicFixture>());
+
+        Check.Equal(PreceptOutcome.Skipped, result.Outcome, "an ignored feature is skipped, not failed");
+        Check.Equal("no browser on this agent", result.SkipReason, "the reason is carried through");
+    }
+
+    [PreceptScenario("A [PreceptBeforeFeature] hook that reports pending is inconclusive")]
+    public void SetupPendingIsInconclusive() =>
+        Check.Equal(
+            PreceptOutcome.Inconclusive,
+            PreceptTestFramework.SetupOutcome(new PreceptPendingException(), ClassOf<BasicFixture>()).Outcome,
+            "unimplemented setup is not a regression");
+
+    [PreceptScenario("A [PreceptBeforeFeature] hook that throws fails its tests")]
+    public void SetupFailureFailsTheClass()
+    {
+        var result = PreceptTestFramework.SetupOutcome(
+            new InvalidOperationException("boom"), ClassOf<BasicFixture>());
+
+        Check.Equal(PreceptOutcome.Failed, result.Outcome, "a broken hook is still a failure");
+        Check.True(
+            result.Failure?.InnerException is InvalidOperationException,
+            "the original exception is kept as the inner exception");
     }
 
     [PreceptScenario("A flaky test is retried until it passes")]

@@ -209,9 +209,11 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
             await context.MessageBus.PublishAsync(this, new TestNodeUpdateMessage(sessionUid, node)).ConfigureAwait(false);
 
             // A broken [PreceptBeforeFeature] hook fails every test in the class rather than
-            // silently letting them run against half-built state.
+            // silently letting them run against half-built state. A hook that abandons the feature
+            // on purpose — an @ignore tag, a pending binding, an environment it cannot test — is
+            // not a failure, and skips the class instead.
             var result = setupFailure is not null
-                ? Failed(setupFailure, $"[PreceptBeforeFeature] hook of '{testClass.Type.FullName}' failed.")
+                ? SetupOutcome(setupFailure, testClass)
                 : await executor.RunAsync(test, context.CancellationToken).ConfigureAwait(false);
 
             await PublishResultAsync(context, sessionUid, test, result).ConfigureAwait(false);
@@ -275,14 +277,35 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
                string.Join(System.Environment.NewLine, result.Messages);
     }
 
-    private static PreceptTestResult Failed(Exception failure, string context) => new()
+    /// <summary>
+    /// Turns whatever a <c>[PreceptBeforeFeature]</c> hook threw into the verdict every test in the
+    /// class gets. The outcome exceptions keep their own meaning here, so a feature that ignores
+    /// itself reads as skipped rather than as a class-wide regression.
+    /// </summary>
+    internal static PreceptTestResult SetupOutcome(Exception failure, PreceptTestClass testClass)
     {
-        Outcome = PreceptOutcome.Failed,
-        Failure = new InvalidOperationException(context, failure),
-        StartTime = DateTimeOffset.UtcNow,
-        EndTime = DateTimeOffset.UtcNow,
-        Duration = TimeSpan.Zero,
-    };
+        var now = DateTimeOffset.UtcNow;
+
+        var (outcome, reported, skipReason) = failure switch
+        {
+            PreceptIgnoreException ignore => (PreceptOutcome.Skipped, (Exception?)null, ignore.Message),
+            PreceptPendingException or PreceptInconclusiveException => (PreceptOutcome.Inconclusive, failure, null),
+            _ => (PreceptOutcome.Failed,
+                  new InvalidOperationException(
+                      $"[PreceptBeforeFeature] hook of '{testClass.Type.FullName}' failed.", failure),
+                  null),
+        };
+
+        return new PreceptTestResult
+        {
+            Outcome = outcome,
+            Failure = reported,
+            SkipReason = skipReason,
+            StartTime = now,
+            EndTime = now,
+            Duration = TimeSpan.Zero,
+        };
+    }
 
     private static TestNode CreateNode(PreceptTestCase test)
     {
