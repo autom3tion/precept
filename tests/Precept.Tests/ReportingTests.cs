@@ -8,13 +8,13 @@ namespace Precept.Tests;
 /// Covers what a finished test puts on its result node, which is what report writers — the TRX
 /// report above all — turn into their own output.
 /// </summary>
-[PreceptFeature("Reporting")]
-[PreceptCategory("unit")]
+[TestSuite("Reporting")]
+[TestCategory("unit")]
 public class ReportingTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
 
-    [PreceptScenario("A captured file becomes a file artifact on the result node")]
+    [Test("A captured file becomes a file artifact on the result node")]
     public void ArtifactsBecomeFileArtifacts()
     {
         var screenshot = WriteTempFile("screenshot.png");
@@ -28,7 +28,7 @@ public class ReportingTests
         Check.Equal("Screenshot", artifact.DisplayName, "the artifact's description names it in the report");
     }
 
-    [PreceptScenario("Every captured file is reported, not just the first")]
+    [Test("Every captured file is reported, not just the first")]
     public void AllArtifactsAreReported()
     {
         var node = NodeFor(
@@ -38,7 +38,7 @@ public class ReportingTests
         Check.Equal(2, node.Properties.OfType<FileArtifactProperty>().Length, "both files reach the report");
     }
 
-    [PreceptScenario("A file that no longer exists is left out of the report")]
+    [Test("A file that no longer exists is left out of the report")]
     public void MissingArtifactsAreSkipped()
     {
         var missing = Path.Combine(Path.GetTempPath(), $"precept-gone-{Guid.NewGuid():N}.png");

@@ -8,8 +8,8 @@ namespace Precept.Tests;
 /// custom sections bound through <see cref="PreceptSettings.GetSection{T}"/> and registered with
 /// <c>AddPreceptSettings</c>.
 /// </summary>
-[PreceptFeature("Configuration")]
-[PreceptCategory("unit")]
+[TestSuite("Configuration")]
+[TestCategory("unit")]
 public class ConfigurationTests
 {
     private sealed class AuthSettings
@@ -26,7 +26,7 @@ public class ConfigurationTests
             .AddInMemoryCollection(values.Select(v => new KeyValuePair<string, string?>(v.Key, v.Value)))
             .Build());
 
-    [PreceptScenario("A custom section binds onto a settings class")]
+    [Test("A custom section binds onto a settings class")]
     public void CustomSectionBinds()
     {
         var settings = SettingsWith(
@@ -40,7 +40,7 @@ public class ConfigurationTests
         Check.Equal("default-client", auth.ClientId, "property left out of the section keeps its default");
     }
 
-    [PreceptScenario("A missing section yields the settings class defaults")]
+    [Test("A missing section yields the settings class defaults")]
     public void MissingSectionUsesDefaults()
     {
         var auth = SettingsWith().GetSection<AuthSettings>();
@@ -49,7 +49,7 @@ public class ConfigurationTests
         Check.Equal(5_000, auth.TimeoutMilliseconds, "default");
     }
 
-    [PreceptScenario("An explicit section name overrides the convention")]
+    [Test("An explicit section name overrides the convention")]
     public void ExplicitSectionName()
     {
         var settings = SettingsWith(("Tenants:Primary:ClientId", "primary-client"));
@@ -59,14 +59,14 @@ public class ConfigurationTests
 
     private sealed class PreceptWidgetOptions;
 
-    [PreceptScenario("The default section name drops the Precept prefix and the settings suffix")]
-    [PreceptRow(typeof(AuthSettings), "Auth")]
-    [PreceptRow(typeof(PreceptWidgetOptions), "Widget")]
-    [PreceptRow(typeof(PreceptSettings), "PreceptSettings", DisplayName = "Trimming everything away keeps the full name")]
+    [Test("The default section name drops the Precept prefix and the settings suffix")]
+    [TestCase(typeof(AuthSettings), "Auth")]
+    [TestCase(typeof(PreceptWidgetOptions), "Widget")]
+    [TestCase(typeof(PreceptSettings), "PreceptSettings", DisplayName = "Trimming everything away keeps the full name")]
     public void DefaultSectionName(Type type, string expected) =>
         Check.Equal(expected, PreceptSettings.SectionNameFor(type), $"section for {type.Name}");
 
-    [PreceptScenario("Registered settings resolve from the container")]
+    [Test("Registered settings resolve from the container")]
     public void ResolvesFromContainer()
     {
         var services = new ServiceCollection();
@@ -78,7 +78,7 @@ public class ConfigurationTests
         Check.Equal("from-config", auth.ClientId, "bound from the Auth section");
     }
 
-    [PreceptScenario("Code overrides win over the bound section")]
+    [Test("Code overrides win over the bound section")]
     public void ConfigureOverridesConfiguration()
     {
         var services = new ServiceCollection();
@@ -90,7 +90,7 @@ public class ConfigurationTests
         Check.Equal("from-code", auth.ClientId, "the configure callback runs after binding");
     }
 
-    [PreceptScenario("Settings still resolve in a container without PreceptSettings")]
+    [Test("Settings still resolve in a container without PreceptSettings")]
     public void ResolvesWithoutPreceptSettings()
     {
         var services = new ServiceCollection();

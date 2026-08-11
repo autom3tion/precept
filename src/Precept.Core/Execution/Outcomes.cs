@@ -21,7 +21,7 @@ public enum PreceptOutcome
 
 /// <summary>
 /// Thrown to abandon a test and report it as <see cref="PreceptOutcome.Skipped"/>. Throwing this
-/// from a scenario body, a step, or a <c>[PreceptBeforeScenario]</c> hook skips the test.
+/// from a scenario body, a step, or a <c>[BeforeTest]</c> hook skips the test.
 /// </summary>
 public class PreceptIgnoreException : Exception
 {

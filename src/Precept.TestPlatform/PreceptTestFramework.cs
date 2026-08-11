@@ -242,7 +242,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
             node.Properties.Add(InProgressTestNodeStateProperty.CachedInstance);
             await context.MessageBus.PublishAsync(this, new TestNodeUpdateMessage(sessionUid, node)).ConfigureAwait(false);
 
-            // A broken [PreceptBeforeFeature] hook fails every test in the class rather than
+            // A broken [BeforeSuite] hook fails every test in the class rather than
             // silently letting them run against half-built state. A hook that abandons the feature
             // on purpose — an @ignore tag, a pending binding, an environment it cannot test — is
             // not a failure, and skips the class instead.
@@ -260,7 +260,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
         catch (Exception ex)
         {
             // Nothing left to attribute this to; surface it rather than swallowing it.
-            Console.Error.WriteLine($"[Precept] [PreceptAfterFeature] hook of '{testClass.Type.FullName}' failed: {ex}");
+            Console.Error.WriteLine($"[Precept] [AfterSuite] hook of '{testClass.Type.FullName}' failed: {ex}");
         }
     }
 
@@ -340,7 +340,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
     }
 
     /// <summary>
-    /// Turns whatever a <c>[PreceptBeforeFeature]</c> hook threw into the verdict every test in the
+    /// Turns whatever a <c>[BeforeSuite]</c> hook threw into the verdict every test in the
     /// class gets. The outcome exceptions keep their own meaning here, so a feature that ignores
     /// itself reads as skipped rather than as a class-wide regression.
     /// </summary>
@@ -354,7 +354,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
             PreceptPendingException or PreceptInconclusiveException => (PreceptOutcome.Inconclusive, failure, null),
             _ => (PreceptOutcome.Failed,
                   new InvalidOperationException(
-                      $"[PreceptBeforeFeature] hook of '{testClass.Type.FullName}' failed.", failure),
+                      $"[BeforeSuite] hook of '{testClass.Type.FullName}' failed.", failure),
                   null),
         };
 

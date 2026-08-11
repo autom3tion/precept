@@ -7,8 +7,8 @@ namespace Precept.Tests;
 /// Covers the test data module: reading environment-specific data sets, expanding dynamic values,
 /// creating and cleaning up data through factories, and leasing pooled records to one test at a time.
 /// </summary>
-[PreceptFeature("Test data")]
-[PreceptCategory("unit")]
+[TestSuite("Test data")]
+[TestCategory("unit")]
 public class TestDataTests
 {
     private sealed class TestUser
@@ -86,7 +86,7 @@ public class TestDataTests
         return (context, PreceptTestContext.Enter(context));
     }
 
-    [PreceptScenario("An item binds onto a type from the set its name implies")]
+    [Test("An item binds onto a type from the set its name implies")]
     public void ItemBindsFromConventionalSet()
     {
         var store = StoreWith(
@@ -99,7 +99,7 @@ public class TestDataTests
         Check.Equal("hunter2", admin.Password, "bound from users:admin");
     }
 
-    [PreceptScenario("A full path reads across sets")]
+    [Test("A full path reads across sets")]
     public void FullPathReadsAnySet()
     {
         var store = StoreWith(("vehicles:van:plate", "AB-123-CD"), ("vehicles:van:year", "2021"));
@@ -110,15 +110,15 @@ public class TestDataTests
         Check.Equal(2021, van.Year, "non-string properties are converted");
     }
 
-    [PreceptScenario("The set name is the plural of the type name")]
-    [PreceptRow(typeof(Vehicle), "Vehicles")]
-    [PreceptRow(typeof(TestUser), "Users", DisplayName = "A Test prefix is dropped")]
-    [PreceptRow(typeof(Company), "Companies", DisplayName = "A consonant before y becomes ies")]
-    [PreceptRow(typeof(Person), "people", DisplayName = "TestDataSet wins over the convention")]
+    [Test("The set name is the plural of the type name")]
+    [TestCase(typeof(Vehicle), "Vehicles")]
+    [TestCase(typeof(TestUser), "Users", DisplayName = "A Test prefix is dropped")]
+    [TestCase(typeof(Company), "Companies", DisplayName = "A consonant before y becomes ies")]
+    [TestCase(typeof(Person), "people", DisplayName = "TestDataSet wins over the convention")]
     public void SetNameConvention(Type type, string expected) =>
         Check.Equal(expected, StoreWith().SetNameFor(type), $"set for {type.Name}");
 
-    [PreceptScenario("An explicit mapping wins over the convention")]
+    [Test("An explicit mapping wins over the convention")]
     public void ExplicitMappingWins()
     {
         var store = StoreWith(builder => builder.Map<Vehicle>("fleet"), ("fleet:van:plate", "AB-123-CD"));
@@ -126,7 +126,7 @@ public class TestDataTests
         Check.Equal("AB-123-CD", store.Get<Vehicle>("van").Plate, "read through the mapped set");
     }
 
-    [PreceptScenario("A single value is read by path")]
+    [Test("A single value is read by path")]
     public void ValueByPath()
     {
         var store = StoreWith(("users:admin:password", "hunter2"));
@@ -134,7 +134,7 @@ public class TestDataTests
         Check.Equal("hunter2", store.Value("users:admin:password"), "raw value");
     }
 
-    [PreceptScenario("Every item in a set is read at once")]
+    [Test("Every item in a set is read at once")]
     public void AllItemsInASet()
     {
         var store = StoreWith(
@@ -148,7 +148,7 @@ public class TestDataTests
         Check.Equal("driver", users[1].Username, "second item");
     }
 
-    [PreceptScenario("A set written as an array is read the same way")]
+    [Test("A set written as an array is read the same way")]
     public void ArraySetIsRead()
     {
         var store = StoreWith(("drivers:0:username", "d1"), ("drivers:1:username", "d2"));
@@ -156,7 +156,7 @@ public class TestDataTests
         Check.Equal(2, store.All<TestUser>("drivers").Count, "array items");
     }
 
-    [PreceptScenario("A missing item names what the set does have")]
+    [Test("A missing item names what the set does have")]
     public void MissingItemIsExplained()
     {
         var store = StoreWith(("users:admin:username", "admin"), ("users:driver:username", "driver"));
@@ -167,7 +167,7 @@ public class TestDataTests
         Check.Contains("driver", error.Message, "the message lists the keys that exist");
     }
 
-    [PreceptScenario("A missing set names the sets that exist")]
+    [Test("A missing set names the sets that exist")]
     public void MissingSetIsExplained()
     {
         var error = Check.Throws<InvalidOperationException>(
@@ -178,7 +178,7 @@ public class TestDataTests
         Check.Contains("users", error.Message, "names the sets that exist");
     }
 
-    [PreceptScenario("A file, its environment overlay and an environment variable stack up")]
+    [Test("A file, its environment overlay and an environment variable stack up")]
     public void EnvironmentOverlayAndVariables()
     {
         var directory = Directory.CreateTempSubdirectory("precept-testdata").FullName;
@@ -229,7 +229,7 @@ public class TestDataTests
         }
     }
 
-    [PreceptScenario("The same path added twice from code keeps the last value")]
+    [Test("The same path added twice from code keeps the last value")]
     public void LastValueAddedWins()
     {
         var store = StoreWith(
@@ -239,7 +239,7 @@ public class TestDataTests
         Check.Equal("second", store.Value("users:admin:password"), "a duplicate path overrides rather than throwing");
     }
 
-    [PreceptScenario("Dynamic tokens are expanded when the value is read")]
+    [Test("Dynamic tokens are expanded when the value is read")]
     public void TokensExpand()
     {
         var store = StoreWith(
@@ -258,7 +258,7 @@ public class TestDataTests
         Check.Equal("admin@acme.test", store.Value("t:reference"), "{{ref}} reads another value");
     }
 
-    [PreceptScenario("An environment variable token falls back when the variable is not set")]
+    [Test("An environment variable token falls back when the variable is not set")]
     public void EnvironmentTokenFallback()
     {
         var store = StoreWith(("t:build", "{{env:PRECEPT_TEST_NO_SUCH_VARIABLE|local}}"));
@@ -266,7 +266,7 @@ public class TestDataTests
         Check.Equal("local", store.Value("t:build"), "the fallback after the pipe");
     }
 
-    [PreceptScenario("An unknown token is reported with the ones that exist")]
+    [Test("An unknown token is reported with the ones that exist")]
     public void UnknownTokenIsExplained()
     {
         var error = Check.Throws<InvalidOperationException>(
@@ -277,7 +277,7 @@ public class TestDataTests
         Check.Contains("unique", error.Message, "lists the known tokens");
     }
 
-    [PreceptScenario("A token of the project's own is expanded like any built-in")]
+    [Test("A token of the project's own is expanded like any built-in")]
     public void CustomToken()
     {
         var store = StoreWith(
@@ -287,7 +287,7 @@ public class TestDataTests
         Check.Equal("VIN-BMW", store.Get<Vehicle>("van").Vin, "the registered token ran");
     }
 
-    [PreceptScenario("A reference that points back at itself is caught")]
+    [Test("A reference that points back at itself is caught")]
     public void CircularReferenceIsCaught()
     {
         var store = StoreWith(("t:a", "{{ref:t:b}}"), ("t:b", "{{ref:t:a}}"));
@@ -298,7 +298,7 @@ public class TestDataTests
             "the message points at the reference");
     }
 
-    [PreceptScenario("Generated values stay the same for the length of one test")]
+    [Test("Generated values stay the same for the length of one test")]
     public void GeneratedValuesAreStableWithinATest()
     {
         var store = StoreWith(("clients:new:email", "buyer-{{unique}}@acme.test"));
@@ -315,7 +315,7 @@ public class TestDataTests
         }
     }
 
-    [PreceptScenario("Named unique values are independent of each other")]
+    [Test("Named unique values are independent of each other")]
     public void NamedUniqueValues()
     {
         var store = StoreWith(("t:buyer", "{{unique:buyer}}"), ("t:seller", "{{unique:seller}}"));
@@ -328,7 +328,7 @@ public class TestDataTests
         }
     }
 
-    [PreceptScenario("Created data is removed when the test ends")]
+    [Test("Created data is removed when the test ends")]
     public async Task FactoryCleanupRunsWithTheTest()
     {
         var deleted = new List<string>();
@@ -364,7 +364,7 @@ public class TestDataTests
         Check.Equal("srv-1", deleted[0], "with what was created");
     }
 
-    [PreceptScenario("GetOrCreate creates once per test, Create creates every time")]
+    [Test("GetOrCreate creates once per test, Create creates every time")]
     public async Task GetOrCreateIsOncePerTest()
     {
         var created = 0;
@@ -388,7 +388,7 @@ public class TestDataTests
         }
     }
 
-    [PreceptScenario("Run-scoped data is created once and removed when the store is disposed")]
+    [Test("Run-scoped data is created once and removed when the store is disposed")]
     public async Task SharedDataLivesForTheRun()
     {
         var created = 0;
@@ -418,7 +418,7 @@ public class TestDataTests
         Check.Equal(1, deleted, "removed when the run ends");
     }
 
-    [PreceptScenario("A missing factory says how to register one")]
+    [Test("A missing factory says how to register one")]
     public async Task MissingFactoryIsExplained()
     {
         try
@@ -434,7 +434,7 @@ public class TestDataTests
         throw new PreceptAssertionException("Expected CreateAsync to fail without a registered factory.");
     }
 
-    [PreceptScenario("A pooled item is held until it is released")]
+    [Test("A pooled item is held until it is released")]
     public async Task PoolLeasesExclusively()
     {
         var store = StoreWith(("drivers:0:username", "d1"), ("drivers:1:username", "d2"));
@@ -459,7 +459,7 @@ public class TestDataTests
         await third.DisposeAsync();
     }
 
-    [PreceptScenario("A lease is released when the test ends")]
+    [Test("A lease is released when the test ends")]
     public async Task LeaseIsReleasedWithTheTest()
     {
         var store = StoreWith(("drivers:0:username", "d1"));
@@ -477,7 +477,7 @@ public class TestDataTests
         Check.Equal("d1", next.Value.Username, "available again once the test that held it ended");
     }
 
-    [PreceptScenario("The facade explains itself when the module was never registered")]
+    [Test("The facade explains itself when the module was never registered")]
     public void UnregisteredModuleIsExplained()
     {
         var empty = new ServiceCollection().BuildServiceProvider();

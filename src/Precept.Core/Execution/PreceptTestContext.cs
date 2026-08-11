@@ -65,12 +65,12 @@ public sealed class PreceptTestContext
     public CancellationToken CancellationToken { get; }
 
     /// <summary>
-    /// The 1-based attempt number. Greater than 1 only when <see cref="PreceptRetryAttribute"/> caused a rerun.
+    /// The 1-based attempt number. Greater than 1 only when <see cref="RetryAttribute"/> caused a rerun.
     /// </summary>
     public int Attempt { get; internal set; } = 1;
 
     /// <summary>
-    /// The outcome recorded so far. Inside <c>[PreceptAfterScenario]</c> hooks this already reflects how the
+    /// The outcome recorded so far. Inside <c>[AfterTest]</c> hooks this already reflects how the
     /// test body ended, which is what lets modules capture artifacts only on failure.
     /// </summary>
     public PreceptOutcome Outcome { get; internal set; } = PreceptOutcome.Passed;
@@ -126,7 +126,7 @@ public sealed class PreceptTestContext
 
     /// <summary>
     /// Ties a resource's lifetime to this test. Registered resources are disposed after the
-    /// <c>[PreceptAfterScenario]</c> hook has run, in reverse order of registration, so a hook can
+    /// <c>[AfterTest]</c> hook has run, in reverse order of registration, so a hook can
     /// still take a screenshot from a browser page that is about to be closed.
     /// </summary>
     /// <param name="resource">An <see cref="IDisposable"/> or <see cref="IAsyncDisposable"/>.</param>

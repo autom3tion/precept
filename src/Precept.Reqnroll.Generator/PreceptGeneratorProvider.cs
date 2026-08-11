@@ -15,17 +15,17 @@ namespace Precept.Reqnroll.Generator
     /// </summary>
     public class PreceptGeneratorProvider : IUnitTestGeneratorProvider
     {
-        private const string FeatureAttribute = "Precept.PreceptFeatureAttribute";
-        private const string ScenarioAttribute = "Precept.PreceptScenarioAttribute";
-        private const string RowAttribute = "Precept.PreceptRowAttribute";
-        private const string CategoryAttribute = "Precept.PreceptCategoryAttribute";
-        private const string IgnoreAttribute = "Precept.PreceptIgnoreAttribute";
-        private const string NonParallelizableAttribute = "Precept.PreceptNonParallelizableAttribute";
-        private const string SourceAttribute = "Precept.PreceptSourceAttribute";
-        private const string BeforeFeatureAttribute = "Precept.PreceptBeforeFeatureAttribute";
-        private const string AfterFeatureAttribute = "Precept.PreceptAfterFeatureAttribute";
-        private const string BeforeScenarioAttribute = "Precept.PreceptBeforeScenarioAttribute";
-        private const string AfterScenarioAttribute = "Precept.PreceptAfterScenarioAttribute";
+        private const string SuiteAttribute = "Precept.TestSuiteAttribute";
+        private const string TestAttribute = "Precept.TestAttribute";
+        private const string TestCaseAttribute = "Precept.TestCaseAttribute";
+        private const string TestCategoryAttribute = "Precept.TestCategoryAttribute";
+        private const string IgnoreAttribute = "Precept.IgnoreAttribute";
+        private const string NonParallelizableAttribute = "Precept.NonParallelizableAttribute";
+        private const string TestSourceAttribute = "Precept.Generated.TestSourceAttribute";
+        private const string BeforeSuiteHookAttribute = "Precept.BeforeSuiteAttribute";
+        private const string AfterSuiteHookAttribute = "Precept.AfterSuiteAttribute";
+        private const string BeforeTestHookAttribute = "Precept.BeforeTestAttribute";
+        private const string AfterTestHookAttribute = "Precept.AfterTestAttribute";
 
         private readonly CodeDomHelper _codeDomHelper;
 
@@ -53,7 +53,7 @@ namespace Precept.Reqnroll.Generator
         {
             _codeDomHelper.AddAttribute(
                 generationContext.TestClass,
-                FeatureAttribute,
+                SuiteAttribute,
                 new CodeAttributeArgument(new CodePrimitiveExpression(featureTitle)),
                 new CodeAttributeArgument("Description", new CodePrimitiveExpression(featureDescription ?? string.Empty)));
 
@@ -77,33 +77,33 @@ namespace Precept.Reqnroll.Generator
         {
             var method = generationContext.TestClassInitializeMethod;
             method.Attributes |= MemberAttributes.Static;
-            _codeDomHelper.AddAttribute(method, BeforeFeatureAttribute);
+            _codeDomHelper.AddAttribute(method, BeforeSuiteHookAttribute);
         }
 
         public void SetTestClassCleanupMethod(TestClassGenerationContext generationContext)
         {
             var method = generationContext.TestClassCleanupMethod;
             method.Attributes |= MemberAttributes.Static;
-            _codeDomHelper.AddAttribute(method, AfterFeatureAttribute);
+            _codeDomHelper.AddAttribute(method, AfterSuiteHookAttribute);
         }
 
         public void SetTestInitializeMethod(TestClassGenerationContext generationContext)
         {
             var method = generationContext.TestInitializeMethod;
-            _codeDomHelper.AddAttribute(method, BeforeScenarioAttribute);
+            _codeDomHelper.AddAttribute(method, BeforeTestHookAttribute);
         }
 
         public void SetTestCleanupMethod(TestClassGenerationContext generationContext)
         {
             var method = generationContext.TestCleanupMethod;
-            _codeDomHelper.AddAttribute(method, AfterScenarioAttribute);
+            _codeDomHelper.AddAttribute(method, AfterTestHookAttribute);
         }
 
         public void SetTestMethod(TestClassGenerationContext generationContext, CodeMemberMethod testMethod, string friendlyTestName)
         {
             AddAttributeOnce(
                 testMethod,
-                ScenarioAttribute,
+                TestAttribute,
                 new CodeAttributeArgument(new CodePrimitiveExpression(friendlyTestName)));
 
             // The scenario's own line, so a test explorer opens the Gherkin at the right heading.
@@ -130,7 +130,7 @@ namespace Precept.Reqnroll.Generator
             IEnumerable<string> tags,
             bool isIgnored)
         {
-            var attribute = new CodeAttributeDeclaration(_codeDomHelper.GetGlobalizedName(RowAttribute));
+            var attribute = new CodeAttributeDeclaration(_codeDomHelper.GetGlobalizedName(TestCaseAttribute));
 
             var argumentList = arguments?.ToArray() ?? new string[0];
             foreach (var argument in argumentList)
@@ -203,7 +203,7 @@ namespace Precept.Reqnroll.Generator
 
             AddAttributeOnce(
                 testMethod,
-                ScenarioAttribute,
+                TestAttribute,
                 new CodeAttributeArgument(new CodePrimitiveExpression(displayName)));
 
             AddSource(generationContext, testMethod, LineOf(generationContext.CurrentScenarioDefinition?.ScenarioDefinition));
@@ -233,7 +233,7 @@ namespace Precept.Reqnroll.Generator
 
             AddAttributeOnce(
                 member,
-                SourceAttribute,
+                TestSourceAttribute,
                 new CodeAttributeArgument(new CodePrimitiveExpression(featureFile)),
                 new CodeAttributeArgument(new CodePrimitiveExpression(line)));
         }
@@ -371,7 +371,7 @@ namespace Precept.Reqnroll.Generator
             {
                 _codeDomHelper.AddAttribute(
                     member,
-                    CategoryAttribute,
+                    TestCategoryAttribute,
                     new CodeAttributeArgument(new CodePrimitiveExpression(category)));
             }
         }

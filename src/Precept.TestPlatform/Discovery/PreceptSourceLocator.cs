@@ -45,7 +45,7 @@ internal static class PreceptSourceLocator
     }
 
     /// <summary>
-    /// Turns a path recorded in <see cref="PreceptSourceAttribute"/> into one an editor can open.
+    /// Turns a path recorded in <see cref="Generated.TestSourceAttribute"/> into one an editor can open.
     /// The Reqnroll generator writes project-relative paths so that generated code stays free of
     /// machine-specific directories; this puts the directory back.
     /// </summary>

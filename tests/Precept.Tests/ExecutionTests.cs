@@ -10,9 +10,9 @@ namespace Precept.Tests;
 /// Drives the executor directly against the fixture assembly, so outcomes, retry and lifecycle are
 /// observed rather than inferred from a whole test run.
 /// </summary>
-[PreceptFeature("Execution")]
-[PreceptCategory("unit")]
-[PreceptNonParallelizable]
+[TestSuite("Execution")]
+[TestCategory("unit")]
+[NonParallelizable]
 public class ExecutionTests
 {
     private static readonly PreceptSettings Settings = new()
@@ -43,19 +43,19 @@ public class ExecutionTests
     private static Task<PreceptTestResult> RunAsync(PreceptTestCase test) =>
         new PreceptTestExecutor(Services).RunAsync(test, CancellationToken.None);
 
-    [PreceptScenario("A passing test reports Passed")]
+    [Test("A passing test reports Passed")]
     public async Task Passing() =>
         Check.Equal(PreceptOutcome.Passed, (await RunAsync(Case<BasicFixture>(nameof(BasicFixture.Passes)))).Outcome, "a clean run passes");
 
-    [PreceptScenario("An async passing test reports Passed")]
+    [Test("An async passing test reports Passed")]
     public async Task AsyncPassing() =>
         Check.Equal(PreceptOutcome.Passed, (await RunAsync(Case<BasicFixture>(nameof(BasicFixture.AsyncPasses)))).Outcome, "awaited work is honoured");
 
-    [PreceptScenario("A ValueTask test reports Passed")]
+    [Test("A ValueTask test reports Passed")]
     public async Task ValueTaskPassing() =>
         Check.Equal(PreceptOutcome.Passed, (await RunAsync(Case<BasicFixture>(nameof(BasicFixture.ValueTaskPasses)))).Outcome, "ValueTask is awaited");
 
-    [PreceptScenario("A throwing test reports Failed and keeps the exception")]
+    [Test("A throwing test reports Failed and keeps the exception")]
     public async Task Failing()
     {
         var result = await RunAsync(Case<BasicFixture>(nameof(BasicFixture.Fails)));
@@ -65,7 +65,7 @@ public class ExecutionTests
         Check.Equal("deliberate failure", result.Failure!.Message, "the original message survives");
     }
 
-    [PreceptScenario("An async failure is unwrapped, not left as an AggregateException")]
+    [Test("An async failure is unwrapped, not left as an AggregateException")]
     public async Task AsyncFailing()
     {
         var result = await RunAsync(Case<BasicFixture>(nameof(BasicFixture.AsyncFails)));
@@ -74,7 +74,7 @@ public class ExecutionTests
         Check.True(result.Failure is PreceptAssertionException, "the awaited exception is surfaced directly");
     }
 
-    [PreceptScenario("PreceptIgnoreException reports Skipped with its message")]
+    [Test("PreceptIgnoreException reports Skipped with its message")]
     public async Task SkipsItself()
     {
         var result = await RunAsync(Case<BasicFixture>(nameof(BasicFixture.SkipsItself)));
@@ -83,14 +83,14 @@ public class ExecutionTests
         Check.Equal("not applicable here", result.SkipReason, "the reason is carried through");
     }
 
-    [PreceptScenario("PreceptPendingException reports Inconclusive")]
+    [Test("PreceptPendingException reports Inconclusive")]
     public async Task Pending() =>
         Check.Equal(
             PreceptOutcome.Inconclusive,
             (await RunAsync(Case<BasicFixture>(nameof(BasicFixture.IsPending)))).Outcome,
             "unimplemented work is not a regression");
 
-    [PreceptScenario("An ignored test is skipped without executing its body")]
+    [Test("An ignored test is skipped without executing its body")]
     public async Task IgnoredIsNotExecuted()
     {
         var result = await RunAsync(Case<BasicFixture>(nameof(BasicFixture.MarkedIgnore)));
@@ -100,7 +100,7 @@ public class ExecutionTests
         Check.Equal("because the fixture says so", result.SkipReason, "the declared reason is reported");
     }
 
-    [PreceptScenario("A [PreceptBeforeFeature] hook that ignores the feature skips its tests")]
+    [Test("A [BeforeSuite] hook that ignores the feature skips its tests")]
     public void SetupIgnoreSkipsTheClass()
     {
         var result = PreceptTestFramework.SetupOutcome(
@@ -110,14 +110,14 @@ public class ExecutionTests
         Check.Equal("no browser on this agent", result.SkipReason, "the reason is carried through");
     }
 
-    [PreceptScenario("A [PreceptBeforeFeature] hook that reports pending is inconclusive")]
+    [Test("A [BeforeSuite] hook that reports pending is inconclusive")]
     public void SetupPendingIsInconclusive() =>
         Check.Equal(
             PreceptOutcome.Inconclusive,
             PreceptTestFramework.SetupOutcome(new PreceptPendingException(), ClassOf<BasicFixture>()).Outcome,
             "unimplemented setup is not a regression");
 
-    [PreceptScenario("A [PreceptBeforeFeature] hook that throws fails its tests")]
+    [Test("A [BeforeSuite] hook that throws fails its tests")]
     public void SetupFailureFailsTheClass()
     {
         var result = PreceptTestFramework.SetupOutcome(
@@ -129,7 +129,7 @@ public class ExecutionTests
             "the original exception is kept as the inner exception");
     }
 
-    [PreceptScenario("A flaky test is retried until it passes")]
+    [Test("A flaky test is retried until it passes")]
     public async Task RetriesUntilPass()
     {
         RetryFixture.Attempts = 0;
@@ -139,7 +139,7 @@ public class ExecutionTests
         Check.Equal(3, result.Attempts, "the result reports how many attempts it took");
     }
 
-    [PreceptScenario("Retry gives up after the configured number of attempts")]
+    [Test("Retry gives up after the configured number of attempts")]
     public async Task RetryGivesUp()
     {
         var result = await RunAsync(Case<RetryFixture>(nameof(RetryFixture.NeverPasses)));
@@ -148,7 +148,7 @@ public class ExecutionTests
         Check.Equal(2, result.Attempts, "it stops at the configured limit");
     }
 
-    [PreceptScenario("A skipped test is not retried")]
+    [Test("A skipped test is not retried")]
     public async Task SkipIsNotRetried()
     {
         Journal.Clear();
@@ -158,7 +158,7 @@ public class ExecutionTests
         Check.Equal(1, Journal.Read().Count(e => e == "skip-attempt"), "the body ran exactly once");
     }
 
-    [PreceptScenario("A test that overruns its timeout fails with a TimeoutException")]
+    [Test("A test that overruns its timeout fails with a TimeoutException")]
     public async Task TimesOut()
     {
         var result = await RunAsync(Case<TimeoutFixture>(nameof(TimeoutFixture.Overruns)));
@@ -167,7 +167,7 @@ public class ExecutionTests
         Check.True(result.Failure is TimeoutException, $"expected TimeoutException, got {result.Failure?.GetType().Name}");
     }
 
-    [PreceptScenario("Hooks run around the body in order")]
+    [Test("Hooks run around the body in order")]
     public async Task LifecycleOrder()
     {
         Journal.Clear();
@@ -179,7 +179,7 @@ public class ExecutionTests
         Check.Equal("after-scenario:Passed", entries[2], "then the after hook, which can see the outcome");
     }
 
-    [PreceptScenario("The after hook still runs when the body failed, and sees the failure")]
+    [Test("The after hook still runs when the body failed, and sees the failure")]
     public async Task AfterHookOnFailure()
     {
         Journal.Clear();
@@ -189,7 +189,7 @@ public class ExecutionTests
         Check.True(Journal.Read().Contains("cleanup saw Failed"), "cleanup ran and observed the failure");
     }
 
-    [PreceptScenario("Registered resources are disposed in reverse order after the test")]
+    [Test("Registered resources are disposed in reverse order after the test")]
     public async Task DisposesResources()
     {
         Journal.Clear();
@@ -201,7 +201,7 @@ public class ExecutionTests
         Check.Equal("disposed first", disposals[1], "first registered is disposed last");
     }
 
-    [PreceptScenario("Row values reach the test body")]
+    [Test("Row values reach the test body")]
     public async Task RowValuesArrive()
     {
         Journal.Clear();
@@ -220,7 +220,7 @@ public class ExecutionTests
         Check.True(entries.Contains("nullable 7 seven"), "a populated row passes values through");
     }
 
-    [PreceptScenario("Complex row types are converted before the body runs")]
+    [Test("Complex row types are converted before the body runs")]
     public async Task ComplexCoercion()
     {
         Journal.Clear();
@@ -232,7 +232,7 @@ public class ExecutionTests
             "the converted values are what the body received");
     }
 
-    [PreceptScenario("A scoped service is one instance per test, disposed with it")]
+    [Test("A scoped service is one instance per test, disposed with it")]
     public async Task ScopedServicesArePerTest()
     {
         Journal.Clear();
@@ -253,7 +253,7 @@ public class ExecutionTests
         Check.Equal(2, disposed.Length, "each test's scope was disposed");
     }
 
-    [PreceptScenario("The ambient context describes the running test")]
+    [Test("The ambient context describes the running test")]
     public async Task ContextIsPopulated()
     {
         var test = Case<BasicFixture>(nameof(BasicFixture.ExtraCategory));

@@ -37,11 +37,11 @@ internal sealed class PreceptTestExecutor
 
     public PreceptTestExecutor(IServiceProvider services) => _services = services;
 
-    /// <summary>Runs the class-level <c>[PreceptBeforeFeature]</c> hook, if present.</summary>
+    /// <summary>Runs the class-level <c>[BeforeSuite]</c> hook, if present.</summary>
     public static Task RunBeforeFeatureAsync(PreceptTestClass testClass) =>
         testClass.BeforeFeature is null ? Task.CompletedTask : InvokeAsync(testClass.BeforeFeature, instance: null, arguments: null);
 
-    /// <summary>Runs the class-level <c>[PreceptAfterFeature]</c> hook, if present.</summary>
+    /// <summary>Runs the class-level <c>[AfterSuite]</c> hook, if present.</summary>
     public static Task RunAfterFeatureAsync(PreceptTestClass testClass) =>
         testClass.AfterFeature is null ? Task.CompletedTask : InvokeAsync(testClass.AfterFeature, instance: null, arguments: null);
 
@@ -160,7 +160,7 @@ internal sealed class PreceptTestExecutor
                 }
                 else
                 {
-                    context.Log($"[PreceptAfterScenario] hook also failed: {ex}");
+                    context.Log($"[AfterTest] hook also failed: {ex}");
                 }
             }
         }

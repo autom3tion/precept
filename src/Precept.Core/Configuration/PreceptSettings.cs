@@ -17,7 +17,7 @@ public sealed class PreceptSettings
     /// <summary>Default per-test timeout in milliseconds; 0 disables the default timeout.</summary>
     public int DefaultTimeoutMilliseconds { get; set; }
 
-    /// <summary>Default retry count applied to tests without an explicit <see cref="PreceptRetryAttribute"/>.</summary>
+    /// <summary>Default retry count applied to tests without an explicit <see cref="RetryAttribute"/>.</summary>
     public int DefaultRetryAttempts { get; set; } = 1;
 
     /// <summary>Directory for run artifacts, relative to the test binary unless rooted.</summary>

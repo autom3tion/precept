@@ -4,36 +4,36 @@ namespace Precept.Sample.Tests;
 /// Exercises the runner itself without any Gherkin in the way: lifecycle ordering, data rows,
 /// skipping, retry and failure reporting.
 /// </summary>
-[PreceptFeature("Runner smoke tests")]
-[PreceptCategory("smoke")]
+[TestSuite("Runner smoke tests")]
+[TestCategory("smoke")]
 public class RunnerSmokeTests
 {
     private static readonly List<string> Journal = [];
 
     private string? _scenarioMarker;
 
-    [PreceptBeforeFeature]
+    [BeforeSuite]
     public static void BeforeFeature() => Journal.Add("before-feature");
 
-    [PreceptAfterFeature]
+    [AfterSuite]
     public static void AfterFeature() => Journal.Add("after-feature");
 
-    [PreceptBeforeScenario]
+    [BeforeTest]
     public void BeforeScenario() => _scenarioMarker = "ready";
 
-    [PreceptAfterScenario]
+    [AfterTest]
     public void AfterScenario() => Journal.Add($"after-scenario:{PreceptTestContext.Current?.Outcome}");
 
-    [PreceptScenario("The before-scenario hook runs before the test body")]
+    [Test("The before-scenario hook runs before the test body")]
     public void HooksRunInOrder()
     {
         if (_scenarioMarker != "ready")
         {
-            throw new PreceptAssertionException("Expected [PreceptBeforeScenario] to have run first.");
+            throw new PreceptAssertionException("Expected [BeforeTest] to have run first.");
         }
     }
 
-    [PreceptScenario("The ambient context describes the running test")]
+    [Test("The ambient context describes the running test")]
     public void ContextIsAmbient()
     {
         var context = PreceptTestContext.Current
@@ -50,7 +50,7 @@ public class RunnerSmokeTests
         }
     }
 
-    [PreceptScenario("The context flows across await boundaries")]
+    [Test("The context flows across await boundaries")]
     public async Task ContextFlowsAcrossAwait()
     {
         var before = PreceptTestContext.Current?.TestId;
@@ -63,10 +63,10 @@ public class RunnerSmokeTests
         }
     }
 
-    [PreceptScenario("Adding numbers")]
-    [PreceptRow(1, 2, 3)]
-    [PreceptRow(10, 5, 15)]
-    [PreceptRow("7", "8", "15", DisplayName = "strings are coerced to int")]
+    [Test("Adding numbers")]
+    [TestCase(1, 2, 3)]
+    [TestCase(10, 5, 15)]
+    [TestCase("7", "8", "15", DisplayName = "strings are coerced to int")]
     public void Adds(int left, int right, int expected)
     {
         if (left + right != expected)
@@ -75,18 +75,18 @@ public class RunnerSmokeTests
         }
     }
 
-    [PreceptScenario("A skipped test is never executed")]
-    [PreceptIgnore("Demonstrates the skip path.")]
+    [Test("A skipped test is never executed")]
+    [Ignore("Demonstrates the skip path.")]
     public void AlwaysSkipped() => throw new InvalidOperationException("This body must never run.");
 
-    [PreceptScenario("A test can skip itself at runtime")]
+    [Test("A test can skip itself at runtime")]
     public void SkipsItself() => throw new PreceptIgnoreException("Nothing to do in this environment.");
 
-    [PreceptScenario("An unimplemented step is inconclusive, not a failure")]
+    [Test("An unimplemented step is inconclusive, not a failure")]
     public void Pending() => throw new PreceptPendingException("Step not implemented yet.");
 
-    [PreceptScenario("A flaky test passes once it is retried")]
-    [PreceptRetry(3, DelayMilliseconds = 5)]
+    [Test("A flaky test passes once it is retried")]
+    [Retry(3, DelayMilliseconds = 5)]
     public void EventuallyPasses()
     {
         var attempt = PreceptTestContext.Current!.Attempt;

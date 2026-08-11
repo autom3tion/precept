@@ -1,3 +1,5 @@
+using Precept.Generated;
+
 namespace Precept.Tests.Fixtures;
 
 /// <summary>Records what ran, so lifecycle tests can assert on ordering.</summary>
@@ -31,67 +33,67 @@ public static class Journal
     }
 }
 
-/// <summary>Not marked with <c>[PreceptFeature]</c>, so discovery must ignore it entirely.</summary>
+/// <summary>Not marked with <c>[TestSuite]</c>, so discovery must ignore it entirely.</summary>
 public class NotATestClass
 {
-    [PreceptScenario("Would look like a test if the class were marked")]
+    [Test("Would look like a test if the class were marked")]
     public void Scenario()
     {
     }
 }
 
-[PreceptFeature("Basic")]
-[PreceptCategory("fixture")]
+[TestSuite("Basic")]
+[TestCategory("fixture")]
 public class BasicFixture
 {
-    [PreceptScenario("Passes")]
+    [Test("Passes")]
     public void Passes() => Journal.Add("passes");
 
-    [PreceptScenario]
+    [Test]
     public void NoDisplayNameGiven()
     {
     }
 
-    [PreceptScenario("Fails")]
+    [Test("Fails")]
     public void Fails() => throw new PreceptAssertionException("deliberate failure");
 
-    [PreceptScenario("Skips itself")]
+    [Test("Skips itself")]
     public void SkipsItself() => throw new PreceptIgnoreException("not applicable here");
 
-    [PreceptScenario("Is pending")]
+    [Test("Is pending")]
     public void IsPending() => throw new PreceptPendingException("not written yet");
 
-    [PreceptScenario("Marked ignore")]
-    [PreceptIgnore("because the fixture says so")]
+    [Test("Marked ignore")]
+    [Ignore("because the fixture says so")]
     public void MarkedIgnore() => throw new InvalidOperationException("must never run");
 
-    [PreceptScenario("Extra category")]
-    [PreceptCategory("extra")]
+    [Test("Extra category")]
+    [TestCategory("extra")]
     public void ExtraCategory()
     {
     }
 
-    [PreceptScenario("Async passes")]
+    [Test("Async passes")]
     public async Task AsyncPasses() => await Task.Yield();
 
-    [PreceptScenario("Async fails")]
+    [Test("Async fails")]
     public async Task AsyncFails()
     {
         await Task.Yield();
         throw new PreceptAssertionException("deliberate async failure");
     }
 
-    [PreceptScenario("Value task passes")]
+    [Test("Value task passes")]
     public ValueTask ValueTaskPasses() => ValueTask.CompletedTask;
 }
 
-[PreceptFeature("Rows")]
+[TestSuite("Rows")]
 public class RowFixture
 {
-    [PreceptScenario("Adds")]
-    [PreceptRow(1, 2, 3)]
-    [PreceptRow("4", "5", "9")]
-    [PreceptRow(10, 20, 30, DisplayName = "named row")]
+    [Test("Adds")]
+    [TestCase(1, 2, 3)]
+    [TestCase("4", "5", "9")]
+    [TestCase(10, 20, 30, DisplayName = "named row")]
     public void Adds(int left, int right, int expected)
     {
         if (left + right != expected)
@@ -100,60 +102,65 @@ public class RowFixture
         }
     }
 
-    [PreceptScenario("Coerces various types")]
-    [PreceptRow("2024-01-15T10:30:00+00:00", "00:05:00", "Tuesday", "e2b1c3d4-0000-0000-0000-000000000000")]
+    [Test("Coerces various types")]
+    [TestCase("2024-01-15T10:30:00+00:00", "00:05:00", "Tuesday", "e2b1c3d4-0000-0000-0000-000000000000")]
     public void Coerces(DateTimeOffset when, TimeSpan duration, DayOfWeek day, Guid id)
     {
         Journal.Add($"coerced {when:yyyy-MM-dd} {duration} {day} {id}");
     }
 
-    [PreceptScenario("Accepts nulls for nullable parameters")]
-    [PreceptRow(null, null)]
-    [PreceptRow(7, "seven")]
+    [Test("Accepts nulls for nullable parameters")]
+    [TestCase(null, null)]
+    [TestCase(7, "seven")]
     public void Nullable(int? number, string? text) => Journal.Add($"nullable {number?.ToString() ?? "null"} {text ?? "null"}");
 
-    [PreceptScenario("A row can be ignored on its own")]
-    [PreceptRow(1, Ignore = "this row only")]
-    [PreceptRow(2)]
+    [Test("A row can be ignored on its own")]
+    [TestCase(1, Ignore = "this row only")]
+    [TestCase(2)]
     public void RowIgnore(int value) => Journal.Add($"row {value}");
+
+    /// <summary>Rows without a <c>[Test]</c> of their own: the rows alone make this a test.</summary>
+    [TestCase(1)]
+    [TestCase(2)]
+    public void RowsWithoutTestAttribute(int value) => Journal.Add($"bare row {value}");
 }
 
-[PreceptFeature("Lifecycle")]
+[TestSuite("Lifecycle")]
 public class LifecycleFixture
 {
-    [PreceptBeforeFeature]
+    [BeforeSuite]
     public static void BeforeFeature() => Journal.Add("before-feature");
 
-    [PreceptAfterFeature]
+    [AfterSuite]
     public static void AfterFeature() => Journal.Add("after-feature");
 
-    [PreceptBeforeScenario]
+    [BeforeTest]
     public void BeforeScenario() => Journal.Add("before-scenario");
 
-    [PreceptAfterScenario]
+    [AfterTest]
     public void AfterScenario() => Journal.Add($"after-scenario:{PreceptTestContext.Current?.Outcome}");
 
-    [PreceptScenario("Body")]
+    [Test("Body")]
     public void Body() => Journal.Add("body");
 }
 
-[PreceptFeature("After scenario runs on failure")]
+[TestSuite("After scenario runs on failure")]
 public class AfterScenarioOnFailureFixture
 {
-    [PreceptAfterScenario]
+    [AfterTest]
     public void AfterScenario() => Journal.Add($"cleanup saw {PreceptTestContext.Current?.Outcome}");
 
-    [PreceptScenario("Fails")]
+    [Test("Fails")]
     public void Fails() => throw new PreceptAssertionException("boom");
 }
 
-[PreceptFeature("Retry")]
+[TestSuite("Retry")]
 public class RetryFixture
 {
     public static int Attempts;
 
-    [PreceptScenario("Passes on the third attempt")]
-    [PreceptRetry(3)]
+    [Test("Passes on the third attempt")]
+    [Retry(3)]
     public void EventuallyPasses()
     {
         Attempts++;
@@ -163,12 +170,12 @@ public class RetryFixture
         }
     }
 
-    [PreceptScenario("Never passes")]
-    [PreceptRetry(2)]
+    [Test("Never passes")]
+    [Retry(2)]
     public void NeverPasses() => throw new PreceptAssertionException("always fails");
 
-    [PreceptScenario("A skip is not retried")]
-    [PreceptRetry(3)]
+    [Test("A skip is not retried")]
+    [Retry(3)]
     public void SkipIsNotRetried()
     {
         Journal.Add("skip-attempt");
@@ -176,18 +183,18 @@ public class RetryFixture
     }
 }
 
-[PreceptFeature("Timeout")]
+[TestSuite("Timeout")]
 public class TimeoutFixture
 {
-    [PreceptScenario("Overruns")]
-    [PreceptTimeout(50)]
+    [Test("Overruns")]
+    [Timeout(50)]
     public async Task Overruns() => await Task.Delay(TimeSpan.FromSeconds(30), PreceptTestContext.Current!.CancellationToken);
 }
 
-[PreceptFeature("Disposal")]
+[TestSuite("Disposal")]
 public class DisposalFixture
 {
-    [PreceptScenario("Registered resources are disposed in reverse order")]
+    [Test("Registered resources are disposed in reverse order")]
     public void RegistersResources()
     {
         var context = PreceptTestContext.Current!;
@@ -209,10 +216,10 @@ public sealed class ScopedThing : IDisposable
     public void Dispose() => Journal.Add($"scoped-disposed {Id}");
 }
 
-[PreceptFeature("Service scope")]
+[TestSuite("Service scope")]
 public class ScopeFixture
 {
-    [PreceptScenario("Resolves the same scoped instance twice within one test")]
+    [Test("Resolves the same scoped instance twice within one test")]
     public void ResolvesScopedService()
     {
         var services = PreceptTestContext.Current!.Services;
@@ -223,30 +230,30 @@ public class ScopeFixture
     }
 }
 
-[PreceptFeature("Policy resolution")]
-[PreceptRetry(5)]
-[PreceptTimeout(9000)]
-[PreceptCategory("class-level")]
+[TestSuite("Policy resolution")]
+[Retry(5)]
+[Timeout(9000)]
+[TestCategory("class-level")]
 public class PolicyFixture
 {
-    [PreceptScenario("Inherits the class policy")]
+    [Test("Inherits the class policy")]
     public void Inherits()
     {
     }
 
-    [PreceptScenario("Overrides the class policy")]
-    [PreceptRetry(2)]
-    [PreceptTimeout(1234)]
+    [Test("Overrides the class policy")]
+    [Retry(2)]
+    [Timeout(1234)]
     public void Overrides()
     {
     }
 }
 
-[PreceptFeature("Non parallelizable")]
-[PreceptNonParallelizable]
+[TestSuite("Non parallelizable")]
+[NonParallelizable]
 public class NonParallelFixture
 {
-    [PreceptScenario("Runs alone")]
+    [Test("Runs alone")]
     public void RunsAlone()
     {
     }
@@ -257,23 +264,23 @@ public class NonParallelFixture
 /// <c>.feature</c> file that the compiler never saw, and the paths are project-relative, exactly
 /// as the generator writes them.
 /// </summary>
-[PreceptFeature("Source")]
-[PreceptSource("Features/Ledger.feature", 2)]
+[TestSuite("Source")]
+[TestSource("Features/Ledger.feature", 2)]
 public class SourceFixture
 {
-    [PreceptScenario("Declares its own line")]
-    [PreceptSource("Features/Ledger.feature", 12)]
+    [Test("Declares its own line")]
+    [TestSource("Features/Ledger.feature", 12)]
     public void DeclaresLine()
     {
     }
 
-    [PreceptScenario("Rows may declare a line of their own")]
-    [PreceptSource("Features/Ledger.feature", 20)]
-    [PreceptRow(1, SourceLine = 26)]
-    [PreceptRow(2)]
+    [Test("Rows may declare a line of their own")]
+    [TestSource("Features/Ledger.feature", 20)]
+    [TestCase(1, SourceLine = 26)]
+    [TestCase(2)]
     public void Rows(int value) => Journal.Add($"source row {value}");
 
-    [PreceptScenario("Falls back to the class attribute")]
+    [Test("Falls back to the class attribute")]
     public void InheritsClassSource()
     {
     }
@@ -282,8 +289,8 @@ public class SourceFixture
     /// Names a file that really is on disk, so the resolved path can be checked. Line 0 means
     /// 'somewhere in this file', which debug symbols are allowed to sharpen.
     /// </summary>
-    [PreceptScenario("Borrows the directory from debug symbols")]
-    [PreceptSource("Fixtures.cs", 0)]
+    [Test("Borrows the directory from debug symbols")]
+    [TestSource("Fixtures.cs", 0)]
     public void ResolvesAgainstSymbols()
     {
     }
