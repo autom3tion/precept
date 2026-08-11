@@ -180,13 +180,11 @@ internal static class PreceptTestDiscoverer
             return symbols;
         }
 
-        var file = PreceptSourceLocator.MakeNavigable(declared.FilePath, symbols.FilePath);
+        var (file, matchesSymbols) = PreceptSourceLocator.MakeNavigable(declared.FilePath, symbols.FilePath);
 
         // A declared line of 0 means 'somewhere in this file'; symbols can sharpen that, but only
         // when they are talking about the same file.
-        var line = declared.Line > 0
-            ? declared.Line
-            : PreceptSourceLocator.SameFile(file, symbols.FilePath) ? symbols.Line : 0;
+        var line = declared.Line > 0 ? declared.Line : matchesSymbols ? symbols.Line : 0;
 
         return new PreceptSourceLocation(file, line);
     }
