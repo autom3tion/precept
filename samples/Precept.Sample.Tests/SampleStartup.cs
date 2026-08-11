@@ -2,6 +2,7 @@ using System.Net;
 using System.Text;
 using Microsoft.Extensions.DependencyInjection;
 using Precept.Api;
+using Precept.Sample.Tests.Pages;
 using Precept.Web;
 
 namespace Precept.Sample.Tests;
@@ -25,6 +26,11 @@ public sealed class SampleStartup : IPreceptStartup
         services.AddPreceptApi();
         services.AddPreceptWeb();
         services.AddSingleton(_stub);
+
+        // Page objects. Registered here, they reach step definitions by constructor injection.
+        // Scoped means one per scenario, so a page object may hold state for the scenario it serves.
+        services.AddSingleton<IPageContext, PageContext>();
+        services.AddScoped<SignInPage>();
     }
 
     public Task AfterRunAsync(IServiceProvider services)

@@ -209,6 +209,48 @@ public sealed class Startup : IPreceptStartup
 
 Anything registered here is resolvable from `PreceptTestContext.Current.Services`.
 
+## Dependency injection
+
+Registrations go in one place — the `IServiceCollection` above — and reach both plain C# tests and Reqnroll step definitions.
+
+Each test runs in its own DI scope, so the lifetimes mean what you would expect:
+
+| Lifetime | Scope |
+| --- | --- |
+| `AddSingleton` | One for the whole run. Shared by every scenario, including parallel ones. |
+| `AddScoped` | One per test, and per retry attempt. Disposed with the test. |
+| `AddTransient` | One per resolution. |
+
+Step definitions take their dependencies through the constructor. Precept builds `[Binding]` classes out of its own container, so a step class can mix both sides — a page object from `ConfigureServices`, a `ScenarioContext` from Reqnroll:
+
+```csharp
+[Binding]
+public class WebSteps(SignInPage signIn, ScenarioContext scenario)
+{
+    [When("I sign in as {string}")]
+    public Task WhenISignIn(string user) => signIn.SignInAsync(user, "secret");
+}
+```
+
+One instance of a binding class serves the whole scenario, as it does under Reqnroll's own container, so field state survives from step to step. A binding class that is `IDisposable` is disposed with the test. Registering a type with Reqnroll directly — from your own plugin or a `[BeforeScenario]` hook — still wins for that type.
+
+Per-test services like the browser session are *not* injectable, because creating them is asynchronous: `BrowserSession` is created on first use and lives on `PreceptTestContext`. Reach it from a page object rather than a constructor:
+
+```csharp
+public interface IPageContext
+{
+    Task<IPage> PageAsync();
+}
+
+// Stateless, so a singleton is fine; the session it hands back is per test.
+internal sealed class PageContext : IPageContext
+{
+    public Task<IPage> PageAsync() => Browser.PageAsync();
+}
+```
+
+`samples/Precept.Sample.Tests` wires exactly this up.
+
 ## Artifacts and logging
 
 `PreceptTestContext.Current` is ambient for the running test and flows across `await`. `Log(...)` lines are attached to the test report on failure; `AttachAsync(...)` records files. `RegisterForDisposal(...)` ties a resource to the test — disposed after the after-scenario hook, so hooks can still capture diagnostics from it.

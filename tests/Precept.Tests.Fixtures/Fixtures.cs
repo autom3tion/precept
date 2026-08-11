@@ -201,6 +201,28 @@ public class DisposalFixture
     }
 }
 
+/// <summary>A scoped registration: one instance per test, disposed when the test's scope closes.</summary>
+public sealed class ScopedThing : IDisposable
+{
+    public string Id { get; } = Guid.NewGuid().ToString("N")[..8];
+
+    public void Dispose() => Journal.Add($"scoped-disposed {Id}");
+}
+
+[PreceptFeature("Service scope")]
+public class ScopeFixture
+{
+    [PreceptScenario("Resolves the same scoped instance twice within one test")]
+    public void ResolvesScopedService()
+    {
+        var services = PreceptTestContext.Current!.Services;
+        var first = (ScopedThing)services.GetService(typeof(ScopedThing))!;
+        var second = (ScopedThing)services.GetService(typeof(ScopedThing))!;
+
+        Journal.Add($"scoped {first.Id} {(ReferenceEquals(first, second) ? "same" : "different")}");
+    }
+}
+
 [PreceptFeature("Policy resolution")]
 [PreceptRetry(5)]
 [PreceptTimeout(9000)]

@@ -29,6 +29,7 @@ public class ExecutionTests
         var services = new ServiceCollection();
         services.AddSingleton(Settings);
         services.AddSingleton(new PreceptRunPaths(Settings.ArtifactDirectory));
+        services.AddScoped<ScopedThing>();
         return services.BuildServiceProvider();
     }
 
@@ -229,6 +230,27 @@ public class ExecutionTests
         Check.True(
             Journal.Read().Any(e => e.StartsWith("coerced 2024-01-15 00:05:00 Tuesday", StringComparison.Ordinal)),
             "the converted values are what the body received");
+    }
+
+    [PreceptScenario("A scoped service is one instance per test, disposed with it")]
+    public async Task ScopedServicesArePerTest()
+    {
+        Journal.Clear();
+        var test = Case<ScopeFixture>(nameof(ScopeFixture.ResolvesScopedService));
+
+        Check.Equal(PreceptOutcome.Passed, (await RunAsync(test)).Outcome, "the fixture resolves its service");
+        Check.Equal(PreceptOutcome.Passed, (await RunAsync(test)).Outcome, "and again on a second run");
+
+        var entries = Journal.Read();
+        var resolved = entries.Where(e => e.StartsWith("scoped ", StringComparison.Ordinal)).ToArray();
+
+        Check.Equal(2, resolved.Length, "both runs resolved the service");
+        Check.True(resolved.All(e => e.EndsWith("same", StringComparison.Ordinal)), "one instance per test, however often it is asked for");
+        Check.False(resolved[0] == resolved[1], "a different instance for the second test");
+
+        // Disposal proves the scope closed rather than leaking into the run-wide provider.
+        var disposed = entries.Where(e => e.StartsWith("scoped-disposed ", StringComparison.Ordinal)).ToArray();
+        Check.Equal(2, disposed.Length, "each test's scope was disposed");
     }
 
     [PreceptScenario("The ambient context describes the running test")]

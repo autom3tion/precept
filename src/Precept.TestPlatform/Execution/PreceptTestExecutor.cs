@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Reflection;
+using Microsoft.Extensions.DependencyInjection;
 using Precept.TestPlatform.Discovery;
 
 namespace Precept.TestPlatform.Execution;
@@ -98,13 +99,19 @@ internal sealed class PreceptTestExecutor
         timeoutSource?.CancelAfter(test.TimeoutMilliseconds);
         var token = timeoutSource?.Token ?? cancellationToken;
 
+        // Every attempt gets its own DI scope, so an AddScoped registration means "one per
+        // scenario" — the lifetime a page object or a session-bound client actually wants. The
+        // scope outlives the body, the after-scenario hook and resource disposal, because all of
+        // them may still resolve services; it is disposed when this method returns.
+        await using var serviceScope = _services.CreateAsyncScope();
+
         var context = new PreceptTestContext(
             test.Uid,
             test.DisplayName,
             test.DeclaringClass.Type.FullName ?? test.DeclaringClass.Type.Name,
             test.Method.Name,
             test.Categories,
-            _services,
+            serviceScope.ServiceProvider,
             token)
         {
             Attempt = attempt,
