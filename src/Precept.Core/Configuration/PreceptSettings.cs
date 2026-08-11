@@ -165,6 +165,8 @@ public sealed class PreceptWebSettings
     /// <summary>Run without a visible browser window.</summary>
     public bool Headless { get; set; } = true;
 
+    public int AssertionTimeoutMilliseconds { get; set; } = 5_000;
+
     /// <summary>Slow each Playwright operation down by this many milliseconds, for debugging.</summary>
     public int SlowMoMilliseconds { get; set; }
 

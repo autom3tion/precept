@@ -38,8 +38,13 @@ public sealed class BrowserFactory : IAsyncDisposable
             var options = new BrowserTypeLaunchOptions
             {
                 Headless = _settings.Web.Headless,
+                Timeout = _settings.Web.TimeoutMilliseconds > 0 ? _settings.Web.TimeoutMilliseconds : 30_000,   
                 SlowMo = _settings.Web.SlowMoMilliseconds > 0 ? _settings.Web.SlowMoMilliseconds : null,
             };
+
+            Assertions.SetDefaultExpectTimeout(_settings.Web.AssertionTimeoutMilliseconds > 0 
+                ? _settings.Web.AssertionTimeoutMilliseconds 
+                : 5_000);
 
             _browser = await SelectBrowserType(_playwright, _settings.Web.Browser)
                 .LaunchAsync(options)
