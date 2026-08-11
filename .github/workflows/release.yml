@@ -1,0 +1,64 @@
+name: Release
+
+# Publishing is driven by tags: `git tag v0.2.0 && git push origin v0.2.0` ships 0.2.0.
+# A prerelease tag such as v0.2.0-rc.1 ships that prerelease.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: nuget
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Read the version from the tag
+        id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Tag '$GITHUB_REF_NAME' is not a version tag like v1.2.3 or v1.2.3-rc.1." >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Publishing $version"
+
+      - name: Test the framework
+        run: dotnet test --project tests/Precept.Tests/Precept.Tests.csproj --configuration Release
+
+      # Packs at the tag's version and installs the packages into an external consumer project.
+      # Nothing is pushed unless that consumer builds and its tests pass.
+      - name: Pack and verify
+        run: ./eng/verify-packages.sh --version "${{ steps.version.outputs.version }}"
+
+      - name: Push to NuGet.org
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: |
+          if [[ -z "$NUGET_API_KEY" ]]; then
+            echo "The NUGET_API_KEY secret is not set on the 'nuget' environment." >&2
+            exit 1
+          fi
+          # Pushing a .nupkg uploads its .snupkg alongside it. --skip-duplicate keeps a re-run of a
+          # partially completed release from failing on packages that already went up.
+          dotnet nuget push "artifacts/packages/*.nupkg" \
+            --api-key "$NUGET_API_KEY" \
+            --source https://api.nuget.org/v3/index.json \
+            --skip-duplicate
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-${{ steps.version.outputs.version }}
+          path: artifacts/packages/*
+          if-no-files-found: error

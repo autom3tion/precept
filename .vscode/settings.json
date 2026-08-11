@@ -1,0 +1,34 @@
+{
+  // The Cucumber language server only attaches to language id "cucumber". Other
+  // Gherkin extensions register .feature under a different id ("feature", "gherkin"),
+  // and only one id wins per file -- which silently disables Cucumber. Pin it.
+  "files.associations": {
+    "*.feature": "cucumber"
+  },
+
+  // Cucumber (cucumberopen.cucumber-official) resolves Gherkin steps to Reqnroll
+  // [Binding] classes. Its defaults look for `*specs*/` and `src/test/` layouts,
+  // which match nothing here, so both globs are spelled out.
+  //
+  // Step definitions written as plain string literals -- [Given("... {int} ...")] --
+  // are read as Cucumber Expressions. Verbatim literals -- [Given(@"^...$")] -- are
+  // read as regular expressions. Both work; do not mix the two spellings for one step.
+  "cucumber.features": [
+    "samples/**/Features/**/*.feature",
+    "tests/**/Features/**/*.feature",
+    "src/**/Features/**/*.feature"
+  ],
+
+  // Any .cs file that may carry [Given]/[When]/[Then]/[StepDefinition] or
+  // [StepArgumentTransformation]. Reqnroll's generated *.feature.cs code-behind is
+  // deliberately in scope but contributes nothing -- it holds no binding attributes.
+  "cucumber.glue": [
+    "samples/**/*.cs",
+    "tests/**/*.cs"
+  ],
+
+  // Built-in parameter types ({int}, {string}, {word}, {float}) need no declaration.
+  // Add custom ones here only if they are defined outside the cucumber.glue globs;
+  // [StepArgumentTransformation] methods inside those globs are picked up already.
+  "cucumber.parameterTypes": []
+}

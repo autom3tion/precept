@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!--
+      Loaded into the Reqnroll code-behind generator, which runs inside MSBuild. That host may be
+      .NET Framework or .NET Core, so this has to stay netstandard2.0.
+    -->
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <AssemblyName>Precept.Reqnroll.Generator.ReqnrollPlugin</AssemblyName>
+    <RootNamespace>Precept.Reqnroll.Generator</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <Nullable>disable</Nullable>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Reqnroll.CustomPlugin" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <PackageId>Precept.Api</PackageId>
+    <RootNamespace>Precept.Api</RootNamespace>
+    <Description>HTTP API testing for Precept: a fluent request builder, response assertions, and automatic request/response logging into the test report.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Precept.Core/Precept.Core.csproj" />
+  </ItemGroup>
+
+</Project>

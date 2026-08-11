@@ -1,0 +1,13 @@
+{
+  "recommendations": [
+    "cucumberopen.cucumber-official",
+    "ms-dotnettools.csdevkit"
+  ],
+  // These register their own definition provider for .feature files and match step
+  // text against the binding attribute as a regex, so Cucumber Expressions such as
+  // {int} and {string} never resolve. They conflict with cucumber-official.
+  "unwantedRecommendations": [
+    "amillard98.specflow-tools",
+    "rajuppadhyay.specflow-steps-definition-generator"
+  ]
+}

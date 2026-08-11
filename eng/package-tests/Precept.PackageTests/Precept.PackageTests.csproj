@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+
+    <!--
+      Floats to whatever eng/pack.sh just produced, so the version never has to be kept in sync by
+      hand. The local feed holds nothing but that build, and packageSourceMapping in NuGet.config
+      keeps Precept.* pinned to it, so '*-*' cannot drift to a package from NuGet.org.
+    -->
+    <PreceptPackageVersion Condition="'$(PreceptPackageVersion)' == ''">*-*</PreceptPackageVersion>
+  </PropertyGroup>
+
+  <!--
+    Deliberately the whole dependency list. A consumer should need nothing else: no
+    Microsoft.Testing.Platform.MSBuild for the entry point, and no Reqnroll.Tools.MsBuild.Generation
+    for feature files. If either has to be added back here, the packages have regressed.
+  -->
+  <ItemGroup>
+    <PackageReference Include="Precept.TestPlatform" Version="$(PreceptPackageVersion)" />
+    <PackageReference Include="Precept.Reqnroll" Version="$(PreceptPackageVersion)" />
+    <PackageReference Include="Precept.Api" Version="$(PreceptPackageVersion)" />
+    <PackageReference Include="Precept.Web" Version="$(PreceptPackageVersion)" />
+    <PackageReference Include="Precept.Data" Version="$(PreceptPackageVersion)" />
+    <PackageReference Include="Precept.Grpc" Version="$(PreceptPackageVersion)" />
+    <PackageReference Include="Precept.Containers" Version="$(PreceptPackageVersion)" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,17 @@
+bin/
+obj/
+TestResults/
+PreceptArtifacts/
+
+# Packages and the private restore cache produced by eng/pack.sh and eng/verify-packages.sh.
+artifacts/
+*.user
+.vs/
+.idea/
+.DS_Store
+
+# Reqnroll writes code-behind next to the feature files.
+*.feature.cs
+
+# Claude Code personal settings (machine-local)
+.claude/settings.local.json

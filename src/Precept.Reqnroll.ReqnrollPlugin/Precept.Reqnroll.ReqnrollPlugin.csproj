@@ -1,0 +1,73 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <!--
+      Reqnroll locates runtime plugins by the '*.ReqnrollPlugin.dll' file name convention in the
+      test assembly's output folder, so this assembly name is load-bearing.
+    -->
+    <AssemblyName>Precept.Reqnroll.ReqnrollPlugin</AssemblyName>
+    <RootNamespace>Precept.Reqnroll</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <PackageId>Precept.Reqnroll</PackageId>
+    <Description>Runs Reqnroll feature files on the Precept test runner.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Reqnroll" />
+
+    <!--
+      The MSBuild task that generates code-behind for .feature files. It ships its targets in
+      build/ rather than buildTransitive/, and pack would otherwise stamp the dependency with the
+      default exclude="Build,Analyzers" — either of which leaves a consumer's feature files
+      silently uncompiled. IncludeAssets=all writes include="All" into the nuspec instead, which is
+      how Reqnroll's own Reqnroll.xUnit and Reqnroll.NUnit packages flow this dependency.
+    -->
+    <PackageReference Include="Reqnroll.Tools.MsBuild.Generation" IncludeAssets="all" PrivateAssets="none" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Precept.Core/Precept.Core.csproj" />
+
+    <!--
+      Built alongside this project but never referenced by it: the generator plugin targets
+      netstandard2.0 and is loaded by MSBuild, not by the test process.
+    -->
+    <ProjectReference Include="../Precept.Reqnroll.Generator/Precept.Reqnroll.Generator.csproj"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="build/Precept.Reqnroll.props" Pack="true" PackagePath="build/" />
+    <None Include="build/Precept.Reqnroll.props" Pack="true" PackagePath="buildTransitive/" />
+  </ItemGroup>
+
+  <!--
+    Packs the generator plugin into build/netstandard2.0/, where the props file above tells Reqnroll
+    to look for it. These are declared statically rather than inside a target, because pack collects
+    None items before any target that runs near GenerateNuspec could add them. The ProjectReference
+    above guarantees the generator is built first, so the files exist by pack time.
+  -->
+  <PropertyGroup>
+    <_PreceptGeneratorOutputDir>$(MSBuildThisFileDirectory)../Precept.Reqnroll.Generator/bin/$(Configuration)/netstandard2.0/</_PreceptGeneratorOutputDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="$(_PreceptGeneratorOutputDir)Precept.Reqnroll.Generator.ReqnrollPlugin.dll"
+          Pack="true" PackagePath="build/netstandard2.0/;buildTransitive/netstandard2.0/" Visible="false" />
+    <None Include="$(_PreceptGeneratorOutputDir)Precept.Reqnroll.Generator.ReqnrollPlugin.deps.json"
+          Pack="true" PackagePath="build/netstandard2.0/;buildTransitive/netstandard2.0/" Visible="false" />
+  </ItemGroup>
+
+  <!--
+    Because those None items are globbed at evaluation time, a missing generator would just pack a
+    package without it — and a consumer's feature files would then silently compile to nothing. Fail
+    the pack instead.
+  -->
+  <Target Name="_PreceptVerifyGeneratorIsPacked" BeforeTargets="GenerateNuspec">
+    <Error Condition="!Exists('$(_PreceptGeneratorOutputDir)Precept.Reqnroll.Generator.ReqnrollPlugin.dll')"
+           Text="The Reqnroll generator plugin was not found at $(_PreceptGeneratorOutputDir). Precept.Reqnroll cannot be packed without it. Build Precept.Reqnroll.Generator in the '$(Configuration)' configuration first." />
+  </Target>
+
+</Project>

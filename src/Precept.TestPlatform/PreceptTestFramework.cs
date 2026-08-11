@@ -1,0 +1,366 @@
+using System.Reflection;
+using Microsoft.Testing.Platform.Capabilities.TestFramework;
+using Microsoft.Testing.Platform.Extensions.Messages;
+using Microsoft.Testing.Platform.Extensions.TestFramework;
+using Microsoft.Testing.Platform.Requests;
+using Microsoft.Testing.Platform.TestHost;
+using Precept.TestPlatform.Discovery;
+using Precept.TestPlatform.Execution;
+
+namespace Precept.TestPlatform;
+
+/// <summary>
+/// Precept's test framework: the Microsoft.Testing.Platform extension that owns discovery and
+/// execution. Registering it is what makes a test project run Precept tests.
+/// </summary>
+public sealed class PreceptTestFramework : ITestFramework, IDataProducer
+{
+    private readonly Assembly _testAssembly;
+    private readonly PreceptSettings _settings;
+    private readonly IServiceProvider _services;
+    private readonly IPreceptStartup? _startup;
+    private readonly TagExpression? _tagFilter;
+
+    private IReadOnlyList<PreceptTestClass>? _discovered;
+
+    public PreceptTestFramework(
+        Assembly testAssembly,
+        PreceptSettings settings,
+        IServiceProvider services,
+        IPreceptStartup? startup = null,
+        TagExpression? tagFilter = null)
+    {
+        _testAssembly = testAssembly ?? throw new ArgumentNullException(nameof(testAssembly));
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _services = services ?? throw new ArgumentNullException(nameof(services));
+        _startup = startup;
+        _tagFilter = tagFilter;
+    }
+
+    /// <inheritdoc />
+    public string Uid => "Precept";
+
+    /// <inheritdoc />
+    public string Version => typeof(PreceptTestFramework).Assembly.GetName().Version?.ToString() ?? "0.1.0";
+
+    /// <inheritdoc />
+    public string DisplayName => "Precept";
+
+    /// <inheritdoc />
+    public string Description => "Precept test automation framework";
+
+    /// <inheritdoc />
+    public Type[] DataTypesProduced => [typeof(TestNodeUpdateMessage)];
+
+    /// <inheritdoc />
+    public Task<bool> IsEnabledAsync() => Task.FromResult(true);
+
+    /// <inheritdoc />
+    public async Task<CreateTestSessionResult> CreateTestSessionAsync(CreateTestSessionContext context)
+    {
+        try
+        {
+            _discovered = PreceptTestDiscoverer.Discover(_testAssembly, _settings);
+
+            if (_startup is not null)
+            {
+                await _startup.BeforeRunAsync(_services).ConfigureAwait(false);
+            }
+
+            return new CreateTestSessionResult { IsSuccess = true };
+        }
+        catch (Exception ex)
+        {
+            return new CreateTestSessionResult
+            {
+                IsSuccess = false,
+                ErrorMessage = $"Precept failed to start the session for '{_testAssembly.GetName().Name}': {ex}",
+            };
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task ExecuteRequestAsync(ExecuteRequestContext context)
+    {
+        try
+        {
+            var classes = _discovered ?? PreceptTestDiscoverer.Discover(_testAssembly, _settings);
+
+            switch (context.Request)
+            {
+                case DiscoverTestExecutionRequest discover:
+                    await DiscoverAsync(context, classes, discover).ConfigureAwait(false);
+                    break;
+
+                case RunTestExecutionRequest run:
+                    await RunAsync(context, classes, run).ConfigureAwait(false);
+                    break;
+            }
+        }
+        finally
+        {
+            context.Complete();
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<CloseTestSessionResult> CloseTestSessionAsync(CloseTestSessionContext context)
+    {
+        try
+        {
+            if (_startup is not null)
+            {
+                await _startup.AfterRunAsync(_services).ConfigureAwait(false);
+            }
+
+            return new CloseTestSessionResult { IsSuccess = true };
+        }
+        catch (Exception ex)
+        {
+            return new CloseTestSessionResult
+            {
+                IsSuccess = false,
+                ErrorMessage = $"Precept's IPreceptStartup.AfterRunAsync failed: {ex}",
+            };
+        }
+    }
+
+    private async Task DiscoverAsync(
+        ExecuteRequestContext context,
+        IReadOnlyList<PreceptTestClass> classes,
+        DiscoverTestExecutionRequest request)
+    {
+        var sessionUid = request.Session.SessionUid;
+
+        foreach (var test in Filter(classes, request.Filter))
+        {
+            var node = CreateNode(test);
+            node.Properties.Add(DiscoveredTestNodeStateProperty.CachedInstance);
+
+            await context.MessageBus
+                .PublishAsync(this, new TestNodeUpdateMessage(sessionUid, node))
+                .ConfigureAwait(false);
+        }
+    }
+
+    private async Task RunAsync(
+        ExecuteRequestContext context,
+        IReadOnlyList<PreceptTestClass> classes,
+        RunTestExecutionRequest request)
+    {
+        var sessionUid = request.Session.SessionUid;
+        var executor = new PreceptTestExecutor(_services);
+
+        // Group the selected tests back under their class so feature-level hooks run once, and so
+        // tests that share class state stay on one thread.
+        var selected = Filter(classes, request.Filter)
+            .GroupBy(t => t.DeclaringClass)
+            .Select(g => (Class: g.Key, Tests: g.ToList()))
+            .ToList();
+
+        var parallel = selected.Where(g => !g.Class.NonParallelizable && !g.Tests.Any(t => t.NonParallelizable)).ToList();
+        var exclusive = selected.Where(g => g.Class.NonParallelizable || g.Tests.Any(t => t.NonParallelizable)).ToList();
+
+        using var throttle = new SemaphoreSlim(Math.Max(1, _settings.MaxParallelism));
+
+        await Task.WhenAll(parallel.Select(async group =>
+        {
+            await throttle.WaitAsync(context.CancellationToken).ConfigureAwait(false);
+            try
+            {
+                await RunClassAsync(context, executor, sessionUid, group.Class, group.Tests).ConfigureAwait(false);
+            }
+            finally
+            {
+                throttle.Release();
+            }
+        })).ConfigureAwait(false);
+
+        // Anything marked non-parallelizable runs afterwards, one class at a time, with nothing else in flight.
+        foreach (var group in exclusive)
+        {
+            await RunClassAsync(context, executor, sessionUid, group.Class, group.Tests).ConfigureAwait(false);
+        }
+    }
+
+    private async Task RunClassAsync(
+        ExecuteRequestContext context,
+        PreceptTestExecutor executor,
+        SessionUid sessionUid,
+        PreceptTestClass testClass,
+        IReadOnlyList<PreceptTestCase> tests)
+    {
+        Exception? setupFailure = null;
+
+        try
+        {
+            await PreceptTestExecutor.RunBeforeFeatureAsync(testClass).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            setupFailure = ex is TargetInvocationException { InnerException: { } inner } ? inner : ex;
+        }
+
+        foreach (var test in tests)
+        {
+            var node = CreateNode(test);
+
+            node.Properties.Add(InProgressTestNodeStateProperty.CachedInstance);
+            await context.MessageBus.PublishAsync(this, new TestNodeUpdateMessage(sessionUid, node)).ConfigureAwait(false);
+
+            // A broken [PreceptBeforeFeature] hook fails every test in the class rather than
+            // silently letting them run against half-built state.
+            var result = setupFailure is not null
+                ? Failed(setupFailure, $"[PreceptBeforeFeature] hook of '{testClass.Type.FullName}' failed.")
+                : await executor.RunAsync(test, context.CancellationToken).ConfigureAwait(false);
+
+            await PublishResultAsync(context, sessionUid, test, result).ConfigureAwait(false);
+        }
+
+        try
+        {
+            await PreceptTestExecutor.RunAfterFeatureAsync(testClass).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            // Nothing left to attribute this to; surface it rather than swallowing it.
+            Console.Error.WriteLine($"[Precept] [PreceptAfterFeature] hook of '{testClass.Type.FullName}' failed: {ex}");
+        }
+    }
+
+    private async Task PublishResultAsync(
+        ExecuteRequestContext context,
+        SessionUid sessionUid,
+        PreceptTestCase test,
+        PreceptTestResult result)
+    {
+        var node = CreateNode(test);
+
+        node.Properties.Add(new TimingProperty(new TimingInfo(result.StartTime, result.EndTime, result.Duration)));
+
+        if (result.Attempts > 1)
+        {
+            node.Properties.Add(new TestMetadataProperty("precept.attempts", result.Attempts.ToString()));
+        }
+
+        foreach (var artifact in result.Artifacts)
+        {
+            node.Properties.Add(new TestMetadataProperty("precept.artifact", artifact.Path));
+        }
+
+        node.Properties.Add(result.Outcome switch
+        {
+            PreceptOutcome.Passed => PassedTestNodeStateProperty.CachedInstance,
+            PreceptOutcome.Skipped => new SkippedTestNodeStateProperty(result.SkipReason ?? "Skipped."),
+            PreceptOutcome.Inconclusive => new SkippedTestNodeStateProperty(
+                result.Failure?.Message ?? "Inconclusive."),
+            _ => new FailedTestNodeStateProperty(
+                result.Failure ?? new PreceptAssertionException("Test failed without an exception."),
+                BuildFailureExplanation(result)),
+        });
+
+        await context.MessageBus.PublishAsync(this, new TestNodeUpdateMessage(sessionUid, node)).ConfigureAwait(false);
+    }
+
+    private static string BuildFailureExplanation(PreceptTestResult result)
+    {
+        var message = result.Failure?.Message ?? "Test failed.";
+        if (result.Messages.Count == 0)
+        {
+            return message;
+        }
+
+        return message + System.Environment.NewLine + System.Environment.NewLine +
+               "Precept log:" + System.Environment.NewLine +
+               string.Join(System.Environment.NewLine, result.Messages);
+    }
+
+    private static PreceptTestResult Failed(Exception failure, string context) => new()
+    {
+        Outcome = PreceptOutcome.Failed,
+        Failure = new InvalidOperationException(context, failure),
+        StartTime = DateTimeOffset.UtcNow,
+        EndTime = DateTimeOffset.UtcNow,
+        Duration = TimeSpan.Zero,
+    };
+
+    private static TestNode CreateNode(PreceptTestCase test)
+    {
+        var node = new TestNode
+        {
+            Uid = new TestNodeUid(test.Uid),
+            DisplayName = test.DisplayName,
+        };
+
+        node.Properties.Add(new TestMethodIdentifierProperty(
+            assemblyFullName: test.DeclaringClass.Type.Assembly.FullName ?? string.Empty,
+            @namespace: test.DeclaringClass.Type.Namespace ?? string.Empty,
+            typeName: test.DeclaringClass.Type.Name,
+            methodName: test.Method.Name,
+            methodArity: test.Method.IsGenericMethod ? test.Method.GetGenericArguments().Length : 0,
+            parameterTypeFullNames: [.. test.Method.GetParameters().Select(p => p.ParameterType.FullName ?? p.ParameterType.Name)],
+            returnTypeFullName: test.Method.ReturnType.FullName ?? test.Method.ReturnType.Name));
+
+        if (!string.IsNullOrEmpty(test.SourceFile))
+        {
+            var position = new LinePosition(test.SourceLine, 0);
+            node.Properties.Add(new TestFileLocationProperty(test.SourceFile, new LinePositionSpan(position, position)));
+        }
+
+        foreach (var category in test.Categories)
+        {
+            node.Properties.Add(new TestMetadataProperty("Category", category));
+        }
+
+        return node;
+    }
+
+    /// <summary>
+    /// Applies Precept's <c>--precept-filter</c> tag expression and then the platform's own execution
+    /// filter — a UID list, a tree query, or nothing.
+    /// </summary>
+    private IEnumerable<PreceptTestCase> Filter(IReadOnlyList<PreceptTestClass> classes, ITestExecutionFilter? filter)
+    {
+        IEnumerable<PreceptTestCase> all = classes.SelectMany(c => c.Tests);
+
+        if (_tagFilter is not null)
+        {
+            all = all.Where(t => _tagFilter.Matches(t.Categories));
+        }
+
+        switch (filter)
+        {
+            case TestNodeUidListFilter uidFilter:
+                var wanted = uidFilter.TestNodeUids.Select(u => u.Value).ToHashSet(StringComparer.Ordinal);
+                return all.Where(t => wanted.Contains(t.Uid));
+
+            case TreeNodeFilter treeFilter:
+                return all.Where(t => treeFilter.MatchesFilter(BuildPath(t), BuildFilterableProperties(t)));
+
+            default:
+                return all;
+        }
+    }
+
+    /// <summary>
+    /// Builds the <c>/assembly/namespace/class/test</c> path that <c>--filter</c> expressions match against.
+    /// </summary>
+    private static string BuildPath(PreceptTestCase test)
+    {
+        var type = test.DeclaringClass.Type;
+        var assembly = type.Assembly.GetName().Name ?? "assembly";
+        var ns = string.IsNullOrEmpty(type.Namespace) ? "-" : type.Namespace;
+        return $"/{assembly}/{ns}/{type.Name}/{test.Method.Name}";
+    }
+
+    private static PropertyBag BuildFilterableProperties(PreceptTestCase test)
+    {
+        var bag = new PropertyBag();
+        foreach (var category in test.Categories)
+        {
+            bag.Add(new TestMetadataProperty("Category", category));
+        }
+
+        return bag;
+    }
+}

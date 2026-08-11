@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Source Link stamps the commit into the packages; a shallow clone is enough for that,
+          # but fetching tags keeps `git describe` style tooling working if it is added later.
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore
+        run: dotnet restore Precept.slnx
+
+      - name: Build
+        run: dotnet build Precept.slnx --configuration Release --no-restore
+
+      - name: Test the framework
+        run: dotnet test --project tests/Precept.Tests/Precept.Tests.csproj --configuration Release --no-build
+
+      - name: Test the sample
+        run: dotnet test --project samples/Precept.Sample.Tests/Precept.Sample.Tests.csproj --configuration Release --no-build
+
+      # Packs, then installs the result into a consumer project that has no ProjectReference to this
+      # repo. This is what catches packaging regressions the builds above cannot see, such as build
+      # assets that stop flowing to consumers.
+      - name: Verify the packages install
+        run: ./eng/verify-packages.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: artifacts/packages/*
+          if-no-files-found: error

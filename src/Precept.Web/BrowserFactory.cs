@@ -1,0 +1,78 @@
+using Microsoft.Playwright;
+
+namespace Precept.Web;
+
+/// <summary>
+/// Owns the expensive, run-wide Playwright objects. Launching a browser costs hundreds of
+/// milliseconds, so one browser is shared by the whole run while each test still gets its own
+/// isolated context.
+/// </summary>
+public sealed class BrowserFactory : IAsyncDisposable
+{
+    private readonly PreceptSettings _settings;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    private IPlaywright? _playwright;
+    private IBrowser? _browser;
+
+    public BrowserFactory(PreceptSettings settings) => _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+
+    /// <summary>Launches the browser on first use and reuses it afterwards.</summary>
+    public async Task<IBrowser> GetBrowserAsync()
+    {
+        if (_browser is not null)
+        {
+            return _browser;
+        }
+
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (_browser is not null)
+            {
+                return _browser;
+            }
+
+            _playwright = await Playwright.CreateAsync().ConfigureAwait(false);
+
+            var options = new BrowserTypeLaunchOptions
+            {
+                Headless = _settings.Web.Headless,
+                SlowMo = _settings.Web.SlowMoMilliseconds > 0 ? _settings.Web.SlowMoMilliseconds : null,
+            };
+
+            _browser = await SelectBrowserType(_playwright, _settings.Web.Browser)
+                .LaunchAsync(options)
+                .ConfigureAwait(false);
+
+            return _browser;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static IBrowserType SelectBrowserType(IPlaywright playwright, string name) => name?.ToLowerInvariant() switch
+    {
+        "chromium" or "chrome" or "edge" or null or "" => playwright.Chromium,
+        "firefox" => playwright.Firefox,
+        "webkit" or "safari" => playwright.Webkit,
+        _ => throw new ArgumentException(
+            $"Unknown browser '{name}'. Use 'chromium', 'firefox' or 'webkit'.", nameof(name)),
+    };
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        if (_browser is not null)
+        {
+            await _browser.CloseAsync().ConfigureAwait(false);
+            _browser = null;
+        }
+
+        _playwright?.Dispose();
+        _playwright = null;
+        _gate.Dispose();
+    }
+}

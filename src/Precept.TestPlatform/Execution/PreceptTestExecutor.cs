@@ -1,0 +1,264 @@
+using System.Diagnostics;
+using System.Reflection;
+using Precept.TestPlatform.Discovery;
+
+namespace Precept.TestPlatform.Execution;
+
+/// <summary>The observable result of running one test case.</summary>
+internal sealed class PreceptTestResult
+{
+    public required PreceptOutcome Outcome { get; init; }
+
+    public Exception? Failure { get; init; }
+
+    public string? SkipReason { get; init; }
+
+    public required DateTimeOffset StartTime { get; init; }
+
+    public required DateTimeOffset EndTime { get; init; }
+
+    public required TimeSpan Duration { get; init; }
+
+    public int Attempts { get; init; } = 1;
+
+    public IReadOnlyCollection<string> Messages { get; init; } = [];
+
+    public IReadOnlyCollection<PreceptArtifact> Artifacts { get; init; } = [];
+}
+
+/// <summary>
+/// Runs test cases: creates the instance, drives the scenario hooks, applies timeout and retry
+/// policy, and turns whatever the test threw into a <see cref="PreceptOutcome"/>.
+/// </summary>
+internal sealed class PreceptTestExecutor
+{
+    private readonly IServiceProvider _services;
+
+    public PreceptTestExecutor(IServiceProvider services) => _services = services;
+
+    /// <summary>Runs the class-level <c>[PreceptBeforeFeature]</c> hook, if present.</summary>
+    public static Task RunBeforeFeatureAsync(PreceptTestClass testClass) =>
+        testClass.BeforeFeature is null ? Task.CompletedTask : InvokeAsync(testClass.BeforeFeature, instance: null, arguments: null);
+
+    /// <summary>Runs the class-level <c>[PreceptAfterFeature]</c> hook, if present.</summary>
+    public static Task RunAfterFeatureAsync(PreceptTestClass testClass) =>
+        testClass.AfterFeature is null ? Task.CompletedTask : InvokeAsync(testClass.AfterFeature, instance: null, arguments: null);
+
+    public async Task<PreceptTestResult> RunAsync(PreceptTestCase test, CancellationToken cancellationToken)
+    {
+        var start = DateTimeOffset.UtcNow;
+        var stopwatch = Stopwatch.StartNew();
+
+        if (test.SkipReason is not null)
+        {
+            stopwatch.Stop();
+            return new PreceptTestResult
+            {
+                Outcome = PreceptOutcome.Skipped,
+                SkipReason = test.SkipReason,
+                StartTime = start,
+                EndTime = DateTimeOffset.UtcNow,
+                Duration = stopwatch.Elapsed,
+            };
+        }
+
+        PreceptTestResult? last = null;
+
+        for (var attempt = 1; attempt <= Math.Max(1, test.MaxAttempts); attempt++)
+        {
+            if (attempt > 1 && test.RetryDelayMilliseconds > 0)
+            {
+                await Task.Delay(test.RetryDelayMilliseconds, cancellationToken).ConfigureAwait(false);
+            }
+
+            last = await RunAttemptAsync(test, attempt, start, stopwatch, cancellationToken).ConfigureAwait(false);
+
+            // Only a hard failure is worth retrying; a skip or an inconclusive verdict will not
+            // change by running the same code again.
+            if (last.Outcome != PreceptOutcome.Failed || cancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
+        }
+
+        return last!;
+    }
+
+    private async Task<PreceptTestResult> RunAttemptAsync(
+        PreceptTestCase test,
+        int attempt,
+        DateTimeOffset start,
+        Stopwatch stopwatch,
+        CancellationToken cancellationToken)
+    {
+        using var timeoutSource = test.TimeoutMilliseconds > 0
+            ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
+            : null;
+
+        timeoutSource?.CancelAfter(test.TimeoutMilliseconds);
+        var token = timeoutSource?.Token ?? cancellationToken;
+
+        var context = new PreceptTestContext(
+            test.Uid,
+            test.DisplayName,
+            test.DeclaringClass.Type.FullName ?? test.DeclaringClass.Type.Name,
+            test.Method.Name,
+            test.Categories,
+            _services,
+            token)
+        {
+            Attempt = attempt,
+        };
+
+        using var scope = PreceptTestContext.Enter(context);
+
+        object? instance = null;
+        Exception? failure = null;
+        var outcome = PreceptOutcome.Passed;
+        string? skipReason = null;
+
+        try
+        {
+            instance = CreateInstance(test.DeclaringClass.Type);
+
+            if (test.DeclaringClass.BeforeScenario is not null)
+            {
+                await InvokeAsync(test.DeclaringClass.BeforeScenario, instance, arguments: null).ConfigureAwait(false);
+            }
+
+            await InvokeAsync(test.Method, test.Method.IsStatic ? null : instance, test.Arguments).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            (outcome, failure, skipReason) = Classify(ex, test, token);
+        }
+
+        context.Outcome = outcome;
+        context.Failure = failure;
+
+        // The after-scenario hook runs whatever happened above, because that is where modules
+        // capture their failure diagnostics. Its own failure is only allowed to worsen the verdict.
+        if (test.DeclaringClass.AfterScenario is not null && instance is not null)
+        {
+            try
+            {
+                await InvokeAsync(test.DeclaringClass.AfterScenario, instance, arguments: null).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                if (outcome is PreceptOutcome.Passed)
+                {
+                    outcome = PreceptOutcome.Failed;
+                    failure = ex;
+                }
+                else
+                {
+                    context.Log($"[PreceptAfterScenario] hook also failed: {ex}");
+                }
+            }
+        }
+
+        // Module resources (browser pages, connections, clients) go after the hook, so the hook can
+        // still use them to capture failure diagnostics.
+        await context.DisposeResourcesAsync().ConfigureAwait(false);
+        await DisposeInstanceAsync(instance, context).ConfigureAwait(false);
+
+        return new PreceptTestResult
+        {
+            Outcome = outcome,
+            Failure = failure,
+            SkipReason = skipReason,
+            StartTime = start,
+            EndTime = DateTimeOffset.UtcNow,
+            Duration = stopwatch.Elapsed,
+            Attempts = attempt,
+            Messages = context.Messages,
+            Artifacts = context.Artifacts,
+        };
+    }
+
+    /// <summary>
+    /// Maps an exception onto a verdict. Reflection wraps whatever the test threw in a
+    /// <see cref="TargetInvocationException"/>, so unwrap before deciding.
+    /// </summary>
+    private static (PreceptOutcome Outcome, Exception? Failure, string? SkipReason) Classify(
+        Exception exception,
+        PreceptTestCase test,
+        CancellationToken token)
+    {
+        var actual = Unwrap(exception);
+
+        return actual switch
+        {
+            PreceptIgnoreException ignore => (PreceptOutcome.Skipped, null, ignore.Message),
+            PreceptPendingException pending => (PreceptOutcome.Inconclusive, pending, null),
+            PreceptInconclusiveException inconclusive => (PreceptOutcome.Inconclusive, inconclusive, null),
+            OperationCanceledException when token.IsCancellationRequested && test.TimeoutMilliseconds > 0 =>
+                (PreceptOutcome.Failed, new TimeoutException($"Test exceeded its {test.TimeoutMilliseconds} ms timeout."), null),
+            _ => (PreceptOutcome.Failed, actual, null),
+        };
+    }
+
+    private static Exception Unwrap(Exception exception) =>
+        exception is TargetInvocationException { InnerException: { } inner } ? Unwrap(inner) : exception;
+
+    private static object? CreateInstance(Type type)
+    {
+        if (type.GetConstructor(Type.EmptyTypes) is null)
+        {
+            throw new InvalidOperationException(
+                $"Test class '{type.FullName}' must have a public parameterless constructor.");
+        }
+
+        return Activator.CreateInstance(type);
+    }
+
+    private static async Task DisposeInstanceAsync(object? instance, PreceptTestContext context)
+    {
+        try
+        {
+            switch (instance)
+            {
+                case IAsyncDisposable asyncDisposable:
+                    await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+                    break;
+                case IDisposable disposable:
+                    disposable.Dispose();
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            context.Log($"Disposing the test class failed: {ex}");
+        }
+    }
+
+    /// <summary>Invokes a method and awaits it if it returned an awaitable.</summary>
+    private static async Task InvokeAsync(MethodInfo method, object? instance, object?[]? arguments)
+    {
+        var returned = method.Invoke(instance, arguments);
+
+        switch (returned)
+        {
+            // Task<T> is a Task, so this arm covers it too.
+            case Task task:
+                await task.ConfigureAwait(false);
+                break;
+            case ValueTask valueTask:
+                await valueTask.ConfigureAwait(false);
+                break;
+            case null:
+                break;
+            default:
+                // ValueTask<T> is a distinct struct type per T; convert it through AsTask().
+                var returnedType = returned.GetType();
+                if (returnedType.IsGenericType && returnedType.GetGenericTypeDefinition() == typeof(ValueTask<>))
+                {
+                    var asTask = (Task)returnedType.GetMethod(nameof(ValueTask<int>.AsTask))!.Invoke(returned, null)!;
+                    await asTask.ConfigureAwait(false);
+                }
+
+                break;
+        }
+    }
+}
