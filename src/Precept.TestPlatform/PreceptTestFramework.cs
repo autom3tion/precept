@@ -123,6 +123,40 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
                 ErrorMessage = $"Precept's IPreceptStartup.AfterRunAsync failed: {ex}",
             };
         }
+        finally
+        {
+            await DisposeServicesAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Tears down the run's container, after the project's own <c>AfterRunAsync</c> has had its
+    /// turn at it.
+    /// </summary>
+    /// <remarks>
+    /// Nothing else owns the root provider, so this is the only point at which a singleton holding
+    /// run-scoped state — a container host, test data created for the whole run — can release it.
+    /// A teardown failure is reported rather than thrown: the run is over, and losing the results
+    /// over cleanup that could not reach the environment would help nobody.
+    /// </remarks>
+    private async Task DisposeServicesAsync()
+    {
+        try
+        {
+            switch (_services)
+            {
+                case IAsyncDisposable asyncDisposable:
+                    await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+                    break;
+                case IDisposable disposable:
+                    disposable.Dispose();
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[Precept] Disposing the run's services failed: {ex.Message}");
+        }
     }
 
     private async Task DiscoverAsync(

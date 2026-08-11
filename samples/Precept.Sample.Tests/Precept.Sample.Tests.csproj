@@ -10,6 +10,11 @@
     <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
   </PropertyGroup>
 
+  <!-- Test data has to sit beside the test binary, which is where Precept.TestData reads it from. -->
+  <ItemGroup>
+    <None Update="testdata*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.Testing.Platform.MSBuild" />
     <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" />
@@ -21,6 +26,7 @@
     <ProjectReference Include="../../src/Precept.Core/Precept.Core.csproj" />
     <ProjectReference Include="../../src/Precept.TestPlatform/Precept.TestPlatform.csproj" />
     <ProjectReference Include="../../src/Precept.Api/Precept.Api.csproj" />
+    <ProjectReference Include="../../src/Precept.TestData/Precept.TestData.csproj" />
     <ProjectReference Include="../../src/Precept.Web/Precept.Web.csproj" />
     <ProjectReference Include="../../src/Precept.Reqnroll.ReqnrollPlugin/Precept.Reqnroll.ReqnrollPlugin.csproj" />
   </ItemGroup>

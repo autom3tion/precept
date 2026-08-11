@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/Precept.Core/Precept.Core.csproj" />
+    <ProjectReference Include="../../src/Precept.TestData/Precept.TestData.csproj" />
     <ProjectReference Include="../../src/Precept.TestPlatform/Precept.TestPlatform.csproj" />
     <ProjectReference Include="../Precept.Tests.Fixtures/Precept.Tests.Fixtures.csproj" />
   </ItemGroup>

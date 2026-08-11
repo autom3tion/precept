@@ -1,0 +1,10 @@
+{
+  "//": "Overlays testdata.json when the environment is 'local', which is the default. The sign-in page served by the stub only knows one account, so locally the admin is that account.",
+
+  "users": {
+    "admin": {
+      "username": "ada",
+      "password": "analytical"
+    }
+  }
+}

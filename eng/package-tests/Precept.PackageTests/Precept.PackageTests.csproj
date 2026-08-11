@@ -24,6 +24,7 @@
     <PackageReference Include="Precept.Api" Version="$(PreceptPackageVersion)" />
     <PackageReference Include="Precept.Web" Version="$(PreceptPackageVersion)" />
     <PackageReference Include="Precept.Data" Version="$(PreceptPackageVersion)" />
+    <PackageReference Include="Precept.TestData" Version="$(PreceptPackageVersion)" />
     <PackageReference Include="Precept.Grpc" Version="$(PreceptPackageVersion)" />
     <PackageReference Include="Precept.Containers" Version="$(PreceptPackageVersion)" />
   </ItemGroup>

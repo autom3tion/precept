@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,6 +28,21 @@ public sealed class SampleStartup : IPreceptStartup
         services.AddPreceptWeb();
         services.AddSingleton(_stub);
 
+        // Test data: sets come from testdata.json, overlaid by testdata.{environment}.json. The
+        // factory is what turns a template in that file into a record the service actually has —
+        // and takes it away again when the scenario ends.
+        services.AddPreceptTestData(data => data
+            .AddToken("vin", context => $"{context.Argument ?? "VIN"}-{Random.Shared.Next(100_000, 999_999)}")
+            .Pool<TestUser>("drivers", TimeSpan.FromSeconds(10))
+            .Factory<Client>(
+                create: async (_, client) =>
+                    (await Rest.Post("/clients").WithJsonBody(client).SendAsync())
+                        .ShouldHaveStatus(HttpStatusCode.Created)
+                        .Json<Client>(),
+                delete: async (_, client) =>
+                    (await Rest.Delete($"/clients/{client.Id}").SendAsync())
+                        .ShouldHaveStatus(HttpStatusCode.NoContent)));
+
         // Page objects. Registered here, they reach step definitions by constructor injection.
         // Scoped means one per scenario, so a page object may hold state for the scenario it serves.
         services.AddSingleton<IPageContext, PageContext>();
@@ -45,6 +61,9 @@ public sealed class StubApi : IDisposable
 {
     private readonly HttpListener _listener;
     private readonly CancellationTokenSource _shutdown = new();
+    private readonly ConcurrentDictionary<string, string> _clients = new(StringComparer.Ordinal);
+
+    private int _nextClientId;
 
     private StubApi(HttpListener listener, string baseUrl)
     {
@@ -100,10 +119,15 @@ public sealed class StubApi : IDisposable
         }
     }
 
-    private static async Task RespondAsync(HttpListenerContext context)
+    private async Task RespondAsync(HttpListenerContext context)
     {
         var path = context.Request.Url?.AbsolutePath ?? "/";
-        var (status, body, contentType) = Route(path, context.Request.HttpMethod);
+
+        var requestBody = context.Request.HasEntityBody
+            ? await new StreamReader(context.Request.InputStream, Encoding.UTF8).ReadToEndAsync().ConfigureAwait(false)
+            : string.Empty;
+
+        var (status, body, contentType) = Route(path, context.Request.HttpMethod, requestBody);
 
         context.Response.StatusCode = status;
         context.Response.ContentType = contentType;
@@ -114,15 +138,41 @@ public sealed class StubApi : IDisposable
         context.Response.Close();
     }
 
-    private static (int Status, string Body, string ContentType) Route(string path, string method) => (path, method) switch
+    private (int Status, string Body, string ContentType) Route(string path, string method, string requestBody)
     {
-        ("/health", "GET") => (200, """{"status":"healthy"}""", Json),
-        ("/users/1", "GET") => (200, """{"id":1,"name":"Ada Lovelace","email":"ada@example.com"}""", Json),
-        ("/users/999", "GET") => (404, """{"error":"User not found"}""", Json),
-        ("/orders", "POST") => (201, """{"id":"ord-7","status":"created"}""", Json),
-        ("/", "GET") => (200, LoginPage, Html),
-        _ => (404, """{"error":"No such route"}""", Json),
-    };
+        // Clients are a real little resource — created, read back and deleted — so the sample's test
+        // data factory has something to create data in and clean up from.
+        if (path == "/clients" && method == "POST")
+        {
+            var id = $"cl-{Interlocked.Increment(ref _nextClientId)}";
+            var stored = requestBody.TrimEnd('}', ' ') + $",\"id\":\"{id}\"}}";
+
+            _clients[id] = stored;
+            return (201, stored, Json);
+        }
+
+        if (path.StartsWith("/clients/", StringComparison.Ordinal))
+        {
+            var id = path["/clients/".Length..];
+
+            return (method, _clients.TryGetValue(id, out var stored)) switch
+            {
+                ("GET", true) => (200, stored!, Json),
+                ("DELETE", true) => (204, _clients.TryRemove(id, out _) ? string.Empty : string.Empty, Json),
+                _ => (404, """{"error":"No such client"}""", Json),
+            };
+        }
+
+        return (path, method) switch
+        {
+            ("/health", "GET") => (200, """{"status":"healthy"}""", Json),
+            ("/users/1", "GET") => (200, """{"id":1,"name":"Ada Lovelace","email":"ada@example.com"}""", Json),
+            ("/users/999", "GET") => (404, """{"error":"User not found"}""", Json),
+            ("/orders", "POST") => (201, """{"id":"ord-7","status":"created"}""", Json),
+            ("/", "GET") => (200, LoginPage, Html),
+            _ => (404, """{"error":"No such route"}""", Json),
+        };
+    }
 
     private const string Json = "application/json";
     private const string Html = "text/html; charset=utf-8";

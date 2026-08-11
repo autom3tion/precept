@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Precept;
 
 namespace Precept.PackageTests;
@@ -16,6 +17,7 @@ public class ModuleTests
     [PreceptRow(typeof(Api.Rest))]
     [PreceptRow(typeof(Web.Browser))]
     [PreceptRow(typeof(Data.Db))]
+    [PreceptRow(typeof(TestDataStore))]
     [PreceptRow(typeof(Grpc.Rpc))]
     [PreceptRow(typeof(Containers.ContainerHost))]
     public void ModuleTypeLoads(Type moduleType)
@@ -44,5 +46,23 @@ public class ModuleTests
 
         throw new PreceptAssertionException(
             "Expected Rest.Get to fail with the 'call services.AddPreceptApi()' guard.");
+    }
+
+    [PreceptScenario("Precept.TestData resolves against the packaged Precept.Core")]
+    public void TestDataWithoutStartupFailsClearly()
+    {
+        // Same idea as above: the guard can only be reached if the packaged module found the
+        // packaged core, rather than a second copy of it from somewhere else in the graph.
+        try
+        {
+            TestData.From(new ServiceCollection().BuildServiceProvider());
+        }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("AddPreceptTestData"))
+        {
+            return;
+        }
+
+        throw new PreceptAssertionException(
+            "Expected TestData.From to fail with the 'call services.AddPreceptTestData()' guard.");
     }
 }
