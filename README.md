@@ -255,6 +255,8 @@ public sealed class Startup : IPreceptStartup
 }
 ```
 
+`ConfigureServices` is required — write it with an empty body if the suite registers nothing, since an explicit declaration is what stops a mistyped signature from compiling. `BeforeRunAsync` and `AfterRunAsync` are optional.
+
 Anything registered here is resolvable from `PreceptTestContext.Current.Services`.
 
 ## Dependency injection

@@ -12,10 +12,12 @@ namespace Precept;
 /// </remarks>
 public interface IPreceptStartup
 {
-    /// <summary>Registers services shared by every test in the assembly.</summary>
-    void ConfigureServices(IServiceCollection services, PreceptSettings settings)
-    {
-    }
+    /// <summary>
+    /// Registers services shared by every test in the assembly. Required, and empty is a fine
+    /// answer — declaring it explicitly is what stops a mistyped signature from compiling into a
+    /// startup that silently registers nothing.
+    /// </summary>
+    void ConfigureServices(IServiceCollection services, PreceptSettings settings);
 
     /// <summary>Runs once before the first test. Throwing here aborts the run.</summary>
     Task BeforeRunAsync(IServiceProvider services) => Task.CompletedTask;
