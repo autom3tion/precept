@@ -1000,9 +1000,9 @@ set `VersionPrefix` in `Directory.Build.props` to `1.0.0`, tag `v1.0.0` by hand,
 majors bump normally.
 
 The [Check the PR title](.github/workflows/pr-title.yml) workflow fails a pull request whose title
-does not parse, and its summary tells you which way the version will move. That check is the whole
-enforcement mechanism, which is why it has to be a required one — see [what a maintainer has to set
-up](#what-a-maintainer-has-to-set-up-once).
+does not parse, and its summary tells you which way the version will move before you merge. It can
+be made a [binding required check](#optional-make-the-title-check-binding) where the plan allows it;
+otherwise it is a loud warning rather than a gate.
 
 ### What happens on merge
 
@@ -1113,13 +1113,28 @@ or rotate.
 5. **Squash merging only** — Settings → General → Pull Requests: allow squash merges, disallow merge
    commits and rebase merges, and set the squash commit message to *Pull request title*. The whole
    scheme rests on one commit per pull request, with the title as its message.
-6. **`Check the PR title` as a required status check** on `main`. Without it a badly titled PR merges
-   and simply does not release.
-7. **Let GitHub Actions write to the repository** — Settings → Actions → General → Workflow
+6. **Let GitHub Actions write to the repository** — Settings → Actions → General → Workflow
    permissions → *Read and write*. `Release on merge` pushes the version bump and the tag.
-8. **If `main` is a protected branch**, allow that push. Either add `github-actions[bot]` to the
-   bypass list for the branch protection rule, or, on a ruleset, tick *Allow specified actors to
-   bypass required pull requests*. Otherwise the bump commit is rejected and no release is tagged.
+
+### Optional: make the title check binding
+
+The `Conventional Commit title` check runs on every pull request and fails loudly, but nothing stops
+you merging past it — and a merge whose title does not parse releases nothing, silently. Making it a
+required status check on `main` closes that gap.
+
+It is not available on every plan: **rulesets and classic branch protection both need a paid plan on
+a private repository**, and GitHub says so plainly when you try. They are free on public ones. So
+this is worth doing when the repository goes public or the account moves to Team, and worth skipping
+until then rather than working around.
+
+Two things to know if you do turn it on:
+
+- Required status checks apply to **direct pushes**, not only merges, and `Release on merge` pushes
+  the `chore(release)` commit straight to `main` with no checks against it. Add `github-actions[bot]`
+  to the rule's bypass list, or the first release after enabling the rule publishes its packages and
+  then fails to record the bump.
+- Nothing is lost by leaving it off. A badly titled merge is recoverable: run `Release on merge` from
+  the Actions tab with a forced bump level, which skips reading the commits entirely.
 
 ## Notes for anyone extending the Reqnroll integration
 

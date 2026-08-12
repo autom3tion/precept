@@ -17,8 +17,8 @@ type(optional scope): summary
 | `refactor`, a `!` before the colon, or a `BREAKING CHANGE:` footer | major — capped at a minor bump while Precept is on 0.x |
 | `docs`, `test`, `build`, `ci`, `chore`, `style`, `revert` | no release |
 
-A check on every pull request rejects a title that does not parse and tells you which way the
-version will move. To see it locally:
+A check on every pull request fails when a title does not parse, and tells you which way the version
+will move. To see it locally, before opening anything:
 
 ```bash
 eng/next-version.sh --explain
