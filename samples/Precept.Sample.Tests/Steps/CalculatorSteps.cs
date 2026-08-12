@@ -35,12 +35,6 @@ public class CalculatorSteps
     }
 
     [Then("the result should be {int} on the screen")]
-    public void ThenTheResultShouldBe(int expected)
-    {
-        var actual = _scenario.Get<int>("result");
-        if (actual != expected)
-        {
-            throw new PreceptAssertionException($"Expected the screen to show {expected} but it showed {actual}.");
-        }
-    }
+    public Task ThenTheResultShouldBe(int expected) =>
+        Assert.That(_scenario.Get<int>("result"), "the screen").ToBeEqualAsync(expected);
 }

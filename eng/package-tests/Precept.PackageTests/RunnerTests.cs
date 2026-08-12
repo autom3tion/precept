@@ -53,6 +53,21 @@ public class RunnerTests
         }
     }
 
+    [Test("The assertion engine travels through the package")]
+    public async Task AssertionsAreUsable()
+    {
+        await Assert.That(2 + 2).ToBeEqualAsync(4);
+        await Assert.That("precept").Not.ToBeEmptyAsync();
+
+        var failure = await Assert.That(() => Assert.That(1, "the count").ToBeEqualAsync(2))
+            .ToThrowAsync<PreceptAssertionException>();
+
+        if (failure.Message != "Expected the count to be equal to 2, but found 1.")
+        {
+            throw new PreceptAssertionException($"The failure message did not survive packaging: '{failure.Message}'.");
+        }
+    }
+
     [Test("An ignored test is reported as skipped")]
     [Ignore("Verifies the skip path travels through the package.")]
     public void IgnoredTest() => throw new PreceptAssertionException("An ignored test must never run.");

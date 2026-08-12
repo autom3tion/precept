@@ -25,8 +25,9 @@ public class ApiSteps
         _scenario.Set(await Rest.Post(path).WithJsonBody(new { sku = "ABC", quantity = 2 }).SendAsync(), "response");
 
     [Then("the response status should be {int}")]
-    public void ThenTheStatusShouldBe(int expected) => Response.ShouldHaveStatus((HttpStatusCode)expected);
+    public Task ThenTheStatusShouldBe(int expected) => Assert.That(Response).ToHaveStatusAsync((HttpStatusCode)expected);
 
     [Then("the response field {string} should be {string}")]
-    public void ThenTheFieldShouldBe(string path, string expected) => Response.ShouldHaveJsonValue(path, expected);
+    public Task ThenTheFieldShouldBe(string path, string expected) =>
+        Assert.That(Response).ToHaveJsonValueAsync(path, expected);
 }

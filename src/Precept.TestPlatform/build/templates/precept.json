@@ -20,6 +20,14 @@
   "Filter": {
     "Include": "",
     "Exclude": ""
+  },
+
+  // How long an assertion built with Assert.Eventually re-reads its value before giving up, and how
+  // long it waits between attempts. An assertion over a value already in hand reads neither.
+  // Playwright's web-first assertions wait on Web.AssertionTimeoutMilliseconds instead.
+  "Assertions": {
+    "TimeoutMilliseconds": 5000,
+    "PollIntervalMilliseconds": 100
   }
 
   // Everything omitted keeps its default: MaxParallelism is the processor count, ParallelScope is

@@ -52,6 +52,9 @@ public sealed class PreceptSettings
     /// <summary>Settings for the API module.</summary>
     public PreceptApiSettings Api { get; set; } = new();
 
+    /// <summary>Settings for the assertion engine.</summary>
+    public PreceptAssertionSettings Assertions { get; set; } = new();
+
     /// <summary>Named database connection strings for the data module.</summary>
     public Dictionary<string, string> ConnectionStrings { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -332,6 +335,12 @@ public sealed class PreceptWebSettings
     /// <summary>Run without a visible browser window.</summary>
     public bool Headless { get; set; } = true;
 
+    /// <summary>
+    /// How long a web-first assertion — <c>Assert.That(locator).ToBeVisibleAsync()</c> — retries
+    /// before failing, in milliseconds. Separate from <see cref="TimeoutMilliseconds"/> on purpose:
+    /// an action waiting half a minute for an element is patience, an assertion doing the same is a
+    /// suite that takes half a minute to tell you what is broken.
+    /// </summary>
     public int AssertionTimeoutMilliseconds { get; set; } = 5_000;
 
     /// <summary>Slow each Playwright operation down by this many milliseconds, for debugging.</summary>
@@ -354,6 +363,19 @@ public sealed class PreceptWebSettings
 
     /// <summary>Record a video of each test; attached when it fails.</summary>
     public bool VideoOnFailure { get; set; }
+}
+
+/// <summary>
+/// Settings for assertions that wait — those built with <c>Assert.Eventually</c>. An assertion over
+/// a value already in hand is decided immediately and reads none of this.
+/// </summary>
+public sealed class PreceptAssertionSettings
+{
+    /// <summary>How long a waiting assertion keeps re-reading its value, in milliseconds.</summary>
+    public int TimeoutMilliseconds { get; set; } = 5_000;
+
+    /// <summary>How long to wait between attempts, in milliseconds.</summary>
+    public int PollIntervalMilliseconds { get; set; } = 100;
 }
 
 /// <summary>HTTP API settings.</summary>

@@ -42,7 +42,10 @@ public sealed class BrowserFactory : IAsyncDisposable
                 SlowMo = _settings.Web.SlowMoMilliseconds > 0 ? _settings.Web.SlowMoMilliseconds : null,
             };
 
-            Assertions.SetDefaultExpectTimeout(_settings.Web.AssertionTimeoutMilliseconds > 0 
+            // Qualified: unqualified "Assertions" now resolves to Precept's own namespace. This
+            // only matters for tests that call Playwright's Expect() directly — the assertions in
+            // WebAssertions pass their timeout explicitly.
+            Microsoft.Playwright.Assertions.SetDefaultExpectTimeout(_settings.Web.AssertionTimeoutMilliseconds > 0
                 ? _settings.Web.AssertionTimeoutMilliseconds 
                 : 5_000);
 

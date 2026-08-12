@@ -42,14 +42,13 @@ public sealed class SignInPage(IPageContext context)
         await page.ClickAsync("#submit");
     }
 
-    public async Task<string> HeadingAsync() => await (await context.PageAsync()).InnerTextAsync("#heading");
+    /// <summary>
+    /// Page objects hand back locators rather than text. A locator is a query, not a snapshot, so
+    /// the assertion that receives it can retry against the live page — which is why nothing here
+    /// waits for the result the click handler writes.
+    /// </summary>
+    public async Task<ILocator> HeadingAsync() => (await context.PageAsync()).Locator("#heading");
 
-    public async Task<string> ResultAsync()
-    {
-        var page = await context.PageAsync();
-
-        // Wait rather than read immediately: the result is written by a click handler.
-        await page.WaitForSelectorAsync("#result", new PageWaitForSelectorOptions { State = WaitForSelectorState.Attached });
-        return await page.InnerTextAsync("#result");
-    }
+    /// <inheritdoc cref="HeadingAsync"/>
+    public async Task<ILocator> ResultAsync() => (await context.PageAsync()).Locator("#result");
 }
