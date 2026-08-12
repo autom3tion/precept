@@ -1,0 +1,29 @@
+{
+  "users": {
+    "admin": {
+      "username": "admin@staging.example",
+      "password": "{{env:ADMIN_PASSWORD|not-set}}"
+    }
+  },
+
+  "drivers": [
+    { "username": "driver-one", "password": "analytical" },
+    { "username": "driver-two", "password": "analytical" }
+  ],
+
+  "clients": {
+    "new": {
+      "name": "Acme {{unique}}",
+      "email": "acme-{{unique}}@example.test"
+    }
+  },
+
+  "vehicles": {
+    "van": {
+      "vin": "{{vin:VAN}}",
+      "plate": "AB-{{digits:3}}-CD",
+      "year": 2021,
+      "registeredOn": "{{now:-30d:yyyy-MM-dd}}"
+    }
+  }
+}

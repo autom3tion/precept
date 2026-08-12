@@ -61,6 +61,44 @@ if ! find "$repo_root/eng/package-tests" -name '*.feature.cs' | grep -q .; then
 	exit 1
 fi
 
+# The settings file is written into a project that has none, and Precept.PackageTests deliberately
+# has one — so this needs a project of its own. Generated rather than committed: there is nothing in
+# it worth keeping, and it has to be pristine on every run for the scaffold to fire at all. It sits
+# under eng/package-tests to inherit the isolation the folder provides.
+scaffold_project="$repo_root/eng/package-tests/Precept.ScaffoldCheck"
+rm -rf "$scaffold_project"
+mkdir -p "$scaffold_project"
+cat > "$scaffold_project/Precept.ScaffoldCheck.csproj" <<PROJECT
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Precept.TestPlatform" Version="${version:-*-*}" />
+  </ItemGroup>
+</Project>
+PROJECT
+
+echo
+echo "==> Checking that a project with no precept.json gets one"
+dotnet build "$scaffold_project" --configuration Release
+
+if [[ ! -f "$scaffold_project/precept.json" ]]; then
+	echo "FAILED: building a project with no settings file did not create precept.json." >&2
+	echo "PreceptCreateSettingsFile in the Precept.TestPlatform package's build targets did not run." >&2
+	exit 1
+fi
+
+# Second half of the promise, and the easier half to break: the file has to reach the output
+# directory on the build that created it, not on the one after.
+if [[ ! -f "$scaffold_project/bin/Release/net10.0/precept.json" ]]; then
+	echo "FAILED: the scaffolded precept.json was not copied beside the test binary." >&2
+	echo "The build that creates the file has to add it to None itself; the SDK's glob ran before it existed." >&2
+	exit 1
+fi
+
+rm -rf "$scaffold_project"
+
 echo
 echo "==> Running the consumer's tests"
 # Microsoft.Testing.Platform's `dotnet test` takes the project via --project, not positionally.

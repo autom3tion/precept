@@ -1,4 +1,5 @@
 using global::Reqnroll;
+using global::Reqnroll.Infrastructure;
 using global::Reqnroll.Plugins;
 using global::Reqnroll.UnitTestProvider;
 using Precept.Reqnroll;
@@ -28,6 +29,12 @@ public class PreceptRuntimePlugin : IRuntimePlugin
         // the global container, which is before customization events fire.
         runtimePluginEvents.RegisterGlobalDependencies += (_, args) =>
             args.ObjectContainer.RegisterTypeAs<PreceptUnitTestRuntimeProvider, IUnitTestRuntimeProvider>(ProviderName);
+
+        // Registered on the test thread rather than the scenario: whoever asks for the resolver —
+        // the execution engine on the test-thread container, or a binding through the scenario
+        // container below it — gets Precept's. Scenario containers inherit from this one.
+        runtimePluginEvents.CustomizeTestThreadDependencies += (_, args) =>
+            args.ObjectContainer.RegisterTypeAs<PreceptTestObjectResolver, ITestObjectResolver>();
     }
 }
 

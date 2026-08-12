@@ -1,0 +1,16 @@
+{
+  // Overlaid on precept.json when the run is against 'staging':
+  //
+  //   dotnet run --project samples/Precept.Sample.Tests -- --precept-environment staging
+  //
+  // Three reasons a test does not exist here, and one shape for all of them. A deployed environment
+  // has no Playwright browsers on the agent (@web) and no appetite for a suite that leases and
+  // mutates records of its own (the pooled-account scenario); the last one asserts the username in
+  // testdata.local.json, so it is true locally and nowhere else.
+  //
+  // Replacing the whole expression is what makes this work: an overlay overrides a scalar outright,
+  // which is why the filter is one expression rather than a list of tags.
+  "Filter": {
+    "Exclude": "web or name:*pooled* or name:\"A user comes from the environment's data set\""
+  }
+}

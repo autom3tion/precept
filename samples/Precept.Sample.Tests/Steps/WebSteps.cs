@@ -1,36 +1,27 @@
-using Microsoft.Playwright;
 using Reqnroll;
-using Precept.Web;
+using Precept.Sample.Tests.Pages;
 
 namespace Precept.Sample.Tests.Steps;
 
 /// <summary>
-/// Step definitions for <c>SignIn.feature</c>. The page comes from
-/// <see cref="Browser"/>, which creates one isolated browser context per scenario and closes it
-/// automatically when the scenario ends.
+/// Step definitions for <c>SignIn.feature</c>. <see cref="SignInPage"/> arrives by constructor
+/// injection from the registrations in <c>SampleStartup</c>: Precept builds binding classes out of
+/// its own container, so step definitions get the same services as the rest of the suite.
 /// </summary>
 [Binding]
-public class WebSteps
+public class WebSteps(SignInPage signIn)
 {
     [Given("I am on the sign-in page")]
     [When("I open the sign-in page")]
-    public async Task OpenSignInPage() => await Browser.GoToAsync("/");
+    public async Task OpenSignInPage() => await signIn.OpenAsync();
 
     [When("I sign in as {string} with password {string}")]
-    public async Task WhenISignIn(string username, string password)
-    {
-        var page = await Browser.PageAsync();
-
-        await page.FillAsync("#username", username);
-        await page.FillAsync("#password", password);
-        await page.ClickAsync("#submit");
-    }
+    public async Task WhenISignIn(string username, string password) => await signIn.SignInAsync(username, password);
 
     [Then("the heading should say {string}")]
     public async Task ThenTheHeadingShouldSay(string expected)
     {
-        var page = await Browser.PageAsync();
-        var actual = await page.InnerTextAsync("#heading");
+        var actual = await signIn.HeadingAsync();
 
         if (actual != expected)
         {
@@ -41,11 +32,7 @@ public class WebSteps
     [Then("the page should say {string}")]
     public async Task ThenThePageShouldSay(string expected)
     {
-        var page = await Browser.PageAsync();
-
-        // Wait rather than read immediately: the result is written by a click handler.
-        await page.WaitForSelectorAsync("#result", new PageWaitForSelectorOptions { State = WaitForSelectorState.Attached });
-        var actual = await page.InnerTextAsync("#result");
+        var actual = await signIn.ResultAsync();
 
         if (actual != expected)
         {

@@ -3,8 +3,8 @@ using Precept.Tests.Fixtures;
 
 namespace Precept.Tests;
 
-[PreceptFeature("Discovery")]
-[PreceptCategory("unit")]
+[TestSuite("Discovery")]
+[TestCategory("unit")]
 public class DiscoveryTests
 {
     private static readonly PreceptSettings Settings = new() { MaxParallelism = 1, DefaultRetryAttempts = 1 };
@@ -21,27 +21,27 @@ public class DiscoveryTests
         ?? throw new PreceptAssertionException(
             $"'{method}' was not discovered on '{testClass.Type.Name}'. Found: {string.Join(", ", testClass.Tests.Select(t => t.Method.Name))}.");
 
-    [PreceptScenario("A class without [PreceptFeature] is not discovered")]
+    [Test("A class without [TestSuite] is not discovered")]
     public void IgnoresUnmarkedClasses() =>
         Check.False(
             Discover().Any(c => c.Type == typeof(NotATestClass)),
-            "NotATestClass carries [PreceptScenario] methods but no [PreceptFeature]");
+            "NotATestClass carries [Test] methods but no [TestSuite]");
 
-    [PreceptScenario("Every marked scenario is discovered")]
+    [Test("Every marked scenario is discovered")]
     public void FindsScenarios()
     {
         var basic = ClassFor<BasicFixture>();
         Check.Equal(10, basic.Tests.Count, "BasicFixture declares ten scenarios");
     }
 
-    [PreceptScenario("A scenario without a display name falls back to a humanised method name")]
+    [Test("A scenario without a display name falls back to a humanised method name")]
     public void HumanisesMethodNames() =>
         Check.Equal(
             "No display name given",
             CaseNamed(ClassFor<BasicFixture>(), nameof(BasicFixture.NoDisplayNameGiven)).DisplayName,
             "NoDisplayNameGiven becomes readable");
 
-    [PreceptScenario("Test uids are unique within a class")]
+    [Test("Test uids are unique within a class")]
     public void UidsAreUnique()
     {
         foreach (var testClass in Discover())
@@ -51,7 +51,7 @@ public class DiscoveryTests
         }
     }
 
-    [PreceptScenario("Class and method categories are merged")]
+    [Test("Class and method categories are merged")]
     public void MergesCategories()
     {
         var extra = CaseNamed(ClassFor<BasicFixture>(), nameof(BasicFixture.ExtraCategory));
@@ -60,14 +60,14 @@ public class DiscoveryTests
         Check.True(extra.Categories.Contains("extra"), "method-level category is present");
     }
 
-    [PreceptScenario("An ignored scenario carries its reason and is not run")]
+    [Test("An ignored scenario carries its reason and is not run")]
     public void CapturesIgnoreReason()
     {
         var ignored = CaseNamed(ClassFor<BasicFixture>(), nameof(BasicFixture.MarkedIgnore));
         Check.Equal("because the fixture says so", ignored.SkipReason, "the reason survives discovery");
     }
 
-    [PreceptScenario("Each [PreceptRow] becomes its own test case")]
+    [Test("Each [TestCase] becomes its own test case")]
     public void ExpandsRows()
     {
         var rows = ClassFor<RowFixture>().Tests.Where(t => t.Method.Name == nameof(RowFixture.Adds)).ToArray();
@@ -75,7 +75,20 @@ public class DiscoveryTests
         Check.True(rows.Any(r => r.DisplayName.Contains("named row")), "an explicit row display name is used");
     }
 
-    [PreceptScenario("Row values are coerced to the parameter types")]
+    [Test("[TestCase] rows make a method a test without [Test]")]
+    public void RowsImplyTest()
+    {
+        var rows = ClassFor<RowFixture>().Tests
+            .Where(t => t.Method.Name == nameof(RowFixture.RowsWithoutTestAttribute))
+            .ToArray();
+
+        Check.Equal(2, rows.Length, "both rows are discovered");
+        Check.True(
+            rows.All(r => r.DisplayName.StartsWith("Rows without test attribute", StringComparison.Ordinal)),
+            "the display name falls back to the humanised method name");
+    }
+
+    [Test("Row values are coerced to the parameter types")]
     public void CoercesRowValues()
     {
         var stringRow = ClassFor<RowFixture>().Tests
@@ -84,7 +97,7 @@ public class DiscoveryTests
         Check.True(stringRow.Arguments!.All(a => a is int), "string row values become ints");
     }
 
-    [PreceptScenario("A row can be ignored independently of its siblings")]
+    [Test("A row can be ignored independently of its siblings")]
     public void IgnoresSingleRow()
     {
         var rows = ClassFor<RowFixture>().Tests.Where(t => t.Method.Name == nameof(RowFixture.RowIgnore)).ToArray();
@@ -93,7 +106,7 @@ public class DiscoveryTests
         Check.Equal(1, rows.Count(r => r.SkipReason is null), "the other row still runs");
     }
 
-    [PreceptScenario("Method-level policy overrides class-level policy")]
+    [Test("Method-level policy overrides class-level policy")]
     public void ResolvesPolicy()
     {
         var policy = ClassFor<PolicyFixture>();
@@ -106,22 +119,22 @@ public class DiscoveryTests
         Check.Equal(1234, overrides.TimeoutMilliseconds, "method timeout wins");
     }
 
-    [PreceptScenario("Lifecycle hooks are located")]
+    [Test("Lifecycle hooks are located")]
     public void FindsHooks()
     {
         var lifecycle = ClassFor<LifecycleFixture>();
 
-        Check.True(lifecycle.BeforeFeature is not null, "[PreceptBeforeFeature] is found");
-        Check.True(lifecycle.AfterFeature is not null, "[PreceptAfterFeature] is found");
-        Check.True(lifecycle.BeforeScenario is not null, "[PreceptBeforeScenario] is found");
-        Check.True(lifecycle.AfterScenario is not null, "[PreceptAfterScenario] is found");
+        Check.True(lifecycle.BeforeFeature is not null, "[BeforeSuite] is found");
+        Check.True(lifecycle.AfterFeature is not null, "[AfterSuite] is found");
+        Check.True(lifecycle.BeforeScenario is not null, "[BeforeTest] is found");
+        Check.True(lifecycle.AfterScenario is not null, "[AfterTest] is found");
     }
 
-    [PreceptScenario("A non-parallelizable class is marked as such")]
+    [Test("A non-parallelizable class is marked as such")]
     public void MarksNonParallelizable() =>
         Check.True(ClassFor<NonParallelFixture>().NonParallelizable, "the class-level attribute is honoured");
 
-    [PreceptScenario("A plain test is located from debug symbols alone")]
+    [Test("A plain test is located from debug symbols alone")]
     public void LocatesFromSymbols()
     {
         var passes = CaseNamed(ClassFor<BasicFixture>(), nameof(BasicFixture.Passes));
@@ -133,7 +146,7 @@ public class DiscoveryTests
         Check.True(passes.SourceLine > 0, "and a line to jump to");
     }
 
-    [PreceptScenario("An async test is located through its state machine")]
+    [Test("An async test is located through its state machine")]
     public void LocatesAsyncTests()
     {
         // The body of an async method lives on a compiler-generated type, so the sequence points
@@ -146,7 +159,7 @@ public class DiscoveryTests
         Check.True(async.SourceLine > 0, "and to a line inside it");
     }
 
-    [PreceptScenario("A declared source location wins over debug symbols")]
+    [Test("A declared source location wins over debug symbols")]
     public void PrefersDeclaredSource()
     {
         var declared = CaseNamed(ClassFor<SourceFixture>(), nameof(SourceFixture.DeclaresLine));
@@ -155,7 +168,7 @@ public class DiscoveryTests
         Check.Equal(12, declared.SourceLine, "the scenario's own line is used");
     }
 
-    [PreceptScenario("A test with no source attribute of its own falls back to the class")]
+    [Test("A test with no source attribute of its own falls back to the class")]
     public void InheritsClassSource()
     {
         var inherited = CaseNamed(ClassFor<SourceFixture>(), nameof(SourceFixture.InheritsClassSource));
@@ -164,7 +177,7 @@ public class DiscoveryTests
         Check.Equal(2, inherited.SourceLine, "and the line");
     }
 
-    [PreceptScenario("An example row is located at its own line in the table")]
+    [Test("An example row is located at its own line in the table")]
     public void LocatesRows()
     {
         var rows = ClassFor<SourceFixture>().Tests.Where(t => t.Method.Name == nameof(SourceFixture.Rows)).ToArray();
@@ -174,7 +187,7 @@ public class DiscoveryTests
         Check.Equal(20, rows[1].SourceLine, "a row without one falls back to the scenario");
     }
 
-    [PreceptScenario("A project-relative path is resolved against debug symbols")]
+    [Test("A project-relative path is resolved against debug symbols")]
     public void ResolvesRelativePaths()
     {
         var resolved = CaseNamed(ClassFor<SourceFixture>(), nameof(SourceFixture.ResolvesAgainstSymbols));
@@ -185,16 +198,16 @@ public class DiscoveryTests
         Check.True(resolved.SourceLine > 0, "a declared line of 0 lets the symbols supply the line");
     }
 
-    [PreceptScenario("A test whose parameters have no rows is rejected")]
+    [Test("A test whose parameters have no rows is rejected")]
     public void RejectsUnsuppliedParameters() =>
         Check.Contains(
-            "no [PreceptRow]",
+            "no [TestCase]",
             Check.Throws<InvalidOperationException>(
                 () => PreceptTestDiscoverer.DiscoverType(typeof(MissingRows), Settings),
                 "a parameterised test with no rows cannot run").Message,
             "the message names the cause");
 
-    [PreceptScenario("A row with the wrong number of values is rejected")]
+    [Test("A row with the wrong number of values is rejected")]
     public void RejectsRowArity() =>
         Check.Contains(
             "supplies",
@@ -203,7 +216,7 @@ public class DiscoveryTests
                 "a row must match the parameter count").Message,
             "the message states the mismatch");
 
-    [PreceptScenario("A row value that cannot be converted is rejected")]
+    [Test("A row value that cannot be converted is rejected")]
     public void RejectsUnconvertibleRowValue() =>
         Check.Contains(
             "Cannot convert",
@@ -212,7 +225,7 @@ public class DiscoveryTests
                 "'abc' is not an int").Message,
             "the message names the offending value");
 
-    [PreceptScenario("A test with an unsupported return type is rejected")]
+    [Test("A test with an unsupported return type is rejected")]
     public void RejectsBadReturnType() =>
         Check.Contains(
             "must return void, Task or ValueTask",
@@ -221,16 +234,16 @@ public class DiscoveryTests
                 "an int-returning method is not runnable").Message,
             "the message states the requirement");
 
-    [PreceptScenario("A non-static feature hook is rejected")]
+    [Test("A non-static feature hook is rejected")]
     public void RejectsInstanceFeatureHook() =>
         Check.Contains(
             "must be static",
             Check.Throws<InvalidOperationException>(
                 () => PreceptTestDiscoverer.DiscoverType(typeof(InstanceFeatureHook), Settings),
-                "[PreceptBeforeFeature] must be static").Message,
+                "[BeforeSuite] must be static").Message,
             "the message states the requirement");
 
-    [PreceptScenario("Two hooks of the same kind on one class are rejected")]
+    [Test("Two hooks of the same kind on one class are rejected")]
     public void RejectsDuplicateHooks() =>
         Check.Contains(
             "more than one",
@@ -239,11 +252,11 @@ public class DiscoveryTests
                 "an ambiguous hook must not be picked arbitrarily").Message,
             "the message names the conflict");
 
-    // These types deliberately have no [PreceptFeature], so the runner never discovers them; the
+    // These types deliberately have no [TestSuite], so the runner never discovers them; the
     // scenarios above reach them through DiscoverType.
     private class MissingRows
     {
-        [PreceptScenario("Takes a parameter nobody supplies")]
+        [Test("Takes a parameter nobody supplies")]
         public void Scenario(int value)
         {
         }
@@ -251,8 +264,8 @@ public class DiscoveryTests
 
     private class WrongRowArity
     {
-        [PreceptScenario]
-        [PreceptRow(1, 2)]
+        [Test]
+        [TestCase(1, 2)]
         public void Scenario(int only)
         {
         }
@@ -260,8 +273,8 @@ public class DiscoveryTests
 
     private class UnconvertibleRow
     {
-        [PreceptScenario]
-        [PreceptRow("abc")]
+        [Test]
+        [TestCase("abc")]
         public void Scenario(int number)
         {
         }
@@ -269,18 +282,18 @@ public class DiscoveryTests
 
     private class BadReturnType
     {
-        [PreceptScenario]
+        [Test]
         public int Scenario() => 42;
     }
 
     private class InstanceFeatureHook
     {
-        [PreceptBeforeFeature]
+        [BeforeSuite]
         public void Hook()
         {
         }
 
-        [PreceptScenario]
+        [Test]
         public void Scenario()
         {
         }
@@ -288,17 +301,17 @@ public class DiscoveryTests
 
     private class DuplicateHooks
     {
-        [PreceptBeforeScenario]
+        [BeforeTest]
         public void First()
         {
         }
 
-        [PreceptBeforeScenario]
+        [BeforeTest]
         public void Second()
         {
         }
 
-        [PreceptScenario]
+        [Test]
         public void Scenario()
         {
         }

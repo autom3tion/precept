@@ -1,4 +1,5 @@
 using System.Reflection;
+using Precept.Generated;
 
 namespace Precept.TestPlatform.Discovery;
 
@@ -22,7 +23,7 @@ internal static class PreceptTestDiscoverer
                 continue;
             }
 
-            if (type.GetCustomAttribute<PreceptFeatureAttribute>(inherit: true) is null)
+            if (type.GetCustomAttribute<TestSuiteAttribute>(inherit: true) is null)
             {
                 continue;
             }
@@ -38,7 +39,7 @@ internal static class PreceptTestDiscoverer
     }
 
     /// <summary>
-    /// Builds the model for a single type, whether or not it carries <see cref="PreceptFeatureAttribute"/>.
+    /// Builds the model for a single type, whether or not it carries <see cref="TestSuiteAttribute"/>.
     /// The framework's own tests use this to exercise validation rules against one type at a time.
     /// </summary>
     internal static PreceptTestClass DiscoverType(Type type, PreceptSettings settings)
@@ -54,61 +55,62 @@ internal static class PreceptTestDiscoverer
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.FlattenHierarchy;
 
         var methods = type.GetMethods(MemberFlags);
-        var feature = type.GetCustomAttribute<PreceptFeatureAttribute>(inherit: true);
+        var feature = type.GetCustomAttribute<TestSuiteAttribute>(inherit: true);
 
-        var classIgnore = type.GetCustomAttribute<PreceptIgnoreAttribute>(inherit: true);
-        var classCategories = type.GetCustomAttributes<PreceptCategoryAttribute>(inherit: true).Select(a => a.Name).ToArray();
-        var classNonParallel = type.GetCustomAttribute<PreceptNonParallelizableAttribute>(inherit: true) is not null;
-        var classRetry = type.GetCustomAttribute<PreceptRetryAttribute>(inherit: true);
-        var classTimeout = type.GetCustomAttribute<PreceptTimeoutAttribute>(inherit: true);
-        var classSource = type.GetCustomAttribute<PreceptSourceAttribute>(inherit: false);
+        var classIgnore = type.GetCustomAttribute<IgnoreAttribute>(inherit: true);
+        var classCategories = type.GetCustomAttributes<TestCategoryAttribute>(inherit: true).Select(a => a.Name).ToArray();
+        var classNonParallel = type.GetCustomAttribute<NonParallelizableAttribute>(inherit: true) is not null;
+        var classRetry = type.GetCustomAttribute<RetryAttribute>(inherit: true);
+        var classTimeout = type.GetCustomAttribute<TimeoutAttribute>(inherit: true);
+        var classSource = type.GetCustomAttribute<TestSourceAttribute>(inherit: false);
 
         var testClass = new PreceptTestClass
         {
             Type = type,
             DisplayName = feature?.DisplayName ?? type.Name,
             NonParallelizable = classNonParallel,
-            BeforeFeature = FindHook<PreceptBeforeFeatureAttribute>(methods, mustBeStatic: true, type),
-            AfterFeature = FindHook<PreceptAfterFeatureAttribute>(methods, mustBeStatic: true, type),
-            BeforeScenario = FindHook<PreceptBeforeScenarioAttribute>(methods, mustBeStatic: false, type),
-            AfterScenario = FindHook<PreceptAfterScenarioAttribute>(methods, mustBeStatic: false, type),
+            BeforeFeature = FindHook<BeforeSuiteAttribute>(methods, mustBeStatic: true, type),
+            AfterFeature = FindHook<AfterSuiteAttribute>(methods, mustBeStatic: true, type),
+            BeforeScenario = FindHook<BeforeTestAttribute>(methods, mustBeStatic: false, type),
+            AfterScenario = FindHook<AfterTestAttribute>(methods, mustBeStatic: false, type),
         };
 
         var usedUids = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var method in methods)
         {
-            var scenario = method.GetCustomAttribute<PreceptScenarioAttribute>(inherit: true);
-            if (scenario is null)
+            // Data rows mark a method as a test on their own, the way [TestCase] does elsewhere in
+            // .NET; [Test] alongside them only supplies a display name.
+            var test = method.GetCustomAttribute<TestAttribute>(inherit: true);
+            var rows = method.GetCustomAttributes<TestCaseAttribute>(inherit: true).ToArray();
+            if (test is null && rows.Length == 0)
             {
                 continue;
             }
 
             EnsureRunnable(method);
 
-            var methodIgnore = method.GetCustomAttribute<PreceptIgnoreAttribute>(inherit: true);
+            var methodIgnore = method.GetCustomAttribute<IgnoreAttribute>(inherit: true);
             var categories = classCategories
-                .Concat(method.GetCustomAttributes<PreceptCategoryAttribute>(inherit: true).Select(a => a.Name))
+                .Concat(method.GetCustomAttributes<TestCategoryAttribute>(inherit: true).Select(a => a.Name))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
 
-            var retry = method.GetCustomAttribute<PreceptRetryAttribute>(inherit: true) ?? classRetry;
-            var timeout = method.GetCustomAttribute<PreceptTimeoutAttribute>(inherit: true) ?? classTimeout;
-            var source = method.GetCustomAttribute<PreceptSourceAttribute>(inherit: false) ?? classSource;
-            var nonParallel = classNonParallel || method.GetCustomAttribute<PreceptNonParallelizableAttribute>(inherit: true) is not null;
+            var retry = method.GetCustomAttribute<RetryAttribute>(inherit: true) ?? classRetry;
+            var timeout = method.GetCustomAttribute<TimeoutAttribute>(inherit: true) ?? classTimeout;
+            var source = method.GetCustomAttribute<TestSourceAttribute>(inherit: false) ?? classSource;
+            var nonParallel = classNonParallel || method.GetCustomAttribute<NonParallelizableAttribute>(inherit: true) is not null;
 
-            var baseName = scenario.DisplayName ?? Humanize(method.Name);
+            var baseName = test?.DisplayName ?? Humanize(method.Name);
             var baseUid = $"{type.FullName}.{method.Name}";
             var location = ResolveSource(method, source);
-
-            var rows = method.GetCustomAttributes<PreceptRowAttribute>(inherit: true).ToArray();
 
             if (rows.Length == 0)
             {
                 if (method.GetParameters().Length != 0)
                 {
                     throw new InvalidOperationException(
-                        $"Test '{type.FullName}.{method.Name}' takes parameters but has no [PreceptRow] to supply them.");
+                        $"Test '{type.FullName}.{method.Name}' takes parameters but has no [TestCase] to supply them.");
                 }
 
                 testClass.Tests.Add(new PreceptTestCase
@@ -150,7 +152,7 @@ internal static class PreceptTestDiscoverer
                     TimeoutMilliseconds = timeout?.Milliseconds ?? settings.DefaultTimeoutMilliseconds,
                     SourceFile = location.FilePath,
 
-                    // An Examples row knows its own line in the table; a hand-written [PreceptRow]
+                    // An Examples row knows its own line in the table; a hand-written [TestCase]
                     // does not, and falls back to the line of the method it decorates.
                     SourceLine = row.SourceLine > 0 ? row.SourceLine : location.Line,
                 });
@@ -166,12 +168,12 @@ internal static class PreceptTestDiscoverer
     /// <para>
     /// Debug symbols are the reliable answer, and the only one that yields an absolute path: for a
     /// Gherkin scenario Reqnroll's <c>#line</c> directives make the compiler record the
-    /// <c>.feature</c> file itself. An explicit <see cref="PreceptSourceAttribute"/> still wins,
+    /// <c>.feature</c> file itself. An explicit <see cref="TestSourceAttribute"/> still wins,
     /// which keeps navigation working for a build without symbols and lets the generator point at
     /// a line the compiler never emitted code for.
     /// </para>
     /// </summary>
-    private static PreceptSourceLocation ResolveSource(MethodInfo method, PreceptSourceAttribute? declared)
+    private static PreceptSourceLocation ResolveSource(MethodInfo method, TestSourceAttribute? declared)
     {
         var symbols = PreceptSourceLocator.Locate(method);
 
@@ -180,18 +182,16 @@ internal static class PreceptTestDiscoverer
             return symbols;
         }
 
-        var file = PreceptSourceLocator.MakeNavigable(declared.FilePath, symbols.FilePath);
+        var (file, matchesSymbols) = PreceptSourceLocator.MakeNavigable(declared.FilePath, symbols.FilePath);
 
         // A declared line of 0 means 'somewhere in this file'; symbols can sharpen that, but only
         // when they are talking about the same file.
-        var line = declared.Line > 0
-            ? declared.Line
-            : PreceptSourceLocator.SameFile(file, symbols.FilePath) ? symbols.Line : 0;
+        var line = declared.Line > 0 ? declared.Line : matchesSymbols ? symbols.Line : 0;
 
         return new PreceptSourceLocation(file, line);
     }
 
-    private static string? SkipReasonFrom(PreceptIgnoreAttribute? classIgnore, PreceptIgnoreAttribute? methodIgnore)
+    private static string? SkipReasonFrom(IgnoreAttribute? classIgnore, IgnoreAttribute? methodIgnore)
     {
         if (methodIgnore is not null)
         {
@@ -277,7 +277,7 @@ internal static class PreceptTestDiscoverer
         {
             throw new InvalidOperationException(
                 $"Test '{method.DeclaringType?.FullName}.{method.Name}' takes {parameters.Length} parameter(s) " +
-                $"but a [PreceptRow] supplies {arguments.Length}.");
+                $"but a [TestCase] supplies {arguments.Length}.");
         }
 
         var coerced = new object?[arguments.Length];

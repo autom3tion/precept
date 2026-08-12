@@ -1,7 +1,10 @@
 using System.Reflection;
+using Microsoft.Testing.Extensions.TrxReport.Abstractions;
 using Microsoft.Testing.Platform.Capabilities.TestFramework;
 using Microsoft.Testing.Platform.Extensions.Messages;
+using Microsoft.Testing.Platform.Extensions.OutputDevice;
 using Microsoft.Testing.Platform.Extensions.TestFramework;
+using Microsoft.Testing.Platform.OutputDevice;
 using Microsoft.Testing.Platform.Requests;
 using Microsoft.Testing.Platform.TestHost;
 using Precept.TestPlatform.Discovery;
@@ -13,29 +16,49 @@ namespace Precept.TestPlatform;
 /// Precept's test framework: the Microsoft.Testing.Platform extension that owns discovery and
 /// execution. Registering it is what makes a test project run Precept tests.
 /// </summary>
-public sealed class PreceptTestFramework : ITestFramework, IDataProducer
+public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutputDeviceDataProducer
 {
     private readonly Assembly _testAssembly;
     private readonly PreceptSettings _settings;
     private readonly IServiceProvider _services;
     private readonly IPreceptStartup? _startup;
-    private readonly TagExpression? _tagFilter;
+    private readonly TestFilterExpression? _commandLineFilter;
+    private readonly PreceptTrxReportCapability? _trxReport;
+    private readonly IOutputDevice? _output;
 
     private IReadOnlyList<PreceptTestClass>? _discovered;
+    private int _excludedByConfiguration;
 
     public PreceptTestFramework(
         Assembly testAssembly,
         PreceptSettings settings,
         IServiceProvider services,
         IPreceptStartup? startup = null,
-        TagExpression? tagFilter = null)
+        TestFilterExpression? commandLineFilter = null)
+        : this(testAssembly, settings, services, startup, commandLineFilter, trxReport: null, output: null)
+    {
+    }
+
+    internal PreceptTestFramework(
+        Assembly testAssembly,
+        PreceptSettings settings,
+        IServiceProvider services,
+        IPreceptStartup? startup,
+        TestFilterExpression? commandLineFilter,
+        PreceptTrxReportCapability? trxReport,
+        IOutputDevice? output)
     {
         _testAssembly = testAssembly ?? throw new ArgumentNullException(nameof(testAssembly));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _startup = startup;
-        _tagFilter = tagFilter;
+        _commandLineFilter = commandLineFilter;
+        _trxReport = trxReport;
+        _output = output;
     }
+
+    /// <summary>Whether this run is writing a TRX report and nodes should carry its properties.</summary>
+    private bool WritesTrx => _trxReport?.IsEnabled is true;
 
     /// <inheritdoc />
     public string Uid => "Precept";
@@ -60,7 +83,8 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
     {
         try
         {
-            _discovered = PreceptTestDiscoverer.Discover(_testAssembly, _settings);
+            Discover();
+            await ReportRunConfigurationAsync(context.CancellationToken).ConfigureAwait(false);
 
             if (_startup is not null)
             {
@@ -84,7 +108,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
     {
         try
         {
-            var classes = _discovered ?? PreceptTestDiscoverer.Discover(_testAssembly, _settings);
+            var classes = Discover();
 
             switch (context.Request)
             {
@@ -123,6 +147,138 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
                 ErrorMessage = $"Precept's IPreceptStartup.AfterRunAsync failed: {ex}",
             };
         }
+        finally
+        {
+            await DisposeServicesAsync().ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Tears down the run's container, after the project's own <c>AfterRunAsync</c> has had its
+    /// turn at it.
+    /// </summary>
+    /// <remarks>
+    /// Nothing else owns the root provider, so this is the only point at which a singleton holding
+    /// run-scoped state — a container host, test data created for the whole run — can release it.
+    /// A teardown failure is reported rather than thrown: the run is over, and losing the results
+    /// over cleanup that could not reach the environment would help nobody.
+    /// </remarks>
+    private async Task DisposeServicesAsync()
+    {
+        try
+        {
+            switch (_services)
+            {
+                case IAsyncDisposable asyncDisposable:
+                    await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+                    break;
+                case IDisposable disposable:
+                    disposable.Dispose();
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[Precept] Disposing the run's services failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Builds the test model once per run, with the <c>Filter</c> section of <c>precept.json</c>
+    /// already applied.
+    /// </summary>
+    /// <remarks>
+    /// Filtering here rather than on the way out is what makes those tests genuinely absent: they
+    /// are never published as discovered nodes, so no test explorer lists them, and a later run
+    /// request naming one by uid — which is what a stale explorer tree sends — finds nothing to run.
+    /// </remarks>
+    private IReadOnlyList<PreceptTestClass> Discover()
+    {
+        if (_discovered is not null)
+        {
+            return _discovered;
+        }
+
+        var (kept, excluded) = PreceptTestSelection.Apply(
+            PreceptTestDiscoverer.Discover(_testAssembly, _settings),
+            _settings.Filter);
+
+        _excludedByConfiguration = excluded;
+        _discovered = kept;
+
+        return kept;
+    }
+
+    /// <summary>
+    /// Says which environment the run is against, how wide it will actually run, and how many tests
+    /// the filter took out.
+    /// </summary>
+    /// <remarks>
+    /// Every part exists to stop a silent surprise: a suite run against the wrong environment
+    /// because a variable was set months ago, a test missing from the explorer with nothing anywhere
+    /// to say why, and a <see cref="PreceptSettings.MaxParallelism"/> that looks ignored because the
+    /// run has fewer classes than slots.
+    /// </remarks>
+    private async Task ReportRunConfigurationAsync(CancellationToken cancellationToken)
+    {
+        if (_output is null)
+        {
+            return;
+        }
+
+        var unit = _settings.ParallelScope is PreceptParallelScope.Test ? "tests" : "classes";
+        var line = $"[Precept] Environment '{_settings.Environment}'. Up to {_settings.MaxParallelism} {unit} in parallel.";
+
+        if (_excludedByConfiguration > 0)
+        {
+            var kept = _discovered?.Sum(c => c.Tests.Count) ?? 0;
+            line += $" Filter excluded {_excludedByConfiguration} of {kept + _excludedByConfiguration} tests.";
+        }
+
+        await _output.DisplayAsync(this, new FormattedTextOutputDeviceData(line), cancellationToken).ConfigureAwait(false);
+
+        await ReportNarrowScopeAsync(cancellationToken).ConfigureAwait(false);
+
+        if (string.Equals(_settings.Environment, PreceptSettings.DefaultEnvironment, StringComparison.OrdinalIgnoreCase) ||
+            File.Exists(_settings.EnvironmentFilePath))
+        {
+            return;
+        }
+
+        await _output.DisplayAsync(
+            this,
+            new WarningMessageOutputDeviceData(
+                $"[Precept] There is no '{Path.GetFileName(_settings.EnvironmentFilePath)}' beside the test binary, " +
+                $"so the run is using 'precept.json' alone. Check the environment name if that is not what you meant."),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Points out the one case where <see cref="PreceptSettings.MaxParallelism"/> looks broken: a
+    /// class-scoped run with fewer classes than slots, where raising the number changes nothing and
+    /// the scope is what needs changing.
+    /// </summary>
+    private async Task ReportNarrowScopeAsync(CancellationToken cancellationToken)
+    {
+        var classes = _discovered?.Count(c => c.Tests.Count > 0) ?? 0;
+
+        // Half the slots is the line between "the last core is idle", which nobody needs telling,
+        // and a limit that cannot be approached at all.
+        if (_output is null ||
+            _settings.ParallelScope is not PreceptParallelScope.Class ||
+            classes * 2 > _settings.MaxParallelism ||
+            (_discovered?.Sum(c => c.Tests.Count) ?? 0) <= classes)
+        {
+            return;
+        }
+
+        await _output.DisplayAsync(
+            this,
+            new FormattedTextOutputDeviceData(
+                $"[Precept] Only {classes} test {(classes == 1 ? "class has" : "classes have")} tests to run, so at most " +
+                $"{classes} of the {_settings.MaxParallelism} slots can be used. Set \"ParallelScope\": \"Test\" in " +
+                $"precept.json to schedule scenarios individually."),
+            cancellationToken).ConfigureAwait(false);
     }
 
     private async Task DiscoverAsync(
@@ -151,81 +307,26 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
         var sessionUid = request.Session.SessionUid;
         var executor = new PreceptTestExecutor(_services);
 
-        // Group the selected tests back under their class so feature-level hooks run once, and so
-        // tests that share class state stay on one thread.
-        var selected = Filter(classes, request.Filter)
-            .GroupBy(t => t.DeclaringClass)
-            .Select(g => (Class: g.Key, Tests: g.ToList()))
-            .ToList();
-
-        var parallel = selected.Where(g => !g.Class.NonParallelizable && !g.Tests.Any(t => t.NonParallelizable)).ToList();
-        var exclusive = selected.Where(g => g.Class.NonParallelizable || g.Tests.Any(t => t.NonParallelizable)).ToList();
-
-        using var throttle = new SemaphoreSlim(Math.Max(1, _settings.MaxParallelism));
-
-        await Task.WhenAll(parallel.Select(async group =>
-        {
-            await throttle.WaitAsync(context.CancellationToken).ConfigureAwait(false);
-            try
+        await new PreceptTestSchedule(_settings).RunAsync(
+            Filter(classes, request.Filter),
+            async (testClass, test, setupFailure) =>
             {
-                await RunClassAsync(context, executor, sessionUid, group.Class, group.Tests).ConfigureAwait(false);
-            }
-            finally
-            {
-                throttle.Release();
-            }
-        })).ConfigureAwait(false);
+                var node = CreateNode(test);
 
-        // Anything marked non-parallelizable runs afterwards, one class at a time, with nothing else in flight.
-        foreach (var group in exclusive)
-        {
-            await RunClassAsync(context, executor, sessionUid, group.Class, group.Tests).ConfigureAwait(false);
-        }
-    }
+                node.Properties.Add(InProgressTestNodeStateProperty.CachedInstance);
+                await context.MessageBus.PublishAsync(this, new TestNodeUpdateMessage(sessionUid, node)).ConfigureAwait(false);
 
-    private async Task RunClassAsync(
-        ExecuteRequestContext context,
-        PreceptTestExecutor executor,
-        SessionUid sessionUid,
-        PreceptTestClass testClass,
-        IReadOnlyList<PreceptTestCase> tests)
-    {
-        Exception? setupFailure = null;
+                // A broken [BeforeSuite] hook fails every test in the class rather than
+                // silently letting them run against half-built state. A hook that abandons the feature
+                // on purpose — an @ignore tag, a pending binding, an environment it cannot test — is
+                // not a failure, and skips the class instead.
+                var result = setupFailure is not null
+                    ? SetupOutcome(setupFailure, testClass)
+                    : await executor.RunAsync(test, context.CancellationToken).ConfigureAwait(false);
 
-        try
-        {
-            await PreceptTestExecutor.RunBeforeFeatureAsync(testClass).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            setupFailure = ex is TargetInvocationException { InnerException: { } inner } ? inner : ex;
-        }
-
-        foreach (var test in tests)
-        {
-            var node = CreateNode(test);
-
-            node.Properties.Add(InProgressTestNodeStateProperty.CachedInstance);
-            await context.MessageBus.PublishAsync(this, new TestNodeUpdateMessage(sessionUid, node)).ConfigureAwait(false);
-
-            // A broken [PreceptBeforeFeature] hook fails every test in the class rather than
-            // silently letting them run against half-built state.
-            var result = setupFailure is not null
-                ? Failed(setupFailure, $"[PreceptBeforeFeature] hook of '{testClass.Type.FullName}' failed.")
-                : await executor.RunAsync(test, context.CancellationToken).ConfigureAwait(false);
-
-            await PublishResultAsync(context, sessionUid, test, result).ConfigureAwait(false);
-        }
-
-        try
-        {
-            await PreceptTestExecutor.RunAfterFeatureAsync(testClass).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            // Nothing left to attribute this to; surface it rather than swallowing it.
-            Console.Error.WriteLine($"[Precept] [PreceptAfterFeature] hook of '{testClass.Type.FullName}' failed: {ex}");
-        }
+                await PublishResultAsync(context, sessionUid, test, result).ConfigureAwait(false);
+            },
+            context.CancellationToken).ConfigureAwait(false);
     }
 
     private async Task PublishResultAsync(
@@ -243,9 +344,11 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
             node.Properties.Add(new TestMetadataProperty("precept.attempts", result.Attempts.ToString()));
         }
 
-        foreach (var artifact in result.Artifacts)
+        AddArtifacts(node, result);
+
+        if (WritesTrx)
         {
-            node.Properties.Add(new TestMetadataProperty("precept.artifact", artifact.Path));
+            AddTrxResultProperties(node, result);
         }
 
         node.Properties.Add(result.Outcome switch
@@ -262,6 +365,62 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
         await context.MessageBus.PublishAsync(this, new TestNodeUpdateMessage(sessionUid, node)).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Adds what a TRX report wants from a finished test: the exception behind a failure, split into
+    /// the message and stack trace the report keeps in separate elements, and the lines the test
+    /// logged along the way.
+    /// </summary>
+    /// <remarks>
+    /// Without these the report has only the generic node state to work from, which flattens an
+    /// exception into one string and drops the Precept log entirely.
+    /// </remarks>
+    internal static void AddTrxResultProperties(TestNode node, PreceptTestResult result)
+    {
+        if (result.Failure is { } failure)
+        {
+            node.Properties.Add(new TrxExceptionProperty(failure.Message, failure.StackTrace));
+        }
+
+        if (result.Messages.Count > 0)
+        {
+            // Standard output rather than the failure message: a passing test's log is worth keeping
+            // too, and the report shows it under the result either way.
+            node.Properties.Add(new TrxMessagesProperty(
+                [new StandardOutputTrxMessage(string.Join(System.Environment.NewLine, result.Messages))]));
+        }
+    }
+
+    /// <summary>
+    /// Records the files a test produced — screenshots, traces, request logs — on its result node.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="FileArtifactProperty"/> is what report writers pick up: the TRX report copies each
+    /// file next to the .trx and lists it as a <c>&lt;ResultFile&gt;</c> of this test, which is what
+    /// Azure DevOps' <c>PublishTestResults</c> task uploads as an attachment of the test result.
+    /// The metadata entry is kept as well, so anything reading the property bag directly — a custom
+    /// reporter, the server mode protocol — still sees the paths.
+    /// </remarks>
+    internal static void AddArtifacts(TestNode node, PreceptTestResult result)
+    {
+        foreach (var artifact in result.Artifacts)
+        {
+            node.Properties.Add(new TestMetadataProperty("precept.artifact", artifact.Path));
+
+            // A recorded file that no longer exists (a module wrote it to a directory that its own
+            // cleanup then removed) would make the TRX writer log a copy failure into the report;
+            // dropping it here keeps the report about the test rather than about the plumbing.
+            if (!File.Exists(artifact.Path))
+            {
+                continue;
+            }
+
+            node.Properties.Add(new FileArtifactProperty(
+                new FileInfo(artifact.Path),
+                artifact.Description,
+                $"Captured by '{node.DisplayName}'."));
+        }
+    }
+
     private static string BuildFailureExplanation(PreceptTestResult result)
     {
         var message = result.Failure?.Message ?? "Test failed.";
@@ -275,22 +434,57 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
                string.Join(System.Environment.NewLine, result.Messages);
     }
 
-    private static PreceptTestResult Failed(Exception failure, string context) => new()
+    /// <summary>
+    /// Turns whatever a <c>[BeforeSuite]</c> hook threw into the verdict every test in the
+    /// class gets. The outcome exceptions keep their own meaning here, so a feature that ignores
+    /// itself reads as skipped rather than as a class-wide regression.
+    /// </summary>
+    internal static PreceptTestResult SetupOutcome(Exception failure, PreceptTestClass testClass)
     {
-        Outcome = PreceptOutcome.Failed,
-        Failure = new InvalidOperationException(context, failure),
-        StartTime = DateTimeOffset.UtcNow,
-        EndTime = DateTimeOffset.UtcNow,
-        Duration = TimeSpan.Zero,
-    };
+        var now = DateTimeOffset.UtcNow;
 
-    private static TestNode CreateNode(PreceptTestCase test)
+        var (outcome, reported, skipReason) = failure switch
+        {
+            PreceptIgnoreException ignore => (PreceptOutcome.Skipped, (Exception?)null, ignore.Message),
+            PreceptPendingException or PreceptInconclusiveException => (PreceptOutcome.Inconclusive, failure, null),
+            _ => (PreceptOutcome.Failed,
+                  new InvalidOperationException(
+                      $"[BeforeSuite] hook of '{testClass.Type.FullName}' failed.", failure),
+                  null),
+        };
+
+        return new PreceptTestResult
+        {
+            Outcome = outcome,
+            Failure = reported,
+            SkipReason = skipReason,
+            StartTime = now,
+            EndTime = now,
+            Duration = TimeSpan.Zero,
+        };
+    }
+
+    private TestNode CreateNode(PreceptTestCase test)
     {
         var node = new TestNode
         {
             Uid = new TestNodeUid(test.Uid),
             DisplayName = test.DisplayName,
         };
+
+        // The TRX report expects these on every node it sees, discovered ones included: the class
+        // name becomes the <UnitTest className> the result is filed under, and the categories become
+        // its <TestCategory> entries.
+        if (WritesTrx)
+        {
+            node.Properties.Add(new TrxFullyQualifiedTypeNameProperty(
+                test.DeclaringClass.Type.FullName ?? test.DeclaringClass.Type.Name));
+
+            if (test.Categories.Count > 0)
+            {
+                node.Properties.Add(new TrxCategoriesProperty([.. test.Categories]));
+            }
+        }
 
         node.Properties.Add(new TestMethodIdentifierProperty(
             assemblyFullName: test.DeclaringClass.Type.Assembly.FullName ?? string.Empty,
@@ -316,16 +510,21 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
     }
 
     /// <summary>
-    /// Applies Precept's <c>--precept-filter</c> tag expression and then the platform's own execution
+    /// Applies Precept's <c>--precept-filter</c> expression and then the platform's own execution
     /// filter — a UID list, a tree query, or nothing.
     /// </summary>
+    /// <remarks>
+    /// This selects among the tests the run has; the configured filter has already decided which
+    /// those are, in <see cref="Discover"/>. A command line cannot bring back what the environment
+    /// filtered out.
+    /// </remarks>
     private IEnumerable<PreceptTestCase> Filter(IReadOnlyList<PreceptTestClass> classes, ITestExecutionFilter? filter)
     {
         IEnumerable<PreceptTestCase> all = classes.SelectMany(c => c.Tests);
 
-        if (_tagFilter is not null)
+        if (_commandLineFilter is not null)
         {
-            all = all.Where(t => _tagFilter.Matches(t.Categories));
+            all = all.Where(t => _commandLineFilter.Matches(PreceptTestSelection.SubjectFor(t)));
         }
 
         switch (filter)

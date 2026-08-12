@@ -45,51 +45,81 @@ internal static class PreceptSourceLocator
     }
 
     /// <summary>
-    /// Turns a path recorded in <see cref="PreceptSourceAttribute"/> into one an editor can open.
+    /// Turns a path recorded in <see cref="Generated.TestSourceAttribute"/> into one an editor can open.
     /// The Reqnroll generator writes project-relative paths so that generated code stays free of
     /// machine-specific directories; this puts the directory back.
     /// </summary>
     /// <param name="declared">The path as written in the attribute, absolute or project-relative.</param>
     /// <param name="symbolPath">The absolute path debug symbols gave for the same method, if any.</param>
-    public static string MakeNavigable(string declared, string? symbolPath)
+    /// <returns>
+    /// The navigable path, and whether it is the file the symbols name — which a caller has to know
+    /// before borrowing the line from them.
+    /// </returns>
+    public static (string Path, bool MatchesSymbols) MakeNavigable(string declared, string? symbolPath)
     {
+        var describesDeclared = !string.IsNullOrEmpty(declared)
+            && symbolPath is not null
+            && EndsWithPath(symbolPath, declared);
+
         if (string.IsNullOrEmpty(declared) || Path.IsPathRooted(declared))
         {
-            return declared;
+            return (declared, describesDeclared);
         }
 
         // Symbols already hold the absolute path of this very file in the common case: the
         // attribute says 'Features/Sign-in.feature' and the PDB says '/repo/Tests/Features/Sign-in.feature'.
         // A deterministic build rewrites those paths to a placeholder root, so the file has to be
         // there before the symbol path is believed.
-        if (symbolPath is not null && EndsWithPath(symbolPath, declared) && File.Exists(symbolPath))
+        if (describesDeclared && File.Exists(symbolPath))
         {
-            return symbolPath;
+            return (symbolPath!, true);
         }
 
-        // Otherwise walk up from the test binary looking for the project directory the path is relative to.
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        for (var depth = 0; depth < ProbeDepth && directory is not null; depth++, directory = directory.Parent)
+        // Otherwise walk up from the test binary looking for the directory the path is relative to.
+        foreach (var (relative, fromSymbols) in Candidates(declared, describesDeclared ? symbolPath : null))
         {
-            var candidate = Path.Combine(directory.FullName, declared);
-            if (File.Exists(candidate))
+            var directory = new DirectoryInfo(AppContext.BaseDirectory);
+            for (var depth = 0; depth < ProbeDepth && directory is not null; depth++, directory = directory.Parent)
             {
-                return Path.GetFullPath(candidate);
+                var candidate = Path.Combine(directory.FullName, relative);
+                if (File.Exists(candidate))
+                {
+                    return (Path.GetFullPath(candidate), fromSymbols);
+                }
             }
         }
 
-        return declared;
+        return (declared, false);
     }
 
-    /// <summary>True when both paths name the same file, allowing for separator and case differences.</summary>
-    public static bool SameFile(string? left, string? right)
+    /// <summary>
+    /// The relative paths worth probing for, most specific first.
+    /// <para>
+    /// A deterministic build replaces the repository root in the symbols with a placeholder, leaving
+    /// '/_/tests/Fixtures/Thing.cs' where the machine has '/home/runner/work/precept/tests/Fixtures/Thing.cs'.
+    /// The placeholder names nothing on disk, but everything after it still says where the file sits
+    /// within the repository, so each of its suffixes is a candidate to re-root under a directory
+    /// above the test binary. Longer suffixes are tried first because they carry more evidence, and
+    /// the declared path alone comes last: on its own it finds only files under the test project,
+    /// never those of a referenced one.
+    /// </para>
+    /// </summary>
+    private static IEnumerable<(string Relative, bool FromSymbols)> Candidates(string declared, string? symbolPath)
     {
-        if (string.IsNullOrEmpty(left) || string.IsNullOrEmpty(right))
+        if (symbolPath is not null)
         {
-            return false;
+            var full = Normalize(symbolPath);
+            var declaredStart = full.Length - Normalize(declared).Length;
+
+            for (var slash = full.IndexOf('/', StringComparison.Ordinal);
+                 slash >= 0 && slash + 1 < declaredStart;
+                 slash = full.IndexOf('/', slash + 1))
+            {
+                yield return (full[(slash + 1)..], true);
+            }
         }
 
-        return string.Equals(Normalize(left), Normalize(right), StringComparison.OrdinalIgnoreCase);
+        yield return (declared, false);
     }
 
     /// <summary>

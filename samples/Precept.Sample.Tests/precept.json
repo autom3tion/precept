@@ -1,0 +1,20 @@
+{
+  // The environment this suite runs against unless PRECEPT_ENVIRONMENT or --precept-environment
+  // says otherwise. It picks the precept.{environment}.json overlay.
+  "Environment": "local",
+
+  "DefaultTimeoutMilliseconds": 30000,
+
+  "Web": {
+    "Headless": true
+  },
+
+  // Tests this environment pretends were never written: absent from the run, from the report and
+  // from the test explorer, rather than reported as skipped. Nothing is filtered out locally --
+  // the whole sample is meant to run on a developer machine. See precept.staging.json for a
+  // filter that does something.
+  "Filter": {
+    "Include": "",
+    "Exclude": ""
+  }
+}

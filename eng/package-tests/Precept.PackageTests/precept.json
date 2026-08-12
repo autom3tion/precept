@@ -1,0 +1,15 @@
+{
+  // Nothing in the project file copies this beside the test binary — the Precept.TestPlatform
+  // package's own build targets do. If that regresses, SettingsTests fails and the test the filter
+  // below is supposed to remove shows up and fails too.
+  //
+  // Deliberately not the environment the run ends up on: the project sets PreceptEnvironment, and
+  // the packaged targets are supposed to carry that into runtimeconfig.json, where it outranks this
+  // key. If that plumbing regresses, the run lands here instead and SettingsTests says so.
+  "Environment": "never-used",
+
+  // Quoted because the pattern has spaces in it: unquoted, 'not' would read as the operator.
+  "Filter": {
+    "Exclude": "name:\"*must not be discovered*\""
+  }
+}

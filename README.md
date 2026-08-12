@@ -9,7 +9,7 @@ Precept implements `ITestFramework` on [Microsoft.Testing.Platform](https://lear
     │  Reqnroll parser + generator
     │  Precept.Reqnroll.Generator  (IUnitTestGeneratorProvider)
     ▼
-[PreceptFeature] class with [PreceptScenario] methods
+[TestSuite] class with [Test] methods
     │  Precept.TestPlatform  (ITestFramework)
     ▼
 Microsoft.Testing.Platform → dotnet test / IDE / TRX
@@ -26,10 +26,11 @@ Microsoft.Testing.Platform → dotnet test / IDE / TRX
 | `Precept.Web` | Playwright browser automation, isolated per scenario, with screenshot/trace/video capture on failure. |
 | `Precept.Api` | Fluent HTTP client and response assertions, with request/response logging into the test report. |
 | `Precept.Data` | Provider-agnostic ADO.NET access for seeding and asserting against a database. |
+| `Precept.TestData` | Environment-specific data sets, dynamic value generation, factories that create and clean up data, and pooled records leased to one test at a time. |
 | `Precept.Grpc` | Pooled channels, typed clients, and assertions over status codes, deadlines and streaming. |
 | `Precept.Containers` | Docker-backed dependencies for a run, via Testcontainers, overridable by configuration. |
 | `Precept.Sample.Tests` | Working sample: plain C# tests plus Gherkin scenarios driving the API and web modules. |
-| `Precept.Tests` | The framework's own test suite — 61 tests covering discovery, execution, source location and tag parsing, run on Precept itself. |
+| `Precept.Tests` | The framework's own test suite — 105 tests covering discovery, execution, source location, tag parsing and test data, run on Precept itself. |
 | `Precept.PackageTests` | Consumes the built packages the way an outside project would, to prove they install and work. Lives in `eng/package-tests`, outside the solution. |
 
 ## Installing
@@ -44,6 +45,7 @@ Precept ships as a set of NuGet packages. Pick the one for what you are testing;
 | `Precept.Api` | Call HTTP APIs. |
 | `Precept.Web` | Drive a browser through Playwright. |
 | `Precept.Data` | Talk to a database over ADO.NET. |
+| `Precept.TestData` | Manage the users, clients, vehicles and other records the tests need. |
 | `Precept.Grpc` | Call gRPC services. |
 | `Precept.Containers` | Start Docker dependencies for the run. |
 
@@ -70,7 +72,8 @@ A complete test project:
 
 That is the whole file. `Precept.TestPlatform` makes the project an executable and generates the
 entry point, so there is no `Main` and no `OutputType` to write; `Precept.Reqnroll` brings the
-code-behind generator, so `.feature` files compile on their own.
+code-behind generator, so `.feature` files compile on their own. The first build leaves a commented
+`precept.json` in the project — see [Configuration](#configuration).
 
 One thing a NuGet package cannot do for you: `dotnet test` on the .NET 10 SDK has to be told to use
 Microsoft.Testing.Platform, and that setting lives in `global.json` beside the project or anywhere
@@ -122,12 +125,12 @@ Step definitions are ordinary Reqnroll `[Binding]` classes. Everything Reqnroll 
 ### Plain C#
 
 ```csharp
-[PreceptFeature("Checkout")]
-[PreceptCategory("smoke")]
+[TestSuite("Checkout")]
+[TestCategory("smoke")]
 public class CheckoutTests
 {
-    [PreceptScenario("A customer can check out")]
-    [PreceptRetry(3, DelayMilliseconds = 200)]
+    [Test("A customer can check out")]
+    [Retry(3, DelayMilliseconds = 200)]
     public async Task Checkout()
     {
         var response = await Rest.Post("/orders")
@@ -144,17 +147,17 @@ public class CheckoutTests
 
 | Attribute | Effect |
 | --- | --- |
-| `[PreceptFeature]` | Marks a class as a test container. |
-| `[PreceptScenario]` | Marks a method as a test. |
-| `[PreceptRow(...)]` | One test case per row; values are coerced to the parameter types. |
-| `[PreceptCategory]` | Tag for filtering and reporting. |
-| `[PreceptIgnore]` | Report as skipped without running. |
-| `[PreceptRetry(n)]` | Rerun on failure up to `n` attempts. |
-| `[PreceptTimeout(ms)]` | Fail if the test overruns. |
-| `[PreceptNonParallelizable]` | Run alone, with nothing else in flight. |
-| `[PreceptSource(file, line)]` | Where the test was written, for test explorer navigation. Emitted by the Reqnroll generator. |
-| `[PreceptBeforeFeature]` / `[PreceptAfterFeature]` | Static, once per class. |
-| `[PreceptBeforeScenario]` / `[PreceptAfterScenario]` | Per test; the after-hook runs even on failure. |
+| `[TestSuite]` | Marks a class as holding tests. Discovery skips a class without it. |
+| `[Test]` | Marks a method as a test. Optional when `[TestCase]` is present. |
+| `[TestCase(...)]` | One test case per row; values are coerced to the parameter types. Implies `[Test]`. |
+| `[TestCategory]` | Tag for filtering and reporting. |
+| `[Ignore]` | Report as skipped without running. |
+| `[Retry(n)]` | Rerun on failure up to `n` attempts. |
+| `[Timeout(ms)]` | Fail if the test overruns. |
+| `[NonParallelizable]` | Run alone, with nothing else in flight. |
+| `[TestSource(file, line)]` | Where the test was written, for test explorer navigation. Emitted by the Reqnroll generator; lives in `Precept.Generated` and is rarely written by hand. |
+| `[BeforeSuite]` / `[AfterSuite]` | Static, once per class. |
+| `[BeforeTest]` / `[AfterTest]` | Per test; the after-hook runs even on failure. |
 
 ### Outcomes
 
@@ -166,27 +169,156 @@ Every discovered test reports the file and line it was written at, so "Go to tes
 
 Nothing needs to be configured for this. Precept reads the test assembly's portable PDB and takes the first sequence point of each test method; Reqnroll's code-behind carries `#line` directives back into the feature file, so that sequence point already names the Gherkin. Async and iterator methods are followed onto their state machine, where the compiler actually put the body.
 
-The generated classes also carry `[PreceptSource("Features/Checkout.feature", 12)]`, which takes precedence and keeps navigation working for a build without symbols. The path is project-relative so generated code stays free of machine-specific directories; the runner puts the directory back from the PDB, or by searching upwards from the test binary.
+The generated classes also carry `[TestSource("Features/Checkout.feature", 12)]`, which takes precedence and keeps navigation working for a build without symbols. The path is project-relative so generated code stays free of machine-specific directories; the runner puts the directory back from the PDB, or by searching upwards from the test binary.
 
 Two things turn navigation off:
 
 - `<DebugType>none</DebugType>`, or any build that does not put a `.pdb` beside the test binary. Embedded PDBs (`<DebugType>embedded</DebugType>`) are read too. Plain C# tests then have no location at all; Gherkin tests fall back to the attribute.
 - A deterministic build (`ContinuousIntegrationBuild=true`) rewrites source paths to a placeholder root. Precept checks that a path from the PDB exists before believing it, so Gherkin tests still resolve through the attribute — but plain C# tests will not resolve on the build agent. This does not affect a developer machine.
 
-Apply `[PreceptSource]` by hand when a test is generated by something other than Reqnroll and should point at whatever produced it.
+Apply `Precept.Generated.TestSourceAttribute` by hand when a test is generated by something other than Reqnroll and should point at whatever produced it. It is public for that reason and no other: it sits in its own namespace, out of IntelliSense, so it does not crowd the attributes tests are written with.
 
 ## Configuration
 
-`precept.json` beside the test binary, overlaid by `precept.{environment}.json` and then `PRECEPT_*` environment variables:
+`precept.json` beside the test binary, overlaid in turn by `precept.{environment}.json` and `PRECEPT_*` environment variables — each one winning over the last:
 
 ```json
 {
   "MaxParallelism": 8,
+  "ParallelScope": "Class",
   "DefaultTimeoutMilliseconds": 60000,
   "Web": { "BaseUrl": "https://staging.example.com", "Browser": "chromium", "Headless": true },
   "Api": { "BaseUrl": "https://api.staging.example.com" },
   "ConnectionStrings": { "Default": "Host=localhost;Database=app" }
 }
+```
+
+Comments and trailing commas are allowed in these files; .NET's JSON configuration provider skips them.
+
+`Precept.TestPlatform` copies `precept.json` and every `precept.*.json` beside it to the output directory, so adding one of these files is all there is to it — no `<None Update>` to write. Set `<EnablePreceptSettingsCopy>false</EnablePreceptSettingsCopy>` to take that over yourself; a file the project already gives `CopyToOutputDirectory` is left alone either way.
+
+You do not have to write the first one. A project that builds with no `precept*.json` in it gets a commented `precept.json` from the package — created and copied to the output directory in that same build, then yours to edit and commit. The file is only ever written when the project has none at all, so an existing one is never touched and a suite that keeps nothing but an overlay is left alone. Deleting the file, though, is not remembered: the next build writes it again unless the project says otherwise.
+
+```xml
+<PropertyGroup>
+  <EnablePreceptSettingsScaffold>false</EnablePreceptSettingsScaffold>
+</PropertyGroup>
+```
+
+### Your own settings
+
+Precept does not try to model everything a suite might need to configure — auth, tenants, feature flags, a service address. Put those in the same file under a section of your own, and bind them onto a class you write:
+
+```json
+{
+  "Api": { "BaseUrl": "https://api.staging.example.com" },
+  "Auth": { "TokenEndpoint": "https://id.example.com/token", "ClientId": "test-runner" }
+}
+```
+
+```csharp
+public sealed class AuthSettings
+{
+    public string? TokenEndpoint { get; set; }
+    public string? ClientId { get; set; }
+    public string? ClientSecret { get; set; }
+    public int TimeoutMilliseconds { get; set; } = 10_000;
+}
+
+public sealed class Startup : IPreceptStartup
+{
+    public void ConfigureServices(IServiceCollection services, PreceptSettings settings)
+    {
+        services.AddPreceptSettings<AuthSettings>();
+        services.AddSingleton<ITokenProvider, TokenProvider>();
+    }
+}
+```
+
+`AuthSettings` is then a singleton like any other, injected into step definitions, page objects and fixtures:
+
+```csharp
+[Binding]
+public class AuthSteps(AuthSettings auth, ITokenProvider tokens) { }
+```
+
+The section name defaults to the type's name without a `Precept` prefix or a `Settings`/`Options` suffix — `AuthSettings` reads `"Auth"`. Pass one explicitly for anything else, including nested sections:
+
+```csharp
+services.AddPreceptSettings<AuthSettings>("Tenants:Primary");
+services.AddPreceptSettings<AuthSettings>(configure: a => a.ClientSecret = Vault.Read("client-secret"));
+```
+
+Custom sections get the same treatment as the built-in ones: overlaid by `precept.{environment}.json`, then overridden by environment variables — `PRECEPT_AUTH__CLIENTSECRET` sets `Auth:ClientSecret`, which is how a secret stays out of source control. Properties absent from configuration keep their defaults, so a section is optional. A `configure` callback runs after binding and wins.
+
+To read a section without registering it — to branch on it while wiring services, say — use `settings.GetSection<T>()`. The raw `IConfiguration` is on `settings.Configuration` if you need it.
+
+## Environments
+
+The environment names the overlay: `staging` loads `precept.staging.json`, and `Precept.TestData` loads `testdata.staging.json` beside every data file. It is resolved once per run, first of these to say anything:
+
+| | Source | For |
+| --- | --- | --- |
+| 1 | `--precept-environment staging` | CI, and anything driven from a shell |
+| 2 | `PRECEPT_ENVIRONMENT` | a build agent, a container |
+| 3 | `DOTNET_ENVIRONMENT` | a suite that already sets it |
+| 4 | the build configuration | **switching environments in an IDE** |
+| 5 | `"Environment"` in `precept.json` | the team's default |
+| 6 | — | `local` |
+
+An `"Environment"` key in an overlay does nothing: the overlay is chosen before it is read.
+
+```bash
+dotnet run --project samples/Precept.Sample.Tests -- --precept-environment staging
+dotnet test --project samples/Precept.Sample.Tests/Precept.Sample.Tests.csproj -- --precept-environment staging
+```
+
+Every run says which environment it used, and complains when the overlay for it is not there — the case where a typo quietly runs the suite against the defaults:
+
+```
+[Precept] Environment 'staging'. Filter excluded 5 of 33 tests.
+[Precept] There is no 'precept.nope.json' beside the test binary, so the run is using 'precept.json' alone.
+```
+
+### Switching environments from an IDE
+
+Neither Visual Studio's Test Explorer nor VS Code's testing pane has anywhere to type a runner argument, and editing a committed file to switch leaves you with a modified working tree to remember not to push. **Make each environment a build configuration instead** — the IDE already has a picker for those.
+
+Declare them once, in the test project or in `Directory.Build.props`:
+
+```xml
+<PropertyGroup>
+  <Configurations>Debug;Release;Dev;Stage</Configurations>
+</PropertyGroup>
+
+<PropertyGroup Condition="'$(Configuration)' == 'Dev'">
+  <PreceptEnvironment>dev</PreceptEnvironment>
+</PropertyGroup>
+
+<PropertyGroup Condition="'$(Configuration)' == 'Stage'">
+  <PreceptEnvironment>stage</PreceptEnvironment>
+</PropertyGroup>
+```
+
+That is the whole consumer side. `Precept.TestPlatform` carries `PreceptEnvironment` into `runtimeconfig.json` as a `Precept.Environment` property, and Precept reads it back at startup. Pick **Stage** from the configuration list and Test Explorer runs against Stage; pick **Dev** and it runs against Dev. Nothing to edit, nothing to leave modified, nothing to push by accident — the selected configuration is IDE state, not a file in your repository. From a shell it is `dotnet test -c Stage`.
+
+Each configuration builds to its own `bin/Stage/`, so switching costs a rebuild, and the two never overwrite each other's output. Add the configurations to the solution too (Visual Studio: Build → Configuration Manager) so the picker offers them.
+
+An environment variable or `--precept-environment` still overrides the build, which is what keeps CI in charge of its own runs.
+
+> `.runsettings` does **not** work here. It is a VSTest concept, and Precept is a Microsoft.Testing.Platform framework with no VSTest bridge: `dotnet test --settings …` runs zero tests and exits 5. The platform has no `--settings` option at all. Its replacement is `testconfig.json` in the project directory, which sets any runner option and is copied to the output as `{AssemblyName}.testconfig.json` by `Microsoft.Testing.Platform.MSBuild`:
+>
+> ```json
+> { "commandLineOptions": { "precept-environment": "stage" } }
+> ```
+>
+> Reach for it over a build configuration only when you want one machine's override without touching the project file — it outranks `precept.json`, so gitignore it if that is what you are using it for.
+
+To run against two environments at once — a smoke pack against staging while a regression pack runs locally — use two shells rather than one IDE:
+
+```bash
+dotnet run --project samples/Precept.Sample.Tests -- --precept-environment staging --precept-filter "smoke" &
+dotnet run --project samples/Precept.Sample.Tests -- --precept-environment local --precept-filter "not smoke"
 ```
 
 ## Startup
@@ -207,15 +339,276 @@ public sealed class Startup : IPreceptStartup
 }
 ```
 
+`ConfigureServices` is required — write it with an empty body if the suite registers nothing, since an explicit declaration is what stops a mistyped signature from compiling. `BeforeRunAsync` and `AfterRunAsync` are optional.
+
 Anything registered here is resolvable from `PreceptTestContext.Current.Services`.
+
+The run's container is disposed once `AfterRunAsync` has returned, so a singleton that implements
+`IDisposable` or `IAsyncDisposable` — a container host, test data created for the whole run, a
+client holding connections — gets its teardown without the project having to arrange it.
+
+## Dependency injection
+
+Registrations go in one place — the `IServiceCollection` above — and reach both plain C# tests and Reqnroll step definitions.
+
+Each test runs in its own DI scope, so the lifetimes mean what you would expect:
+
+| Lifetime | Scope |
+| --- | --- |
+| `AddSingleton` | One for the whole run. Shared by every scenario, including parallel ones. |
+| `AddScoped` | One per test, and per retry attempt. Disposed with the test. |
+| `AddTransient` | One per resolution. |
+
+Step definitions take their dependencies through the constructor. Precept builds `[Binding]` classes out of its own container, so a step class can mix both sides — a page object from `ConfigureServices`, a `ScenarioContext` from Reqnroll:
+
+```csharp
+[Binding]
+public class WebSteps(SignInPage signIn, ScenarioContext scenario)
+{
+    [When("I sign in as {string}")]
+    public Task WhenISignIn(string user) => signIn.SignInAsync(user, "secret");
+}
+```
+
+One instance of a binding class serves the whole scenario, as it does under Reqnroll's own container, so field state survives from step to step. A binding class that is `IDisposable` is disposed with the test. Registering a type with Reqnroll directly — from your own plugin or a `[BeforeScenario]` hook — still wins for that type.
+
+Per-test services like the browser session are *not* injectable, because creating them is asynchronous: `BrowserSession` is created on first use and lives on `PreceptTestContext`. Reach it from a page object rather than a constructor:
+
+```csharp
+public interface IPageContext
+{
+    Task<IPage> PageAsync();
+}
+
+// Stateless, so a singleton is fine; the session it hands back is per test.
+internal sealed class PageContext : IPageContext
+{
+    public Task<IPage> PageAsync() => Browser.PageAsync();
+}
+```
+
+`samples/Precept.Sample.Tests` wires exactly this up.
+
+## Test data
+
+Almost every suite needs records to exist before a scenario can start: a user to sign in as, a
+client to place an order for, a vehicle to book in. `Precept.TestData` is where those live, so they
+stop being string literals scattered through step definitions.
+
+```csharp
+public void ConfigureServices(IServiceCollection services, PreceptSettings settings) =>
+    services.AddPreceptTestData();
+```
+
+```json
+// testdata.json, beside the test binary
+{
+  "users": {
+    "admin": { "username": "admin@acme.test", "password": "{{env:ADMIN_PASSWORD}}" }
+  },
+  "clients": {
+    "new": { "name": "Acme {{unique}}", "email": "acme-{{unique}}@acme.test" }
+  }
+}
+```
+
+```csharp
+var admin = TestData.Get<TestUser>("admin");        // users:admin
+var van = TestData.Get<Vehicle>("vehicles:van");    // or by full path
+var password = TestData.Value("users:admin:password");
+```
+
+`TestUser` reads `users`, `Vehicle` reads `vehicles`, `Company` reads `companies`: the set is the
+plural of the type name, with a `Test` prefix and a `Data`/`Dto`/`Model` suffix dropped. Name it
+yourself with `[TestDataSet("people")]` on the type, or `data.Map<Person>("users")` at registration.
+Lookups are case-insensitive, so a file written in lower case matches.
+
+The module's own types live in the `Precept` namespace, so a step definition that already uses
+Precept needs no further `using`.
+
+Data files must reach the output directory:
+
+```xml
+<ItemGroup>
+  <None Update="testdata*.json" CopyToOutputDirectory="PreserveNewest" />
+</ItemGroup>
+```
+
+### Environment-specific data
+
+`testdata.json` is overlaid by `testdata.{environment}.json` and then by `PRECEPT_TESTDATA__*`
+environment variables, the same order Precept uses for settings, and against the same environment —
+see [Environments](#environments) for how that is chosen. An overlay only has to carry what differs:
+
+```json
+// testdata.staging.json
+{ "users": { "admin": { "username": "admin@staging.acme" } } }
+```
+
+The password is a different matter, and this is why the environment variables exist:
+
+```bash
+PRECEPT_TESTDATA__USERS__ADMIN__PASSWORD='...'
+```
+
+That sets `users:admin:password` without it ever being written down in the repository. `__` becomes
+the `:` separator, exactly as `PRECEPT_WEB__BASEURL` works for settings.
+
+Load more files — one per domain area, say — with `data.AddJsonFile("vehicles.json")`, which brings
+its own `vehicles.{environment}.json` overlay along. `TestData:Files` and `TestData:Directory` in
+`precept.json` do the same from configuration; `TestData:LeaseTimeoutMilliseconds` is there too.
+
+### Dynamic values
+
+Anything in a data file may carry `{{token}}` placeholders, expanded when the value is read rather
+than when the file is loaded. A suite that inserts the same email address on every run fails on the
+second one; this is the answer to that.
+
+| Token | Gives |
+| --- | --- |
+| `{{unique}}` | A short id, the same everywhere in one scenario and different in the next. |
+| `{{unique:buyer}}` | A second, independent one, for when a scenario needs two. |
+| `{{guid}}`, `{{guid:N}}` | A GUID, optionally in a .NET format. |
+| `{{now}}`, `{{now:yyyy-MM-dd}}`, `{{now:+2d:HH:mm}}`, `{{today}}` | A UTC timestamp, optionally shifted by `d`, `h`, `m`, `s` or `y`, and formatted. |
+| `{{random}}`, `{{random:1000-9999}}` | A number, optionally in an inclusive range. |
+| `{{digits:6}}`, `{{letters:8}}`, `{{alphanumeric:10}}` | Random text of that length. |
+| `{{env:BUILD_ID}}`, `{{env:BUILD_ID\|local}}` | An environment variable, with an optional fallback. |
+| `{{setting:Api:BaseUrl}}` | A value from `precept.json`. |
+| `{{ref:users:admin:username}}` | Another test data value, so two records agree. |
+
+Add your own for whatever the domain needs — a VIN with a valid check digit, a national insurance
+number, an IBAN:
+
+```csharp
+services.AddPreceptTestData(data => data.AddToken("vin", c => Vin.Generate(c.Argument)));
+```
+
+Stability is what makes these usable. Within one scenario, `Get<Client>("new")` returns the same
+client every time it is asked, so the `{{unique}}` in the name and the one in the email agree and
+every step sees what the first one created. `New<Client>("new")` deliberately breaks that: it reads
+another one, with its own generated values, which is how a scenario gets two different customers.
+A retry generates fresh values, because a test that failed on a duplicate key needs a rerun to stop
+colliding with what it already inserted.
+
+### Data the tests have to create
+
+Reading a template only goes so far — most data has to exist in the system under test. A factory
+says how to put it there and how to take it away:
+
+```csharp
+services.AddPreceptTestData(data => data.Factory<Client>(
+    create: async (_, client) => (await Rest.Post("/clients").WithJsonBody(client).SendAsync())
+        .ShouldHaveStatus(HttpStatusCode.Created)
+        .Json<Client>(),
+    delete: async (_, client) => await Rest.Delete($"/clients/{client.Id}").SendAsync()));
+```
+
+```csharp
+var client = await TestData.CreateAsync<Client>("new");
+```
+
+The template comes from `clients:new`, the factory creates it through whatever the suite already
+uses — an API call, a database insert, a gRPC request — and the delete runs when the test ends,
+after the `[AfterTest]` hook and whatever the verdict was.
+
+| Call | Lifetime |
+| --- | --- |
+| `CreateAsync<T>(key)` | One per call, removed when the test ends. |
+| `GetOrCreateAsync<T>(key)` | One per test, however many steps ask for it. |
+| `SharedAsync<T>(key)` | One per run, removed when the run ends. Treat it as read-only: parallel tests share it. |
+
+### Pooled data
+
+Some data cannot be generated and cannot be shared: three pre-provisioned accounts on a partner
+system, a handful of licensed test vehicles. Declare that set as a pool and a scenario takes one
+for its own:
+
+```json
+{ "drivers": [ { "username": "driver-one" }, { "username": "driver-two" } ] }
+```
+
+```csharp
+var driver = await TestData.LeaseAsync<TestUser>("drivers");
+await signIn.SignInAsync(driver.Value.Username, driver.Value.Password);
+```
+
+Nothing else in the run holds that item until the lease is released, which happens when the test
+ends — a scenario that throws does not take an account down with it. Dispose the lease to give it
+back sooner. When every item is in use, the next test waits, and gives up after
+`TestData:LeaseTimeoutMilliseconds` with an inconclusive verdict rather than a failure: running out
+of accounts is an environment problem, not a defect in the code under test.
+
+### From Gherkin
+
+Steps refer to data by name, so the feature file says what the scenario means rather than what the
+credentials are:
+
+```gherkin
+Given I am signed in as the "admin" user
+When I create a client
+Then the client should appear on the dashboard
+```
+
+```csharp
+[Binding]
+public class ClientSteps(SignInPage signIn)
+{
+    [Given("I am signed in as the {string} user")]
+    public Task SignIn(string key)
+    {
+        var user = TestData.Get<TestUser>(key);
+        return signIn.SignInAsync(user.Username, user.Password);
+    }
+
+    [When("I create a client")]
+    public Task CreateClient() => TestData.GetOrCreateAsync<Client>("new");
+}
+```
+
+`TestData.Resolve("buyer-{{unique}}@acme.test")` expands tokens in a string that came from the
+feature file itself, for the cases where the value belongs in the scenario rather than in a data
+file. `samples/Precept.Sample.Tests` runs all of this against its in-process stub.
 
 ## Artifacts and logging
 
 `PreceptTestContext.Current` is ambient for the running test and flows across `await`. `Log(...)` lines are attached to the test report on failure; `AttachAsync(...)` records files. `RegisterForDisposal(...)` ties a resource to the test — disposed after the after-scenario hook, so hooks can still capture diagnostics from it.
 
+Each test writes into its own directory under `ArtifactDirectory`. The directory is named after the test but deliberately kept short — Windows caps a full path at 260 characters, and past that an artifact is still written while the TRX writer's copy of it fails with "attachment not found".
+
+Recorded files are reported to the platform as file artifacts of the test that produced them. With `--report-trx` they are copied next to the `.trx` and listed as `<ResultFile>` entries of that test's result, which is what Azure DevOps' `PublishTestResults` task uploads as attachments:
+
+```yaml
+- task: PublishTestResults@2
+  inputs:
+    testResultsFormat: VSTest
+    testResultsFiles: '**/*.trx'
+    publishRunAttachments: true
+```
+
+Precept implements the platform's `ITrxReportCapability`, so a TRX also carries the declaring class name, the test's categories as `<TestCategory>` entries, the lines it logged as `<StdOut>`, and its failure split into `<ErrorInfo><Message>` and `<StackTrace>`.
+
 ## Execution model
 
-Tests are grouped by declaring class. Classes run in parallel up to `MaxParallelism`; tests within one class run sequentially, so feature-level state is predictable. Anything marked `[PreceptNonParallelizable]` runs afterwards, one class at a time.
+Tests are grouped by declaring class, and `MaxParallelism` bounds how many units of work are in flight at once. `ParallelScope` decides what a unit is:
+
+| `ParallelScope` | One unit is | Tests of one class |
+| --- | --- | --- |
+| `"Class"` (default) | a whole class | run one after another |
+| `"Test"` | a single test | may run at the same time |
+
+Anything marked `[NonParallelizable]` runs afterwards, one class at a time, whichever scope is set — a single non-parallelizable test takes its whole class into that phase, so its `[BeforeSuite]`/`[AfterSuite]` pair stays in one piece.
+
+### Why a high `MaxParallelism` can look ignored
+
+Because the default unit is a class, and the Reqnroll generator emits **one class per `.feature` file**, a suite of two feature files never puts more than two units in flight — `"MaxParallelism": 8` leaves six slots empty and the run is as slow as its longest feature. Precept says so at the start of a run when the gap is large enough to matter.
+
+Setting `"ParallelScope": "Test"` schedules every scenario individually, so few-but-long feature files can use the whole limit. What you give up is ordering *within* a feature:
+
+- Scenarios of one feature no longer see each other's leftovers in a fixed order — a static field, a row a previous scenario inserted, a value stashed in a step-definition field.
+- Reqnroll takes a pooled runner per scenario, so its own `[BeforeFeature]`/`[AfterFeature]` hooks run once per runner rather than once per feature. This is how Reqnroll behaves under every parallel-capable provider.
+- Precept's own `[BeforeSuite]` still completes before the class's first test starts, and `[AfterSuite]` still runs after its last one finishes.
+
+Put `[NonParallelizable]` on the few classes that genuinely need the old ordering and leave the rest test-scoped, rather than holding the whole run back for them.
 
 ## Parallelism, retries and reporting
 
@@ -223,14 +616,56 @@ Retry only reruns hard failures — a skip or an inconclusive verdict will not c
 
 ## Filtering
 
+Two filters, one expression language. `--precept-filter` **selects** among the tests a run has; the `Filter` section of `precept.json` decides **which tests the run has at all**.
+
+### Selecting from the command line
+
 ```bash
 dotnet run --project samples/Precept.Sample.Tests -- --precept-filter "smoke and not slow"
 dotnet run --project samples/Precept.Sample.Tests -- --precept-filter "(@api or @web) and not @wip"
+dotnet run --project samples/Precept.Sample.Tests -- --precept-filter "name:*checkout*"
 ```
 
-The expression supports `and`, `or`, `not`, parentheses and the `&&`/`||`/`!` spellings. The leading `@` on a tag is optional.
-
 > The value must not **start** with `@`: Microsoft.Testing.Platform reads a leading `@` as a response-file reference and will look for a file by that name. Write `"smoke and not @slow"` or wrap the whole thing in parentheses.
+
+### Removing tests from an environment
+
+Some tests have no business running somewhere: a suite that creates and deletes records, a pack that needs a payment sandbox, browser tests on an agent with no browsers. `[Ignore]` is the wrong tool — it reports them as skipped, they still clutter the report, and they still sit in the test explorer waiting for someone to click Run.
+
+```json
+{
+  "Filter": {
+    "Include": "smoke or regression",
+    "Exclude": "wip or name:*PayPal* or class:*.LegacyTests"
+  }
+}
+```
+
+A test survives when `Include` is empty or matches it, and `Exclude` is empty or does not. Anything else is gone before discovery reports a thing: not published to the test explorer, not reachable by `--precept-filter`, not reachable by uid from a stale explorer tree, and — when a class loses every test it had — its `[BeforeSuite]` and `[AfterSuite]` hooks never run either.
+
+Both are single expressions rather than lists of tags, which is what makes them overridable. `precept.prod.json` replaces the base filter outright, an empty string clears it, and `PRECEPT_FILTER__EXCLUDE` overrides both from CI:
+
+```json
+{ "Filter": { "Exclude": "wip" } }
+```
+
+A JSON array could do neither: `IConfiguration` merges arrays element by element across overlays, and an empty one clears nothing.
+
+### The expression language
+
+| Form | Matches |
+| --- | --- |
+| `smoke`, `@smoke`, `tag:smoke` | a test category |
+| `name:Checkout` | the test's display name |
+| `class:LegacyTests` | the declaring class, by name or full name |
+
+Operands combine with `and`, `or`, `not`, parentheses and the `&&`/`||`/`!` spellings; `not` binds tightest, then `and`, then `or`. Matching is case-insensitive throughout and the leading `@` on a tag is optional.
+
+Every operand is a glob — `*` for any run of characters, `?` for one — so a substring match is `name:*checkout*`, and a pattern with no wildcard is an exact match. Wrap anything with spaces in double quotes, which also protects parentheses and operator words:
+
+```
+name:"A customer checks out (with a card)"
+```
 
 ## Browsers
 

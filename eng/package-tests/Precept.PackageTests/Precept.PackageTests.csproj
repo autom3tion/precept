@@ -11,6 +11,13 @@
       keeps Precept.* pinned to it, so '*-*' cannot drift to a package from NuGet.org.
     -->
     <PreceptPackageVersion Condition="'$(PreceptPackageVersion)' == ''">*-*</PreceptPackageVersion>
+
+    <!--
+      Nothing here turns this into a runtimeconfig.json property — the Precept.TestPlatform package's
+      build targets do. A consumer choosing an environment with a build configuration writes exactly
+      this one line, so SettingsTests failing means that promise has broken.
+    -->
+    <PreceptEnvironment>packagetest</PreceptEnvironment>
   </PropertyGroup>
 
   <!--
@@ -24,6 +31,7 @@
     <PackageReference Include="Precept.Api" Version="$(PreceptPackageVersion)" />
     <PackageReference Include="Precept.Web" Version="$(PreceptPackageVersion)" />
     <PackageReference Include="Precept.Data" Version="$(PreceptPackageVersion)" />
+    <PackageReference Include="Precept.TestData" Version="$(PreceptPackageVersion)" />
     <PackageReference Include="Precept.Grpc" Version="$(PreceptPackageVersion)" />
     <PackageReference Include="Precept.Containers" Version="$(PreceptPackageVersion)" />
   </ItemGroup>
