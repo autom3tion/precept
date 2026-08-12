@@ -7,12 +7,15 @@ namespace Precept.TestPlatform;
 /// <summary>
 /// Adds Precept's own command line options. The platform only ships <c>--filter-uid</c>, which is fine
 /// for an IDE re-running a known test but useless for "run the smoke pack", so Precept provides tag
-/// filtering itself.
+/// filtering itself — and nothing at all for choosing which environment a run is against.
 /// </summary>
 public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
 {
     /// <summary>The option name, used as <c>--precept-filter</c> on the command line.</summary>
     public const string FilterOption = "precept-filter";
+
+    /// <summary>The option name, used as <c>--precept-environment</c> on the command line.</summary>
+    public const string EnvironmentOption = "precept-environment";
 
     /// <inheritdoc />
     public string Uid => "Precept.CommandLine";
@@ -24,7 +27,7 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
     public string DisplayName => "Precept command line options";
 
     /// <inheritdoc />
-    public string Description => "Tag filtering for Precept tests";
+    public string Description => "Tag filtering and environment selection for Precept tests";
 
     /// <inheritdoc />
     public Task<bool> IsEnabledAsync() => Task.FromResult(true);
@@ -34,10 +37,19 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
     [
         new CommandLineOption(
             FilterOption,
-            "Run only tests whose categories match a tag expression, for example \"smoke and not slow\". " +
-            "Supports and/or/not and parentheses. The leading @ on a tag is optional, but the value must " +
-            "not START with @, because the platform reads a leading @ as a response file: write " +
+            "Run only tests matching a filter expression, for example \"smoke and not slow\" or " +
+            "\"name:*checkout*\". Supports and/or/not, parentheses, the tag:/name:/class: predicates and " +
+            "* / ? wildcards. The leading @ on a tag is optional, but the value must not START with @, " +
+            "because the platform reads a leading @ as a response file: write " +
             "\"smoke and not @slow\" or \"(@smoke and not @slow)\".",
+            ArgumentArity.ExactlyOne,
+            isHidden: false),
+
+        new CommandLineOption(
+            EnvironmentOption,
+            "Environment to run against, selecting the precept.{environment}.json overlay. Overrides " +
+            "PRECEPT_ENVIRONMENT and any environment named in precept.json. Settable from a file, " +
+            "for an IDE with nowhere to type it: testconfig.json, under \"commandLineOptions\".",
             ArgumentArity.ExactlyOne,
             isHidden: false),
     ];
@@ -45,16 +57,21 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
     /// <inheritdoc />
     public Task<ValidationResult> ValidateOptionArgumentsAsync(CommandLineOption commandOption, string[] arguments)
     {
-        if (commandOption.Name != FilterOption)
+        // Reject bad input here, while the user is still looking at their command line, rather than
+        // failing once the run is already under way.
+        if (commandOption.Name == FilterOption)
         {
-            return ValidationResult.ValidTask;
+            return TestFilterExpression.TryParse(arguments[0], out _, out var error)
+                ? ValidationResult.ValidTask
+                : ValidationResult.InvalidTask(error!);
         }
 
-        // Reject a malformed expression here, while the user is still looking at their command line,
-        // rather than failing once the run is already under way.
-        return TagExpression.TryParse(arguments[0], out _, out var error)
-            ? ValidationResult.ValidTask
-            : ValidationResult.InvalidTask(error!);
+        if (commandOption.Name == EnvironmentOption)
+        {
+            return ValidateEnvironment(arguments[0]);
+        }
+
+        return ValidationResult.ValidTask;
     }
 
     /// <inheritdoc />
@@ -62,13 +79,34 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
         ValidationResult.ValidTask;
 
     /// <summary>Reads the tag filter from the parsed command line, if one was supplied.</summary>
-    internal static TagExpression? ReadFilter(ICommandLineOptions options)
+    internal static TestFilterExpression? ReadFilter(ICommandLineOptions options) =>
+        TryReadValue(options, FilterOption) is { } value ? TestFilterExpression.Parse(value) : null;
+
+    /// <summary>Reads the requested environment from the parsed command line, if one was supplied.</summary>
+    internal static string? ReadEnvironment(ICommandLineOptions options) => TryReadValue(options, EnvironmentOption);
+
+    private static string? TryReadValue(ICommandLineOptions options, string name) =>
+        options.TryGetOptionArgumentList(name, out var arguments) && arguments.Length > 0
+            ? arguments[0]
+            : null;
+
+    /// <summary>
+    /// The name becomes part of a file name — <c>precept.{name}.json</c> — so a value that cannot be
+    /// one is rejected rather than quietly matching no overlay.
+    /// </summary>
+    private static Task<ValidationResult> ValidateEnvironment(string value)
     {
-        if (!options.TryGetOptionArgumentList(FilterOption, out var arguments) || arguments.Length == 0)
+        if (string.IsNullOrWhiteSpace(value))
         {
-            return null;
+            return ValidationResult.InvalidTask($"--{EnvironmentOption} needs an environment name.");
         }
 
-        return TagExpression.Parse(arguments[0]);
+        if (value.AsSpan().Trim().IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            return ValidationResult.InvalidTask(
+                $"'{value}' is not a usable environment name: it becomes part of 'precept.{{environment}}.json'.");
+        }
+
+        return ValidationResult.ValidTask;
     }
 }

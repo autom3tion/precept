@@ -2,7 +2,9 @@ using System.Reflection;
 using Microsoft.Testing.Extensions.TrxReport.Abstractions;
 using Microsoft.Testing.Platform.Capabilities.TestFramework;
 using Microsoft.Testing.Platform.Extensions.Messages;
+using Microsoft.Testing.Platform.Extensions.OutputDevice;
 using Microsoft.Testing.Platform.Extensions.TestFramework;
+using Microsoft.Testing.Platform.OutputDevice;
 using Microsoft.Testing.Platform.Requests;
 using Microsoft.Testing.Platform.TestHost;
 using Precept.TestPlatform.Discovery;
@@ -14,24 +16,26 @@ namespace Precept.TestPlatform;
 /// Precept's test framework: the Microsoft.Testing.Platform extension that owns discovery and
 /// execution. Registering it is what makes a test project run Precept tests.
 /// </summary>
-public sealed class PreceptTestFramework : ITestFramework, IDataProducer
+public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutputDeviceDataProducer
 {
     private readonly Assembly _testAssembly;
     private readonly PreceptSettings _settings;
     private readonly IServiceProvider _services;
     private readonly IPreceptStartup? _startup;
-    private readonly TagExpression? _tagFilter;
+    private readonly TestFilterExpression? _commandLineFilter;
     private readonly PreceptTrxReportCapability? _trxReport;
+    private readonly IOutputDevice? _output;
 
     private IReadOnlyList<PreceptTestClass>? _discovered;
+    private int _excludedByConfiguration;
 
     public PreceptTestFramework(
         Assembly testAssembly,
         PreceptSettings settings,
         IServiceProvider services,
         IPreceptStartup? startup = null,
-        TagExpression? tagFilter = null)
-        : this(testAssembly, settings, services, startup, tagFilter, trxReport: null)
+        TestFilterExpression? commandLineFilter = null)
+        : this(testAssembly, settings, services, startup, commandLineFilter, trxReport: null, output: null)
     {
     }
 
@@ -40,15 +44,17 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
         PreceptSettings settings,
         IServiceProvider services,
         IPreceptStartup? startup,
-        TagExpression? tagFilter,
-        PreceptTrxReportCapability? trxReport)
+        TestFilterExpression? commandLineFilter,
+        PreceptTrxReportCapability? trxReport,
+        IOutputDevice? output)
     {
         _testAssembly = testAssembly ?? throw new ArgumentNullException(nameof(testAssembly));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _startup = startup;
-        _tagFilter = tagFilter;
+        _commandLineFilter = commandLineFilter;
         _trxReport = trxReport;
+        _output = output;
     }
 
     /// <summary>Whether this run is writing a TRX report and nodes should carry its properties.</summary>
@@ -77,7 +83,8 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
     {
         try
         {
-            _discovered = PreceptTestDiscoverer.Discover(_testAssembly, _settings);
+            Discover();
+            await ReportRunConfigurationAsync(context.CancellationToken).ConfigureAwait(false);
 
             if (_startup is not null)
             {
@@ -101,7 +108,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
     {
         try
         {
-            var classes = _discovered ?? PreceptTestDiscoverer.Discover(_testAssembly, _settings);
+            var classes = Discover();
 
             switch (context.Request)
             {
@@ -174,6 +181,71 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
         {
             Console.Error.WriteLine($"[Precept] Disposing the run's services failed: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// Builds the test model once per run, with the <c>Filter</c> section of <c>precept.json</c>
+    /// already applied.
+    /// </summary>
+    /// <remarks>
+    /// Filtering here rather than on the way out is what makes those tests genuinely absent: they
+    /// are never published as discovered nodes, so no test explorer lists them, and a later run
+    /// request naming one by uid — which is what a stale explorer tree sends — finds nothing to run.
+    /// </remarks>
+    private IReadOnlyList<PreceptTestClass> Discover()
+    {
+        if (_discovered is not null)
+        {
+            return _discovered;
+        }
+
+        var (kept, excluded) = PreceptTestSelection.Apply(
+            PreceptTestDiscoverer.Discover(_testAssembly, _settings),
+            _settings.Filter);
+
+        _excludedByConfiguration = excluded;
+        _discovered = kept;
+
+        return kept;
+    }
+
+    /// <summary>
+    /// Says which environment the run is against and how many tests the filter took out.
+    /// </summary>
+    /// <remarks>
+    /// Both halves exist to stop a silent surprise: a suite run against the wrong environment
+    /// because a variable was set months ago, and a test missing from the explorer with nothing
+    /// anywhere to say why.
+    /// </remarks>
+    private async Task ReportRunConfigurationAsync(CancellationToken cancellationToken)
+    {
+        if (_output is null)
+        {
+            return;
+        }
+
+        var line = $"[Precept] Environment '{_settings.Environment}'.";
+
+        if (_excludedByConfiguration > 0)
+        {
+            var kept = _discovered?.Sum(c => c.Tests.Count) ?? 0;
+            line += $" Filter excluded {_excludedByConfiguration} of {kept + _excludedByConfiguration} tests.";
+        }
+
+        await _output.DisplayAsync(this, new FormattedTextOutputDeviceData(line), cancellationToken).ConfigureAwait(false);
+
+        if (string.Equals(_settings.Environment, PreceptSettings.DefaultEnvironment, StringComparison.OrdinalIgnoreCase) ||
+            File.Exists(_settings.EnvironmentFilePath))
+        {
+            return;
+        }
+
+        await _output.DisplayAsync(
+            this,
+            new WarningMessageOutputDeviceData(
+                $"[Precept] There is no '{Path.GetFileName(_settings.EnvironmentFilePath)}' beside the test binary, " +
+                $"so the run is using 'precept.json' alone. Check the environment name if that is not what you meant."),
+            cancellationToken).ConfigureAwait(false);
     }
 
     private async Task DiscoverAsync(
@@ -462,16 +534,21 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
     }
 
     /// <summary>
-    /// Applies Precept's <c>--precept-filter</c> tag expression and then the platform's own execution
+    /// Applies Precept's <c>--precept-filter</c> expression and then the platform's own execution
     /// filter — a UID list, a tree query, or nothing.
     /// </summary>
+    /// <remarks>
+    /// This selects among the tests the run has; the configured filter has already decided which
+    /// those are, in <see cref="Discover"/>. A command line cannot bring back what the environment
+    /// filtered out.
+    /// </remarks>
     private IEnumerable<PreceptTestCase> Filter(IReadOnlyList<PreceptTestClass> classes, ITestExecutionFilter? filter)
     {
         IEnumerable<PreceptTestCase> all = classes.SelectMany(c => c.Tests);
 
-        if (_tagFilter is not null)
+        if (_commandLineFilter is not null)
         {
-            all = all.Where(t => _tagFilter.Matches(t.Categories));
+            all = all.Where(t => _commandLineFilter.Matches(PreceptTestSelection.SubjectFor(t)));
         }
 
         switch (filter)

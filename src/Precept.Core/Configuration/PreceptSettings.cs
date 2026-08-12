@@ -8,8 +8,21 @@ namespace Precept;
 /// </summary>
 public sealed class PreceptSettings
 {
+    /// <summary>The environment assumed when nothing selects one.</summary>
+    public const string DefaultEnvironment = "local";
+
+    /// <summary>The settings file every run starts from.</summary>
+    public const string BaseFileName = "precept.json";
+
+    /// <summary>
+    /// The <c>runtimeconfig.json</c> property a build writes the environment to, read back through
+    /// <see cref="AppContext.GetData"/>. Set it with the <c>PreceptEnvironment</c> MSBuild property
+    /// rather than by hand.
+    /// </summary>
+    public const string EnvironmentBuildProperty = "Precept.Environment";
+
     /// <summary>Name of the environment under test, used to pick the settings overlay file.</summary>
-    public string Environment { get; set; } = "local";
+    public string Environment { get; set; } = DefaultEnvironment;
 
     /// <summary>How many tests may run concurrently. Defaults to the processor count.</summary>
     public int MaxParallelism { get; set; }
@@ -22,6 +35,9 @@ public sealed class PreceptSettings
 
     /// <summary>Directory for run artifacts, relative to the test binary unless rooted.</summary>
     public string ArtifactDirectory { get; set; } = "PreceptArtifacts";
+
+    /// <summary>Tests that this run pretends do not exist. See <see cref="PreceptFilterSettings"/>.</summary>
+    public PreceptFilterSettings Filter { get; set; } = new();
 
     /// <summary>Settings for the web module.</summary>
     public PreceptWebSettings Web { get; set; } = new();
@@ -38,6 +54,16 @@ public sealed class PreceptSettings
     /// this directly.
     /// </summary>
     public IConfiguration Configuration { get; private set; } = EmptyConfiguration;
+
+    /// <summary>Directory the settings files were read from — normally the test binary's own.</summary>
+    public string BasePath { get; private set; } = AppContext.BaseDirectory;
+
+    /// <summary>
+    /// Where the overlay for <see cref="Environment"/> would be, whether or not it exists. A run
+    /// against an environment with no overlay is worth pointing out: usually the name is a typo, and
+    /// the suite is quietly using the defaults from <c>precept.json</c>.
+    /// </summary>
+    public string EnvironmentFilePath => Path.Combine(BasePath, $"precept.{Environment}.json");
 
     private static readonly IConfiguration EmptyConfiguration = new ConfigurationBuilder().Build();
 
@@ -119,25 +145,32 @@ public sealed class PreceptSettings
     }
 
     /// <summary>Loads settings using the standard Precept configuration sources.</summary>
-    public static PreceptSettings Load(string? basePath = null)
+    /// <param name="basePath">Directory the settings files are read from. Defaults to the test binary's.</param>
+    /// <param name="environment">
+    /// Environment to load, overriding every other source. This is what <c>--precept-environment</c>
+    /// supplies; pass <see langword="null"/> to let <see cref="ResolveEnvironment"/> decide.
+    /// </param>
+    public static PreceptSettings Load(string? basePath = null, string? environment = null)
     {
         basePath ??= AppContext.BaseDirectory;
-
-        var environment =
-            System.Environment.GetEnvironmentVariable("PRECEPT_ENVIRONMENT") ??
-            System.Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") ??
-            "local";
+        environment = ResolveEnvironment(basePath, environment);
 
         var configuration = new ConfigurationBuilder()
             .SetBasePath(basePath)
-            .AddJsonFile("precept.json", optional: true, reloadOnChange: false)
+            .AddJsonFile(BaseFileName, optional: true, reloadOnChange: false)
             .AddJsonFile($"precept.{environment}.json", optional: true, reloadOnChange: false)
             .AddEnvironmentVariables("PRECEPT_")
             .Build();
 
-        var settings = new PreceptSettings { Environment = environment };
+        var settings = new PreceptSettings();
         configuration.Bind(settings);
         settings.Configuration = configuration;
+        settings.BasePath = basePath;
+
+        // Assigned after the bind on purpose. The environment decided which overlay was loaded, so
+        // an "Environment" key inside these files must not be able to contradict it — otherwise the
+        // run reports one environment while holding the settings of another.
+        settings.Environment = environment;
 
         if (settings.MaxParallelism <= 0)
         {
@@ -150,6 +183,133 @@ public sealed class PreceptSettings
         }
 
         return settings;
+    }
+
+    /// <summary>
+    /// Works out which environment a run is against, first non-empty source winning:
+    /// <paramref name="requested"/> (the command line), <c>PRECEPT_ENVIRONMENT</c>,
+    /// <c>DOTNET_ENVIRONMENT</c>, the build configuration, <c>"Environment"</c> in
+    /// <c>precept.json</c>, then <see cref="DefaultEnvironment"/>.
+    /// </summary>
+    /// <remarks>
+    /// <c>precept.json</c> is read here rather than taken from the main chain, because the answer is
+    /// what decides which overlay that chain loads. Nothing later can be consulted for it without
+    /// the question becoming circular, which is why an <c>"Environment"</c> key in an overlay does
+    /// nothing.
+    /// </remarks>
+    public static string ResolveEnvironment(string? basePath = null, string? requested = null)
+    {
+        if (!string.IsNullOrWhiteSpace(requested))
+        {
+            return requested.Trim();
+        }
+
+        var fromVariable =
+            System.Environment.GetEnvironmentVariable("PRECEPT_ENVIRONMENT") ??
+            System.Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT");
+
+        if (!string.IsNullOrWhiteSpace(fromVariable))
+        {
+            return fromVariable.Trim();
+        }
+
+        if (EnvironmentFromBuild() is { } built)
+        {
+            return built;
+        }
+
+        var declared = new ConfigurationBuilder()
+            .SetBasePath(basePath ?? AppContext.BaseDirectory)
+            .AddJsonFile(BaseFileName, optional: true, reloadOnChange: false)
+            .Build()["Environment"];
+
+        return string.IsNullOrWhiteSpace(declared) ? DefaultEnvironment : declared.Trim();
+    }
+
+    /// <summary>
+    /// The environment the build stamped into <c>runtimeconfig.json</c>, or <see langword="null"/>
+    /// when the build said nothing.
+    /// </summary>
+    /// <remarks>
+    /// This is what turns a build configuration into an environment: a project sets
+    /// <c>&lt;PreceptEnvironment&gt;</c> under a <c>Condition</c> on <c>$(Configuration)</c>, and
+    /// Precept's build targets carry it here through a <c>RuntimeHostConfigurationOption</c>.
+    /// Picking <c>Stage</c> from an IDE's configuration list is then all a developer does — no file
+    /// to edit, so nothing to leave modified in a working tree or push by accident.
+    /// <para>
+    /// It sits below the environment variables so that a shell or a build agent still overrides it,
+    /// and above <c>precept.json</c> so that choosing a configuration overrides the team's default.
+    /// </para>
+    /// </remarks>
+    private static string? EnvironmentFromBuild() =>
+        AppContext.GetData(EnvironmentBuildProperty) is string value && !string.IsNullOrWhiteSpace(value)
+            ? value.Trim()
+            : null;
+}
+
+/// <summary>
+/// Tests this run treats as though they had never been written: they are absent from the run, from
+/// the report, and from a test explorer's tree, rather than reported as skipped.
+/// </summary>
+/// <remarks>
+/// <para>
+/// This is the environment's own policy — a suite that cannot pass against production data, a pack
+/// that needs a payment sandbox — as opposed to <c>--precept-filter</c>, which selects among the
+/// tests that exist. Both are <see cref="TestFilterExpression"/>s, and the command line cannot
+/// select a test this filter has removed.
+/// </para>
+/// <para>
+/// Both properties are single expressions rather than lists so that an overlay can replace them
+/// outright: <c>precept.prod.json</c> setting <c>"Exclude": ""</c> clears whatever
+/// <c>precept.json</c> asked for, and <c>PRECEPT_FILTER__EXCLUDE</c> overrides both from CI. A JSON
+/// array could do neither — <see cref="IConfiguration"/> merges arrays element by element, and an
+/// empty one clears nothing.
+/// </para>
+/// </remarks>
+/// <example>
+/// <code>
+/// {
+///   "Filter": {
+///     "Include": "smoke or regression",
+///     "Exclude": "wip or name:*PayPal* or class:*.LegacyTests"
+///   }
+/// }
+/// </code>
+/// </example>
+public sealed class PreceptFilterSettings
+{
+    /// <summary>Run only tests matching this expression. Empty runs everything.</summary>
+    public string? Include { get; set; }
+
+    /// <summary>Remove tests matching this expression, whatever <see cref="Include"/> says.</summary>
+    public string? Exclude { get; set; }
+
+    /// <summary>True when neither expression is set, and the filter therefore does nothing.</summary>
+    public bool IsEmpty => string.IsNullOrWhiteSpace(Include) && string.IsNullOrWhiteSpace(Exclude);
+
+    /// <summary>Parses <see cref="Include"/>, or <see langword="null"/> when it is not set.</summary>
+    public TestFilterExpression? ParseInclude() => ParseOrThrow(Include, "Filter:Include");
+
+    /// <summary>Parses <see cref="Exclude"/>, or <see langword="null"/> when it is not set.</summary>
+    public TestFilterExpression? ParseExclude() => ParseOrThrow(Exclude, "Filter:Exclude");
+
+    /// <summary>
+    /// Reports a malformed expression against the configuration key it came from, so the message
+    /// says where to go and fix it rather than only what was wrong.
+    /// </summary>
+    private static TestFilterExpression? ParseOrThrow(string? expression, string key)
+    {
+        if (string.IsNullOrWhiteSpace(expression))
+        {
+            return null;
+        }
+
+        if (!TestFilterExpression.TryParse(expression, out var parsed, out var error))
+        {
+            throw new InvalidOperationException($"'{key}' in precept.json is not a valid test filter. {error}");
+        }
+
+        return parsed;
     }
 }
 

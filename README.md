@@ -179,7 +179,7 @@ Apply `Precept.Generated.TestSourceAttribute` by hand when a test is generated b
 
 ## Configuration
 
-`precept.json` beside the test binary, overlaid by `precept.{environment}.json` and then `PRECEPT_*` environment variables:
+`precept.json` beside the test binary, overlaid in turn by `precept.{environment}.json` and `PRECEPT_*` environment variables — each one winning over the last:
 
 ```json
 {
@@ -190,6 +190,10 @@ Apply `Precept.Generated.TestSourceAttribute` by hand when a test is generated b
   "ConnectionStrings": { "Default": "Host=localhost;Database=app" }
 }
 ```
+
+Comments and trailing commas are allowed in these files; .NET's JSON configuration provider skips them.
+
+`Precept.TestPlatform` copies `precept.json` and every `precept.*.json` beside it to the output directory, so adding one of these files is all there is to it — no `<None Update>` to write. Set `<EnablePreceptSettingsCopy>false</EnablePreceptSettingsCopy>` to take that over yourself; a file the project already gives `CopyToOutputDirectory` is left alone either way.
 
 ### Your own settings
 
@@ -238,6 +242,74 @@ services.AddPreceptSettings<AuthSettings>(configure: a => a.ClientSecret = Vault
 Custom sections get the same treatment as the built-in ones: overlaid by `precept.{environment}.json`, then overridden by environment variables — `PRECEPT_AUTH__CLIENTSECRET` sets `Auth:ClientSecret`, which is how a secret stays out of source control. Properties absent from configuration keep their defaults, so a section is optional. A `configure` callback runs after binding and wins.
 
 To read a section without registering it — to branch on it while wiring services, say — use `settings.GetSection<T>()`. The raw `IConfiguration` is on `settings.Configuration` if you need it.
+
+## Environments
+
+The environment names the overlay: `staging` loads `precept.staging.json`, and `Precept.TestData` loads `testdata.staging.json` beside every data file. It is resolved once per run, first of these to say anything:
+
+| | Source | For |
+| --- | --- | --- |
+| 1 | `--precept-environment staging` | CI, and anything driven from a shell |
+| 2 | `PRECEPT_ENVIRONMENT` | a build agent, a container |
+| 3 | `DOTNET_ENVIRONMENT` | a suite that already sets it |
+| 4 | the build configuration | **switching environments in an IDE** |
+| 5 | `"Environment"` in `precept.json` | the team's default |
+| 6 | — | `local` |
+
+An `"Environment"` key in an overlay does nothing: the overlay is chosen before it is read.
+
+```bash
+dotnet run --project samples/Precept.Sample.Tests -- --precept-environment staging
+dotnet test --project samples/Precept.Sample.Tests/Precept.Sample.Tests.csproj -- --precept-environment staging
+```
+
+Every run says which environment it used, and complains when the overlay for it is not there — the case where a typo quietly runs the suite against the defaults:
+
+```
+[Precept] Environment 'staging'. Filter excluded 5 of 33 tests.
+[Precept] There is no 'precept.nope.json' beside the test binary, so the run is using 'precept.json' alone.
+```
+
+### Switching environments from an IDE
+
+Neither Visual Studio's Test Explorer nor VS Code's testing pane has anywhere to type a runner argument, and editing a committed file to switch leaves you with a modified working tree to remember not to push. **Make each environment a build configuration instead** — the IDE already has a picker for those.
+
+Declare them once, in the test project or in `Directory.Build.props`:
+
+```xml
+<PropertyGroup>
+  <Configurations>Debug;Release;Dev;Stage</Configurations>
+</PropertyGroup>
+
+<PropertyGroup Condition="'$(Configuration)' == 'Dev'">
+  <PreceptEnvironment>dev</PreceptEnvironment>
+</PropertyGroup>
+
+<PropertyGroup Condition="'$(Configuration)' == 'Stage'">
+  <PreceptEnvironment>stage</PreceptEnvironment>
+</PropertyGroup>
+```
+
+That is the whole consumer side. `Precept.TestPlatform` carries `PreceptEnvironment` into `runtimeconfig.json` as a `Precept.Environment` property, and Precept reads it back at startup. Pick **Stage** from the configuration list and Test Explorer runs against Stage; pick **Dev** and it runs against Dev. Nothing to edit, nothing to leave modified, nothing to push by accident — the selected configuration is IDE state, not a file in your repository. From a shell it is `dotnet test -c Stage`.
+
+Each configuration builds to its own `bin/Stage/`, so switching costs a rebuild, and the two never overwrite each other's output. Add the configurations to the solution too (Visual Studio: Build → Configuration Manager) so the picker offers them.
+
+An environment variable or `--precept-environment` still overrides the build, which is what keeps CI in charge of its own runs.
+
+> `.runsettings` does **not** work here. It is a VSTest concept, and Precept is a Microsoft.Testing.Platform framework with no VSTest bridge: `dotnet test --settings …` runs zero tests and exits 5. The platform has no `--settings` option at all. Its replacement is `testconfig.json` in the project directory, which sets any runner option and is copied to the output as `{AssemblyName}.testconfig.json` by `Microsoft.Testing.Platform.MSBuild`:
+>
+> ```json
+> { "commandLineOptions": { "precept-environment": "stage" } }
+> ```
+>
+> Reach for it over a build configuration only when you want one machine's override without touching the project file — it outranks `precept.json`, so gitignore it if that is what you are using it for.
+
+To run against two environments at once — a smoke pack against staging while a regression pack runs locally — use two shells rather than one IDE:
+
+```bash
+dotnet run --project samples/Precept.Sample.Tests -- --precept-environment staging --precept-filter "smoke" &
+dotnet run --project samples/Precept.Sample.Tests -- --precept-environment local --precept-filter "not smoke"
+```
 
 ## Startup
 
@@ -355,8 +427,8 @@ Data files must reach the output directory:
 ### Environment-specific data
 
 `testdata.json` is overlaid by `testdata.{environment}.json` and then by `PRECEPT_TESTDATA__*`
-environment variables, the same order Precept uses for settings. An overlay only has to carry what
-differs:
+environment variables, the same order Precept uses for settings, and against the same environment —
+see [Environments](#environments) for how that is chosen. An overlay only has to carry what differs:
 
 ```json
 // testdata.staging.json
@@ -515,14 +587,56 @@ Retry only reruns hard failures — a skip or an inconclusive verdict will not c
 
 ## Filtering
 
+Two filters, one expression language. `--precept-filter` **selects** among the tests a run has; the `Filter` section of `precept.json` decides **which tests the run has at all**.
+
+### Selecting from the command line
+
 ```bash
 dotnet run --project samples/Precept.Sample.Tests -- --precept-filter "smoke and not slow"
 dotnet run --project samples/Precept.Sample.Tests -- --precept-filter "(@api or @web) and not @wip"
+dotnet run --project samples/Precept.Sample.Tests -- --precept-filter "name:*checkout*"
 ```
 
-The expression supports `and`, `or`, `not`, parentheses and the `&&`/`||`/`!` spellings. The leading `@` on a tag is optional.
-
 > The value must not **start** with `@`: Microsoft.Testing.Platform reads a leading `@` as a response-file reference and will look for a file by that name. Write `"smoke and not @slow"` or wrap the whole thing in parentheses.
+
+### Removing tests from an environment
+
+Some tests have no business running somewhere: a suite that creates and deletes records, a pack that needs a payment sandbox, browser tests on an agent with no browsers. `[Ignore]` is the wrong tool — it reports them as skipped, they still clutter the report, and they still sit in the test explorer waiting for someone to click Run.
+
+```json
+{
+  "Filter": {
+    "Include": "smoke or regression",
+    "Exclude": "wip or name:*PayPal* or class:*.LegacyTests"
+  }
+}
+```
+
+A test survives when `Include` is empty or matches it, and `Exclude` is empty or does not. Anything else is gone before discovery reports a thing: not published to the test explorer, not reachable by `--precept-filter`, not reachable by uid from a stale explorer tree, and — when a class loses every test it had — its `[BeforeSuite]` and `[AfterSuite]` hooks never run either.
+
+Both are single expressions rather than lists of tags, which is what makes them overridable. `precept.prod.json` replaces the base filter outright, an empty string clears it, and `PRECEPT_FILTER__EXCLUDE` overrides both from CI:
+
+```json
+{ "Filter": { "Exclude": "wip" } }
+```
+
+A JSON array could do neither: `IConfiguration` merges arrays element by element across overlays, and an empty one clears nothing.
+
+### The expression language
+
+| Form | Matches |
+| --- | --- |
+| `smoke`, `@smoke`, `tag:smoke` | a test category |
+| `name:Checkout` | the test's display name |
+| `class:LegacyTests` | the declaring class, by name or full name |
+
+Operands combine with `and`, `or`, `not`, parentheses and the `&&`/`||`/`!` spellings; `not` binds tightest, then `and`, then `or`. Matching is case-insensitive throughout and the leading `@` on a tag is optional.
+
+Every operand is a glob — `*` for any run of characters, `?` for one — so a substring match is `name:*checkout*`, and a pattern with no wildcard is an exact match. Wrap anything with spaces in double quotes, which also protects parentheses and operator words:
+
+```
+name:"A customer checks out (with a card)"
+```
 
 ## Browsers
 

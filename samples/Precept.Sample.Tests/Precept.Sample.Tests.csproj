@@ -8,11 +8,40 @@
 
     <!-- Makes `dotnet test` drive Microsoft.Testing.Platform directly instead of going through VSTest. -->
     <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
+
+    <!-- Listed so an IDE offers Stage in its configuration list alongside the two defaults. -->
+    <Configurations>Debug;Release;Stage</Configurations>
   </PropertyGroup>
 
-  <!-- Test data has to sit beside the test binary, which is where Precept.TestData reads it from. -->
+  <!--
+    An environment as a build configuration. `dotnet build -c Stage`, or picking Stage from an IDE's
+    configuration list, points the whole run at precept.staging.json — no file edited, so nothing is
+    left modified in the working tree and nothing can be pushed by accident.
+  -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Stage'">
+    <PreceptEnvironment>staging</PreceptEnvironment>
+  </PropertyGroup>
+
+  <!--
+    The Precept.TestPlatform NuGet package turns PreceptEnvironment into this runtimeconfig property
+    in build/ targets of its own; it is spelled out here because the sample consumes the package as
+    a ProjectReference, and build assets do not flow across those.
+  -->
+  <ItemGroup Condition="'$(PreceptEnvironment)' != ''">
+    <RuntimeHostConfigurationOption Include="Precept.Environment"
+                                    Value="$(PreceptEnvironment)"
+                                    Visible="false" />
+  </ItemGroup>
+
+  <!--
+    Settings and test data have to sit beside the test binary, which is where Precept reads them
+    from. The Precept.TestPlatform NuGet package copies precept*.json in build/ targets of its own;
+    it is spelled out here because the sample consumes the package as a ProjectReference, and build
+    assets do not flow across those.
+  -->
   <ItemGroup>
     <None Update="testdata*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="precept*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

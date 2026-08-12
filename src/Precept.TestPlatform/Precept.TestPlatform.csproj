@@ -31,10 +31,15 @@
     <ProjectReference Include="../Precept.Core/Precept.Core.csproj" />
   </ItemGroup>
 
-  <!-- Ship the builder-hook registration so consumers do not have to write it themselves. -->
+  <!--
+    Ship the builder-hook registration and the settings-copy rule so consumers do not have to write
+    either themselves.
+  -->
   <ItemGroup>
     <None Include="build/Precept.TestPlatform.props" Pack="true" PackagePath="build/" />
     <None Include="build/Precept.TestPlatform.props" Pack="true" PackagePath="buildTransitive/" />
+    <None Include="build/Precept.TestPlatform.targets" Pack="true" PackagePath="build/" />
+    <None Include="build/Precept.TestPlatform.targets" Pack="true" PackagePath="buildTransitive/" />
   </ItemGroup>
 
 </Project>

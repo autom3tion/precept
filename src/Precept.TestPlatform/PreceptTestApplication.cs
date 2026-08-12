@@ -29,28 +29,39 @@ public static class PreceptTestApplicationBuilderExtensions
             ?? throw new InvalidOperationException(
                 "Precept could not determine the test assembly. Pass it explicitly to AddPrecept().");
 
-        var settings = PreceptSettings.Load(Path.GetDirectoryName(assembly.Location));
-        var startup = CreateStartup(assembly);
-
-        var services = new ServiceCollection();
-        services.AddSingleton(settings);
-        services.AddSingleton(new PreceptRunPaths(settings.ArtifactDirectory));
-        startup?.ConfigureServices(services, settings);
-        configure?.Invoke(services, settings);
-
-        var provider = services.BuildServiceProvider();
-
         builder.CommandLine.AddProvider(() => new PreceptCommandLineProvider());
 
+        // Settings and the run's container are built inside the factory rather than here, because
+        // --precept-environment decides which precept.{environment}.json is loaded and the command
+        // line has not been parsed yet at registration time. The factory runs once, before the
+        // session starts, and is the first point where both are available.
         builder.RegisterTestFramework(
             _ => new TestFrameworkCapabilities(new PreceptTrxReportCapability()),
-            (capabilities, platformServices) => new PreceptTestFramework(
-                assembly,
-                settings,
-                provider,
-                startup,
-                PreceptCommandLineProvider.ReadFilter(platformServices.GetCommandLineOptions()),
-                capabilities.Capabilities.OfType<PreceptTrxReportCapability>().SingleOrDefault()));
+            (capabilities, platformServices) =>
+            {
+                var options = platformServices.GetCommandLineOptions();
+
+                var settings = PreceptSettings.Load(
+                    Path.GetDirectoryName(assembly.Location),
+                    PreceptCommandLineProvider.ReadEnvironment(options));
+
+                var startup = CreateStartup(assembly);
+
+                var services = new ServiceCollection();
+                services.AddSingleton(settings);
+                services.AddSingleton(new PreceptRunPaths(settings.ArtifactDirectory));
+                startup?.ConfigureServices(services, settings);
+                configure?.Invoke(services, settings);
+
+                return new PreceptTestFramework(
+                    assembly,
+                    settings,
+                    services.BuildServiceProvider(),
+                    startup,
+                    PreceptCommandLineProvider.ReadFilter(options),
+                    capabilities.Capabilities.OfType<PreceptTrxReportCapability>().SingleOrDefault(),
+                    platformServices.GetOutputDevice());
+            });
 
         return builder;
     }
