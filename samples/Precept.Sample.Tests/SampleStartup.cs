@@ -49,7 +49,7 @@ public sealed class SampleStartup : IPreceptStartup
 
         // Page objects. Registered here, they reach step definitions by constructor injection.
         // Scoped means one per scenario, so a page object may hold state for the scenario it serves.
-        services.AddSingleton<IPageContext, PageContext>();
+        // The PageContext they depend on comes from AddPreceptWeb, scoped the same way.
         services.AddScoped<SignInPage>();
     }
 

@@ -7,7 +7,7 @@ namespace Precept.Web;
 /// whatever diagnostics the settings ask for, then tears the context down.
 /// </summary>
 /// <remarks>
-/// Obtain one with <see cref="Browser.CurrentAsync"/> rather than constructing it; that keeps a
+/// Obtain one with <see cref="Browser.StartAsync"/> rather than constructing it; that keeps a
 /// single session per test and registers it for automatic cleanup.
 /// </remarks>
 public sealed class BrowserSession : IAsyncDisposable
@@ -56,6 +56,7 @@ public sealed class BrowserSession : IAsyncDisposable
         }
 
         var context = await browser.NewContextAsync(options).ConfigureAwait(false);
+        
         context.SetDefaultTimeout(settings.Web.TimeoutMilliseconds);
         context.SetDefaultNavigationTimeout(settings.Web.TimeoutMilliseconds);
 
@@ -76,6 +77,13 @@ public sealed class BrowserSession : IAsyncDisposable
 
         return new BrowserSession(settings, test, context, page, tracePath);
     }
+
+    /// <summary>
+    /// The session this test has already started, or <see langword="null"/> if it has not started
+    /// one. Reading it never launches a browser, which is what lets a page object resolve the page
+    /// synchronously — see <see cref="PageContext"/>.
+    /// </summary>
+    internal static BrowserSession? Current => PreceptTestContext.Current?.Get<BrowserSession>(ContextKey);
 
     /// <summary>
     /// Returns the session for the current test, creating it on first use. Every call within one

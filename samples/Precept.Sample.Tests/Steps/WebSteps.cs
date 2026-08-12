@@ -21,7 +21,7 @@ public class WebSteps(SignInPage signIn)
 
     [Then("the heading should say {string}")]
     public async Task ThenTheHeadingShouldSay(string expected) =>
-        await Assert.That(await signIn.HeadingAsync(), "the heading").ToHaveTextAsync(expected);
+        await Assert.That(signIn.Heading, "the heading").ToHaveTextAsync(expected);
 
     /// <summary>
     /// The result is written by a click handler, so it is not there the moment the step runs. No
@@ -29,5 +29,5 @@ public class WebSteps(SignInPage signIn)
     /// </summary>
     [Then("the page should say {string}")]
     public async Task ThenThePageShouldSay(string expected) =>
-        await Assert.That(await signIn.ResultAsync(), "the page").ToHaveTextAsync(expected);
+        await Assert.That(signIn.Result, "the page").ToHaveTextAsync(expected);
 }

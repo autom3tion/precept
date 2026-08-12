@@ -35,7 +35,7 @@ Microsoft.Testing.Platform → dotnet test / IDE / TRX
 - [Configuration](#configuration) — `precept.json`, and [settings of your own](#your-own-settings)
 - [Environments](#environments) — overlays, resolution order, [switching environments from an IDE](#switching-environments-from-an-ide)
 - [Startup](#startup) — `IPreceptStartup`, run-wide setup and teardown
-- [Dependency injection](#dependency-injection) — lifetimes, step definitions, per-test services
+- [Dependency injection](#dependency-injection) — lifetimes, step definitions, [page objects](#page-objects)
 
 **Test data and modules**
 
@@ -603,20 +603,53 @@ public class WebSteps(SignInPage signIn, ScenarioContext scenario)
 
 One instance of a binding class serves the whole scenario, as it does under Reqnroll's own container, so field state survives from step to step. A binding class that is `IDisposable` is disposed with the test. Registering a type with Reqnroll directly — from your own plugin or a `[BeforeScenario]` hook — still wins for that type.
 
-Per-test services like the browser session are *not* injectable, because creating them is asynchronous: `BrowserSession` is created on first use and lives on `PreceptTestContext`. Reach it from a page object rather than a constructor:
+### Page objects
+
+A page object takes an `IPageContext` — registered scoped by `AddPreceptWeb()`, as is the `PageContext` class behind it, both resolving to one instance per test — and reads `Page` from it where it uses it. Locators are then plain properties, and no method on a page object has to be `async` just to reach the browser:
 
 ```csharp
-public interface IPageContext
+public sealed class SignInPage(IPageContext context)
 {
-    Task<IPage> PageAsync();
-}
+    public ILocator Heading => context.Page.Locator("#heading");
+    public ILocator Result  => context.Page.GetByTestId("result");
 
-// Stateless, so a singleton is fine; the session it hands back is per test.
-internal sealed class PageContext : IPageContext
-{
-    public Task<IPage> PageAsync() => Browser.PageAsync();
+    public Task OpenAsync() => context.Page.GotoAsync("/");
+
+    public async Task SignInAsync(string username, string password)
+    {
+        await context.Page.FillAsync("#username", username);
+        await context.Page.ClickAsync("#submit");
+    }
 }
 ```
+
+```csharp
+[Then("the page should say {string}")]
+public Task ThenThePageShouldSay(string expected) =>
+    Assert.That(signIn.Result, "the page").ToHaveTextAsync(expected);
+```
+
+The indirection is what makes moving between tabs work. Assign `Page` and every page object holding that context follows, because each one re-reads the property — including one that took the class where another took the interface:
+
+```csharp
+var popup = await context.Page.RunAndWaitForPopupAsync(() => context.Page.ClickAsync("#invoice"));
+context.Page = popup;                      // or: await context.NewPageAsync();
+```
+
+Read `context.Page` per use rather than copying it into a field in the constructor — a stored page keeps pointing at the tab it was, which is the staleness this type exists to avoid.
+
+Precept never opens a browser on its own. A session belongs to the test that started it, so the suite decides which tests pay for one — normally a tagged hook:
+
+```csharp
+[Binding]
+public class BrowserHooks
+{
+    [BeforeScenario("@web")]
+    public Task StartBrowser() => Browser.StartAsync();
+}
+```
+
+`[BeforeTest]` does the same for a plain C# suite, and a step that calls `Browser.PageAsync()` or `Browser.GoToAsync(...)` starts one implicitly. A test that reaches `context.Page` having started nothing fails saying so. `Browser.Current` answers whether this test has a session without starting one.
 
 `samples/Precept.Sample.Tests` wires exactly this up.
 
