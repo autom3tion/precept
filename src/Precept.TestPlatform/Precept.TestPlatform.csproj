@@ -35,13 +35,16 @@
 
   <!--
     Ship the builder-hook registration and the settings-copy rule so consumers do not have to write
-    either themselves.
+    either themselves. templates/precept.json is the settings file PreceptCreateSettingsFile writes
+    into a project that has none — it is content for the consumer, never read by this assembly.
   -->
   <ItemGroup>
     <None Include="build/Precept.TestPlatform.props" Pack="true" PackagePath="build/" />
     <None Include="build/Precept.TestPlatform.props" Pack="true" PackagePath="buildTransitive/" />
     <None Include="build/Precept.TestPlatform.targets" Pack="true" PackagePath="build/" />
     <None Include="build/Precept.TestPlatform.targets" Pack="true" PackagePath="buildTransitive/" />
+    <None Include="build/templates/precept.json" Pack="true" PackagePath="build/templates/" />
+    <None Include="build/templates/precept.json" Pack="true" PackagePath="buildTransitive/templates/" />
   </ItemGroup>
 
 </Project>

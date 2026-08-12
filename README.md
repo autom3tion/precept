@@ -72,7 +72,8 @@ A complete test project:
 
 That is the whole file. `Precept.TestPlatform` makes the project an executable and generates the
 entry point, so there is no `Main` and no `OutputType` to write; `Precept.Reqnroll` brings the
-code-behind generator, so `.feature` files compile on their own.
+code-behind generator, so `.feature` files compile on their own. The first build leaves a commented
+`precept.json` in the project — see [Configuration](#configuration).
 
 One thing a NuGet package cannot do for you: `dotnet test` on the .NET 10 SDK has to be told to use
 Microsoft.Testing.Platform, and that setting lives in `global.json` beside the project or anywhere
@@ -195,6 +196,14 @@ Apply `Precept.Generated.TestSourceAttribute` by hand when a test is generated b
 Comments and trailing commas are allowed in these files; .NET's JSON configuration provider skips them.
 
 `Precept.TestPlatform` copies `precept.json` and every `precept.*.json` beside it to the output directory, so adding one of these files is all there is to it — no `<None Update>` to write. Set `<EnablePreceptSettingsCopy>false</EnablePreceptSettingsCopy>` to take that over yourself; a file the project already gives `CopyToOutputDirectory` is left alone either way.
+
+You do not have to write the first one. A project that builds with no `precept*.json` in it gets a commented `precept.json` from the package — created and copied to the output directory in that same build, then yours to edit and commit. The file is only ever written when the project has none at all, so an existing one is never touched and a suite that keeps nothing but an overlay is left alone. Deleting the file, though, is not remembered: the next build writes it again unless the project says otherwise.
+
+```xml
+<PropertyGroup>
+  <EnablePreceptSettingsScaffold>false</EnablePreceptSettingsScaffold>
+</PropertyGroup>
+```
 
 ### Your own settings
 

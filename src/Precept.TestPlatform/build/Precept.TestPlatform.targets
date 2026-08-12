@@ -1,6 +1,46 @@
 <Project>
 
   <!--
+    A project that has just installed the package builds once and finds a commented precept.json in
+    it, rather than a blank sheet and a README to go looking for. The target below then copies it
+    beside the test binary in the same build, so the file is live from the moment it appears.
+
+    Only when there is no precept*.json here at all: a suite that keeps nothing but an overlay has
+    made a decision, and so has one that deleted the file. Nothing on disk remembers a deletion
+    though — the next build would write the file again — which is what EnablePreceptSettingsScaffold
+    is for.
+
+    Never during a design-time build: those run on solution load and while files are being edited,
+    and must not touch the source tree.
+  -->
+  <Target Name="PreceptCreateSettingsFile"
+          BeforeTargets="PreceptSetSettingsCopyMetadata"
+          Condition="'$(EnablePreceptSettingsScaffold)' != 'false' and '$(DesignTimeBuild)' != 'true'">
+    <!--
+      A wildcard, and one wildcard rather than a list: only a wildcard is matched against the
+      filesystem. 'precept.json' as a literal spec would produce an item whether or not the file is
+      there, and the check below would then never fire.
+    -->
+    <ItemGroup>
+      <_PreceptSettingsFile Include="precept*.json" />
+    </ItemGroup>
+
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)templates/precept.json"
+          DestinationFolder="$(MSBuildProjectDirectory)"
+          Condition="'@(_PreceptSettingsFile)' == ''" />
+
+    <!--
+      Include, where the copy target below updates: the file did not exist when the SDK's None glob
+      ran, so there is no item to update and without this one the first build would leave the new
+      file out of the output directory. The copy metadata is left to that target, so that
+      EnablePreceptSettingsCopy=false still means what it says.
+    -->
+    <ItemGroup Condition="'@(_PreceptSettingsFile)' == ''">
+      <None Include="precept.json" />
+    </ItemGroup>
+  </Target>
+
+  <!--
     Settings have to sit beside the test binary, which is where PreceptSettings.Load reads them from.
     Copying them is done for the consumer, so that adding precept.json — or an overlay for a new
     environment next to it — takes effect on the next run with no project file to edit.
