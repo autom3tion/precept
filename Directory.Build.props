@@ -44,7 +44,22 @@
     <PackageReference Include="Microsoft.SourceLink.GitHub" PrivateAssets="all" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(IsPackable)' == 'true' And Exists('$(MSBuildThisFileDirectory)README.md')">
+  <!--
+    Each package ships its own short README from docs/packages, renamed to README.md on the way in.
+    The root README.md is the complete documentation and is 50 KB — larger than most of the
+    assemblies it would ship beside — and it carries contributor-only sections that have no business
+    on a package page. A package without a stub falls back to it rather than shipping nothing.
+  -->
+  <!--
+    $(PackageId) is inlined rather than hoisted into a property: MSBuild evaluates every property
+    before any item, but a property here would be expanded in this file's own order — before the
+    project sets PackageId — and would resolve to an empty name. Item conditions see the final value.
+  -->
+  <ItemGroup Condition="'$(IsPackable)' == 'true' And Exists('$(MSBuildThisFileDirectory)docs\packages\$(PackageId).md')">
+    <None Include="$(MSBuildThisFileDirectory)docs\packages\$(PackageId).md" Pack="true" PackagePath="README.md" Visible="false" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(IsPackable)' == 'true' And !Exists('$(MSBuildThisFileDirectory)docs\packages\$(PackageId).md') And Exists('$(MSBuildThisFileDirectory)README.md')">
     <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" Visible="false" />
   </ItemGroup>
 

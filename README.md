@@ -1,4 +1,4 @@
-![Precept — a .NET test automation framework](https://raw.githubusercontent.com/autom3tion/precept/main/assets/precept-logo.png)
+![Precept — a .NET test automation framework](assets/precept-logo.png)
 
 # Precept
 

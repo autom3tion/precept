@@ -55,6 +55,7 @@ Load-bearing details that are not obvious from a single file:
 
 - Consumer-facing types live in the root `Precept` namespace (Core's attributes and context, and all of `Precept.TestData`), so a step definition needs no extra `using`. Runner internals live under `Precept.TestPlatform.*`; module internals under `Precept.Web`, `Precept.Api`, etc.
 - Central package management: versions go in `Directory.Packages.props`, never in a `.csproj`. `TreatWarningsAsErrors`, `Nullable`, `EnforceCodeStyleInBuild` and `GenerateDocumentationFile` are on repo-wide; packable projects opt in with `<IsPackable>true</IsPackable>` plus a `PackageId` and `Description`.
+- **Each package ships its own README**, `docs/packages/<PackageId>.md`, packed as `README.md` — a package page gets what that package is, how to install it, one real example, and links into the full docs. `README.md` at the root stays the complete reference and is *not* packed (it is 50 KB, larger than most of the assemblies, and its "Releasing" and Reqnroll-internals sections are for contributors). Keep behaviour out of the stubs so they cannot drift: document it in `README.md` and link to the anchor. A package with no stub falls back to the root README, so a new packable project still ships something.
 - Comments in this repo explain *why* a thing is the way it is, usually a platform or Reqnroll constraint that cost debugging time. Match that: a comment that restates the code is noise here.
 - **Assertions are `await Assert.That(x).ToBeSomethingAsync(y)`** — never a `.Should()` extension on the value, and never a synchronous overload "for convenience": the awaited shape is what lets a waiting assertion and an immediate one read the same. Module assertions are extension methods on `Subject<T>` in that module's namespace.
 - **The framework's own tests do not use Precept's assertions.** They use the small `Check` helper in `tests/Precept.Tests/Assert.cs`, so a broken assertion engine cannot report itself as green.
@@ -68,3 +69,5 @@ Load-bearing details that are not obvious from a single file:
 ## Releasing
 
 `VersionPrefix` in `Directory.Build.props` is the single version for every package. Bump it, commit, then tag `vX.Y.Z`; the release workflow tests, packs, runs `verify-packages.sh` and only then pushes to NuGet.org.
+
+The banner at the top of `README.md` uses a repository-relative path, which is what GitHub resolves. It can stay that way: the root README is not packed, so nuget.org never has to resolve it. Should a package page ever want the logo, the stub would need an absolute `https://raw.githubusercontent.com/autom3tion/precept/main/assets/…` URL *and* a public repository — `raw.githubusercontent.com` serves private content only to a token, never to a browser session.
