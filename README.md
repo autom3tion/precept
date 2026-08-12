@@ -15,6 +15,45 @@ Precept implements `ITestFramework` on [Microsoft.Testing.Platform](https://lear
 Microsoft.Testing.Platform → dotnet test / IDE / TRX
 ```
 
+## Contents
+
+**Getting started**
+
+- [Layout](#layout) — the projects, and what each one is
+- [Installing](#installing) — which package to reference, a complete test project, `global.json`
+- [Project templates](#project-templates) — `dotnet new precept-web`
+- [Running](#running) — `dotnet test`, or the platform's own CLI
+
+**Writing tests**
+
+- [Writing tests](#writing-tests) — [Gherkin](#gherkin), [plain C#](#plain-c), [attributes](#attributes), [outcomes](#outcomes)
+- [Test explorer navigation](#test-explorer-navigation) — why "Go to test" lands in the `.feature` file
+
+**Configuring a suite**
+
+- [Configuration](#configuration) — `precept.json`, and [settings of your own](#your-own-settings)
+- [Environments](#environments) — overlays, resolution order, [switching environments from an IDE](#switching-environments-from-an-ide)
+- [Startup](#startup) — `IPreceptStartup`, run-wide setup and teardown
+- [Dependency injection](#dependency-injection) — lifetimes, step definitions, per-test services
+
+**Test data and modules**
+
+- [Test data](#test-data) — [per environment](#environment-specific-data), [dynamic values](#dynamic-values), [factories](#data-the-tests-have-to-create), [pools](#pooled-data), [from Gherkin](#from-gherkin)
+- [Browsers](#browsers) — installing Playwright's browsers
+- [Containers](#containers) — Docker dependencies for a run
+
+**Execution and results**
+
+- [Execution model](#execution-model) — grouping and parallelism, [why a high `MaxParallelism` can look ignored](#why-a-high-maxparallelism-can-look-ignored), [retries, timeouts and reporting](#retries-timeouts-and-reporting)
+- [Filtering](#filtering) — [from the command line](#selecting-from-the-command-line), [per environment](#removing-tests-from-an-environment), [the expression language](#the-expression-language)
+- [Artifacts and logging](#artifacts-and-logging) — log lines, attachments, TRX and Azure DevOps
+
+**The project itself**
+
+- [Not yet built](#not-yet-built)
+- [Releasing](#releasing)
+- [Notes for anyone extending the Reqnroll integration](#notes-for-anyone-extending-the-reqnroll-integration)
+
 ## Layout
 
 | Project | What it is |
@@ -205,7 +244,7 @@ public class CheckoutTests
 
 Throw `PreceptIgnoreException` to skip at runtime, `PreceptPendingException` for unimplemented work, `PreceptInconclusiveException` when the environment cannot produce a verdict, and `PreceptAssertionException` for assertion failures.
 
-## Test explorer navigation
+### Test explorer navigation
 
 Every discovered test reports the file and line it was written at, so "Go to test" in Visual Studio, Rider or the VS Code Testing pane opens the source — and for a Gherkin test that source is the `.feature` file, at the `Scenario:` line, not the generated code-behind. An `Examples` row navigates to its own line in the table.
 
@@ -611,23 +650,32 @@ public class ClientSteps(SignInPage signIn)
 feature file itself, for the cases where the value belongs in the scenario rather than in a data
 file. `samples/Precept.Sample.Tests` runs all of this against its in-process stub.
 
-## Artifacts and logging
+## Browsers
 
-`PreceptTestContext.Current` is ambient for the running test and flows across `await`. `Log(...)` lines are attached to the test report on failure; `AttachAsync(...)` records files. `RegisterForDisposal(...)` ties a resource to the test — disposed after the after-scenario hook, so hooks can still capture diagnostics from it.
+The web module needs Playwright's browsers on the machine. After the first build:
 
-Each test writes into its own directory under `ArtifactDirectory`. The directory is named after the test but deliberately kept short — Windows caps a full path at 260 characters, and past that an artifact is still written while the TRX writer's copy of it fails with "attachment not found".
-
-Recorded files are reported to the platform as file artifacts of the test that produced them. With `--report-trx` they are copied next to the `.trx` and listed as `<ResultFile>` entries of that test's result, which is what Azure DevOps' `PublishTestResults` task uploads as attachments:
-
-```yaml
-- task: PublishTestResults@2
-  inputs:
-    testResultsFormat: VSTest
-    testResultsFiles: '**/*.trx'
-    publishRunAttachments: true
+```bash
+pwsh samples/Precept.Sample.Tests/bin/Debug/net10.0/playwright.ps1 install chromium
 ```
 
-Precept implements the platform's `ITrxReportCapability`, so a TRX also carries the declaring class name, the test's categories as `<TestCategory>` entries, the lines it logged as `<StdOut>`, and its failure split into `<ErrorInfo><Message>` and `<StackTrace>`.
+Without PowerShell, invoke the bundled driver directly:
+
+```bash
+samples/Precept.Sample.Tests/bin/Debug/net10.0/.playwright/node/darwin-arm64/node samples/Precept.Sample.Tests/bin/Debug/net10.0/.playwright/package/cli.js install chromium
+```
+
+## Containers
+
+`Precept.Containers` starts a dependency once per run and hands tests its address, falling back to a configured address so the same suite runs against a throwaway container locally and a deployed environment in CI:
+
+```csharp
+services.AddPreceptContainers(host => host.Register(
+    "greeter",
+    "my/greeter:latest",
+    c => c.WithPortBinding(5000, true)
+          .WithWaitStrategy(Wait.ForUnixContainer().UntilPortIsAvailable(5000)),
+    addressOverride: settings.Api.BaseUrl));
+```
 
 ## Execution model
 
@@ -652,7 +700,7 @@ Setting `"ParallelScope": "Test"` schedules every scenario individually, so few-
 
 Put `[NonParallelizable]` on the few classes that genuinely need the old ordering and leave the rest test-scoped, rather than holding the whole run back for them.
 
-## Parallelism, retries and reporting
+### Retries, timeouts and reporting
 
 Retry only reruns hard failures — a skip or an inconclusive verdict will not change on a rerun. Timeouts are enforced with a linked cancellation token and reported as `TimeoutException`. Each result carries timing information, category metadata and artifact paths through to the platform's reporters.
 
@@ -709,32 +757,23 @@ Every operand is a glob — `*` for any run of characters, `?` for one — so a 
 name:"A customer checks out (with a card)"
 ```
 
-## Browsers
+## Artifacts and logging
 
-The web module needs Playwright's browsers on the machine. After the first build:
+`PreceptTestContext.Current` is ambient for the running test and flows across `await`. `Log(...)` lines are attached to the test report on failure; `AttachAsync(...)` records files. `RegisterForDisposal(...)` ties a resource to the test — disposed after the after-scenario hook, so hooks can still capture diagnostics from it.
 
-```bash
-pwsh samples/Precept.Sample.Tests/bin/Debug/net10.0/playwright.ps1 install chromium
+Each test writes into its own directory under `ArtifactDirectory`. The directory is named after the test but deliberately kept short — Windows caps a full path at 260 characters, and past that an artifact is still written while the TRX writer's copy of it fails with "attachment not found".
+
+Recorded files are reported to the platform as file artifacts of the test that produced them. With `--report-trx` they are copied next to the `.trx` and listed as `<ResultFile>` entries of that test's result, which is what Azure DevOps' `PublishTestResults` task uploads as attachments:
+
+```yaml
+- task: PublishTestResults@2
+  inputs:
+    testResultsFormat: VSTest
+    testResultsFiles: '**/*.trx'
+    publishRunAttachments: true
 ```
 
-Without PowerShell, invoke the bundled driver directly:
-
-```bash
-samples/Precept.Sample.Tests/bin/Debug/net10.0/.playwright/node/darwin-arm64/node samples/Precept.Sample.Tests/bin/Debug/net10.0/.playwright/package/cli.js install chromium
-```
-
-## Containers
-
-`Precept.Containers` starts a dependency once per run and hands tests its address, falling back to a configured address so the same suite runs against a throwaway container locally and a deployed environment in CI:
-
-```csharp
-services.AddPreceptContainers(host => host.Register(
-    "greeter",
-    "my/greeter:latest",
-    c => c.WithPortBinding(5000, true)
-          .WithWaitStrategy(Wait.ForUnixContainer().UntilPortIsAvailable(5000)),
-    addressOverride: settings.Api.BaseUrl));
-```
+Precept implements the platform's `ITrxReportCapability`, so a TRX also carries the declaring class name, the test's categories as `<TestCategory>` entries, the lines it logged as `<StdOut>`, and its failure split into `<ErrorInfo><Message>` and `<StackTrace>`.
 
 ## Not yet built
 
@@ -781,12 +820,11 @@ their debugger.
 
 ## Notes for anyone extending the Reqnroll integration
 
-Three things cost real debugging time and are not documented upstream:
+Four things cost real debugging time and are not documented upstream:
 
 1. Both plugins must register in `RegisterDependencies` / `RegisterGlobalDependencies`, **not** the `Customize*` events. Reqnroll resolves the unit test provider while building the container, before customization runs.
 2. Reqnroll already emits its generated methods as `async`. Calling `CodeDomHelper.MarkCodeMemberMethodAsAsync` on them produces `async async Task`.
 3. Scenario outline methods carry a hidden `__pickleIndex` parameter and a trailing `string[] exampleTags`. The tags array is not part of `SetRow`'s `arguments` and must be supplied positionally on every row, `null` included.
-
 4. `TestClassGenerationContext.CurrentScenarioDefinition` is the only way to reach the Gherkin AST — and therefore the line numbers — from a provider callback. `SetRow` is not told which `Examples` row it is on, so rows are matched by their cell values against the flattened example tables.
 
 Changing the generator plugin does not invalidate Reqnroll's code-behind cache, which keys on the feature file. Delete `**/*.feature.cs` to force regeneration. Stale code-behind still navigates to the right scenario, because that path runs off the PDB; only the per-row `Examples` lines need the regenerated attributes.
