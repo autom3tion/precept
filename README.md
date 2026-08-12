@@ -1,3 +1,5 @@
+![Precept — a .NET test automation framework](https://raw.githubusercontent.com/autom3tion/precept/main/assets/precept-logo.png)
+
 # Precept
 
 A .NET 10 test automation framework with its own test runner and Gherkin authoring.

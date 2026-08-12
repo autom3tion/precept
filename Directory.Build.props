@@ -19,6 +19,7 @@
     <VersionPrefix>0.1.0</VersionPrefix>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>precept-icon.png</PackageIcon>
     <PackageProjectUrl>https://github.com/grumpyAutomation/precept-framework</PackageProjectUrl>
     <RepositoryUrl>https://github.com/grumpyAutomation/precept-framework</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
@@ -45,6 +46,11 @@
 
   <ItemGroup Condition="'$(IsPackable)' == 'true' And Exists('$(MSBuildThisFileDirectory)README.md')">
     <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
+
+  <!-- The icon has to be inside the package; PackageIcon names a packed path, not a repo one. -->
+  <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <None Include="$(MSBuildThisFileDirectory)assets\precept-icon.png" Pack="true" PackagePath="\" Visible="false" />
   </ItemGroup>
 
 </Project>

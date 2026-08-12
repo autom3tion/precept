@@ -12,6 +12,7 @@ dotnet test --project tests/Precept.Tests/Precept.Tests.csproj     # the framewo
 tests/Precept.Tests/bin/Debug/net10.0/Precept.Tests                # same suite, run directly
 eng/pack.sh                                                        # packages into artifacts/packages
 eng/verify-packages.sh                                             # pack + install into an external consumer
+eng/render-logo.sh                                                 # re-renders assets/*.png from the SVG sources
 ```
 
 Running a subset — Precept's own expression filter, or the platform's tree filter:
