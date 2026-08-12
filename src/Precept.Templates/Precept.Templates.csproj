@@ -5,6 +5,8 @@
     <IsPackable>true</IsPackable>
     <PackageId>Precept.Templates</PackageId>
     <PackageType>Template</PackageType>
+    <!-- This package ships only template content, so the repo-wide snupkg setting creates an empty symbols package. -->
+    <IncludeSymbols>false</IncludeSymbols>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <IncludeContentInPack>true</IncludeContentInPack>
     <ContentTargetFolders>content</ContentTargetFolders>
@@ -15,8 +17,11 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Remove="**\*" />
-    <Content Include="templates\**\*" Exclude="templates\**\bin\**;templates\**\obj\**" />
+    <Compile Remove="**/*" />
+    <Content Include="templates/**/*"
+             Exclude="templates/**/bin/**;templates/**/obj/**"
+             Pack="true"
+             PackagePath="content" />
   </ItemGroup>
 
 </Project>
