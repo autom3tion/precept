@@ -1,0 +1,15 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Precept contributors",
+  "classifications": ["Test", "Precept", "Reqnroll", "Web"],
+  "identity": "Precept.Templates.Web.Reqnroll",
+  "name": "Precept Reqnroll Web Test Project",
+  "shortName": "precept-web-reqnroll",
+  "sourceName": "Precept.Web.Reqnroll.Tests",
+  "defaultName": "Precept.Web.Reqnroll.Tests",
+  "preferNameDirectory": true,
+  "tags": {
+    "language": "C#",
+    "type": "project"
+  }
+}

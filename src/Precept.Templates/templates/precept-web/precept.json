@@ -1,0 +1,14 @@
+{
+  "Environment": "local",
+  "DefaultTimeoutMilliseconds": 30000,
+
+  "Web": {
+    "Headless": true,
+    "Browser": "chromium"
+  },
+
+  "Filter": {
+    "Include": "",
+    "Exclude": ""
+  }
+}

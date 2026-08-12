@@ -90,6 +90,48 @@ above it.
 Without it `dotnet test` fails with *"Testing with VSTest target is no longer supported"*. Running
 the test binary directly — `dotnet run -- --list-tests` — works either way.
 
+## Project templates
+
+Precept also ships `dotnet new` templates so a suite starts with environment switching, `precept.json`
+overlays and a first test already wired.
+
+Install locally from this repository:
+
+```bash
+dotnet new install src/Precept.Templates/templates
+```
+
+Create a project:
+
+```bash
+# Plain C# tests + Precept.Web
+dotnet new precept-web -n Checkout.Web.Tests
+
+# Reqnroll feature tests + Precept.Web
+dotnet new precept-web-reqnroll -n Checkout.Web.Reqnroll.Tests
+```
+
+Each template includes:
+
+- `global.json` set to `Microsoft.Testing.Platform` for `dotnet test` on .NET 10.
+- `precept.json` with `Environment: local` and web defaults.
+- `precept.staging.json` as an overlay for `staging`.
+- `Stage` build configuration (`dotnet test -c Stage`) that maps to `PreceptEnvironment=staging`.
+- A starter test (plain or `.feature` + steps).
+
+When working from this repository before packages are published, restore/build generated projects
+with the local package source:
+
+```bash
+dotnet build --source artifacts/packages --source https://api.nuget.org/v3/index.json
+```
+
+`Precept.Web` uses Playwright; install the browser once in a new project:
+
+```bash
+pwsh bin/Debug/net10.0/playwright.ps1 install chromium
+```
+
 ## Running
 
 ```bash
