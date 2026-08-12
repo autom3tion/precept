@@ -13,6 +13,10 @@ permissions:
 
 jobs:
   check:
+    # This name, not the workflow's, is what GitHub reports as the status check and what you pick
+    # from the required-checks list. Renaming it after it has been marked required leaves pull
+    # requests waiting forever on a check that no longer reports under the old name.
+    name: Conventional Commit title
     runs-on: ubuntu-latest
 
     steps:
