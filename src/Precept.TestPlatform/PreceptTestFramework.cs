@@ -210,12 +210,14 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
     }
 
     /// <summary>
-    /// Says which environment the run is against and how many tests the filter took out.
+    /// Says which environment the run is against, how wide it will actually run, and how many tests
+    /// the filter took out.
     /// </summary>
     /// <remarks>
-    /// Both halves exist to stop a silent surprise: a suite run against the wrong environment
-    /// because a variable was set months ago, and a test missing from the explorer with nothing
-    /// anywhere to say why.
+    /// Every part exists to stop a silent surprise: a suite run against the wrong environment
+    /// because a variable was set months ago, a test missing from the explorer with nothing anywhere
+    /// to say why, and a <see cref="PreceptSettings.MaxParallelism"/> that looks ignored because the
+    /// run has fewer classes than slots.
     /// </remarks>
     private async Task ReportRunConfigurationAsync(CancellationToken cancellationToken)
     {
@@ -224,7 +226,8 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
             return;
         }
 
-        var line = $"[Precept] Environment '{_settings.Environment}'.";
+        var unit = _settings.ParallelScope is PreceptParallelScope.Test ? "tests" : "classes";
+        var line = $"[Precept] Environment '{_settings.Environment}'. Up to {_settings.MaxParallelism} {unit} in parallel.";
 
         if (_excludedByConfiguration > 0)
         {
@@ -233,6 +236,8 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         }
 
         await _output.DisplayAsync(this, new FormattedTextOutputDeviceData(line), cancellationToken).ConfigureAwait(false);
+
+        await ReportNarrowScopeAsync(cancellationToken).ConfigureAwait(false);
 
         if (string.Equals(_settings.Environment, PreceptSettings.DefaultEnvironment, StringComparison.OrdinalIgnoreCase) ||
             File.Exists(_settings.EnvironmentFilePath))
@@ -245,6 +250,34 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
             new WarningMessageOutputDeviceData(
                 $"[Precept] There is no '{Path.GetFileName(_settings.EnvironmentFilePath)}' beside the test binary, " +
                 $"so the run is using 'precept.json' alone. Check the environment name if that is not what you meant."),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Points out the one case where <see cref="PreceptSettings.MaxParallelism"/> looks broken: a
+    /// class-scoped run with fewer classes than slots, where raising the number changes nothing and
+    /// the scope is what needs changing.
+    /// </summary>
+    private async Task ReportNarrowScopeAsync(CancellationToken cancellationToken)
+    {
+        var classes = _discovered?.Count(c => c.Tests.Count > 0) ?? 0;
+
+        // Half the slots is the line between "the last core is idle", which nobody needs telling,
+        // and a limit that cannot be approached at all.
+        if (_output is null ||
+            _settings.ParallelScope is not PreceptParallelScope.Class ||
+            classes * 2 > _settings.MaxParallelism ||
+            (_discovered?.Sum(c => c.Tests.Count) ?? 0) <= classes)
+        {
+            return;
+        }
+
+        await _output.DisplayAsync(
+            this,
+            new FormattedTextOutputDeviceData(
+                $"[Precept] Only {classes} test {(classes == 1 ? "class has" : "classes have")} tests to run, so at most " +
+                $"{classes} of the {_settings.MaxParallelism} slots can be used. Set \"ParallelScope\": \"Test\" in " +
+                $"precept.json to schedule scenarios individually."),
             cancellationToken).ConfigureAwait(false);
     }
 
@@ -274,83 +307,26 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         var sessionUid = request.Session.SessionUid;
         var executor = new PreceptTestExecutor(_services);
 
-        // Group the selected tests back under their class so feature-level hooks run once, and so
-        // tests that share class state stay on one thread.
-        var selected = Filter(classes, request.Filter)
-            .GroupBy(t => t.DeclaringClass)
-            .Select(g => (Class: g.Key, Tests: g.ToList()))
-            .ToList();
-
-        var parallel = selected.Where(g => !g.Class.NonParallelizable && !g.Tests.Any(t => t.NonParallelizable)).ToList();
-        var exclusive = selected.Where(g => g.Class.NonParallelizable || g.Tests.Any(t => t.NonParallelizable)).ToList();
-
-        using var throttle = new SemaphoreSlim(Math.Max(1, _settings.MaxParallelism));
-
-        await Task.WhenAll(parallel.Select(async group =>
-        {
-            await throttle.WaitAsync(context.CancellationToken).ConfigureAwait(false);
-            try
+        await new PreceptTestSchedule(_settings).RunAsync(
+            Filter(classes, request.Filter),
+            async (testClass, test, setupFailure) =>
             {
-                await RunClassAsync(context, executor, sessionUid, group.Class, group.Tests).ConfigureAwait(false);
-            }
-            finally
-            {
-                throttle.Release();
-            }
-        })).ConfigureAwait(false);
+                var node = CreateNode(test);
 
-        // Anything marked non-parallelizable runs afterwards, one class at a time, with nothing else in flight.
-        foreach (var group in exclusive)
-        {
-            await RunClassAsync(context, executor, sessionUid, group.Class, group.Tests).ConfigureAwait(false);
-        }
-    }
+                node.Properties.Add(InProgressTestNodeStateProperty.CachedInstance);
+                await context.MessageBus.PublishAsync(this, new TestNodeUpdateMessage(sessionUid, node)).ConfigureAwait(false);
 
-    private async Task RunClassAsync(
-        ExecuteRequestContext context,
-        PreceptTestExecutor executor,
-        SessionUid sessionUid,
-        PreceptTestClass testClass,
-        IReadOnlyList<PreceptTestCase> tests)
-    {
-        Exception? setupFailure = null;
+                // A broken [BeforeSuite] hook fails every test in the class rather than
+                // silently letting them run against half-built state. A hook that abandons the feature
+                // on purpose — an @ignore tag, a pending binding, an environment it cannot test — is
+                // not a failure, and skips the class instead.
+                var result = setupFailure is not null
+                    ? SetupOutcome(setupFailure, testClass)
+                    : await executor.RunAsync(test, context.CancellationToken).ConfigureAwait(false);
 
-        try
-        {
-            await PreceptTestExecutor.RunBeforeFeatureAsync(testClass).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            setupFailure = ex is TargetInvocationException { InnerException: { } inner } ? inner : ex;
-        }
-
-        foreach (var test in tests)
-        {
-            var node = CreateNode(test);
-
-            node.Properties.Add(InProgressTestNodeStateProperty.CachedInstance);
-            await context.MessageBus.PublishAsync(this, new TestNodeUpdateMessage(sessionUid, node)).ConfigureAwait(false);
-
-            // A broken [BeforeSuite] hook fails every test in the class rather than
-            // silently letting them run against half-built state. A hook that abandons the feature
-            // on purpose — an @ignore tag, a pending binding, an environment it cannot test — is
-            // not a failure, and skips the class instead.
-            var result = setupFailure is not null
-                ? SetupOutcome(setupFailure, testClass)
-                : await executor.RunAsync(test, context.CancellationToken).ConfigureAwait(false);
-
-            await PublishResultAsync(context, sessionUid, test, result).ConfigureAwait(false);
-        }
-
-        try
-        {
-            await PreceptTestExecutor.RunAfterFeatureAsync(testClass).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            // Nothing left to attribute this to; surface it rather than swallowing it.
-            Console.Error.WriteLine($"[Precept] [AfterSuite] hook of '{testClass.Type.FullName}' failed: {ex}");
-        }
+                await PublishResultAsync(context, sessionUid, test, result).ConfigureAwait(false);
+            },
+            context.CancellationToken).ConfigureAwait(false);
     }
 
     private async Task PublishResultAsync(

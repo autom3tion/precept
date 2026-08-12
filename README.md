@@ -184,6 +184,7 @@ Apply `Precept.Generated.TestSourceAttribute` by hand when a test is generated b
 ```json
 {
   "MaxParallelism": 8,
+  "ParallelScope": "Class",
   "DefaultTimeoutMilliseconds": 60000,
   "Web": { "BaseUrl": "https://staging.example.com", "Browser": "chromium", "Headless": true },
   "Api": { "BaseUrl": "https://api.staging.example.com" },
@@ -579,7 +580,26 @@ Precept implements the platform's `ITrxReportCapability`, so a TRX also carries 
 
 ## Execution model
 
-Tests are grouped by declaring class. Classes run in parallel up to `MaxParallelism`; tests within one class run sequentially, so feature-level state is predictable. Anything marked `[NonParallelizable]` runs afterwards, one class at a time.
+Tests are grouped by declaring class, and `MaxParallelism` bounds how many units of work are in flight at once. `ParallelScope` decides what a unit is:
+
+| `ParallelScope` | One unit is | Tests of one class |
+| --- | --- | --- |
+| `"Class"` (default) | a whole class | run one after another |
+| `"Test"` | a single test | may run at the same time |
+
+Anything marked `[NonParallelizable]` runs afterwards, one class at a time, whichever scope is set — a single non-parallelizable test takes its whole class into that phase, so its `[BeforeSuite]`/`[AfterSuite]` pair stays in one piece.
+
+### Why a high `MaxParallelism` can look ignored
+
+Because the default unit is a class, and the Reqnroll generator emits **one class per `.feature` file**, a suite of two feature files never puts more than two units in flight — `"MaxParallelism": 8` leaves six slots empty and the run is as slow as its longest feature. Precept says so at the start of a run when the gap is large enough to matter.
+
+Setting `"ParallelScope": "Test"` schedules every scenario individually, so few-but-long feature files can use the whole limit. What you give up is ordering *within* a feature:
+
+- Scenarios of one feature no longer see each other's leftovers in a fixed order — a static field, a row a previous scenario inserted, a value stashed in a step-definition field.
+- Reqnroll takes a pooled runner per scenario, so its own `[BeforeFeature]`/`[AfterFeature]` hooks run once per runner rather than once per feature. This is how Reqnroll behaves under every parallel-capable provider.
+- Precept's own `[BeforeSuite]` still completes before the class's first test starts, and `[AfterSuite]` still runs after its last one finishes.
+
+Put `[NonParallelizable]` on the few classes that genuinely need the old ordering and leave the rest test-scoped, rather than holding the whole run back for them.
 
 ## Parallelism, retries and reporting
 

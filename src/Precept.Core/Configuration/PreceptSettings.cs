@@ -24,8 +24,15 @@ public sealed class PreceptSettings
     /// <summary>Name of the environment under test, used to pick the settings overlay file.</summary>
     public string Environment { get; set; } = DefaultEnvironment;
 
-    /// <summary>How many tests may run concurrently. Defaults to the processor count.</summary>
+    /// <summary>
+    /// How many units of work may be in flight at once, where a unit is whatever
+    /// <see cref="ParallelScope"/> says it is. Defaults to the processor count. A run cannot exceed
+    /// the number of units it actually has, so this is a ceiling and not a target.
+    /// </summary>
     public int MaxParallelism { get; set; }
+
+    /// <summary>Whether a class or a single test is one unit of parallel work. Defaults to the class.</summary>
+    public PreceptParallelScope ParallelScope { get; set; } = PreceptParallelScope.Class;
 
     /// <summary>Default per-test timeout in milliseconds; 0 disables the default timeout.</summary>
     public int DefaultTimeoutMilliseconds { get; set; }
