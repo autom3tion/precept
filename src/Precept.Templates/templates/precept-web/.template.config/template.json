@@ -1,0 +1,15 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Precept contributors",
+  "classifications": ["Test", "Precept", "Web"],
+  "identity": "Precept.Templates.Web",
+  "name": "Precept Web Test Project",
+  "shortName": "precept-web",
+  "sourceName": "Precept.Web.Tests",
+  "defaultName": "Precept.Web.Tests",
+  "preferNameDirectory": true,
+  "tags": {
+    "language": "C#",
+    "type": "project"
+  }
+}

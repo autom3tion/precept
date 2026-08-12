@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Configurations>Debug;Release;Stage</Configurations>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)' == 'Stage'">
+    <PreceptEnvironment>staging</PreceptEnvironment>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Update="precept.json;precept.*.json"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Update="precept.*.json"
+          DependentUpon="precept.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Precept.TestPlatform" Version="0.1.0" />
+    <PackageReference Include="Precept.Reqnroll" Version="0.1.0" />
+    <PackageReference Include="Precept.Web" Version="0.1.0" />
+  </ItemGroup>
+
+</Project>
