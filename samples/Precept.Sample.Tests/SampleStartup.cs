@@ -36,16 +36,20 @@ public sealed class SampleStartup : IPreceptStartup
             .Pool<TestUser>("drivers", TimeSpan.FromSeconds(10))
             .Factory<Client>(
                 create: async (_, client) =>
-                    (await Rest.Post("/clients").WithJsonBody(client).SendAsync())
-                        .ShouldHaveStatus(HttpStatusCode.Created)
-                        .Json<Client>(),
+                {
+                    var created = await Rest.Post("/clients").WithJsonBody(client).SendAsync();
+                    await Assert.That(created).ToHaveStatusAsync(HttpStatusCode.Created);
+                    return created.Json<Client>();
+                },
                 delete: async (_, client) =>
-                    (await Rest.Delete($"/clients/{client.Id}").SendAsync())
-                        .ShouldHaveStatus(HttpStatusCode.NoContent)));
+                {
+                    var deleted = await Rest.Delete($"/clients/{client.Id}").SendAsync();
+                    await Assert.That(deleted).ToHaveStatusAsync(HttpStatusCode.NoContent);
+                }));
 
         // Page objects. Registered here, they reach step definitions by constructor injection.
         // Scoped means one per scenario, so a page object may hold state for the scenario it serves.
-        services.AddSingleton<IPageContext, PageContext>();
+        // The PageContext they depend on comes from AddPreceptWeb, scoped the same way.
         services.AddScoped<SignInPage>();
     }
 

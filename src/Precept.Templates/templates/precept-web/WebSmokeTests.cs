@@ -14,10 +14,7 @@ public sealed class WebSmokeTests
         var page = await Browser.PageAsync();
         await page.SetContentAsync("<h1 id='title'>Precept + Web is ready</h1>");
 
-        var title = await page.InnerTextAsync("#title");
-        if (title != "Precept + Web is ready")
-        {
-            throw new PreceptAssertionException($"Expected heading 'Precept + Web is ready', got '{title}'.");
-        }
+        // A web-first assertion: it retries against the live page, so no wait is needed here.
+        await Assert.That(page.Locator("#title")).ToHaveTextAsync("Precept + Web is ready");
     }
 }

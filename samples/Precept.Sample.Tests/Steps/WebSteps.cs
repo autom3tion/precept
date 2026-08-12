@@ -1,5 +1,6 @@
-using Reqnroll;
 using Precept.Sample.Tests.Pages;
+using Precept.Web;
+using Reqnroll;
 
 namespace Precept.Sample.Tests.Steps;
 
@@ -19,24 +20,14 @@ public class WebSteps(SignInPage signIn)
     public async Task WhenISignIn(string username, string password) => await signIn.SignInAsync(username, password);
 
     [Then("the heading should say {string}")]
-    public async Task ThenTheHeadingShouldSay(string expected)
-    {
-        var actual = await signIn.HeadingAsync();
+    public async Task ThenTheHeadingShouldSay(string expected) =>
+        await Assert.That(signIn.Heading, "the heading").ToHaveTextAsync(expected);
 
-        if (actual != expected)
-        {
-            throw new PreceptAssertionException($"Expected the heading to read '{expected}' but it read '{actual}'.");
-        }
-    }
-
+    /// <summary>
+    /// The result is written by a click handler, so it is not there the moment the step runs. No
+    /// wait is needed: a web-first assertion retries against the page until it is.
+    /// </summary>
     [Then("the page should say {string}")]
-    public async Task ThenThePageShouldSay(string expected)
-    {
-        var actual = await signIn.ResultAsync();
-
-        if (actual != expected)
-        {
-            throw new PreceptAssertionException($"Expected the page to say '{expected}' but it said '{actual}'.");
-        }
-    }
+    public async Task ThenThePageShouldSay(string expected) =>
+        await Assert.That(signIn.Result, "the page").ToHaveTextAsync(expected);
 }

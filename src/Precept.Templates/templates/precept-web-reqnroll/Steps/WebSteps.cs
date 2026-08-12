@@ -18,11 +18,8 @@ public sealed class WebSteps
     public async Task ThenTheHeadingShouldBe(string expected)
     {
         var page = await Browser.PageAsync();
-        var title = await page.InnerTextAsync("#title");
 
-        if (title != expected)
-        {
-            throw new PreceptAssertionException($"Expected heading '{expected}', got '{title}'.");
-        }
+        // A web-first assertion: it retries against the live page, so no wait is needed here.
+        await Assert.That(page.Locator("#title"), "the heading").ToHaveTextAsync(expected);
     }
 }
