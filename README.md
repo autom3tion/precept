@@ -491,6 +491,8 @@ file. `samples/Precept.Sample.Tests` runs all of this against its in-process stu
 
 `PreceptTestContext.Current` is ambient for the running test and flows across `await`. `Log(...)` lines are attached to the test report on failure; `AttachAsync(...)` records files. `RegisterForDisposal(...)` ties a resource to the test — disposed after the after-scenario hook, so hooks can still capture diagnostics from it.
 
+Each test writes into its own directory under `ArtifactDirectory`. The directory is named after the test but deliberately kept short — Windows caps a full path at 260 characters, and past that an artifact is still written while the TRX writer's copy of it fails with "attachment not found".
+
 Recorded files are reported to the platform as file artifacts of the test that produced them. With `--report-trx` they are copied next to the `.trx` and listed as `<ResultFile>` entries of that test's result, which is what Azure DevOps' `PublishTestResults` task uploads as attachments:
 
 ```yaml
@@ -500,6 +502,8 @@ Recorded files are reported to the platform as file artifacts of the test that p
     testResultsFiles: '**/*.trx'
     publishRunAttachments: true
 ```
+
+Precept implements the platform's `ITrxReportCapability`, so a TRX also carries the declaring class name, the test's categories as `<TestCategory>` entries, the lines it logged as `<StdOut>`, and its failure split into `<ErrorInfo><Message>` and `<StackTrace>`.
 
 ## Execution model
 

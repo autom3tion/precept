@@ -43,13 +43,14 @@ public static class PreceptTestApplicationBuilderExtensions
         builder.CommandLine.AddProvider(() => new PreceptCommandLineProvider());
 
         builder.RegisterTestFramework(
-            _ => new TestFrameworkCapabilities(),
-            (_, platformServices) => new PreceptTestFramework(
+            _ => new TestFrameworkCapabilities(new PreceptTrxReportCapability()),
+            (capabilities, platformServices) => new PreceptTestFramework(
                 assembly,
                 settings,
                 provider,
                 startup,
-                PreceptCommandLineProvider.ReadFilter(platformServices.GetCommandLineOptions())));
+                PreceptCommandLineProvider.ReadFilter(platformServices.GetCommandLineOptions()),
+                capabilities.Capabilities.OfType<PreceptTrxReportCapability>().SingleOrDefault()));
 
         return builder;
     }

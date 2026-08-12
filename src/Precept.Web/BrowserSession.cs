@@ -62,7 +62,7 @@ public sealed class BrowserSession : IAsyncDisposable
         string? tracePath = null;
         if (settings.Web.TraceOnFailure)
         {
-            tracePath = Path.Combine(test.ArtifactDirectory, "trace.zip");
+            tracePath = test.ArtifactPath("trace.zip");
             await context.Tracing.StartAsync(new TracingStartOptions
             {
                 Screenshots = true,
@@ -109,7 +109,10 @@ public sealed class BrowserSession : IAsyncDisposable
     /// <summary>Takes a screenshot and attaches it to the current test.</summary>
     public async Task<string> CaptureScreenshotAsync(string fileName = "screenshot.png")
     {
-        var path = Path.Combine(_test.ArtifactDirectory, fileName);
+        // Callers name screenshots after the step or the scenario that took them, which is how a
+        // colon or a quote ends up in a file name. AttachAsync already sanitizes; this went
+        // straight to Playwright, which wrote the file under whatever name the platform made of it.
+        var path = _test.ArtifactPath(fileName);
         await Page.ScreenshotAsync(new PageScreenshotOptions { Path = path, FullPage = true }).ConfigureAwait(false);
         _test.AddArtifact(path, "Screenshot");
         return path;

@@ -1,4 +1,5 @@
 using System.Reflection;
+using Microsoft.Testing.Extensions.TrxReport.Abstractions;
 using Microsoft.Testing.Platform.Capabilities.TestFramework;
 using Microsoft.Testing.Platform.Extensions.Messages;
 using Microsoft.Testing.Platform.Extensions.TestFramework;
@@ -20,6 +21,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
     private readonly IServiceProvider _services;
     private readonly IPreceptStartup? _startup;
     private readonly TagExpression? _tagFilter;
+    private readonly PreceptTrxReportCapability? _trxReport;
 
     private IReadOnlyList<PreceptTestClass>? _discovered;
 
@@ -29,13 +31,28 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
         IServiceProvider services,
         IPreceptStartup? startup = null,
         TagExpression? tagFilter = null)
+        : this(testAssembly, settings, services, startup, tagFilter, trxReport: null)
+    {
+    }
+
+    internal PreceptTestFramework(
+        Assembly testAssembly,
+        PreceptSettings settings,
+        IServiceProvider services,
+        IPreceptStartup? startup,
+        TagExpression? tagFilter,
+        PreceptTrxReportCapability? trxReport)
     {
         _testAssembly = testAssembly ?? throw new ArgumentNullException(nameof(testAssembly));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _startup = startup;
         _tagFilter = tagFilter;
+        _trxReport = trxReport;
     }
+
+    /// <summary>Whether this run is writing a TRX report and nodes should carry its properties.</summary>
+    private bool WritesTrx => _trxReport?.IsEnabled is true;
 
     /// <inheritdoc />
     public string Uid => "Precept";
@@ -281,6 +298,11 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
 
         AddArtifacts(node, result);
 
+        if (WritesTrx)
+        {
+            AddTrxResultProperties(node, result);
+        }
+
         node.Properties.Add(result.Outcome switch
         {
             PreceptOutcome.Passed => PassedTestNodeStateProperty.CachedInstance,
@@ -293,6 +315,31 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
         });
 
         await context.MessageBus.PublishAsync(this, new TestNodeUpdateMessage(sessionUid, node)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Adds what a TRX report wants from a finished test: the exception behind a failure, split into
+    /// the message and stack trace the report keeps in separate elements, and the lines the test
+    /// logged along the way.
+    /// </summary>
+    /// <remarks>
+    /// Without these the report has only the generic node state to work from, which flattens an
+    /// exception into one string and drops the Precept log entirely.
+    /// </remarks>
+    internal static void AddTrxResultProperties(TestNode node, PreceptTestResult result)
+    {
+        if (result.Failure is { } failure)
+        {
+            node.Properties.Add(new TrxExceptionProperty(failure.Message, failure.StackTrace));
+        }
+
+        if (result.Messages.Count > 0)
+        {
+            // Standard output rather than the failure message: a passing test's log is worth keeping
+            // too, and the report shows it under the result either way.
+            node.Properties.Add(new TrxMessagesProperty(
+                [new StandardOutputTrxMessage(string.Join(System.Environment.NewLine, result.Messages))]));
+        }
     }
 
     /// <summary>
@@ -369,13 +416,27 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer
         };
     }
 
-    private static TestNode CreateNode(PreceptTestCase test)
+    private TestNode CreateNode(PreceptTestCase test)
     {
         var node = new TestNode
         {
             Uid = new TestNodeUid(test.Uid),
             DisplayName = test.DisplayName,
         };
+
+        // The TRX report expects these on every node it sees, discovered ones included: the class
+        // name becomes the <UnitTest className> the result is filed under, and the categories become
+        // its <TestCategory> entries.
+        if (WritesTrx)
+        {
+            node.Properties.Add(new TrxFullyQualifiedTypeNameProperty(
+                test.DeclaringClass.Type.FullName ?? test.DeclaringClass.Type.Name));
+
+            if (test.Categories.Count > 0)
+            {
+                node.Properties.Add(new TrxCategoriesProperty([.. test.Categories]));
+            }
+        }
 
         node.Properties.Add(new TestMethodIdentifierProperty(
             assemblyFullName: test.DeclaringClass.Type.Assembly.FullName ?? string.Empty,

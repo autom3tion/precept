@@ -13,6 +13,13 @@
     <PackageReference Include="Microsoft.Testing.Platform" />
 
     <!--
+      The properties a TRX report wants on every node — class name, categories, exception. Only the
+      abstractions: whether the run actually writes a TRX is the test project's choice, made by
+      referencing Microsoft.Testing.Extensions.TrxReport itself.
+    -->
+    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport.Abstractions" />
+
+    <!--
       Flows to consumers as a package dependency. It generates the entry point that the builder
       hook in build/Precept.TestPlatform.props plugs into; without it a test project referencing
       only Precept.TestPlatform fails to build with CS5001 (no static Main).
