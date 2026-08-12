@@ -1,0 +1,10 @@
+<!--
+  Intentionally empty. Stops the repo-root Directory.Packages.props from switching this project to
+  central package management, so versions live on the PackageReference items the way a consumer
+  writes them.
+-->
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+</Project>

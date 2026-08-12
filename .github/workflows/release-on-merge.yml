@@ -1,0 +1,121 @@
+name: Release on merge
+
+# Versioning is automatic: what lands on main decides the next version, and every releasable merge
+# ships. `fix:` bumps the patch, `feat:` the minor, `refactor:` and anything breaking the major —
+# capped at a minor bump while the version is still 0.x. See eng/next-version.sh.
+#
+# Because merges are squashed, the commit this reads is the pull request's title. `Check the PR
+# title` enforces the format before anything can merge, so there is no such thing as a merge whose
+# version this workflow cannot work out.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Force a bump level instead of reading the commits.
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
+
+# Two merges in quick succession must not race to compute a version from the same tag. Queued, not
+# cancelled: a cancelled run here is a release that silently never happened.
+concurrency:
+  group: release-on-merge
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    # This workflow's own bump commit must not start another round. Pushes made with GITHUB_TOKEN do
+    # not trigger workflows, so this and the [skip ci] marker are both belt and braces — worth
+    # keeping, because a maintainer switching to a personal token would otherwise loop forever.
+    if: "!startsWith(github.event.head_commit.message, 'chore(release):')"
+
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+      tag: ${{ steps.next.outputs.tag }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The whole history and every tag: the version is computed from the commits since the last
+          # release tag, and a shallow clone has neither.
+          fetch-depth: 0
+
+      - name: Work out the next version
+        id: next
+        run: |
+          bump="${{ github.event.inputs.bump || 'auto' }}"
+          if [[ "$bump" == "auto" ]]; then
+            version="$(./eng/next-version.sh --explain)"
+          else
+            version="$(./eng/next-version.sh --bump "$bump" --explain)"
+          fi
+
+          if [[ -z "$version" ]]; then
+            echo "Nothing releasable has landed since the last tag. No release." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "Releasing **v$version**." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Bump the version, write the changelog, and tag
+        if: steps.next.outputs.version != ''
+        env:
+          VERSION: ${{ steps.next.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          # The changelog has to be generated before the tag exists — it reads "since the last tag".
+          ./eng/changelog.sh "$VERSION" --write
+          ./eng/set-version.sh "$VERSION"
+
+          git config user.name  'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          # -u stages what the two scripts changed and nothing else.
+          git add -u
+          git commit -m "chore(release): v$VERSION [skip ci]"
+          git tag "v$VERSION"
+
+          # Branch first, then the tag: if main has moved under us the push is rejected and no tag is
+          # left pointing at a commit that never landed.
+          git push origin HEAD:main
+          git push origin "v$VERSION"
+
+  # The publishing steps are shared with Release as a composite action rather than a reusable
+  # workflow. A composite action runs inside this job, so the OIDC token nuget.org validates names
+  # this workflow — see the note in .github/actions/publish-packages/action.yml.
+  publish:
+    needs: version
+    if: needs.version.outputs.version != ''
+    runs-on: ubuntu-latest
+
+    permissions:
+      id-token: write
+      contents: write
+
+    environment: nuget
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The tag the job above just pushed, not the commit that triggered the run: the version
+          # bump and the changelog live in that commit.
+          ref: ${{ needs.version.outputs.tag }}
+          fetch-depth: 0
+
+      - uses: ./.github/actions/publish-packages
+        with:
+          version: ${{ needs.version.outputs.version }}
+          nuget-user: ${{ secrets.NUGET_USER }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}

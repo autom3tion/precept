@@ -1,0 +1,153 @@
+using System.Reflection;
+using Precept.TestPlatform.Discovery;
+
+namespace Precept.TestPlatform.Execution;
+
+/// <summary>
+/// Decides what runs next and how much of it runs at once. Kept apart from
+/// <c>PreceptTestFramework</c> because the scheduling rules are worth testing on their own, and the
+/// framework's half of a run needs platform types that a test cannot construct.
+/// </summary>
+internal sealed class PreceptTestSchedule
+{
+    private readonly int _maxParallelism;
+    private readonly PreceptParallelScope _scope;
+
+    public PreceptTestSchedule(PreceptSettings settings)
+    {
+        _maxParallelism = Math.Max(1, settings.MaxParallelism);
+        _scope = settings.ParallelScope;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="tests"/>, grouped back under their declaring class so feature-level
+    /// hooks run once per class whatever the scope.
+    /// </summary>
+    /// <param name="tests">The tests this run selected, in any order.</param>
+    /// <param name="runTest">
+    /// Runs and reports one test. Its third argument is the class's <c>[BeforeSuite]</c> failure
+    /// when there was one, which the caller turns into a verdict rather than running the body.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the waits for a parallel slot.</param>
+    public async Task RunAsync(
+        IEnumerable<PreceptTestCase> tests,
+        Func<PreceptTestClass, PreceptTestCase, Exception?, Task> runTest,
+        CancellationToken cancellationToken)
+    {
+        var selected = tests
+            .GroupBy(t => t.DeclaringClass)
+            .Select(g => (Class: g.Key, Tests: (IReadOnlyList<PreceptTestCase>)g.ToList()))
+            .ToList();
+
+        var parallel = selected.Where(g => !IsExclusive(g.Class, g.Tests)).ToList();
+        var exclusive = selected.Where(g => IsExclusive(g.Class, g.Tests)).ToList();
+
+        using var gate = new SemaphoreSlim(_maxParallelism);
+
+        if (_scope is PreceptParallelScope.Test)
+        {
+            // Every class starts at once and each test waits for a slot of its own. Nothing ever
+            // holds a slot while waiting for one, so the fan-out cannot deadlock against itself.
+            await Task.WhenAll(parallel.Select(g =>
+                RunClassAsync(g.Class, g.Tests, runTest, gate, cancellationToken))).ConfigureAwait(false);
+        }
+        else
+        {
+            await Task.WhenAll(parallel.Select(async g =>
+            {
+                await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await RunClassAsync(g.Class, g.Tests, runTest, gate: null, cancellationToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            })).ConfigureAwait(false);
+        }
+
+        // Anything marked non-parallelizable runs afterwards, one class at a time, with nothing else
+        // in flight — including, under Test scope, its own tests.
+        foreach (var group in exclusive)
+        {
+            await RunClassAsync(group.Class, group.Tests, runTest, gate: null, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// A single non-parallelizable test takes its whole class out of the parallel phase. Splitting
+    /// the class instead would mean running its <c>[BeforeSuite]</c>/<c>[AfterSuite]</c> pair either
+    /// twice or across the two phases, and neither is a lifecycle worth explaining.
+    /// </summary>
+    private static bool IsExclusive(PreceptTestClass testClass, IReadOnlyList<PreceptTestCase> tests) =>
+        testClass.NonParallelizable || tests.Any(t => t.NonParallelizable);
+
+    /// <summary>
+    /// Runs one class: its setup hook, its tests, its teardown hook. A non-null <paramref name="gate"/>
+    /// means the caller holds no slot and every piece of work here takes one for itself; a null gate
+    /// means the caller already holds the class's slot and the tests run in order.
+    /// </summary>
+    private static async Task RunClassAsync(
+        PreceptTestClass testClass,
+        IReadOnlyList<PreceptTestCase> tests,
+        Func<PreceptTestClass, PreceptTestCase, Exception?, Task> runTest,
+        SemaphoreSlim? gate,
+        CancellationToken cancellationToken)
+    {
+        Exception? setupFailure = null;
+
+        try
+        {
+            await GatedAsync(gate, () => PreceptTestExecutor.RunBeforeFeatureAsync(testClass), cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            setupFailure = ex is TargetInvocationException { InnerException: { } inner } ? inner : ex;
+        }
+
+        if (gate is null)
+        {
+            foreach (var test in tests)
+            {
+                await runTest(testClass, test, setupFailure).ConfigureAwait(false);
+            }
+        }
+        else
+        {
+            await Task.WhenAll(tests.Select(test =>
+                GatedAsync(gate, () => runTest(testClass, test, setupFailure), cancellationToken))).ConfigureAwait(false);
+        }
+
+        try
+        {
+            await GatedAsync(gate, () => PreceptTestExecutor.RunAfterFeatureAsync(testClass), cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            // Nothing left to attribute this to; surface it rather than swallowing it.
+            Console.Error.WriteLine($"[Precept] [AfterSuite] hook of '{testClass.Type.FullName}' failed: {ex}");
+        }
+    }
+
+    private static async Task GatedAsync(SemaphoreSlim? gate, Func<Task> body, CancellationToken cancellationToken)
+    {
+        if (gate is null)
+        {
+            await body().ConfigureAwait(false);
+            return;
+        }
+
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await body().ConfigureAwait(false);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+}

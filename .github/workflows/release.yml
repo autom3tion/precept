@@ -1,0 +1,52 @@
+name: Release
+
+# The manual path, and the only way to ship a prerelease — automatic versioning never produces one:
+#
+#   git tag v0.2.0-rc.1 && git push origin v0.2.0-rc.1
+#
+# The everyday path is `Release on merge`, which needs no tag and no decisions. Both do their
+# publishing through .github/actions/publish-packages, and both need a Trusted Publishing policy of
+# their own on nuget.org naming this file.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+
+    permissions:
+      # The OIDC token that nuget.org exchanges for a short-lived publishing key.
+      id-token: write
+      # Creating the GitHub release.
+      contents: write
+
+    # An optional extra constraint the Trusted Publishing policy can pin to, and the place to add a
+    # required reviewer if releases should ever pause for approval. If the policy names an
+    # environment it must be this one.
+    environment: nuget
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Work out the version
+        id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Tag '$GITHUB_REF_NAME' is not a version tag like v1.2.3 or v1.2.3-rc.1." >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Publishing $version"
+
+      - uses: ./.github/actions/publish-packages
+        with:
+          version: ${{ steps.version.outputs.version }}
+          nuget-user: ${{ secrets.NUGET_USER }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}

@@ -1,0 +1,6 @@
+{
+  // The overlay for the environment precept.json declares. Its presence proves the packaged copy
+  // rule covers precept.{environment}.json as well as the base file, and its value proves the
+  // overlay is actually layered on top rather than merely copied.
+  "DefaultTimeoutMilliseconds": 45000
+}

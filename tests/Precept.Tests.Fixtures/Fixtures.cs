@@ -1,0 +1,297 @@
+using Precept.Generated;
+
+namespace Precept.Tests.Fixtures;
+
+/// <summary>Records what ran, so lifecycle tests can assert on ordering.</summary>
+public static class Journal
+{
+    private static readonly Lock Gate = new();
+    private static readonly List<string> Entries = [];
+
+    public static void Add(string entry)
+    {
+        lock (Gate)
+        {
+            Entries.Add(entry);
+        }
+    }
+
+    public static IReadOnlyList<string> Read()
+    {
+        lock (Gate)
+        {
+            return Entries.ToArray();
+        }
+    }
+
+    public static void Clear()
+    {
+        lock (Gate)
+        {
+            Entries.Clear();
+        }
+    }
+}
+
+/// <summary>Not marked with <c>[TestSuite]</c>, so discovery must ignore it entirely.</summary>
+public class NotATestClass
+{
+    [Test("Would look like a test if the class were marked")]
+    public void Scenario()
+    {
+    }
+}
+
+[TestSuite("Basic")]
+[TestCategory("fixture")]
+public class BasicFixture
+{
+    [Test("Passes")]
+    public void Passes() => Journal.Add("passes");
+
+    [Test]
+    public void NoDisplayNameGiven()
+    {
+    }
+
+    [Test("Fails")]
+    public void Fails() => throw new PreceptAssertionException("deliberate failure");
+
+    [Test("Skips itself")]
+    public void SkipsItself() => throw new PreceptIgnoreException("not applicable here");
+
+    [Test("Is pending")]
+    public void IsPending() => throw new PreceptPendingException("not written yet");
+
+    [Test("Marked ignore")]
+    [Ignore("because the fixture says so")]
+    public void MarkedIgnore() => throw new InvalidOperationException("must never run");
+
+    [Test("Extra category")]
+    [TestCategory("extra")]
+    public void ExtraCategory()
+    {
+    }
+
+    [Test("Async passes")]
+    public async Task AsyncPasses() => await Task.Yield();
+
+    [Test("Async fails")]
+    public async Task AsyncFails()
+    {
+        await Task.Yield();
+        throw new PreceptAssertionException("deliberate async failure");
+    }
+
+    [Test("Value task passes")]
+    public ValueTask ValueTaskPasses() => ValueTask.CompletedTask;
+}
+
+[TestSuite("Rows")]
+public class RowFixture
+{
+    [Test("Adds")]
+    [TestCase(1, 2, 3)]
+    [TestCase("4", "5", "9")]
+    [TestCase(10, 20, 30, DisplayName = "named row")]
+    public void Adds(int left, int right, int expected)
+    {
+        if (left + right != expected)
+        {
+            throw new PreceptAssertionException($"{left} + {right} != {expected}");
+        }
+    }
+
+    [Test("Coerces various types")]
+    [TestCase("2024-01-15T10:30:00+00:00", "00:05:00", "Tuesday", "e2b1c3d4-0000-0000-0000-000000000000")]
+    public void Coerces(DateTimeOffset when, TimeSpan duration, DayOfWeek day, Guid id)
+    {
+        Journal.Add($"coerced {when:yyyy-MM-dd} {duration} {day} {id}");
+    }
+
+    [Test("Accepts nulls for nullable parameters")]
+    [TestCase(null, null)]
+    [TestCase(7, "seven")]
+    public void Nullable(int? number, string? text) => Journal.Add($"nullable {number?.ToString() ?? "null"} {text ?? "null"}");
+
+    [Test("A row can be ignored on its own")]
+    [TestCase(1, Ignore = "this row only")]
+    [TestCase(2)]
+    public void RowIgnore(int value) => Journal.Add($"row {value}");
+
+    /// <summary>Rows without a <c>[Test]</c> of their own: the rows alone make this a test.</summary>
+    [TestCase(1)]
+    [TestCase(2)]
+    public void RowsWithoutTestAttribute(int value) => Journal.Add($"bare row {value}");
+}
+
+[TestSuite("Lifecycle")]
+public class LifecycleFixture
+{
+    [BeforeSuite]
+    public static void BeforeFeature() => Journal.Add("before-feature");
+
+    [AfterSuite]
+    public static void AfterFeature() => Journal.Add("after-feature");
+
+    [BeforeTest]
+    public void BeforeScenario() => Journal.Add("before-scenario");
+
+    [AfterTest]
+    public void AfterScenario() => Journal.Add($"after-scenario:{PreceptTestContext.Current?.Outcome}");
+
+    [Test("Body")]
+    public void Body() => Journal.Add("body");
+}
+
+[TestSuite("After scenario runs on failure")]
+public class AfterScenarioOnFailureFixture
+{
+    [AfterTest]
+    public void AfterScenario() => Journal.Add($"cleanup saw {PreceptTestContext.Current?.Outcome}");
+
+    [Test("Fails")]
+    public void Fails() => throw new PreceptAssertionException("boom");
+}
+
+[TestSuite("Retry")]
+public class RetryFixture
+{
+    public static int Attempts;
+
+    [Test("Passes on the third attempt")]
+    [Retry(3)]
+    public void EventuallyPasses()
+    {
+        Attempts++;
+        if (Attempts < 3)
+        {
+            throw new PreceptAssertionException($"attempt {Attempts}");
+        }
+    }
+
+    [Test("Never passes")]
+    [Retry(2)]
+    public void NeverPasses() => throw new PreceptAssertionException("always fails");
+
+    [Test("A skip is not retried")]
+    [Retry(3)]
+    public void SkipIsNotRetried()
+    {
+        Journal.Add("skip-attempt");
+        throw new PreceptIgnoreException("skip");
+    }
+}
+
+[TestSuite("Timeout")]
+public class TimeoutFixture
+{
+    [Test("Overruns")]
+    [Timeout(50)]
+    public async Task Overruns() => await Task.Delay(TimeSpan.FromSeconds(30), PreceptTestContext.Current!.CancellationToken);
+}
+
+[TestSuite("Disposal")]
+public class DisposalFixture
+{
+    [Test("Registered resources are disposed in reverse order")]
+    public void RegistersResources()
+    {
+        var context = PreceptTestContext.Current!;
+        context.RegisterForDisposal(new Tracked("first"));
+        context.RegisterForDisposal(new Tracked("second"));
+    }
+
+    private sealed class Tracked(string name) : IDisposable
+    {
+        public void Dispose() => Journal.Add($"disposed {name}");
+    }
+}
+
+/// <summary>A scoped registration: one instance per test, disposed when the test's scope closes.</summary>
+public sealed class ScopedThing : IDisposable
+{
+    public string Id { get; } = Guid.NewGuid().ToString("N")[..8];
+
+    public void Dispose() => Journal.Add($"scoped-disposed {Id}");
+}
+
+[TestSuite("Service scope")]
+public class ScopeFixture
+{
+    [Test("Resolves the same scoped instance twice within one test")]
+    public void ResolvesScopedService()
+    {
+        var services = PreceptTestContext.Current!.Services;
+        var first = (ScopedThing)services.GetService(typeof(ScopedThing))!;
+        var second = (ScopedThing)services.GetService(typeof(ScopedThing))!;
+
+        Journal.Add($"scoped {first.Id} {(ReferenceEquals(first, second) ? "same" : "different")}");
+    }
+}
+
+[TestSuite("Policy resolution")]
+[Retry(5)]
+[Timeout(9000)]
+[TestCategory("class-level")]
+public class PolicyFixture
+{
+    [Test("Inherits the class policy")]
+    public void Inherits()
+    {
+    }
+
+    [Test("Overrides the class policy")]
+    [Retry(2)]
+    [Timeout(1234)]
+    public void Overrides()
+    {
+    }
+}
+
+[TestSuite("Non parallelizable")]
+[NonParallelizable]
+public class NonParallelFixture
+{
+    [Test("Runs alone")]
+    public void RunsAlone()
+    {
+    }
+}
+
+/// <summary>
+/// Stands in for a class the Reqnroll generator produced: the source attributes name a
+/// <c>.feature</c> file that the compiler never saw, and the paths are project-relative, exactly
+/// as the generator writes them.
+/// </summary>
+[TestSuite("Source")]
+[TestSource("Features/Ledger.feature", 2)]
+public class SourceFixture
+{
+    [Test("Declares its own line")]
+    [TestSource("Features/Ledger.feature", 12)]
+    public void DeclaresLine()
+    {
+    }
+
+    [Test("Rows may declare a line of their own")]
+    [TestSource("Features/Ledger.feature", 20)]
+    [TestCase(1, SourceLine = 26)]
+    [TestCase(2)]
+    public void Rows(int value) => Journal.Add($"source row {value}");
+
+    [Test("Falls back to the class attribute")]
+    public void InheritsClassSource()
+    {
+    }
+
+    /// <summary>
+    /// Names a file that really is on disk, so the resolved path can be checked. Line 0 means
+    /// 'somewhere in this file', which debug symbols are allowed to sharpen.
+    /// </summary>
+    [Test("Borrows the directory from debug symbols")]
+    [TestSource("Fixtures.cs", 0)]
+    public void ResolvesAgainstSymbols()
+    {
+    }
+}

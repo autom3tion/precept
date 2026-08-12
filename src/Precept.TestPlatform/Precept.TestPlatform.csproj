@@ -1,0 +1,50 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <PackageId>Precept.TestPlatform</PackageId>
+    <Description>Precept's test runner: a Microsoft.Testing.Platform test framework that discovers and executes Precept tests.</Description>
+    <!-- TPEXP: TreeNodeFilter is the documented way to honour the filter option; it is still marked experimental upstream. -->
+    <NoWarn>$(NoWarn);TPEXP</NoWarn>
+    <!-- This is the framework library, not a test executable; prevent VS Test Explorer from running it directly. -->
+    <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Testing.Platform" />
+
+    <!--
+      The properties a TRX report wants on every node — class name, categories, exception. Only the
+      abstractions: whether the run actually writes a TRX is the test project's choice, made by
+      referencing Microsoft.Testing.Extensions.TrxReport itself.
+    -->
+    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport.Abstractions" />
+
+    <!--
+      Flows to consumers as a package dependency. It generates the entry point that the builder
+      hook in build/Precept.TestPlatform.props plugs into; without it a test project referencing
+      only Precept.TestPlatform fails to build with CS5001 (no static Main).
+    -->
+    <PackageReference Include="Microsoft.Testing.Platform.MSBuild" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Precept.Core/Precept.Core.csproj" />
+  </ItemGroup>
+
+  <!--
+    Ship the builder-hook registration and the settings-copy rule so consumers do not have to write
+    either themselves. templates/precept.json is the settings file PreceptCreateSettingsFile writes
+    into a project that has none — it is content for the consumer, never read by this assembly.
+  -->
+  <ItemGroup>
+    <None Include="build/Precept.TestPlatform.props" Pack="true" PackagePath="build/" />
+    <None Include="build/Precept.TestPlatform.props" Pack="true" PackagePath="buildTransitive/" />
+    <None Include="build/Precept.TestPlatform.targets" Pack="true" PackagePath="build/" />
+    <None Include="build/Precept.TestPlatform.targets" Pack="true" PackagePath="buildTransitive/" />
+    <None Include="build/templates/precept.json" Pack="true" PackagePath="build/templates/" />
+    <None Include="build/templates/precept.json" Pack="true" PackagePath="buildTransitive/templates/" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,11 @@
+<Project>
+
+  <!--
+    Hands Reqnroll's code-behind generator the Precept provider plugin, so .feature files compile into
+    Precept-attributed test classes. Mirrors how Reqnroll.xUnit registers its own generator plugin.
+  -->
+  <ItemGroup>
+    <ReqnrollGeneratorPlugins Include="$(MSBuildThisFileDirectory)netstandard2.0/Precept.Reqnroll.Generator.ReqnrollPlugin.dll" />
+  </ItemGroup>
+
+</Project>

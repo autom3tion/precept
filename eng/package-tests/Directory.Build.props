@@ -1,0 +1,9 @@
+<!--
+  Intentionally empty, and intentionally not importing the repo-root Directory.Build.props.
+
+  This project must behave like a project outside the repository: no central package management, no
+  Precept packaging defaults, no shared compiler settings. Inheriting the root file would let the
+  framework's own build configuration paper over problems a real consumer would hit.
+-->
+<Project>
+</Project>

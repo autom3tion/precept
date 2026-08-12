@@ -1,0 +1,32 @@
+<Project>
+
+  <!--
+    Registers Precept with the entry point that Microsoft.Testing.Platform.MSBuild generates, so a test
+    project that references Precept.TestPlatform needs no Main of its own.
+  -->
+  <ItemGroup>
+    <TestingPlatformBuilderHook Include="0F3A6C24-9C21-4E7B-9E1E-2A0D3C7B5A11">
+      <DisplayName>Precept</DisplayName>
+      <TypeFullName>Precept.TestPlatform.TestingPlatformBuilderHook</TypeFullName>
+    </TestingPlatformBuilderHook>
+  </ItemGroup>
+
+  <PropertyGroup>
+    <IsTestingPlatformApplication Condition="'$(IsTestingPlatformApplication)' == ''">true</IsTestingPlatformApplication>
+
+    <!--
+      A Microsoft.Testing.Platform test project is an executable. This file is imported from
+      Microsoft.Common.props, before the SDK applies its Library default, so the test is for an
+      empty value rather than 'Library'. A project that sets OutputType explicitly still wins,
+      because the project body is evaluated later.
+    -->
+    <OutputType Condition="'$(OutputType)' == ''">Exe</OutputType>
+
+    <!--
+      Points `dotnet test` at Microsoft.Testing.Platform instead of VSTest. Without it a consumer
+      has to opt in themselves, either with this property or with a global.json "test" section.
+    -->
+    <TestingPlatformDotnetTestSupport Condition="'$(TestingPlatformDotnetTestSupport)' == ''">true</TestingPlatformDotnetTestSupport>
+  </PropertyGroup>
+
+</Project>

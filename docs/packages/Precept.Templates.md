@@ -1,0 +1,37 @@
+# Precept.Templates
+
+`dotnet new` templates for Precept test projects, with and without Reqnroll — so a suite starts with
+environment switching, `precept.json` overlays and a first test already wired.
+
+```bash
+dotnet new install Precept.Templates
+```
+
+```bash
+# Plain C# tests + Precept.Web
+dotnet new precept-web -n Checkout.Web.Tests
+
+# Reqnroll feature tests + Precept.Web
+dotnet new precept-web-reqnroll -n Checkout.Web.Reqnroll.Tests
+```
+
+Each template includes:
+
+- `global.json` set to `Microsoft.Testing.Platform`, which `dotnet test` requires on the .NET 10 SDK.
+- `precept.json` with `Environment: local` and web defaults.
+- `precept.staging.json` as an overlay for `staging`.
+- A `Stage` build configuration (`dotnet test -c Stage`) mapping to `PreceptEnvironment=staging`.
+- A starter test — plain C#, or a `.feature` file with its step definitions.
+
+`Precept.Web` uses Playwright, so install a browser once in the new project:
+
+```bash
+pwsh bin/Debug/net10.0/playwright.ps1 install chromium
+```
+
+---
+
+Part of **[Precept](https://github.com/autom3tion/precept#readme)**, a .NET 10 test automation framework.
+Full documentation: [project templates](https://github.com/autom3tion/precept#project-templates) ·
+[environments](https://github.com/autom3tion/precept#environments) ·
+[installing browsers](https://github.com/autom3tion/precept#browsers)

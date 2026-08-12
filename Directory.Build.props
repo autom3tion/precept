@@ -1,0 +1,71 @@
+<Project>
+
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <!-- Packaging defaults; individual projects opt in with IsPackable. -->
+  <PropertyGroup>
+    <Product>Precept</Product>
+    <Authors>Precept</Authors>
+    <Company>Precept</Company>
+    <Copyright>Copyright (c) Precept contributors</Copyright>
+    <VersionPrefix>0.1.0</VersionPrefix>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>precept-icon.png</PackageIcon>
+    <PackageProjectUrl>https://github.com/autom3tion/precept</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/autom3tion/precept</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>testing;test-framework;bdd;gherkin;reqnroll;microsoft-testing-platform;automation</PackageTags>
+    <IsPackable>false</IsPackable>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+  </PropertyGroup>
+
+  <!--
+    Source Link. Embedding untracked sources keeps generated files debuggable, and stamping
+    ContinuousIntegrationBuild on CI makes the build deterministic so the same commit always
+    produces byte-identical assemblies.
+  -->
+  <PropertyGroup>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <ContinuousIntegrationBuild Condition="'$(ContinuousIntegrationBuild)' == '' And '$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <PackageReference Include="Microsoft.SourceLink.GitHub" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!--
+    Each package ships its own short README from docs/packages, renamed to README.md on the way in.
+    The root README.md is the complete documentation and is 50 KB — larger than most of the
+    assemblies it would ship beside — and it carries contributor-only sections that have no business
+    on a package page. A package without a stub falls back to it rather than shipping nothing.
+  -->
+  <!--
+    $(PackageId) is inlined rather than hoisted into a property: MSBuild evaluates every property
+    before any item, but a property here would be expanded in this file's own order — before the
+    project sets PackageId — and would resolve to an empty name. Item conditions see the final value.
+  -->
+  <ItemGroup Condition="'$(IsPackable)' == 'true' And Exists('$(MSBuildThisFileDirectory)docs\packages\$(PackageId).md')">
+    <None Include="$(MSBuildThisFileDirectory)docs\packages\$(PackageId).md" Pack="true" PackagePath="README.md" Visible="false" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(IsPackable)' == 'true' And !Exists('$(MSBuildThisFileDirectory)docs\packages\$(PackageId).md') And Exists('$(MSBuildThisFileDirectory)README.md')">
+    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
+
+  <!-- The icon has to be inside the package; PackageIcon names a packed path, not a repo one. -->
+  <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <None Include="$(MSBuildThisFileDirectory)assets\precept-icon.png" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
+
+</Project>

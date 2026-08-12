@@ -1,0 +1,186 @@
+using System.Collections.Concurrent;
+using Precept.TestPlatform.Discovery;
+using Precept.TestPlatform.Execution;
+using Precept.Tests.Fixtures;
+
+namespace Precept.Tests;
+
+/// <summary>
+/// Drives the schedule with a stand-in for the executor, so what is observed is the shape of the
+/// run — how many things are in flight and which of them may overlap — rather than the fixtures.
+/// </summary>
+[TestSuite("Schedule")]
+[TestCategory("unit")]
+[NonParallelizable]
+public class ScheduleTests
+{
+    /// <summary>
+    /// Two classes with several tests each: enough that test-scoped scheduling can visibly outrun
+    /// class-scoped scheduling, which is the whole point of the setting.
+    /// </summary>
+    private static readonly Type[] TwoClasses = [typeof(BasicFixture), typeof(RowFixture)];
+
+    private static PreceptSettings SettingsFor(PreceptParallelScope scope, int maxParallelism) =>
+        new() { MaxParallelism = maxParallelism, ParallelScope = scope, DefaultRetryAttempts = 1 };
+
+    private static IReadOnlyList<PreceptTestCase> TestsIn(PreceptSettings settings, params Type[] types) =>
+        PreceptTestDiscoverer.Discover(typeof(BasicFixture).Assembly, settings)
+            .Where(c => types.Contains(c.Type))
+            .SelectMany(c => c.Tests)
+            .ToList();
+
+    [Test("Class scope keeps a run as wide as it has classes, however high the limit")]
+    public async Task ClassScopeIsBoundedByClassCount()
+    {
+        var settings = SettingsFor(PreceptParallelScope.Class, maxParallelism: 8);
+        var probe = new Probe(target: 2);
+
+        await new PreceptTestSchedule(settings).RunAsync(
+            TestsIn(settings, TwoClasses),
+            probe.RunAsync,
+            CancellationToken.None);
+
+        Check.Equal(2, probe.Peak, "two classes can only fill two of the eight slots");
+        Check.Equal(1, probe.PeakWithinAnyClass, "tests of one class do not overlap under class scope");
+    }
+
+    [Test("Test scope schedules scenarios individually and fills the limit")]
+    public async Task TestScopeFillsTheLimit()
+    {
+        var settings = SettingsFor(PreceptParallelScope.Test, maxParallelism: 8);
+        var probe = new Probe(target: 8);
+
+        await new PreceptTestSchedule(settings).RunAsync(
+            TestsIn(settings, TwoClasses),
+            probe.RunAsync,
+            CancellationToken.None);
+
+        Check.Equal(8, probe.Peak, "the same two classes now reach all eight slots");
+        Check.True(probe.PeakWithinAnyClass > 1, "scenarios of one class run at the same time");
+    }
+
+    [Test("Test scope still honours MaxParallelism")]
+    public async Task TestScopeRespectsTheLimit()
+    {
+        var settings = SettingsFor(PreceptParallelScope.Test, maxParallelism: 3);
+        var probe = new Probe(target: 3);
+
+        await new PreceptTestSchedule(settings).RunAsync(
+            TestsIn(settings, TwoClasses),
+            probe.RunAsync,
+            CancellationToken.None);
+
+        Check.Equal(3, probe.Peak, "the limit is a real cap, not a hint");
+    }
+
+    [Test("Test scope runs every selected test exactly once")]
+    public async Task TestScopeLosesNothing()
+    {
+        var settings = SettingsFor(PreceptParallelScope.Test, maxParallelism: 8);
+        var expected = TestsIn(settings, TwoClasses);
+        var probe = new Probe(target: 8);
+
+        await new PreceptTestSchedule(settings).RunAsync(expected, probe.RunAsync, CancellationToken.None);
+
+        Check.Equal(expected.Count, probe.Ran.Count, "fanning out does not drop or duplicate tests");
+        Check.Equal(expected.Count, probe.Ran.Distinct().Count(), "every uid was seen once");
+    }
+
+    [Test("A non-parallelizable class runs alone even under test scope")]
+    public async Task NonParallelizableStaysExclusive()
+    {
+        var settings = SettingsFor(PreceptParallelScope.Test, maxParallelism: 8);
+        var probe = new Probe(target: 8);
+
+        await new PreceptTestSchedule(settings).RunAsync(
+            TestsIn(settings, [.. TwoClasses, typeof(NonParallelFixture)]),
+            probe.RunAsync,
+            CancellationToken.None);
+
+        Check.Equal(1, probe.PeakWhileRunning(typeof(NonParallelFixture)), "nothing else is in flight beside it");
+    }
+
+    [Test("[BeforeSuite] finishes before any test of its class and [AfterSuite] runs after the last")]
+    public async Task HooksStillBracketTheClass()
+    {
+        Journal.Clear();
+
+        var settings = SettingsFor(PreceptParallelScope.Test, maxParallelism: 8);
+
+        await new PreceptTestSchedule(settings).RunAsync(
+            TestsIn(settings, typeof(LifecycleFixture)),
+            (_, _, _) =>
+            {
+                Journal.Add("test");
+                return Task.CompletedTask;
+            },
+            CancellationToken.None);
+
+        Check.Equal("before-feature,test,after-feature", string.Join(',', Journal.Read()), "the hooks still bracket the tests");
+    }
+
+    /// <summary>
+    /// Stands in for the executor and records how wide the run got. Each call parks until the run is
+    /// as wide as it can get, so the peak reflects what the schedule permitted rather than how
+    /// quickly the callbacks happened to return; the timeout is what makes an unreachable target
+    /// fail the assertion instead of hanging.
+    /// </summary>
+    private sealed class Probe
+    {
+        private readonly TaskCompletionSource _reachedTarget = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly ConcurrentDictionary<Type, int> _peakWithinClass = new();
+        private readonly ConcurrentDictionary<Type, int> _inFlightPerClass = new();
+        private readonly ConcurrentDictionary<Type, int> _peakBeside = new();
+        private readonly int _target;
+
+        private int _inFlight;
+        private int _peak;
+
+        public Probe(int target) => _target = target;
+
+        /// <summary>The most tests that were in flight at once, across the whole run.</summary>
+        public int Peak => Volatile.Read(ref _peak);
+
+        /// <summary>The most tests of any single class that were in flight at once.</summary>
+        public int PeakWithinAnyClass => _peakWithinClass.IsEmpty ? 0 : _peakWithinClass.Values.Max();
+
+        public ConcurrentBag<string> Ran { get; } = [];
+
+        /// <summary>The most tests in flight anywhere while a test of <paramref name="type"/> was running.</summary>
+        public int PeakWhileRunning(Type type) => _peakBeside.TryGetValue(type, out var peak) ? peak : 0;
+
+        public async Task RunAsync(PreceptTestClass testClass, PreceptTestCase test, Exception? setupFailure)
+        {
+            Ran.Add(test.Uid);
+
+            var total = Interlocked.Increment(ref _inFlight);
+            var withinClass = _inFlightPerClass.AddOrUpdate(testClass.Type, 1, (_, current) => current + 1);
+
+            Raise(ref _peak, total);
+            RaiseIn(_peakWithinClass, testClass.Type, withinClass);
+            RaiseIn(_peakBeside, testClass.Type, total);
+
+            if (total >= _target)
+            {
+                _reachedTarget.TrySetResult();
+            }
+
+            await Task.WhenAny(_reachedTarget.Task, Task.Delay(TimeSpan.FromSeconds(5))).ConfigureAwait(false);
+
+            _inFlightPerClass.AddOrUpdate(testClass.Type, 0, (_, current) => current - 1);
+            Interlocked.Decrement(ref _inFlight);
+        }
+
+        private static void Raise(ref int slot, int observed)
+        {
+            int seen;
+            while ((seen = Volatile.Read(ref slot)) < observed && Interlocked.CompareExchange(ref slot, observed, seen) != seen)
+            {
+                // Another test raised the peak first; re-read and try again.
+            }
+        }
+
+        private static void RaiseIn(ConcurrentDictionary<Type, int> peaks, Type type, int observed) =>
+            peaks.AddOrUpdate(type, observed, (_, current) => Math.Max(current, observed));
+    }
+}

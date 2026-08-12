@@ -1,0 +1,22 @@
+<Solution>
+  <Folder Name="/samples/">
+    <Project Path="samples/Precept.Sample.Tests/Precept.Sample.Tests.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Precept.Api/Precept.Api.csproj" />
+    <Project Path="src/Precept.Containers/Precept.Containers.csproj" />
+    <Project Path="src/Precept.Core/Precept.Core.csproj" />
+    <Project Path="src/Precept.Data/Precept.Data.csproj" />
+    <Project Path="src/Precept.Grpc/Precept.Grpc.csproj" />
+    <Project Path="src/Precept.Reqnroll.Generator/Precept.Reqnroll.Generator.csproj" />
+    <Project Path="src/Precept.Reqnroll.ReqnrollPlugin/Precept.Reqnroll.ReqnrollPlugin.csproj" />
+    <Project Path="src/Precept.Templates/Precept.Templates.csproj" />
+    <Project Path="src/Precept.TestData/Precept.TestData.csproj" />
+    <Project Path="src/Precept.TestPlatform/Precept.TestPlatform.csproj" />
+    <Project Path="src/Precept.Web/Precept.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Precept.Tests.Fixtures/Precept.Tests.Fixtures.csproj" />
+    <Project Path="tests/Precept.Tests/Precept.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <PackageId>Precept.Templates</PackageId>
+    <PackageType>Template</PackageType>
+    <!-- This package ships only template content, so the repo-wide snupkg setting creates an empty symbols package. -->
+    <IncludeSymbols>false</IncludeSymbols>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeContentInPack>true</IncludeContentInPack>
+    <ContentTargetFolders>content</ContentTargetFolders>
+    <NoDefaultExcludes>true</NoDefaultExcludes>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+    <Description>dotnet new templates for Precept Web test projects with and without Reqnroll.</Description>
+    <PackageTags>testing;test-framework;template;dotnet-new;precept;reqnroll;playwright</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="**/*" />
+    <Content Include="templates/**/*"
+             Exclude="templates/**/bin/**;templates/**/obj/**"
+             Pack="true"
+             PackagePath="content" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <PackageId>Precept.TestData</PackageId>
+    <!--
+      The module's types live in the Precept namespace rather than a Precept.TestData one. A
+      namespace by that name would shadow the TestData facade for any code written inside a
+      Precept.* namespace, where an enclosing namespace is searched before any using directive.
+    -->
+    <RootNamespace>Precept</RootNamespace>
+    <Description>Test data management for Precept: environment-specific data sets for users, clients, vehicles and anything else a suite needs, dynamic value generation, factories that create and clean up data in the system under test, and pooled data leased exclusively to parallel tests.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Precept.Core/Precept.Core.csproj" />
+  </ItemGroup>
+
+</Project>

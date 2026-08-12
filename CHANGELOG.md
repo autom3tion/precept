@@ -1,0 +1,37 @@
+# Changelog
+
+Every release of Precept. Generated from the commits by [`eng/changelog.sh`](eng/changelog.sh) when
+a version is tagged, so nothing here is written by hand — the entry a release gets is decided by the
+titles of the pull requests that went into it. See [Releasing](README.md#releasing).
+
+## [0.1.0](https://github.com/autom3tion/precept/releases/tag/v0.1.0)
+
+The first release. Written by hand, because there is no earlier release to describe the difference
+from; every entry after this one is generated.
+
+Precept is a .NET 10 test automation framework built directly on Microsoft.Testing.Platform, with
+Gherkin authoring through a Reqnroll generator plugin.
+
+### Packages
+
+- **`Precept.TestPlatform`** — the runner. Discovery, parallel scheduling by declaring class, retry,
+  timeouts, per-test DI scopes, TRX and Azure DevOps reporting. A test project starts here and needs
+  no `Main` and no `OutputType`.
+- **`Precept.Core`** — attributes, `PreceptTestContext`, settings and environment overlays, outcome
+  exceptions, and the assertion engine: `await Assert.That(x).ToBeSomethingAsync(y)`, with `.Not`,
+  `.Within`, `.Because`, `Assert.Eventually` and `Assert.MultipleAsync` supplied once by the runner
+  so a new assertion is a single extension method.
+- **`Precept.Reqnroll`** — `.feature` files compile to Precept test classes, with "Go to test"
+  landing in the feature file rather than the code-behind.
+- **`Precept.Api`** — a fluent HTTP client and response assertions, logged into the test report.
+- **`Precept.Web`** — Playwright browser automation isolated per scenario, with screenshot, trace and
+  video capture on failure.
+- **`Precept.Data`** — provider-agnostic ADO.NET access for seeding and asserting.
+- **`Precept.TestData`** — environment-specific data sets, dynamic values, factories that clean up
+  after themselves, and pooled records leased to one test at a time.
+- **`Precept.Grpc`** — pooled channels, typed clients, and assertions over status codes, deadlines
+  and streaming.
+- **`Precept.Containers`** — Docker-backed dependencies for a run, via Testcontainers.
+- **`Precept.Templates`** — `dotnet new precept-web` and `dotnet new precept-web-reqnroll`.
+
+Every package carries Source Link and ships `.snupkg` symbols.

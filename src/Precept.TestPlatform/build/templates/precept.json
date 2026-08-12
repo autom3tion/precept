@@ -1,0 +1,37 @@
+{
+  // Precept wrote this file on the first build after the package was installed, because the project
+  // had no settings file of its own. It is yours now — edit it, commit it, and if the suite is
+  // better off without it, delete it and set <EnablePreceptSettingsScaffold>false</...> so that it
+  // stays deleted. Comments and trailing commas are allowed here.
+
+  // The environment this suite runs against unless --precept-environment, PRECEPT_ENVIRONMENT or a
+  // <PreceptEnvironment> build property says otherwise. It picks the precept.{environment}.json
+  // overlay beside this file, which is where addresses and credentials that differ per environment
+  // belong -- this file holds what is true everywhere.
+  "Environment": "local",
+
+  // How long a test may run before it fails as timed out. 0 leaves tests without a default;
+  // [Timeout] on a test or suite wins over this either way.
+  "DefaultTimeoutMilliseconds": 30000,
+
+  // Tests this environment pretends were never written: absent from the run, from the report and
+  // from the test explorer, rather than reported as skipped. Both take a filter expression --
+  // "smoke and not wip", "name:*Payment*", "class:*.LegacyTests".
+  "Filter": {
+    "Include": "",
+    "Exclude": ""
+  },
+
+  // How long an assertion built with Assert.Eventually re-reads its value before giving up, and how
+  // long it waits between attempts. An assertion over a value already in hand reads neither.
+  // Playwright's web-first assertions wait on Web.AssertionTimeoutMilliseconds instead.
+  "Assertions": {
+    "TimeoutMilliseconds": 5000,
+    "PollIntervalMilliseconds": 100
+  }
+
+  // Everything omitted keeps its default: MaxParallelism is the processor count, ParallelScope is
+  // "Class", artifacts go to PreceptArtifacts beside the test binary. Module sections ("Web", "Api",
+  // "ConnectionStrings") and sections of your own go here too -- see the Configuration section of
+  // Precept's README.
+}

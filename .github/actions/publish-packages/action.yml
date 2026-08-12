@@ -1,0 +1,98 @@
+name: Publish the packages
+description: Tests, packs at a given version, verifies the packages install, and pushes to NuGet.org.
+
+# A composite action rather than a reusable workflow, and deliberately so. Trusted Publishing
+# matches the OIDC token's workflow claims against the policy on nuget.org, and a `workflow_call`
+# makes it ambiguous which of the two workflow files that is — an open, unresolved problem
+# (https://github.com/NuGet/login/issues/6) whose symptom is a flat "No matching trust policy owned
+# by user was found" at the push step. A composite action runs inside the calling job, so the token
+# always names the workflow that GitHub actually started. Both entry points then need a policy of
+# their own on nuget.org, which is the price of not having to guess.
+
+inputs:
+  version:
+    description: The version to publish, without the leading v.
+    required: true
+  nuget-user:
+    description: The nuget.org username (the profile name, not the email address).
+    required: true
+  github-token:
+    description: Token used to create the GitHub release.
+    required: true
+
+runs:
+  using: composite
+
+  steps:
+    - uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '10.0.x'
+
+    - name: Test the framework
+      shell: bash
+      run: dotnet test --project tests/Precept.Tests/Precept.Tests.csproj --configuration Release
+
+    # Packs at the release version and installs the packages into an external consumer project.
+    # Nothing is pushed unless that consumer builds and its tests pass.
+    - name: Pack and verify
+      shell: bash
+      run: ./eng/verify-packages.sh --version "${{ inputs.version }}"
+
+    # Immediately before the push, never earlier: the key this returns is valid for one hour, and
+    # the token it was exchanged for cannot be used a second time.
+    - name: Exchange the OIDC token for a short-lived NuGet key
+      uses: NuGet/login@v1
+      id: nuget-login
+      with:
+        user: ${{ inputs.nuget-user }}
+
+    - name: Push to NuGet.org
+      shell: bash
+      run: |
+        # Pushing a .nupkg uploads its .snupkg alongside it. --skip-duplicate keeps a re-run of a
+        # partially completed release from failing on packages that already went up.
+        dotnet nuget push "artifacts/packages/*.nupkg" \
+          --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" \
+          --source https://api.nuget.org/v3/index.json \
+          --skip-duplicate
+
+    # The changelog entry was written by the job that tagged this version, so the release notes are
+    # that same text — no second, differently worded summary of the same commits.
+    - name: Publish the GitHub release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        VERSION: ${{ inputs.version }}
+      run: |
+        notes_args=(--generate-notes)
+        if [[ -f CHANGELOG.md ]]; then
+          awk -v v="$VERSION" '
+            $0 ~ "^## \\[" v "\\]" { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          if [[ -s release-notes.md ]]; then
+            notes_args=(--notes-file release-notes.md)
+          fi
+        fi
+
+        prerelease=--latest
+        [[ "$VERSION" == *-* ]] && prerelease=--prerelease
+
+        # A re-run of a partially failed release finds the release already there. Upload to it
+        # rather than failing, which mirrors --skip-duplicate above.
+        if gh release view "v$VERSION" >/dev/null 2>&1; then
+          gh release upload "v$VERSION" artifacts/packages/*.nupkg --clobber
+        else
+          gh release create "v$VERSION" \
+            --title "v$VERSION" \
+            "$prerelease" \
+            "${notes_args[@]}" \
+            artifacts/packages/*.nupkg
+        fi
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: packages-${{ inputs.version }}
+        path: artifacts/packages/*
+        if-no-files-found: error
