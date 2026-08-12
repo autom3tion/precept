@@ -20,8 +20,8 @@
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>precept-icon.png</PackageIcon>
-    <PackageProjectUrl>https://github.com/grumpyAutomation/precept-framework</PackageProjectUrl>
-    <RepositoryUrl>https://github.com/grumpyAutomation/precept-framework</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/autom3tion/precept</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/autom3tion/precept</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageTags>testing;test-framework;bdd;gherkin;reqnroll;microsoft-testing-platform;automation</PackageTags>
     <IsPackable>false</IsPackable>
