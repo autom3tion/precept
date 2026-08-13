@@ -41,6 +41,8 @@
   <ItemGroup>
     <None Include="build/Precept.Reqnroll.props" Pack="true" PackagePath="build/" />
     <None Include="build/Precept.Reqnroll.props" Pack="true" PackagePath="buildTransitive/" />
+    <None Include="build/Precept.Reqnroll.targets" Pack="true" PackagePath="build/" />
+    <None Include="build/Precept.Reqnroll.targets" Pack="true" PackagePath="buildTransitive/" />
   </ItemGroup>
 
   <!--

@@ -1,0 +1,24 @@
+<Project>
+
+  <!--
+    Reqnroll globs its feature files as '**\*.feature' with no exclude, so a .feature file that ends
+    up under bin or obj is generated a second time — into a class named after the path it was found
+    at, e.g. Tests.Bin.Debug.Net10_0.Features — and Reqnroll adds that code-behind to Compile itself.
+    Every scenario in the file is then discovered twice, once under each namespace.
+
+    Nothing Precept does puts a feature file there any more, but a copy left in bin by an older
+    version stays on disk and keeps being picked up, so this has to drop them rather than only stop
+    making them. $(DefaultItemExcludes) is the SDK's own list of what is not part of the project, and
+    is what Reqnroll passes to its obsolete-code-behind glob a few lines further down its targets.
+
+    In a target because a package's build props are imported before Reqnroll's, which is where the
+    glob is created; BeforeTargets runs ahead of the generating target's own up-to-date check.
+  -->
+  <Target Name="PreceptRemoveFeatureFilesUnderOutputPaths"
+          BeforeTargets="CoreProcessReqnrollFeatureFilesInProject">
+    <ItemGroup>
+      <ReqnrollFeatureFile Remove="$(DefaultItemExcludes)" />
+    </ItemGroup>
+  </Target>
+
+</Project>
