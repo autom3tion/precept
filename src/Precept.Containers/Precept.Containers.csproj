@@ -10,6 +10,13 @@
 
   <ItemGroup>
     <PackageReference Include="Testcontainers" />
+    <!--
+      SSH.NET is Testcontainers' dependency, not ours. It is referenced directly so the patched
+      version pinned in Directory.Packages.props reaches consumers: a central transitive pin binds
+      this repo's restore only, and the nuspec would otherwise carry Testcontainers alone, leaving
+      an installing project to resolve the vulnerable floor itself. Remove both together.
+    -->
+    <PackageReference Include="SSH.NET" />
   </ItemGroup>
 
   <ItemGroup>
