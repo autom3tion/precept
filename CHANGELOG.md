@@ -4,6 +4,12 @@ Every release of Precept. Generated from the commits by [`eng/changelog.sh`](eng
 a version is tagged, so nothing here is written by hand — the entry a release gets is decided by the
 titles of the pull requests that went into it. See [Releasing](README.md#releasing).
 
+## [0.1.3](https://github.com/autom3tion/precept/compare/v0.1.2...v0.1.3) — 2026-08-13
+
+### Fixes
+
+- leave build configurations to the project, stop scaffolding metadata onto every file in a consumer project ([`6082111`](https://github.com/autom3tion/precept/commit/6082111))
+
 ## [0.1.2](https://github.com/autom3tion/precept/compare/v0.1.1...v0.1.2) — 2026-08-13
 
 ### Fixes
