@@ -4,12 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Configurations>Debug;Release;Stage</Configurations>
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
-  </PropertyGroup>
-
-  <PropertyGroup Condition="'$(Configuration)' == 'Stage'">
-    <PreceptEnvironment>staging</PreceptEnvironment>
   </PropertyGroup>
 
   <ItemGroup>

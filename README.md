@@ -157,9 +157,13 @@ Each template includes:
 
 - `global.json` set to `Microsoft.Testing.Platform` for `dotnet test` on .NET 10.
 - `precept.json` with `Environment: local` and web defaults.
-- `precept.staging.json` as an overlay for `staging`.
-- `Stage` build configuration (`dotnet test -c Stage`) that maps to `PreceptEnvironment=staging`.
+- `precept.staging.json` as an overlay for `staging`, reached with `--precept-environment staging`.
 - A starter test (plain or `.feature` + steps).
+
+The templates leave build configurations alone — `Debug` and `Release` as the SDK defines them, and
+nothing bound to `PreceptEnvironment`. How an environment is chosen is yours to decide; see
+[Environments](#environments) for the ways, including [a configuration per
+environment](#switching-environments-from-an-ide).
 
 When working from this repository before packages are published, restore/build generated projects
 with the local package source:
