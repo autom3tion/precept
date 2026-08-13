@@ -4,6 +4,12 @@ Every release of Precept. Generated from the commits by [`eng/changelog.sh`](eng
 a version is tagged, so nothing here is written by hand — the entry a release gets is decided by the
 titles of the pull requests that went into it. See [Releasing](README.md#releasing).
 
+## [0.1.1](https://github.com/autom3tion/precept/compare/v0.1.0...v0.1.1) — 2026-08-13
+
+### Fixes
+
+- **containers**: resolve the patched SSH.NET to clear NU1903 (#9) ([`22ef66b`](https://github.com/autom3tion/precept/commit/22ef66b))
+
 ## [0.1.0](https://github.com/autom3tion/precept/releases/tag/v0.1.0)
 
 The first release. Written by hand, because there is no earlier release to describe the difference
