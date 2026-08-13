@@ -104,9 +104,9 @@ A complete test project:
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Precept.TestPlatform" Version="0.1.1" />
-    <PackageReference Include="Precept.Reqnroll" Version="0.1.1" />
-    <PackageReference Include="Precept.Api" Version="0.1.1" />
+    <PackageReference Include="Precept.TestPlatform" Version="0.1.2" />
+    <PackageReference Include="Precept.Reqnroll" Version="0.1.2" />
+    <PackageReference Include="Precept.Api" Version="0.1.2" />
   </ItemGroup>
 
 </Project>
