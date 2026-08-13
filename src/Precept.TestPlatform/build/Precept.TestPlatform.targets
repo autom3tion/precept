@@ -14,7 +14,7 @@
     and must not touch the source tree.
   -->
   <Target Name="PreceptCreateSettingsFile"
-          BeforeTargets="PreceptSetSettingsCopyMetadata"
+          BeforeTargets="AssignTargetPaths"
           Condition="'$(EnablePreceptSettingsScaffold)' != 'false' and '$(DesignTimeBuild)' != 'true'">
     <!--
       A wildcard, and one wildcard rather than a list: only a wildcard is matched against the
@@ -30,13 +30,16 @@
           Condition="'@(_PreceptSettingsFile)' == ''" />
 
     <!--
-      Include, where the copy target below updates: the file did not exist when the SDK's None glob
-      ran, so there is no item to update and without this one the first build would leave the new
-      file out of the output directory. The copy metadata is left to that target, so that
+      Include, where the ItemGroup below updates: the file did not exist when the SDK's None glob
+      ran, and it did not exist when that Update was evaluated either, so the copy metadata has to
+      be carried here — without it the first build would leave the new file out of the output
+      directory. The metadata is conditioned rather than the item, so that
       EnablePreceptSettingsCopy=false still means what it says.
     -->
     <ItemGroup Condition="'@(_PreceptSettingsFile)' == ''">
-      <None Include="precept.json" />
+      <None Include="precept.json">
+        <CopyToOutputDirectory Condition="'$(EnablePreceptSettingsCopy)' != 'false'">PreserveNewest</CopyToOutputDirectory>
+      </None>
     </ItemGroup>
   </Target>
 
@@ -46,19 +49,22 @@
     environment next to it — takes effect on the next run with no project file to edit.
 
     Update rather than Include: the SDK's None glob has already picked these files up, and Include
-    would add them a second time. The condition leaves alone any file the project has spoken for
-    itself, so a consumer can still opt one out — and it has to live inside a target, because MSBuild
-    does not allow a metadata condition on an item outside one.
+    would add them a second time. The metadata carries the condition, which leaves alone any file the
+    project has spoken for itself, so a consumer can still opt one out.
+
+    Outside a target, and that is load-bearing: MSBuild honours Update only in an ItemGroup at
+    evaluation scope. Inside a target the attribute is ignored and the metadata lands on every item
+    of the type — which is how this once copied a consumer's whole loose project tree into the output
+    directory, .feature files included, and Reqnroll's '**\*.feature' glob then generated a second
+    code-behind for each of them under a namespace like Tests.Bin.Debug.Net10_0.Features, so every
+    scenario was discovered twice. This file is imported after the project body, so a consumer's own
+    metadata is already in place by the time the condition is evaluated.
   -->
-  <Target Name="PreceptSetSettingsCopyMetadata"
-          BeforeTargets="AssignTargetPaths"
-          Condition="'$(EnablePreceptSettingsCopy)' != 'false'">
-    <ItemGroup>
-      <None Update="precept.json;precept.*.json"
-            Condition="'%(None.CopyToOutputDirectory)' == ''"
-            CopyToOutputDirectory="PreserveNewest" />
-    </ItemGroup>
-  </Target>
+  <ItemGroup>
+    <None Update="precept.json;precept.*.json">
+      <CopyToOutputDirectory Condition="'%(CopyToOutputDirectory)' == '' and '$(EnablePreceptSettingsCopy)' != 'false'">PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
 
   <!--
     Carries the PreceptEnvironment property into runtimeconfig.json, where PreceptSettings reads it

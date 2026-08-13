@@ -19,9 +19,11 @@ Each template includes:
 
 - `global.json` set to `Microsoft.Testing.Platform`, which `dotnet test` requires on the .NET 10 SDK.
 - `precept.json` with `Environment: local` and web defaults.
-- `precept.staging.json` as an overlay for `staging`.
-- A `Stage` build configuration (`dotnet test -c Stage`) mapping to `PreceptEnvironment=staging`.
+- `precept.staging.json` as an overlay for `staging`, reached with `--precept-environment staging`.
 - A starter test — plain C#, or a `.feature` file with its step definitions.
+
+Build configurations are left as the SDK defines them, with nothing bound to `PreceptEnvironment` —
+how an environment is chosen is yours to decide.
 
 `Precept.Web` uses Playwright, so install a browser once in the new project:
 
