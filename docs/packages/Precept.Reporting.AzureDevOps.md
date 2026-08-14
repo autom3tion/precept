@@ -1,0 +1,61 @@
+# Precept.Reporting.AzureDevOps
+
+Azure DevOps reporting for Precept: a test run per suite execution, with results filed against the
+Test Case work items the scenarios are tagged with.
+
+```bash
+dotnet add package Precept.Reporting.AzureDevOps
+```
+
+```csharp
+public sealed class Startup : IPreceptStartup
+{
+    public void ConfigureServices(IServiceCollection services, PreceptSettings settings) =>
+        services.AddPreceptAzureDevOpsReporting();
+}
+```
+
+```gherkin
+@smoke @tc:41207
+Scenario: A customer checks out with a stored card
+```
+
+```json
+{
+  "Reporting": {
+    "AzureDevOps": {
+      "OrganizationUrl": "https://dev.azure.com/acme",
+      "Project": "Web",
+      "TestPlanId": 412
+    }
+  }
+}
+```
+
+A `@tc:41207` tag files that scenario's result against Test Case work item 41207, so the work item
+shows its own latest automated outcome and a test plan reports coverage from the run. A scenario
+covering two test cases carries two tags and is reported against both. Untagged tests are still part
+of the run — set `"OnlyMappedTests": true` if the run should contain nothing else.
+
+This is the Test Results API rather than a `.trx` published by the `PublishTestResults` task; the
+difference is that link to the work item. Results are batched, so a thousand-scenario suite costs
+about ten requests, and a failing test's screenshots are uploaded as attachments of its result.
+
+From a pipeline, pass the build's own token:
+
+```yaml
+- script: dotnet test
+  env:
+    PRECEPT_REPORTING__AZUREDEVOPS__PERSONALACCESSTOKEN: $(System.AccessToken)
+    PRECEPT_REPORTING__AZUREDEVOPS__BUILDID: $(Build.BuildId)
+```
+
+The job needs *Allow scripts to access the OAuth token*, and the build service identity needs test
+management rights on the project.
+
+---
+
+Part of **[Precept](https://github.com/autom3tion/precept#readme)**, a .NET 10 test automation framework.
+Full documentation: [reporting](https://github.com/autom3tion/precept#reporting) ·
+[configuration](https://github.com/autom3tion/precept#configuration) ·
+[artifacts](https://github.com/autom3tion/precept#artifacts-and-logging)

@@ -1,0 +1,316 @@
+namespace Precept.Reporting.ReportPortal;
+
+/// <summary>
+/// Reports a run to ReportPortal: a launch for the run, a suite for each test class, and a test
+/// item for each scenario, carrying its log lines and captured files.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Precept calls a reporter one event at a time on a queue of its own, so the state this class
+/// keeps — the launch UUID, and the open suite per class — needs no locking, and a slow upload
+/// holds up nothing but ReportPortal's own view of the run.
+/// </para>
+/// <para>
+/// A test item is started and finished from the finished event, with the timestamps the test
+/// actually had, rather than started when the test starts. The dashboard shows the same durations
+/// either way, and it halves both the calls and the state — a scenario that fails between the two
+/// events cannot leave an item open forever.
+/// </para>
+/// </remarks>
+public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
+{
+    private readonly PreceptReportPortalSettings _settings;
+    private readonly HttpClient? _client;
+    private readonly Dictionary<string, Suite> _suites = new(StringComparer.Ordinal);
+
+    private ReportPortalClient? _api;
+    private string? _launchUuid;
+
+    /// <summary>Creates the reporter with a client of its own.</summary>
+    public ReportPortalReporter(PreceptReportPortalSettings settings)
+        : this(settings, client: null)
+    {
+    }
+
+    /// <summary>Creates the reporter over a client you own — a proxy-aware one, or a fake in a test.</summary>
+    public ReportPortalReporter(PreceptReportPortalSettings settings, HttpClient? client)
+    {
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _client = client;
+    }
+
+    /// <inheritdoc />
+    public string Name => "ReportPortal";
+
+    /// <inheritdoc />
+    public bool IsEnabled => _settings.Enabled;
+
+    /// <inheritdoc />
+    public async Task OnRunStartingAsync(PreceptRunStarting run, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+
+        Require(_settings.Endpoint, "Endpoint");
+        Require(_settings.Project, "Project");
+        Require(_settings.ApiKey, "ApiKey");
+
+        _api = new ReportPortalClient(_settings, _client);
+
+        var attributes = new List<object> { new { key = "environment", value = run.Environment } };
+        attributes.AddRange(_settings.Attributes.Select(a => (object)new { key = a.Key, value = a.Value }));
+
+        _launchUuid = await _api.StartLaunchAsync(
+            new
+            {
+                name = _settings.LaunchName ?? run.AssemblyName,
+                description = _settings.Description ?? $"Precept run {run.RunId} against '{run.Environment}'.",
+                startTime = ReportPortalClient.Timestamp(run.StartTime),
+                mode = _settings.LaunchMode,
+                attributes,
+                rerun = _settings.Rerun ? true : (bool?)null,
+                rerunOf = _settings.Rerun ? _settings.RerunOf : null,
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task OnTestFinishedAsync(PreceptTestReport test, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(test);
+
+        if (_api is null || _launchUuid is null)
+        {
+            return;
+        }
+
+        var suite = await GetOrStartSuiteAsync(test, cancellationToken).ConfigureAwait(false);
+
+        var itemUuid = await _api.StartItemAsync(
+            suite.Uuid,
+            new
+            {
+                name = test.DisplayName,
+                type = "STEP",
+                launchUuid = _launchUuid,
+                startTime = ReportPortalClient.Timestamp(test.StartTime),
+                description = Describe(test),
+                attributes = Attributes(test),
+                retry = test.Attempts > 1 ? true : (bool?)null,
+                hasStats = true,
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        await SendLogsAsync(itemUuid, test, cancellationToken).ConfigureAwait(false);
+
+        await _api.FinishItemAsync(
+            itemUuid,
+            new
+            {
+                launchUuid = _launchUuid,
+                endTime = ReportPortalClient.Timestamp(test.EndTime),
+                status = Status(test.Outcome),
+                // Without this, every skipped test lands in ReportPortal's "To Investigate" queue
+                // and somebody has to triage a test that was never meant to run.
+                issue = test.Outcome is PreceptOutcome.Skipped ? new { issueType = "NOT_ISSUE" } : null,
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        suite.EndTime = test.EndTime > suite.EndTime ? test.EndTime : suite.EndTime;
+    }
+
+    /// <inheritdoc />
+    public async Task OnRunFinishedAsync(PreceptRunSummary run, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+
+        if (_api is null || _launchUuid is null)
+        {
+            return;
+        }
+
+        // Suites before the launch: ReportPortal refuses to finish a launch that still has an open
+        // item under it, and answers with an error naming an id nobody can do anything with.
+        foreach (var suite in _suites.Values)
+        {
+            await _api.FinishItemAsync(
+                suite.Uuid,
+                new { launchUuid = _launchUuid, endTime = ReportPortalClient.Timestamp(suite.EndTime) },
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        _suites.Clear();
+
+        await _api.FinishLaunchAsync(
+            _launchUuid,
+            new { endTime = ReportPortalClient.Timestamp(run.EndTime) },
+            cancellationToken).ConfigureAwait(false);
+
+        _launchUuid = null;
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => _api?.Dispose();
+
+    private async Task<Suite> GetOrStartSuiteAsync(PreceptTestReport test, CancellationToken cancellationToken)
+    {
+        if (_suites.TryGetValue(test.ClassName, out var existing))
+        {
+            return existing;
+        }
+
+        var uuid = await _api!.StartItemAsync(
+            parentUuid: null,
+            new
+            {
+                name = test.ClassName,
+                type = "SUITE",
+                launchUuid = _launchUuid,
+                startTime = ReportPortalClient.Timestamp(test.StartTime),
+                hasStats = true,
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        var suite = new Suite(uuid) { EndTime = test.EndTime };
+        _suites[test.ClassName] = suite;
+        return suite;
+    }
+
+    private async Task SendLogsAsync(string itemUuid, PreceptTestReport test, CancellationToken cancellationToken)
+    {
+        var entries = new List<object>();
+
+        if (_settings.LogMessages)
+        {
+            entries.AddRange(test.Messages.Select(message => LogEntry(itemUuid, test.StartTime, "info", message)));
+        }
+
+        if (test.Failure is { } failure)
+        {
+            entries.Add(LogEntry(
+                itemUuid,
+                test.EndTime,
+                "error",
+                failure.StackTrace is { Length: > 0 } stack
+                    ? $"{failure.Message}{System.Environment.NewLine}{stack}"
+                    : failure.Message));
+        }
+        else if (test.SkipReason is { Length: > 0 } reason)
+        {
+            entries.Add(LogEntry(itemUuid, test.EndTime, "warn", reason));
+        }
+
+        await _api!.LogAsync(entries, cancellationToken).ConfigureAwait(false);
+
+        if (_settings.AttachArtifacts && (_settings.AttachOnSuccess || test.Outcome is not PreceptOutcome.Passed))
+        {
+            await AttachAsync(itemUuid, test, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private async Task AttachAsync(string itemUuid, PreceptTestReport test, CancellationToken cancellationToken)
+    {
+        foreach (var artifact in test.Artifacts)
+        {
+            // The file is written by a module that may have cleaned up after itself, and its size is
+            // not known until it is on disk — so both are checked here rather than trusted.
+            var file = new FileInfo(artifact.Path);
+            if (!file.Exists || file.Length == 0 || file.Length > _settings.MaxAttachmentBytes)
+            {
+                continue;
+            }
+
+            var content = await File.ReadAllBytesAsync(artifact.Path, cancellationToken).ConfigureAwait(false);
+            var name = Path.GetFileName(artifact.Path);
+
+            await _api!.LogFileAsync(
+                new
+                {
+                    launchUuid = _launchUuid,
+                    itemUuid,
+                    time = ReportPortalClient.Timestamp(test.EndTime),
+                    level = test.Outcome is PreceptOutcome.Failed ? "error" : "info",
+                    message = artifact.Description,
+                    file = new { name },
+                },
+                name,
+                content,
+                ContentTypeOf(name),
+                cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private object LogEntry(string itemUuid, DateTimeOffset time, string level, string message) => new
+    {
+        launchUuid = _launchUuid,
+        itemUuid,
+        time = ReportPortalClient.Timestamp(time),
+        level,
+        message,
+    };
+
+    private object[] Attributes(PreceptTestReport test) =>
+        _settings.ReportCategoriesAsAttributes
+            ? [.. test.Categories.Select(c => new { value = c })]
+            : [];
+
+    private static string Describe(PreceptTestReport test)
+    {
+        var description = $"`{test.ClassName}.{test.MethodName}`";
+
+        if (test.SourceFile is { Length: > 0 })
+        {
+            description += $"{System.Environment.NewLine}{Path.GetFileName(test.SourceFile)}:{test.SourceLine}";
+        }
+
+        if (test.Attempts > 1)
+        {
+            description += $"{System.Environment.NewLine}Took {test.Attempts} attempts.";
+        }
+
+        return description;
+    }
+
+    /// <summary>
+    /// Maps a verdict onto ReportPortal's own. It has no state for "inconclusive", and skipped is
+    /// the closest honest answer — a pending step is not a passing test and not a regression.
+    /// </summary>
+    private static string Status(PreceptOutcome outcome) => outcome switch
+    {
+        PreceptOutcome.Passed => "PASSED",
+        PreceptOutcome.Failed => "FAILED",
+        _ => "SKIPPED",
+    };
+
+    private static string ContentTypeOf(string fileName) => Path.GetExtension(fileName).ToLowerInvariant() switch
+    {
+        ".png" => "image/png",
+        ".jpg" or ".jpeg" => "image/jpeg",
+        ".gif" => "image/gif",
+        ".webm" => "video/webm",
+        ".mp4" => "video/mp4",
+        ".zip" => "application/zip",
+        ".json" => "application/json",
+        ".xml" => "application/xml",
+        ".html" or ".htm" => "text/html",
+        ".txt" or ".log" => "text/plain",
+        _ => "application/octet-stream",
+    };
+
+    private static void Require(string? value, string key)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw new InvalidOperationException(
+                $"ReportPortal reporting is enabled but 'Reporting:ReportPortal:{key}' is not set. Set it in " +
+                $"precept.json, or from CI as PRECEPT_REPORTING__REPORTPORTAL__{key.ToUpperInvariant()}.");
+        }
+    }
+
+    /// <summary>An open suite item, and the latest end time seen among the tests filed under it.</summary>
+    private sealed class Suite(string uuid)
+    {
+        public string Uuid { get; } = uuid;
+
+        public DateTimeOffset EndTime { get; set; }
+    }
+}

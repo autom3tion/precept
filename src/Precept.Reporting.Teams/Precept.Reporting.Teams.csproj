@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <PackageId>Precept.Reporting.Teams</PackageId>
+    <RootNamespace>Precept.Reporting.Teams</RootNamespace>
+    <Description>Microsoft Teams reporting for Precept: one Adaptive Card per run, posted to an incoming webhook, listing what failed.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Precept.Core/Precept.Core.csproj" />
+  </ItemGroup>
+
+</Project>

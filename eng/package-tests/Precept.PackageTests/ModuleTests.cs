@@ -1,5 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using Precept;
+using Precept.Reporting.AzureDevOps;
+using Precept.Reporting.ReportPortal;
+using Precept.Reporting.Teams;
 
 namespace Precept.PackageTests;
 
@@ -20,6 +23,9 @@ public class ModuleTests
     [TestCase(typeof(TestDataStore))]
     [TestCase(typeof(Grpc.Rpc))]
     [TestCase(typeof(Containers.ContainerHost))]
+    [TestCase(typeof(Reporting.ReportPortal.ReportPortalReporter))]
+    [TestCase(typeof(Reporting.Teams.TeamsReporter))]
+    [TestCase(typeof(Reporting.AzureDevOps.AzureDevOpsReporter))]
     public void ModuleTypeLoads(Type moduleType)
     {
         // Forces the assembly to load and its metadata to be read.
@@ -64,5 +70,26 @@ public class ModuleTests
 
         throw new PreceptAssertionException(
             "Expected TestData.From to fail with the 'call services.AddPreceptTestData()' guard.");
+    }
+
+    [Test("Every reporting package registers against the packaged Precept.Core")]
+    public void ReportersRegister()
+    {
+        // Registration is what a consumer writes in its IPreceptStartup, and it goes through
+        // Precept.Core's AddPreceptSettings and IPreceptReporter — so resolving all three proves the
+        // reporting packages found the same Core the runner did, rather than a second copy of it.
+        var provider = new ServiceCollection()
+            .AddPreceptReportPortal()
+            .AddPreceptTeamsReporting()
+            .AddPreceptAzureDevOpsReporting()
+            .BuildServiceProvider();
+
+        var reporters = provider.GetServices<IPreceptReporter>().Select(r => r.Name).Order().ToArray();
+
+        if (!reporters.SequenceEqual(["AzureDevOps", "ReportPortal", "Teams"]))
+        {
+            throw new PreceptAssertionException(
+                $"Expected all three reporters to resolve, got: {string.Join(", ", reporters)}.");
+        }
     }
 }

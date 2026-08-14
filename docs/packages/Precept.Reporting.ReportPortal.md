@@ -1,0 +1,51 @@
+# Precept.Reporting.ReportPortal
+
+ReportPortal reporting for Precept: a launch per run, a suite per class, a test item per scenario,
+with logs and artifacts attached.
+
+```bash
+dotnet add package Precept.Reporting.ReportPortal
+```
+
+```csharp
+public sealed class Startup : IPreceptStartup
+{
+    public void ConfigureServices(IServiceCollection services, PreceptSettings settings) =>
+        services.AddPreceptReportPortal();
+}
+```
+
+```json
+{
+  "Reporting": {
+    "ReportPortal": {
+      "Endpoint": "https://rp.example.com",
+      "Project": "acme_regression",
+      "LaunchName": "Checkout regression",
+      "Attributes": { "suite": "regression" }
+    }
+  }
+}
+```
+
+Supply the API key from CI as `PRECEPT_REPORTING__REPORTPORTAL__APIKEY`; a key in a committed
+`precept.json` is a key anyone with the repository can post launches with.
+
+Each `.feature` becomes a suite and each scenario a test item, tagged with the scenario's own
+Gherkin tags. Whatever the test logged goes up as log entries, a failure as an error with its stack
+trace, and the files a failing test captured — Playwright screenshots, traces, request logs — as
+attachments on the item, so a failure in the dashboard opens with the screenshot already there.
+Skipped tests are closed as `NOT_ISSUE` so nobody has to triage a test that was never meant to run.
+
+Set `"LaunchMode": "DEBUG"` in `precept.local.json` to keep a developer's runs out of the project's
+statistics.
+
+Reporting runs on a queue of its own, so a slow ReportPortal deployment costs the run nothing until
+the very end, where it gets `Reporting:ShutdownTimeoutSeconds` to finish sending.
+
+---
+
+Part of **[Precept](https://github.com/autom3tion/precept#readme)**, a .NET 10 test automation framework.
+Full documentation: [reporting](https://github.com/autom3tion/precept#reporting) ·
+[configuration](https://github.com/autom3tion/precept#configuration) ·
+[artifacts](https://github.com/autom3tion/precept#artifacts-and-logging)

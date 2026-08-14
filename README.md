@@ -49,7 +49,8 @@ Microsoft.Testing.Platform → dotnet test / IDE / TRX
 
 - [Execution model](#execution-model) — grouping and parallelism, [why a high `MaxParallelism` can look ignored](#why-a-high-maxparallelism-can-look-ignored), [retries, timeouts and reporting](#retries-timeouts-and-reporting)
 - [Filtering](#filtering) — [from the command line](#selecting-from-the-command-line), [per environment](#removing-tests-from-an-environment), [the expression language](#the-expression-language)
-- [Artifacts and logging](#artifacts-and-logging) — log lines, attachments, TRX and Azure DevOps
+- [Artifacts and logging](#artifacts-and-logging) — log lines, attachments, TRX and Azure DevOps, [seeing the Gherkin steps a scenario ran](#seeing-the-gherkin-steps-a-scenario-ran)
+- [Reporting](#reporting) — ReportPortal, Teams, Azure DevOps test cases, [writing a reporter](#writing-a-reporter), [what it costs a run](#what-reporting-costs-a-run)
 
 **The project itself**
 
@@ -71,8 +72,11 @@ Microsoft.Testing.Platform → dotnet test / IDE / TRX
 | `Precept.TestData` | Environment-specific data sets, dynamic value generation, factories that create and clean up data, and pooled records leased to one test at a time. |
 | `Precept.Grpc` | Pooled channels, typed clients, and assertions over status codes, deadlines and streaming. |
 | `Precept.Containers` | Docker-backed dependencies for a run, via Testcontainers, overridable by configuration. |
+| `Precept.Reporting.ReportPortal` | Reports a run to ReportPortal as a launch, with logs and captured files on each test item. |
+| `Precept.Reporting.Teams` | Posts a summary Adaptive Card to a Teams channel at the end of a run. |
+| `Precept.Reporting.AzureDevOps` | Files the results as an Azure DevOps test run, linked to the Test Case work items scenarios are tagged with. |
 | `Precept.Sample.Tests` | Working sample: plain C# tests plus Gherkin scenarios driving the API and web modules. |
-| `Precept.Tests` | The framework's own test suite — 175 tests covering discovery, execution, source location, tag parsing, assertions and test data, run on Precept itself. |
+| `Precept.Tests` | The framework's own test suite — 204 tests covering discovery, execution, source location, tag parsing, assertions, test data and reporting, run on Precept itself. |
 | `Precept.PackageTests` | Consumes the built packages the way an outside project would, to prove they install and work. Lives in `eng/package-tests`, outside the solution. |
 
 ## Installing
@@ -90,9 +94,13 @@ Precept ships as a set of NuGet packages. Pick the one for what you are testing;
 | `Precept.TestData` | Manage the users, clients, vehicles and other records the tests need. |
 | `Precept.Grpc` | Call gRPC services. |
 | `Precept.Containers` | Start Docker dependencies for the run. |
+| `Precept.Reporting.ReportPortal` | Report runs to ReportPortal. |
+| `Precept.Reporting.Teams` | Post a run summary to a Teams channel. |
+| `Precept.Reporting.AzureDevOps` | File results against Azure DevOps test cases. |
 
 `Precept.Core` is published too, but referencing it directly is only useful for a library of shared
-step definitions or helpers that must not drag in the runner.
+step definitions or helpers that must not drag in the runner — or for a
+[reporter of your own](#writing-a-reporter), which needs nothing else.
 
 A complete test project:
 
@@ -951,7 +959,31 @@ name:"A customer checks out (with a card)"
 
 ## Artifacts and logging
 
-`PreceptTestContext.Current` is ambient for the running test and flows across `await`. `Log(...)` lines are attached to the test report on failure; `AttachAsync(...)` records files. `RegisterForDisposal(...)` ties a resource to the test — disposed after the after-scenario hook, so hooks can still capture diagnostics from it.
+`PreceptTestContext.Current` is ambient for the running test and flows across `await`. `Log(...)` lines become that test's standard output; `AttachAsync(...)` records files. `RegisterForDisposal(...)` ties a resource to the test — disposed after the after-scenario hook, so hooks can still capture diagnostics from it.
+
+What a test logged is reported as the platform's `StandardOutputProperty`, so it reaches a TRX as `<StdOut>`, a test explorer's output pane, and every [reporter](#reporting) — whether the test passed or failed. A failure additionally repeats the log under its message, so a failed test explains itself even where output is suppressed.
+
+### Seeing the Gherkin steps a scenario ran
+
+Reqnroll traces each step as it executes, and Precept routes that trace into the running test rather than to the process console. That is what puts the steps in the TRX, in a test explorer, and on a ReportPortal test item — and it is why two scenarios running in parallel no longer interleave their steps.
+
+The console is the platform's decision, not Precept's, and it takes two flags — `Normal` output does not list passing tests at all, so there is nowhere to hang their output:
+
+```bash
+dotnet run --project tests/Acme.Tests -- --output Detailed --show-stdout All
+```
+
+```
+пройдено Adding two numbers (105ms)
+  Standard output
+    Given a clean calculator
+    -> done: CalculatorSteps.GivenACleanCalculator() (0,0s)
+    When I press add
+    add(50 + 70) = 120
+    -> done: CalculatorSteps.WhenIPressAdd() (0,0s)
+```
+
+Anything a step logs itself lands in the right place in that sequence. Under `dotnet test` the same flags work for failing and skipped tests, but the SDK's own logger never lists passing ones, so a passing scenario's steps are only in the TRX and the reporters. Whether successful steps are traced at all stays Reqnroll's call, through `trace.traceSuccessfulSteps` in `reqnroll.json`.
 
 Each test writes into its own directory under `ArtifactDirectory`. The directory is named after the test but deliberately kept short — Windows caps a full path at 260 characters, and past that an artifact is still written while the TRX writer's copy of it fails with "attachment not found".
 
@@ -966,6 +998,125 @@ Recorded files are reported to the platform as file artifacts of the test that p
 ```
 
 Precept implements the platform's `ITrxReportCapability`, so a TRX also carries the declaring class name, the test's categories as `<TestCategory>` entries, the lines it logged as `<StdOut>`, and its failure split into `<ErrorInfo><Message>` and `<StackTrace>`.
+
+## Reporting
+
+A TRX is a file on the agent. Reporting is the other direction: the run's results going out to somewhere people already look — a ReportPortal dashboard, a Teams channel, the Test Case work items in Azure DevOps — or somewhere only your team has.
+
+Three integrations ship, and the interface behind them is the same one you would implement yourself.
+
+| Package | Sends |
+| --- | --- |
+| `Precept.Reporting.ReportPortal` | A launch per run, a suite per class, a test item per scenario, with logs and captured files attached. |
+| `Precept.Reporting.Teams` | One Adaptive Card at the end of a run, listing what failed. |
+| `Precept.Reporting.AzureDevOps` | A test run whose results are filed against the Test Case work items your scenarios are tagged with. |
+
+Reference the package and register it in your [startup](#startup); everything else is configuration:
+
+```csharp
+public sealed class Startup : IPreceptStartup
+{
+    public void ConfigureServices(IServiceCollection services, PreceptSettings settings)
+    {
+        services.AddPreceptReportPortal();
+        services.AddPreceptTeamsReporting();
+        services.AddPreceptAzureDevOpsReporting();
+    }
+}
+```
+
+```json
+{
+  "Reporting": {
+    "ReportPortal": { "Endpoint": "https://rp.example.com", "Project": "acme_regression" },
+    "Teams": { "NotifyOn": "Failure", "RunUrl": "https://dev.azure.com/acme/web/_build/results?buildId=4821" },
+    "AzureDevOps": { "OrganizationUrl": "https://dev.azure.com/acme", "Project": "Web", "TestPlanId": 412 }
+  }
+}
+```
+
+Every reporter has an `Enabled` flag of its own, so `precept.local.json` can switch the lot off for a developer's run without touching the startup:
+
+```json
+{ "Reporting": { "ReportPortal": { "Enabled": false }, "Teams": { "Enabled": false } } }
+```
+
+Endpoints belong in `precept.json`; keys and webhook URLs do not. They are credentials, and the environment-variable override is what keeps them out of source control — `PRECEPT_REPORTING__REPORTPORTAL__APIKEY`, `PRECEPT_REPORTING__TEAMS__WEBHOOKURL`, `PRECEPT_REPORTING__AZUREDEVOPS__PERSONALACCESSTOKEN`.
+
+Each package's page documents its own settings: [ReportPortal](docs/packages/Precept.Reporting.ReportPortal.md), [Teams](docs/packages/Precept.Reporting.Teams.md), [Azure DevOps](docs/packages/Precept.Reporting.AzureDevOps.md).
+
+### Linking scenarios to Azure DevOps test cases
+
+A tag names the work item, so the mapping lives beside the scenario rather than in a spreadsheet:
+
+```gherkin
+@smoke @tc:41207
+Scenario: A customer checks out with a stored card
+```
+
+That result is filed against Test Case 41207, which is what makes the work item show its own latest automated outcome and a test plan report coverage from the run. A scenario covering two test cases carries two tags and is reported against both.
+
+### Writing a reporter
+
+`IPreceptReporter` has four events and a default implementation for each, so a reporter overrides only what it needs:
+
+```csharp
+public sealed class SlowTestReporter : IPreceptReporter
+{
+    private readonly List<PreceptTestReport> _slow = [];
+
+    public string Name => "SlowTests";
+
+    public Task OnTestFinishedAsync(PreceptTestReport test, CancellationToken cancellationToken)
+    {
+        if (test.Duration > TimeSpan.FromSeconds(30))
+        {
+            _slow.Add(test);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public async Task OnRunFinishedAsync(PreceptRunSummary run, CancellationToken cancellationToken) =>
+        await File.WriteAllLinesAsync("slow-tests.txt", _slow.Select(t => $"{t.Duration:mm\\:ss} {t.DisplayName}"), cancellationToken);
+}
+```
+
+```csharp
+services.AddPreceptReporter<SlowTestReporter>();
+```
+
+A reporter is resolved from the container, so it can take dependencies — including settings of its own, bound from a subsection of `Reporting` by the overload that takes them:
+
+```csharp
+services.AddPreceptReporter<SlowTestReporter, SlowTestSettings>();   // binds Reporting:SlowTest
+```
+
+`PreceptTestReport` carries the verdict, the timings, the attempt count, the categories, the lines the test logged, the files it captured and the exception itself. `PreceptRunSummary` carries the counts, the wall-clock duration, and the failures — up to `MaxTrackedFailures` of them — because accumulating those is otherwise the first thing every summary notifier has to write.
+
+Return `IsEnabled => false` when a reporter has nothing to do; it is then never given a queue at all. Throw from `OnRunStartingAsync` when it is switched on but has no endpoint or credential to talk to — that is the moment somebody is still watching the console, and it is how the three shipped reporters report a missing setting.
+
+### What reporting costs a run
+
+Nothing on the test's thread, by construction.
+
+Each reporter gets a bounded queue and a pump task of its own. Publishing a result is one small record and a non-blocking write per reporter, so a destination that takes two seconds to answer, or has stopped answering altogether, delays no test and no other reporter. A reporter is called one event at a time and in order, which is also why it needs no locking of its own.
+
+The consequences of never blocking are worth knowing about:
+
+- **A queue that fills drops events.** Backpressure here would mean a test thread waiting on somebody's web service. Drops are counted and reported at the end of the run, so a short report says it is short instead of looking complete. Raise `QueueCapacity`, or batch inside the reporter, as `Precept.Reporting.AzureDevOps` does.
+- **A reporter that throws is contained.** The first failure is a warning; after `MaxFailures` of them the reporter is dropped for the rest of the run, so an endpoint that is down costs one message rather than one per test.
+- **The run waits at the end, but not forever.** After the last test the queues are drained under `ShutdownTimeoutSeconds`, shared across all reporters. Whatever has not gone out by then is abandoned and said to be abandoned.
+
+| Setting | Default | |
+| --- | --- | --- |
+| `Reporting:Enabled` | `true` | `false` builds no pipeline at all |
+| `Reporting:QueueCapacity` | `4096` | events one reporter may have waiting |
+| `Reporting:ShutdownTimeoutSeconds` | `60` | how long the run waits for reporters to flush |
+| `Reporting:MaxFailures` | `10` | throws before a reporter is dropped |
+| `Reporting:MaxTrackedFailures` | `100` | failures kept on `PreceptRunSummary.Failures` |
+
+A run with no reporters registered, or with `Reporting:Enabled` set to `false`, constructs nothing and starts no queue — and neither does a discovery request or `--list-tests`, so listing the tests in an IDE never opens a launch or posts to a channel.
 
 ## Not yet built
 

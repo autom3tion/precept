@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <PackageId>Precept.Reporting.AzureDevOps</PackageId>
+    <RootNamespace>Precept.Reporting.AzureDevOps</RootNamespace>
+    <Description>Azure DevOps reporting for Precept: a test run per suite execution, with results filed against the Test Case work items the scenarios are tagged with.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Precept.Core/Precept.Core.csproj" />
+  </ItemGroup>
+
+</Project>
