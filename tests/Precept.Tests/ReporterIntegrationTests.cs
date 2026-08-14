@@ -99,6 +99,59 @@ public class ReporterIntegrationTests
             "the class is the identity, the title only the label");
     }
 
+    [Test("The suite opens when its first test starts, not when the first one finishes")]
+    public async Task ReportPortalOpensTheSuiteWhenItsFirstTestStarts()
+    {
+        var http = new FakeHttp();
+        var reporter = new ReportPortalReporter(ReportPortalSettings(), http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestStartingAsync(Starting("a", Start.AddSeconds(1)), CancellationToken.None);
+        await reporter.OnTestStartingAsync(Starting("b", Start.AddSeconds(2)), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(Report("b", PreceptOutcome.Passed), CancellationToken.None);
+
+        var suite = http.Calls.Single(c => c is { Method: "POST", Path: "/api/v1/acme/item" });
+        Check.Contains("\"startTime\":\"2026-03-04T09:00:01.000Z\"", suite.Body, "the first test to start is when the suite began");
+        Check.Contains("\"name\":\"Checkout\"", suite.Body, "and it is still the feature's suite");
+    }
+
+    [Test("A test that started before its suite is still filed inside it")]
+    public async Task ReportPortalKeepsEveryTestInsideItsSuite()
+    {
+        var http = new FakeHttp();
+        var reporter = new ReportPortalReporter(ReportPortalSettings(), http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+
+        // Two tests of one class in flight at once: the events can reach the reporter in an order
+        // their timestamps do not agree with, and ReportPortal answers a child that begins before its
+        // parent with 406 error 40025 rather than filing it.
+        await reporter.OnTestStartingAsync(Starting("b", Start.AddSeconds(5)), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(Report("a", PreceptOutcome.Passed), CancellationToken.None);
+
+        var item = http.Calls.Single(c => c is { Method: "POST", Path: "/api/v1/acme/item/id-2" });
+        Check.Contains("\"startTime\":\"2026-03-04T09:00:05.000Z\"", item.Body, "the start is pulled up to the suite's");
+
+        var finish = http.Calls.Single(c => c is { Method: "PUT", Path: "/api/v1/acme/item/id-3" });
+        Check.Contains("\"endTime\":\"2026-03-04T09:00:05.000Z\"", finish.Body, "and the end never precedes the start");
+    }
+
+    [Test("A suite is closed no earlier than it opened")]
+    public async Task ReportPortalClosesASuiteAfterItOpened()
+    {
+        var http = new FakeHttp();
+        var reporter = new ReportPortalReporter(ReportPortalSettings(), http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestStartingAsync(Starting("a", Start.AddSeconds(1)), CancellationToken.None);
+        await reporter.OnRunFinishedAsync(Summary(), CancellationToken.None);
+
+        // A suite whose tests never reported a verdict — the run was cancelled between the two
+        // events — still has to close after its own start rather than at the epoch.
+        var finish = http.Calls.Single(c => c is { Method: "PUT", Path: "/api/v1/acme/item/id-2" });
+        Check.Contains("\"endTime\":\"2026-03-04T09:00:01.000Z\"", finish.Body, "the suite closes when it opened");
+    }
+
     [Test("A skipped test is closed as one nobody has to triage")]
     public async Task ReportPortalMarksSkipsAsNotAnIssue()
     {
@@ -511,6 +564,16 @@ public class ReporterIntegrationTests
         Skipped = 0,
         Inconclusive = 0,
         Flaky = 0,
+    };
+
+    private static PreceptTestStarting Starting(string id, DateTimeOffset startTime) => new()
+    {
+        TestId = id,
+        DisplayName = id,
+        ClassName = "Acme.Tests.CheckoutFeature",
+        SuiteName = "Checkout",
+        SuiteDescription = "As a shopper\nI want to pay",
+        StartTime = startTime,
     };
 
     private static PreceptTestReport Report(string id, PreceptOutcome outcome) => new()

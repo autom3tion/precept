@@ -19,6 +19,13 @@ namespace Precept.Reporting.ReportPortal;
 /// either way, and it halves both the calls and the state — a scenario that fails between the two
 /// events cannot leave an item open forever.
 /// </para>
+/// <para>
+/// A <em>suite</em> is the exception: it is opened from the starting event, because ReportPortal
+/// refuses a child that begins before its parent (<c>40025</c>) and an item's start time cannot be
+/// corrected afterwards. Opened when the class's first test finishes, a suite would carry the start
+/// time of whichever test finished first — and any sibling that started earlier would then be
+/// rejected. Every child is clamped to its suite as well, for the case where the two events race.
+/// </para>
 /// </remarks>
 public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
 {
@@ -28,6 +35,7 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
 
     private ReportPortalClient? _api;
     private string? _launchUuid;
+    private DateTimeOffset _launchStart;
 
     /// <summary>Creates the reporter with a client of its own.</summary>
     public ReportPortalReporter(PreceptReportPortalSettings settings)
@@ -58,6 +66,7 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
         Require(_settings.ApiKey, "ApiKey");
 
         _api = new ReportPortalClient(_settings, _client);
+        _launchStart = run.StartTime;
 
         var attributes = new List<object> { new { key = "environment", value = run.Environment } };
         attributes.AddRange(_settings.Attributes.Select(a => (object)new { key = a.Key, value = a.Value }));
@@ -77,6 +86,26 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
     }
 
     /// <inheritdoc />
+    public async Task OnTestStartingAsync(PreceptTestStarting test, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(test);
+
+        if (_api is null || _launchUuid is null)
+        {
+            return;
+        }
+
+        // Only to fix the suite's start time at the moment its first test really started. Nothing is
+        // reported about the test itself until it has a verdict.
+        await GetOrStartSuiteAsync(
+            test.ClassName,
+            test.SuiteName,
+            test.SuiteDescription,
+            test.StartTime,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task OnTestFinishedAsync(PreceptTestReport test, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(test);
@@ -86,7 +115,17 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
             return;
         }
 
-        var suite = await GetOrStartSuiteAsync(test, cancellationToken).ConfigureAwait(false);
+        var suite = await GetOrStartSuiteAsync(
+            test.ClassName,
+            test.SuiteName,
+            test.SuiteDescription,
+            test.StartTime,
+            cancellationToken).ConfigureAwait(false);
+
+        // Never earlier than the suite: ReportPortal rejects a child that begins before its parent,
+        // and the two events can reach the queue out of order when a class's tests run in parallel.
+        // The few milliseconds this moves a start by are worth more than losing the test to a 406.
+        var startTime = Later(test.StartTime, suite.StartTime);
 
         var itemUuid = await _api.StartItemAsync(
             suite.Uuid,
@@ -95,7 +134,7 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
                 name = test.DisplayName,
                 type = "STEP",
                 launchUuid = _launchUuid,
-                startTime = ReportPortalClient.Timestamp(test.StartTime),
+                startTime = ReportPortalClient.Timestamp(startTime),
                 description = Describe(test),
                 attributes = Attributes(test),
                 // No `retry` flag, however many attempts it took: to ReportPortal a retry is another
@@ -125,7 +164,9 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
             new
             {
                 launchUuid = _launchUuid,
-                endTime = ReportPortalClient.Timestamp(test.EndTime),
+                // And never before its own start, which a clamped start could otherwise overtake for
+                // a test that finished in under a millisecond.
+                endTime = ReportPortalClient.Timestamp(Later(test.EndTime, startTime)),
                 status = Status(test.Outcome),
                 // Without this, every skipped test lands in ReportPortal's "To Investigate" queue
                 // and somebody has to triage a test that was never meant to run.
@@ -133,7 +174,7 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
             },
             cancellationToken).ConfigureAwait(false);
 
-        suite.EndTime = test.EndTime > suite.EndTime ? test.EndTime : suite.EndTime;
+        suite.EndTime = Later(test.EndTime, suite.EndTime);
 
         if (logFailure is not null)
         {
@@ -254,12 +295,21 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
     private static string? Variable(Func<string, string?> variable, string name) =>
         variable(name) is { } value && !string.IsNullOrWhiteSpace(value) ? value.Trim() : null;
 
-    private async Task<Suite> GetOrStartSuiteAsync(PreceptTestReport test, CancellationToken cancellationToken)
+    private async Task<Suite> GetOrStartSuiteAsync(
+        string className,
+        string suiteName,
+        string? suiteDescription,
+        DateTimeOffset startTime,
+        CancellationToken cancellationToken)
     {
-        if (_suites.TryGetValue(test.ClassName, out var existing))
+        if (_suites.TryGetValue(className, out var existing))
         {
             return existing;
         }
+
+        // Never earlier than the launch, for the same reason a test item is never earlier than its
+        // suite: the launch is the parent here, and ReportPortal checks the pair.
+        startTime = Later(startTime, _launchStart);
 
         // Named by the suite's title — the Gherkin feature title for a generated class — but keyed
         // by the class name, which is the one that is unique: two features may share a title.
@@ -267,21 +317,26 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
             parentUuid: null,
             new
             {
-                name = test.SuiteName,
+                name = suiteName,
                 type = "SUITE",
                 launchUuid = _launchUuid,
-                startTime = ReportPortalClient.Timestamp(test.StartTime),
+                startTime = ReportPortalClient.Timestamp(startTime),
                 // The feature narrative, when the suite has one. Null is dropped by the client's
                 // serializer rather than sent as an empty description.
-                description = test.SuiteDescription,
+                description = suiteDescription,
                 hasStats = true,
             },
             cancellationToken).ConfigureAwait(false);
 
-        var suite = new Suite(uuid) { EndTime = test.EndTime };
-        _suites[test.ClassName] = suite;
+        // The end time starts at the start time and only moves forward as tests finish under it, so
+        // a suite is never closed before it opened however its tests are scheduled.
+        var suite = new Suite(uuid, startTime) { EndTime = startTime };
+        _suites[className] = suite;
         return suite;
     }
+
+    /// <summary>The later of two instants, for keeping a child inside its parent's window.</summary>
+    private static DateTimeOffset Later(DateTimeOffset left, DateTimeOffset right) => left > right ? left : right;
 
     private async Task SendLogsAsync(string itemUuid, PreceptTestReport test, CancellationToken cancellationToken)
     {
@@ -417,10 +472,15 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
         }
     }
 
-    /// <summary>An open suite item, and the latest end time seen among the tests filed under it.</summary>
-    private sealed class Suite(string uuid)
+    /// <summary>
+    /// An open suite item: the start time every test under it has to be at or after, and the latest
+    /// end time seen among them.
+    /// </summary>
+    private sealed class Suite(string uuid, DateTimeOffset startTime)
     {
         public string Uuid { get; } = uuid;
+
+        public DateTimeOffset StartTime { get; } = startTime;
 
         public DateTimeOffset EndTime { get; set; }
     }
