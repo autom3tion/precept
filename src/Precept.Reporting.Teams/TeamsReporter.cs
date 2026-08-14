@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -6,10 +5,15 @@ using System.Text.Json.Serialization;
 namespace Precept.Reporting.Teams;
 
 /// <summary>
-/// Posts one Adaptive Card per run to a Teams incoming webhook: the counts, the environment, and
-/// the tests that failed.
+/// Posts one Adaptive Card per run to a Teams incoming webhook: the verdict, the counts, the pass
+/// rate, and a link to the build that produced them.
 /// </summary>
 /// <remarks>
+/// <para>
+/// What the card looks like is <see cref="PreceptTeamsSettings.Variant"/>'s to say, and
+/// <see cref="TeamsCard"/> builds it. This class is the delivery — when to post, where to, and what
+/// to do when Teams says no.
+/// </para>
 /// <para>
 /// One HTTP call, at the end, built from the summary Precept already keeps — so the cost to a run
 /// is a single request after the last test rather than anything per test. Nothing is sent on
@@ -94,7 +98,7 @@ public sealed class TeamsReporter : IPreceptReporter, IDisposable
         {
             var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             throw new InvalidOperationException(
-                $"Teams rejected the summary card with {(int)response.StatusCode} {response.ReasonPhrase}. {Shorten(body, 500)}");
+                $"Teams rejected the summary card with {(int)response.StatusCode} {response.ReasonPhrase}. {TeamsCard.Shorten(body, 500)}");
         }
     }
 
@@ -111,114 +115,22 @@ public sealed class TeamsReporter : IPreceptReporter, IDisposable
     /// The whole payload, exposed so a suite can see what its configuration produces without
     /// posting anything — and so the shape is testable without a Teams channel.
     /// </summary>
-    public static object BuildMessage(PreceptRunSummary run, PreceptTeamsSettings settings)
+    /// <param name="run">The finished run.</param>
+    /// <param name="settings">The reporter's settings, which decide the layout.</param>
+    /// <param name="variable">
+    /// Where the pipeline variables behind <see cref="PreceptTeamsCardVariant.Pipeline"/> and the
+    /// build link are read from. Defaults to the environment.
+    /// </param>
+    public static object BuildMessage(
+        PreceptRunSummary run,
+        PreceptTeamsSettings settings,
+        Func<string, string?>? variable = null)
     {
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(settings);
 
-        return new
-        {
-            type = "message",
-            attachments = new[]
-            {
-                new
-                {
-                    contentType = "application/vnd.microsoft.card.adaptive",
-                    content = new
-                    {
-                        // No "$schema": it is optional, and an anonymous type cannot carry a
-                        // property name starting with a dollar sign.
-                        type = "AdaptiveCard",
-                        version = "1.4",
-                        body = BuildBody(run, settings),
-                        actions = BuildActions(settings),
-                    },
-                },
-            },
-        };
+        return TeamsCard.Message(run, settings, variable ?? System.Environment.GetEnvironmentVariable);
     }
-
-    private static List<object> BuildBody(PreceptRunSummary run, PreceptTeamsSettings settings)
-    {
-        var body = new List<object>
-        {
-            new
-            {
-                type = "TextBlock",
-                size = "Large",
-                weight = "Bolder",
-                wrap = true,
-                color = run.IsSuccess ? "Good" : "Attention",
-                text = $"{(run.IsSuccess ? "✅" : "❌")} {settings.Title ?? run.AssemblyName} — {Verdict(run)}",
-            },
-            new
-            {
-                type = "FactSet",
-                facts = BuildFacts(run, settings),
-            },
-        };
-
-        if (run.Failures.Count == 0)
-        {
-            return body;
-        }
-
-        body.Add(new { type = "TextBlock", weight = "Bolder", wrap = true, text = "Failures" });
-
-        foreach (var failure in run.Failures.Take(Math.Max(0, settings.MaxFailuresListed)))
-        {
-            body.Add(new
-            {
-                type = "TextBlock",
-                wrap = true,
-                text = $"**{Escape(failure.DisplayName)}**\n\n{Escape(Shorten(failure.FailureMessage, settings.MaxFailureMessageLength))}",
-            });
-        }
-
-        // Failed rather than Failures.Count on both sides: the summary's list is capped by the
-        // pipeline as well as by this reporter, and a card claiming "3 failures" under a run that
-        // had four hundred would be worse than saying nothing.
-        var listed = Math.Min(run.Failures.Count, Math.Max(0, settings.MaxFailuresListed));
-        if (run.Failed > listed)
-        {
-            body.Add(new
-            {
-                type = "TextBlock",
-                wrap = true,
-                isSubtle = true,
-                text = $"…and {run.Failed - listed} more.",
-            });
-        }
-
-        return body;
-    }
-
-    private static List<object> BuildFacts(PreceptRunSummary run, PreceptTeamsSettings settings)
-    {
-        var facts = new List<object>
-        {
-            new { title = "Environment", value = run.Environment },
-            new { title = "Result", value = $"{run.Passed} passed, {run.Failed} failed, {run.Skipped} skipped, {run.Inconclusive} inconclusive" },
-            new { title = "Duration", value = Format(run.Duration) },
-        };
-
-        if (run.Flaky > 0)
-        {
-            facts.Add(new { title = "Flaky", value = $"{run.Flaky} passed only on a retry" });
-        }
-
-        foreach (var (title, value) in settings.Facts)
-        {
-            facts.Add(new { title, value });
-        }
-
-        return facts;
-    }
-
-    private static object[] BuildActions(PreceptTeamsSettings settings) =>
-        string.IsNullOrWhiteSpace(settings.RunUrl)
-            ? []
-            : [new { type = "Action.OpenUrl", title = settings.RunUrlTitle, url = settings.RunUrl }];
 
     private bool ShouldPost(PreceptRunSummary run) => _settings.NotifyOn switch
     {
@@ -226,11 +138,6 @@ public sealed class TeamsReporter : IPreceptReporter, IDisposable
         PreceptTeamsNotifyOn.FailureOrFlaky => !run.IsSuccess || run.Flaky > 0,
         _ => true,
     };
-
-    private static string Verdict(PreceptRunSummary run) =>
-        run.IsSuccess
-            ? $"{run.Passed} of {run.Total} passed"
-            : $"{run.Failed} of {run.Total} failed";
 
     private static HttpClient CreateClient(PreceptTeamsSettings settings)
     {
@@ -240,44 +147,5 @@ public sealed class TeamsReporter : IPreceptReporter, IDisposable
         {
             Timeout = TimeSpan.FromSeconds(Math.Max(1, settings.TimeoutSeconds)),
         };
-    }
-
-    private static string Format(TimeSpan duration) => duration.TotalMinutes < 1
-        ? $"{duration.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture)} s"
-        : $"{(int)duration.TotalMinutes} m {duration.Seconds} s";
-
-    private static string Shorten(string? value, int maxLength)
-    {
-        if (string.IsNullOrEmpty(value))
-        {
-            return string.Empty;
-        }
-
-        return value.Length <= maxLength ? value : string.Concat(value.AsSpan(0, Math.Max(0, maxLength)), "…");
-    }
-
-    /// <summary>
-    /// A TextBlock renders a subset of markdown, so a test name containing <c>*</c> or <c>_</c> —
-    /// which an example row easily does — would otherwise turn half the card italic.
-    /// </summary>
-    private static string Escape(string value)
-    {
-        if (value.AsSpan().IndexOfAny("*_`[") < 0)
-        {
-            return value;
-        }
-
-        var escaped = new System.Text.StringBuilder(value.Length + 8);
-        foreach (var character in value)
-        {
-            if (character is '*' or '_' or '`' or '[')
-            {
-                escaped.Append('\\');
-            }
-
-            escaped.Append(character);
-        }
-
-        return escaped.ToString();
     }
 }

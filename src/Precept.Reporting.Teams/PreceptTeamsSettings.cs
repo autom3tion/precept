@@ -15,6 +15,53 @@ public enum PreceptTeamsNotifyOn
     FailureOrFlaky,
 }
 
+/// <summary>How the card is laid out.</summary>
+/// <remarks>
+/// An enum rather than a card the suite hands over, because the choice then binds like every other
+/// setting: a pipeline picks <see cref="Pipeline"/> in <c>precept.json</c>, a channel that wants the
+/// detail sets <c>PRECEPT_REPORTING__TEAMS__VARIANT=Detailed</c> for one run, and neither needs a
+/// code change or a rebuild.
+/// </remarks>
+public enum PreceptTeamsCardVariant
+{
+    /// <summary>
+    /// The verdict, the counts as tiles, the pass rate and the environment — no failure messages.
+    /// This is the default: a channel is where a run is noticed, and the button is where it is
+    /// diagnosed.
+    /// </summary>
+    Summary,
+
+    /// <summary>One line: the verdict, the pass rate, the duration, and the button.</summary>
+    Compact,
+
+    /// <summary>
+    /// <see cref="Summary"/> followed by the failed tests and their messages, capped by
+    /// <see cref="PreceptTeamsSettings.MaxFailuresListed"/> and
+    /// <see cref="PreceptTeamsSettings.MaxFailureMessageLength"/>.
+    /// </summary>
+    Detailed,
+
+    /// <summary>
+    /// <see cref="Summary"/> followed by the build the run belongs to — pipeline, build number,
+    /// branch, commit and who queued it — read from the agent's own variables. Off a build agent
+    /// there is nothing to add and the card is the summary.
+    /// </summary>
+    Pipeline,
+}
+
+/// <summary>Where the card's image goes, when <see cref="PreceptTeamsSettings.ImageUrl"/> names one.</summary>
+public enum PreceptTeamsImagePlacement
+{
+    /// <summary>Nowhere — the image is left off even when a URL is configured.</summary>
+    None,
+
+    /// <summary>Small, beside the heading. The default, and what a team logo or a status badge wants.</summary>
+    Thumbnail,
+
+    /// <summary>Full width, under the heading.</summary>
+    Banner,
+}
+
 /// <summary>
 /// Teams reporting, bound from <c>Reporting:Teams</c> in <c>precept.json</c>.
 /// </summary>
@@ -23,6 +70,7 @@ public enum PreceptTeamsNotifyOn
 /// {
 ///   "Reporting": {
 ///     "Teams": {
+///       "Variant": "Pipeline",
 ///       "NotifyOn": "Failure",
 ///       "Title": "Checkout regression",
 ///       "RunUrl": "https://dev.azure.com/acme/web/_build/results?buildId=4821"
@@ -62,20 +110,54 @@ public sealed class PreceptTeamsSettings
     /// <summary>Heading on the card. Defaults to the test assembly's name.</summary>
     public string? Title { get; set; }
 
+    /// <summary>How the card is laid out. Defaults to <see cref="PreceptTeamsCardVariant.Summary"/>.</summary>
+    public PreceptTeamsCardVariant Variant { get; set; } = PreceptTeamsCardVariant.Summary;
+
     /// <summary>Which runs are worth a message. Defaults to all of them.</summary>
     public PreceptTeamsNotifyOn NotifyOn { get; set; } = PreceptTeamsNotifyOn.Always;
 
-    /// <summary>How many failed tests the card names before it just gives the remaining count.</summary>
+    /// <summary>
+    /// An image for the card — a pipeline's status badge, a team logo, a shield for the environment.
+    /// </summary>
+    /// <remarks>
+    /// It must be an <c>https</c> address a Teams client can fetch without signing in: the card is
+    /// rendered in each reader's client, not on the agent, so a link into a private artifact store
+    /// renders as a broken image for everybody. An Azure DevOps status badge —
+    /// <c>https://dev.azure.com/acme/web/_apis/build/status/nightly</c> — is the usual answer, and
+    /// its own URL already says which build it is showing.
+    /// </remarks>
+    public string? ImageUrl { get; set; }
+
+    /// <summary>
+    /// Where <see cref="ImageUrl"/> goes. Set it to <see cref="PreceptTeamsImagePlacement.None"/> to
+    /// drop the image for one environment without losing the URL from the shared file.
+    /// </summary>
+    public PreceptTeamsImagePlacement ImagePlacement { get; set; } = PreceptTeamsImagePlacement.Thumbnail;
+
+    /// <summary>What a screen reader says in place of <see cref="ImageUrl"/>.</summary>
+    public string? ImageAltText { get; set; }
+
+    /// <summary>
+    /// How many failed tests the card names before it just gives the remaining count. Read by
+    /// <see cref="PreceptTeamsCardVariant.Detailed"/> only — no other variant lists failures.
+    /// </summary>
     public int MaxFailuresListed { get; set; } = 10;
 
     /// <summary>Longest a failure message may be on the card, in characters.</summary>
     public int MaxFailureMessageLength { get; set; } = 300;
 
-    /// <summary>Where the card's button goes — the CI build that ran the suite, normally.</summary>
+    /// <summary>
+    /// Where the card's button goes. Left unset on an Azure DevOps or GitHub Actions agent, the card
+    /// links to the build that ran the suite — the agent knows its own address, so a test project
+    /// does not have to be told it.
+    /// </summary>
     public string? RunUrl { get; set; }
 
-    /// <summary>Label on that button.</summary>
-    public string RunUrlTitle { get; set; } = "Open the run";
+    /// <summary>
+    /// Label on that button. Defaults to naming the detected build — <c>Open build 20260814.3</c> —
+    /// and to <c>Open the run</c> when the URL was configured or no build was found.
+    /// </summary>
+    public string? RunUrlTitle { get; set; }
 
     /// <summary>
     /// Extra rows for the card's fact list — a build number, a branch, a release. Values usually

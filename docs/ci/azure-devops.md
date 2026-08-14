@@ -115,7 +115,7 @@ precept.prod.json
     // Endpoints and project names, yes. Keys and webhook URLs, no — those come from the
     // variable group as PRECEPT_* variables.
     "ReportPortal": { "Endpoint": "https://rp.acme.com", "Project": "acme_regression" },
-    "Teams":        { "NotifyOn": "FailureOrFlaky" },
+    "Teams":        { "Variant": "Pipeline", "NotifyOn": "FailureOrFlaky" },
     "AzureDevOps":  { "TestCaseTagPrefix": "tc:" }
   }
 }
@@ -182,6 +182,7 @@ if the results should be filed into a *different* project from the one running t
 | **ReportPortal launch mode** | `Reporting:ReportPortal:LaunchMode` | `DEBUG` keeps a run out of the project's statistics — what an experiment wants. |
 | **Post to Teams** | `Reporting:Teams:Enabled` | |
 | **Teams — which runs** | `Reporting:Teams:NotifyOn` | `Always`, `Failure`, `FailureOrFlaky`. |
+| **Teams — card layout** | `Reporting:Teams:Variant` | `Summary` (default), `Compact`, `Detailed`, `Pipeline`. |
 | **File against Azure DevOps** | `Reporting:AzureDevOps:Enabled` | |
 | **Test plan id / suite id** | `Reporting:AzureDevOps:TestPlanId` / `TestSuiteId` | `0` means an unplanned run. |
 | **Only mapped tests** | `Reporting:AzureDevOps:OnlyMappedTests` | |
@@ -213,6 +214,7 @@ The variable name is the configuration key with `:` written as `__`:
 | `Reporting:ReportPortal:ApiKey` | `PRECEPT_REPORTING__REPORTPORTAL__APIKEY` |
 | `Reporting:ReportPortal:Attributes:build` | `PRECEPT_REPORTING__REPORTPORTAL__ATTRIBUTES__BUILD` |
 | `Reporting:Teams:WebhookUrl` | `PRECEPT_REPORTING__TEAMS__WEBHOOKURL` |
+| `Reporting:Teams:Variant` | `PRECEPT_REPORTING__TEAMS__VARIANT` |
 | `Reporting:Teams:Facts:Branch` | `PRECEPT_REPORTING__TEAMS__FACTS__BRANCH` |
 | `Reporting:AzureDevOps:TestPlanId` | `PRECEPT_REPORTING__AZUREDEVOPS__TESTPLANID` |
 

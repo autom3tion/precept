@@ -51,7 +51,7 @@ Microsoft.Testing.Platform → dotnet test / IDE / TRX
 - [Execution model](#execution-model) — grouping and parallelism, [why a high `MaxParallelism` can look ignored](#why-a-high-maxparallelism-can-look-ignored), [retries, timeouts and reporting](#retries-timeouts-and-reporting)
 - [Filtering](#filtering) — [from the command line](#selecting-from-the-command-line), [per environment](#removing-tests-from-an-environment), [the expression language](#the-expression-language)
 - [Artifacts and logging](#artifacts-and-logging) — log lines, attachments, TRX and Azure DevOps, [seeing the Gherkin steps a scenario ran](#seeing-the-gherkin-steps-a-scenario-ran)
-- [Reporting](#reporting) — ReportPortal, Teams, Azure DevOps test cases, [CI and local runs](#ci-and-local-runs), [writing a reporter](#writing-a-reporter), [what it costs a run](#what-reporting-costs-a-run)
+- [Reporting](#reporting) — ReportPortal, Teams, Azure DevOps test cases, [what the Teams card looks like](#what-the-teams-card-looks-like), [CI and local runs](#ci-and-local-runs), [writing a reporter](#writing-a-reporter), [what it costs a run](#what-reporting-costs-a-run)
 - [Running a suite on CI](docs/ci/azure-devops.md) — an Azure Pipelines example with the whole run configuration in its **Run pipeline** dialog
 
 **The project itself**
@@ -75,7 +75,7 @@ Microsoft.Testing.Platform → dotnet test / IDE / TRX
 | `Precept.Grpc` | Pooled channels, typed clients, and assertions over status codes, deadlines and streaming. |
 | `Precept.Containers` | Docker-backed dependencies for a run, via Testcontainers, overridable by configuration. |
 | `Precept.Reporting.ReportPortal` | Reports a run to ReportPortal as a launch, with logs and captured files on each test item. |
-| `Precept.Reporting.Teams` | Posts a summary Adaptive Card to a Teams channel at the end of a run. |
+| `Precept.Reporting.Teams` | Posts a summary Adaptive Card to a Teams channel at the end of a run, in one of four layouts. |
 | `Precept.Reporting.AzureDevOps` | Files the results as an Azure DevOps test run, linked to the Test Case work items scenarios name. |
 | `Precept.Sample.Tests` | Working sample: plain C# tests plus Gherkin scenarios driving the API and web modules. |
 | `Precept.Tests` | The framework's own test suite — 242 tests covering discovery, execution, source location, tag parsing, assertions, test data and reporting, run on Precept itself. |
@@ -1032,7 +1032,7 @@ Three integrations ship, and the interface behind them is the same one you would
 | Package | Sends |
 | --- | --- |
 | `Precept.Reporting.ReportPortal` | A launch per run, a suite per feature, a test item per scenario, with logs and captured files attached. |
-| `Precept.Reporting.Teams` | One Adaptive Card at the end of a run, listing what failed. |
+| `Precept.Reporting.Teams` | One Adaptive Card at the end of a run: the verdict, the counts, the pass rate, and a link to the build. |
 | `Precept.Reporting.AzureDevOps` | A test run whose results are filed against the Test Case work items your scenarios name, in their titles or in a tag. |
 
 Reference the package and register it in your [startup](#startup); everything else is configuration:
@@ -1053,7 +1053,7 @@ public sealed class Startup : IPreceptStartup
 {
   "Reporting": {
     "ReportPortal": { "Endpoint": "https://rp.example.com", "Project": "acme_regression" },
-    "Teams": { "NotifyOn": "Failure", "RunUrl": "https://dev.azure.com/acme/web/_build/results?buildId=4821" },
+    "Teams": { "Variant": "Pipeline", "NotifyOn": "Failure" },
     "AzureDevOps": { "OrganizationUrl": "https://dev.azure.com/acme", "Project": "Web", "TestPlanId": 412 }
   }
 }
@@ -1062,6 +1062,58 @@ public sealed class Startup : IPreceptStartup
 Endpoints belong in `precept.json`; keys and webhook URLs do not. They are credentials, and the environment-variable override is what keeps them out of source control — `PRECEPT_REPORTING__REPORTPORTAL__APIKEY`, `PRECEPT_REPORTING__TEAMS__WEBHOOKURL`, `PRECEPT_REPORTING__AZUREDEVOPS__PERSONALACCESSTOKEN`.
 
 Each package's page documents its own settings: [ReportPortal](docs/packages/Precept.Reporting.ReportPortal.md), [Teams](docs/packages/Precept.Reporting.Teams.md), [Azure DevOps](docs/packages/Precept.Reporting.AzureDevOps.md). What a pipeline has to pass them, and where the credentials come from, is [`docs/ci/azure-devops.md`](docs/ci/azure-devops.md).
+
+### What the Teams card looks like
+
+A channel is where a run is *noticed*. It is not where it is diagnosed — a stack trace pasted into one buries the next suite's card and is unreadable where it lands. So the card answers the questions a channel actually asks, and links to the place that answers the rest:
+
+```
+┌──────────────────────────────────────────────┐
+│ ❌  Checkout regression                       │   ← tinted green or red, edge to edge
+│     4 of 133 failed · 7 m 24 s                │
+├──────────────────────────────────────────────┤
+│    126        4         3         2           │
+│  Passed    Failed   Skipped    Flaky          │
+│                                               │
+│  Pass rate                  97% · 126 of 130  │
+│  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓░░░░  │
+│                                               │
+│  Environment   staging                        │
+│  [ Open build 20260814.3 ]                    │
+└──────────────────────────────────────────────┘
+```
+
+Four layouts ship, and `Variant` picks one — in code, in `precept.json`, or as `PRECEPT_REPORTING__TEAMS__VARIANT` for a single run:
+
+| Variant | Card |
+| --- | --- |
+| `Summary` *(default)* | The above: verdict, counts, pass rate, environment. No failure messages. |
+| `Compact` | One line — verdict, pass rate, duration, button. For a channel that hears from a dozen suites a day. |
+| `Detailed` | `Summary`, then the failed tests and their messages. This is the old card's content, capped by `MaxFailuresListed` and `MaxFailureMessageLength`. |
+| `Pipeline` | `Summary`, then the build: pipeline, build number, branch, commit, who queued it. |
+
+```csharp
+services.AddPreceptTeamsReporting(teams => teams.Variant = PreceptTeamsCardVariant.Pipeline);
+```
+
+**The build the card points at is the agent's, not a setting.** `BUILD_BUILDID` and the collection and project variables address an Azure DevOps build; `GITHUB_RUN_ID` and the repository address a workflow run. Both are things the agent already knows and a test project cannot, so `RunUrl` is only for pointing somewhere else — a dashboard of your own — and the `Pipeline` variant's facts come from the same place. Off an agent there is no build to describe, and that variant renders the summary it is built on rather than a table of blanks.
+
+Flaky and inconclusive tiles appear only when the run had any, a count of zero is stated in grey rather than shouted in red, and the pass rate leaves skipped tests out of both sides — a suite that skips half its scenarios against an environment is not 50% broken.
+
+An image is optional and yours: a pipeline's status badge, a team logo, a shield for the environment.
+
+```json
+{
+  "Reporting": {
+    "Teams": {
+      "ImageUrl": "https://dev.azure.com/acme/Web/_apis/build/status/nightly",
+      "ImagePlacement": "Banner"
+    }
+  }
+}
+```
+
+`ImagePlacement` takes `Thumbnail` (the default, beside the heading), `Banner` (full width, under it) or `None` — which is how an overlay drops the image for one environment without deleting the URL from the shared file. The address has to be one every reader's Teams client can fetch without signing in: the card is rendered in their client, not on the agent, so a link into a private artifact store renders as a broken image for the whole channel.
 
 ### CI and local runs
 

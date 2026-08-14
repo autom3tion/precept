@@ -345,7 +345,133 @@ public class ReporterIntegrationTests
         var call = http.Calls.Single();
         Check.Equal("https://teams.example.com/hook", call.Url, "it goes to the configured webhook");
         Check.Contains("AdaptiveCard", call.Body, "as the card shape a Workflows webhook accepts");
-        Check.Contains("4 passed, 1 failed", call.Body, "with the counts on it");
+        Check.Contains("1 of 5 failed", call.Body, "with the verdict on it");
+        Check.Contains("Pass rate", call.Body, "and the rate the counts work out to");
+    }
+
+    [Test("The default card counts, and leaves diagnosing to the build it links to")]
+    public void TeamsSummaryCarriesNoFailureMessages()
+    {
+        var summary = Summary(passed: 4, failed: 1, skipped: 5, flaky: 2) with
+        {
+            Failures = [Report("a", PreceptOutcome.Failed)],
+        };
+
+        var card = JsonSerializer.Serialize(
+            TeamsReporter.BuildMessage(summary, new PreceptTeamsSettings(), NoPipeline));
+
+        Check.Contains("\"Passed\"", card, "the counts are tiles");
+        Check.Contains("\"Flaky\"", card, "including the retried ones, because the run had some");
+        Check.Contains("80%", card, "the pass rate leaves the skipped tests out of both sides");
+        Check.False(
+            card.Contains("Expected 3, got 4.", StringComparison.Ordinal),
+            "and no failure message reaches the channel");
+    }
+
+    [Test("A state nobody hit is left off the card rather than shown as a nought")]
+    public void TeamsOmitsEmptyStates()
+    {
+        var card = JsonSerializer.Serialize(
+            TeamsReporter.BuildMessage(Summary(passed: 4), new PreceptTeamsSettings(), NoPipeline));
+
+        Check.Contains("\"Skipped\"", card, "the three states a run always has an answer for stay");
+        Check.False(card.Contains("\"Flaky\"", StringComparison.Ordinal), "flaky does not");
+        Check.False(card.Contains("\"Inconclusive\"", StringComparison.Ordinal), "nor inconclusive");
+    }
+
+    [Test("The compact variant is one line")]
+    public void TeamsCompactIsOneBlock()
+    {
+        var settings = new PreceptTeamsSettings { Variant = PreceptTeamsCardVariant.Compact };
+
+        var card = JsonSerializer.Deserialize<JsonElement>(
+            JsonSerializer.Serialize(TeamsReporter.BuildMessage(Summary(passed: 4, failed: 1), settings, NoPipeline)));
+
+        var body = card.GetProperty("attachments")[0].GetProperty("content").GetProperty("body");
+        Check.Equal(1, body.GetArrayLength(), "one TextBlock and nothing else");
+        Check.Contains("1 of 5 failed", body[0].GetProperty("text").GetString()!, "with the verdict in it");
+    }
+
+    [Test("The pipeline variant names the build the agent is running")]
+    public void TeamsPipelineVariantDescribesTheBuild()
+    {
+        var settings = new PreceptTeamsSettings { Variant = PreceptTeamsCardVariant.Pipeline };
+
+        var card = JsonSerializer.Serialize(
+            TeamsReporter.BuildMessage(Summary(passed: 4), settings, AzurePipeline()));
+
+        Check.Contains("web-nightly", card, "the pipeline");
+        Check.Contains("20260304.3", card, "the build as it is named on screen, not its id");
+        Check.Contains("9f3c1ad7", card, "the commit, shortened to what people quote");
+        Check.Contains("\"Branch\"", card, "and the branch it was queued for");
+    }
+
+    [Test("Off an agent the pipeline variant is the summary, not a table of blanks")]
+    public void TeamsPipelineVariantDegradesLocally()
+    {
+        var settings = new PreceptTeamsSettings { Variant = PreceptTeamsCardVariant.Pipeline };
+
+        var card = JsonSerializer.Serialize(
+            TeamsReporter.BuildMessage(Summary(passed: 4), settings, NoPipeline));
+
+        Check.False(card.Contains("\"Branch\"", StringComparison.Ordinal), "nothing is claimed about a build");
+        Check.Contains("Pass rate", card, "and the summary it is built on is still there");
+    }
+
+    [Test("A card with no configured link points at the build that produced it")]
+    public void TeamsLinksTheDetectedBuild()
+    {
+        var card = JsonSerializer.Serialize(
+            TeamsReporter.BuildMessage(Summary(passed: 4), new PreceptTeamsSettings(), AzurePipeline()));
+
+        Check.Contains(
+            "https://dev.azure.com/acme/Web/_build/results?buildId=4821",
+            card,
+            "built from the variables the agent set, so a test project configures nothing");
+        Check.Contains("Open build 20260304.3", card, "and the button says which build it is");
+    }
+
+    [Test("A configured link wins over the detected one")]
+    public void TeamsPrefersTheConfiguredLink()
+    {
+        var settings = new PreceptTeamsSettings { RunUrl = "https://dashboards.example.com/nightly" };
+
+        var card = JsonSerializer.Serialize(
+            TeamsReporter.BuildMessage(Summary(passed: 4), settings, AzurePipeline()));
+
+        Check.Contains("https://dashboards.example.com/nightly", card, "the configured URL is the one on the button");
+        Check.False(card.Contains("_build/results", StringComparison.Ordinal), "the detected build is not added beside it");
+    }
+
+    [Test("A self-hosted agent that cannot be addressed still says what it built")]
+    public void TeamsSurvivesAnUnaddressableAgent()
+    {
+        var settings = new PreceptTeamsSettings { Variant = PreceptTeamsCardVariant.Pipeline };
+
+        var card = JsonSerializer.Serialize(
+            TeamsReporter.BuildMessage(Summary(passed: 4), settings, AzurePipeline(addressable: false)));
+
+        Check.Contains("20260304.3", card, "the build number is on the card");
+        Check.False(card.Contains("Action.OpenUrl", StringComparison.Ordinal), "with no button, because there is nowhere to go");
+    }
+
+    [Test("An image is placed where it was asked for, and only when there is one")]
+    public void TeamsPlacesTheImage()
+    {
+        var settings = new PreceptTeamsSettings
+        {
+            ImageUrl = "https://dev.azure.com/acme/Web/_apis/build/status/nightly",
+            ImagePlacement = PreceptTeamsImagePlacement.Banner,
+        };
+
+        var card = JsonSerializer.Serialize(TeamsReporter.BuildMessage(Summary(passed: 4), settings, NoPipeline));
+        Check.Contains("\"size\":\"Stretch\"", card, "a banner is full width");
+
+        settings.ImagePlacement = PreceptTeamsImagePlacement.None;
+        Check.False(
+            JsonSerializer.Serialize(TeamsReporter.BuildMessage(Summary(passed: 4), settings, NoPipeline))
+                .Contains("\"Image\"", StringComparison.Ordinal),
+            "and an overlay can drop it without losing the URL");
     }
 
     [Test("A green run says nothing when the channel only wants failures")]
@@ -363,17 +489,23 @@ public class ReporterIntegrationTests
         Check.Equal(0, http.Calls.Count, "nothing is posted");
     }
 
-    [Test("The card says how many failures it is not showing")]
+    [Test("The detailed card says how many failures it is not showing")]
     public void TeamsAdmitsWhatItLeftOut()
     {
-        var settings = new PreceptTeamsSettings { MaxFailuresListed = 1 };
+        var settings = new PreceptTeamsSettings
+        {
+            Variant = PreceptTeamsCardVariant.Detailed,
+            MaxFailuresListed = 1,
+        };
+
         var summary = Summary(failed: 9) with
         {
             Failures = [Report("a", PreceptOutcome.Failed), Report("b", PreceptOutcome.Failed)],
         };
 
-        var card = JsonSerializer.Serialize(TeamsReporter.BuildMessage(summary, settings));
+        var card = JsonSerializer.Serialize(TeamsReporter.BuildMessage(summary, settings, NoPipeline));
 
+        Check.Contains("Expected 3, got 4.", card, "the variant that lists failures lists them");
         Check.Contains("and 8 more", card, "the count comes from the run, not from the shortened list");
     }
 
@@ -837,20 +969,37 @@ public class ReporterIntegrationTests
         TestCount = 1,
     };
 
-    private static PreceptRunSummary Summary(int passed = 0, int failed = 0) => new()
+    private static PreceptRunSummary Summary(int passed = 0, int failed = 0, int skipped = 0, int flaky = 0) => new()
     {
         RunId = "run-1",
         Environment = "staging",
         AssemblyName = "Acme.Tests",
         StartTime = Start,
         EndTime = Start.AddMinutes(2),
-        Total = passed + failed,
+        Total = passed + failed + skipped,
         Passed = passed,
         Failed = failed,
-        Skipped = 0,
+        Skipped = skipped,
         Inconclusive = 0,
-        Flaky = 0,
+        Flaky = flaky,
     };
+
+    /// <summary>An Azure DevOps agent, described rather than set on the process.</summary>
+    private static Func<string, string?> AzurePipeline(bool addressable = true) => name => name switch
+    {
+        "BUILD_BUILDID" => "4821",
+        "BUILD_BUILDNUMBER" => "20260304.3",
+        "BUILD_DEFINITIONNAME" => "web-nightly",
+        "BUILD_SOURCEBRANCHNAME" => "main",
+        "BUILD_SOURCEVERSION" => "9f3c1ad7e2b45c",
+        "BUILD_REQUESTEDFOR" => "Sergey",
+        "SYSTEM_TEAMFOUNDATIONCOLLECTIONURI" => addressable ? "https://dev.azure.com/acme/" : null,
+        "SYSTEM_TEAMPROJECT" => addressable ? "Web" : null,
+        _ => null,
+    };
+
+    /// <summary>A machine that is running no pipeline at all.</summary>
+    private static string? NoPipeline(string name) => null;
 
     private static PreceptTestStarting Starting(string id, DateTimeOffset startTime) => new()
     {

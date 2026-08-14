@@ -1,7 +1,7 @@
 # Precept.Reporting.Teams
 
-Microsoft Teams reporting for Precept: one Adaptive Card per run, posted to an incoming webhook,
-listing what failed.
+Microsoft Teams reporting for Precept: one Adaptive Card per run, posted to an incoming webhook —
+the verdict, the counts, the pass rate, and a link to the build that produced them.
 
 ```bash
 dotnet add package Precept.Reporting.Teams
@@ -11,7 +11,7 @@ dotnet add package Precept.Reporting.Teams
 public sealed class Startup : IPreceptStartup
 {
     public void ConfigureServices(IServiceCollection services, PreceptSettings settings) =>
-        services.AddPreceptTeamsReporting();
+        services.AddPreceptTeamsReporting(teams => teams.Variant = PreceptTeamsCardVariant.Pipeline);
 }
 ```
 
@@ -19,14 +19,37 @@ public sealed class Startup : IPreceptStartup
 {
   "Reporting": {
     "Teams": {
+      "Variant": "Pipeline",
       "NotifyOn": "Failure",
       "Title": "Checkout regression",
-      "RunUrl": "https://dev.azure.com/acme/web/_build/results?buildId=4821",
-      "Facts": { "Branch": "main" }
+      "ImageUrl": "https://dev.azure.com/acme/Web/_apis/build/status/nightly",
+      "Facts": { "Owner": "Checkout squad" }
     }
   }
 }
 ```
+
+## Variants
+
+`Variant` picks the layout — in code as above, or from `precept.json`, or as
+`PRECEPT_REPORTING__TEAMS__VARIANT` for a single run.
+
+| Variant | Card |
+| --- | --- |
+| `Summary` *(default)* | Verdict header, the counts as tiles, the pass rate, the environment. No failure messages. |
+| `Compact` | One line: verdict, pass rate, duration, and the button. |
+| `Detailed` | `Summary`, then the failed tests and their messages — `MaxFailuresListed` and `MaxFailureMessageLength` cap it. |
+| `Pipeline` | `Summary`, then the build: pipeline, build number, branch, commit, who queued it. |
+
+The pipeline facts are read from the agent's own variables (Azure DevOps and GitHub Actions), so
+nothing is configured into the test project and a run off an agent renders the summary it is built
+on rather than a table of blanks. The same detection gives every variant its button: leave `RunUrl`
+unset and the card links to the build that ran the suite.
+
+`ImageUrl` puts a picture on the card — a pipeline status badge, a team logo. It must be an `https`
+address every reader's Teams client can fetch without signing in, because the card renders in their
+client and not on the agent. `ImagePlacement` takes `Thumbnail` (the default, beside the heading),
+`Banner` (full width) or `None`, which is how an overlay drops the image without losing the URL.
 
 The webhook URL is a credential — anyone holding it can post to the channel — so supply it from CI
 as `PRECEPT_REPORTING__TEAMS__WEBHOOKURL` rather than committing it. Create it from the channel's

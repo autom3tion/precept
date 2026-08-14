@@ -235,11 +235,15 @@ From there a missing API key *is* an error, because you have just asked that mac
 | `PRECEPT_REPORTING__TEAMS__CIONLY` | `true` | Post only from a build agent. |
 | `PRECEPT_REPORTING__TEAMS__WEBHOOKURL` | unset | **Credential.** The channel's incoming webhook, from its Workflows connector. Anyone holding it can post to the channel. |
 | `PRECEPT_REPORTING__TEAMS__TITLE` | assembly name | Heading on the card. |
+| `PRECEPT_REPORTING__TEAMS__VARIANT` | `Summary` | Card layout: `Summary`, `Compact`, `Detailed` (adds the failures), or `Pipeline` (adds the build). |
 | `PRECEPT_REPORTING__TEAMS__NOTIFYON` | `Always` | `Always`, `Failure`, or `FailureOrFlaky` — the last of which also posts when a test only passed on a retry. |
-| `PRECEPT_REPORTING__TEAMS__MAXFAILURESLISTED` | `10` | How many failed tests the card names before it gives the remaining count. |
-| `PRECEPT_REPORTING__TEAMS__MAXFAILUREMESSAGELENGTH` | `300` | Longest a failure message may be on the card. |
-| `PRECEPT_REPORTING__TEAMS__RUNURL` | unset | Where the card's button goes — the CI build, normally. |
-| `PRECEPT_REPORTING__TEAMS__RUNURLTITLE` | `Open the run` | Label on that button. |
+| `PRECEPT_REPORTING__TEAMS__IMAGEURL` | unset | An image for the card — a pipeline status badge, a logo. Must be reachable by every reader's Teams client without signing in. |
+| `PRECEPT_REPORTING__TEAMS__IMAGEPLACEMENT` | `Thumbnail` | Where it goes: `Thumbnail`, `Banner`, or `None` to drop it without losing the URL. |
+| `PRECEPT_REPORTING__TEAMS__IMAGEALTTEXT` | `Run image` | What a screen reader says in its place. |
+| `PRECEPT_REPORTING__TEAMS__MAXFAILURESLISTED` | `10` | How many failed tests the `Detailed` card names before it gives the remaining count. |
+| `PRECEPT_REPORTING__TEAMS__MAXFAILUREMESSAGELENGTH` | `300` | Longest a failure message may be on the `Detailed` card. |
+| `PRECEPT_REPORTING__TEAMS__RUNURL` | the agent's build | Where the card's button goes. Left unset, the Azure DevOps build or GitHub Actions run the suite is executing in. |
+| `PRECEPT_REPORTING__TEAMS__RUNURLTITLE` | `Open build <number>` | Label on that button; `Open the run` when no build was detected. |
 | `PRECEPT_REPORTING__TEAMS__FACTS__<KEY>` | none | An extra row on the card's fact list — a build number, a branch, a browser. |
 | `PRECEPT_REPORTING__TEAMS__TIMEOUTSECONDS` | `30` | How long the post may take before it is given up on. |
 
