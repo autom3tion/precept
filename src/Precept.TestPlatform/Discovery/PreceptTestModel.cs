@@ -23,6 +23,7 @@ internal sealed class PreceptTestCase
 
     public bool NonParallelizable { get; init; }
 
+    /// <summary>Runs allowed, which is one more than the retries <c>[Retry]</c> asked for.</summary>
     public int MaxAttempts { get; init; } = 1;
 
     public int RetryDelayMilliseconds { get; init; }

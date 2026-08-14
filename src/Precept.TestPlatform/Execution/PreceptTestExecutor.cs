@@ -6,7 +6,7 @@ using Precept.TestPlatform.Discovery;
 namespace Precept.TestPlatform.Execution;
 
 /// <summary>The observable result of running one test case.</summary>
-internal sealed class PreceptTestResult
+internal sealed record PreceptTestResult
 {
     public required PreceptOutcome Outcome { get; init; }
 
@@ -63,7 +63,7 @@ internal sealed class PreceptTestExecutor
             };
         }
 
-        PreceptTestResult? last = null;
+        var attempts = new List<PreceptTestResult>();
 
         for (var attempt = 1; attempt <= Math.Max(1, test.MaxAttempts); attempt++)
         {
@@ -72,17 +72,47 @@ internal sealed class PreceptTestExecutor
                 await Task.Delay(test.RetryDelayMilliseconds, cancellationToken).ConfigureAwait(false);
             }
 
-            last = await RunAttemptAsync(test, attempt, start, stopwatch, cancellationToken).ConfigureAwait(false);
+            attempts.Add(await RunAttemptAsync(test, attempt, start, stopwatch, cancellationToken).ConfigureAwait(false));
 
             // Only a hard failure is worth retrying; a skip or an inconclusive verdict will not
             // change by running the same code again.
-            if (last.Outcome != PreceptOutcome.Failed || cancellationToken.IsCancellationRequested)
+            if (attempts[^1].Outcome != PreceptOutcome.Failed || cancellationToken.IsCancellationRequested)
             {
                 break;
             }
         }
 
-        return last!;
+        var last = attempts[^1];
+
+        // Each attempt has its own context, so without this the earlier ones vanish: a scenario that
+        // failed twice and passed on the third reported one clean green run, and a scenario that
+        // failed throughout reported only the last failure's log. The banner is added only when a
+        // retry actually happened, so a test that passes first time reads exactly as it always did.
+        return attempts.Count == 1 ? last : last with { Messages = MergeAttemptLogs(test, attempts) };
+    }
+
+    /// <summary>
+    /// Flattens the attempts into one log, each block headed by which attempt it was and how that
+    /// attempt ended. The header counts against <see cref="PreceptTestCase.MaxAttempts"/> rather
+    /// than the attempts actually made, because "attempt 2 of 5" says a retry budget was left and
+    /// "attempt 2 of 2" says it was not.
+    /// </summary>
+    private static List<string> MergeAttemptLogs(PreceptTestCase test, List<PreceptTestResult> attempts)
+    {
+        var merged = new List<string>();
+
+        for (var i = 0; i < attempts.Count; i++)
+        {
+            var result = attempts[i];
+            var verdict = result.Outcome is PreceptOutcome.Failed
+                ? $"Failed: {result.Failure?.Message ?? "the test failed without an exception"}"
+                : result.Outcome.ToString();
+
+            merged.Add($"[Attempt {i + 1} of {Math.Max(1, test.MaxAttempts)}] {verdict}");
+            merged.AddRange(result.Messages);
+        }
+
+        return merged;
     }
 
     private async Task<PreceptTestResult> RunAttemptAsync(

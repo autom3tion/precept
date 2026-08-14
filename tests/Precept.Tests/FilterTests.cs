@@ -11,7 +11,7 @@ namespace Precept.Tests;
 [TestCategory("unit")]
 public class FilterTests
 {
-    private static readonly PreceptSettings Settings = new() { MaxParallelism = 1, DefaultRetryAttempts = 1 };
+    private static readonly PreceptSettings Settings = new() { MaxParallelism = 1, DefaultRetries = 0 };
 
     /// <summary>Discovers the fixture assembly afresh and applies a filter to it.</summary>
     /// <remarks>

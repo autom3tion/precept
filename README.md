@@ -226,7 +226,7 @@ Step definitions are ordinary Reqnroll `[Binding]` classes. Everything Reqnroll 
 public class CheckoutTests
 {
     [Test("A customer can check out")]
-    [Retry(3, DelayMilliseconds = 200)]
+    [Retry(2, DelayMilliseconds = 200)]
     public async Task Checkout()
     {
         var response = await Rest.Post("/orders")
@@ -248,7 +248,7 @@ public class CheckoutTests
 | `[TestCase(...)]` | One test case per row; values are coerced to the parameter types. Implies `[Test]`. |
 | `[TestCategory]` | Tag for filtering and reporting. |
 | `[Ignore]` | Report as skipped without running. |
-| `[Retry(n)]` | Rerun on failure up to `n` attempts. |
+| `[Retry(n)]` | Rerun on failure `n` further times, so `[Retry(1)]` gives a failing test one more go. |
 | `[Timeout(ms)]` | Fail if the test overruns. |
 | `[NonParallelizable]` | Run alone, with nothing else in flight. |
 | `[TestSource(file, line)]` | Where the test was written, for test explorer navigation. Emitted by the Reqnroll generator; lives in `Precept.Generated` and is rarely written by hand. |
@@ -902,7 +902,22 @@ Put `[NonParallelizable]` on the few classes that genuinely need the old orderin
 
 ### Retries, timeouts and reporting
 
+`[Retry(n)]` counts **reruns, not runs**: a test always runs once, and `n` is how many further goes it gets while it keeps failing. `[Retry(1)]` runs a failing test twice, `[Retry(0)]` is the same as no attribute at all. `"DefaultRetries"` in `precept.json` says the same for tests carrying no attribute, and defaults to `0`.
+
 Retry only reruns hard failures — a skip or an inconclusive verdict will not change on a rerun. Timeouts are enforced with a linked cancellation token and reported as `TimeoutException`. Each result carries timing information, category metadata and artifact paths through to the platform's reporters.
+
+A test that was actually rerun keeps every attempt in its output, each block headed by the attempt it belongs to and how that attempt ended:
+
+```
+[Attempt 1 of 3] Failed: Expected status 200 but received 503.
+Given the catalogue service is reachable
+When the client requests the catalogue
+[Attempt 2 of 3] Passed
+Given the catalogue service is reachable
+When the client requests the catalogue
+```
+
+Without it a scenario that failed twice and passed on the third reported one clean green run, with nothing to say what had gone wrong. The header appears only when a rerun actually happened, so a test that passes first time reads as it always did. A test's duration covers every attempt it made, including the `DelayMilliseconds` between them.
 
 ## Filtering
 

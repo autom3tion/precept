@@ -51,8 +51,11 @@ public sealed class PreceptSettings
     /// <summary>Default per-test timeout in milliseconds; 0 disables the default timeout.</summary>
     public int DefaultTimeoutMilliseconds { get; set; }
 
-    /// <summary>Default retry count applied to tests without an explicit <see cref="RetryAttribute"/>.</summary>
-    public int DefaultRetryAttempts { get; set; } = 1;
+    /// <summary>
+    /// How many times a failing test is rerun when it has no explicit <see cref="RetryAttribute"/>.
+    /// 0 — the default — reruns nothing; 2 means a test may run three times in all.
+    /// </summary>
+    public int DefaultRetries { get; set; }
 
     /// <summary>Directory for run artifacts, relative to the test binary unless rooted.</summary>
     public string ArtifactDirectory { get; set; } = "PreceptArtifacts";

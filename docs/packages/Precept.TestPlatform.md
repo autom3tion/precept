@@ -12,7 +12,7 @@ dotnet add package Precept.TestPlatform
 public class CheckoutTests
 {
     [Test("A customer can check out")]
-    [Retry(3, DelayMilliseconds = 200)]
+    [Retry(2, DelayMilliseconds = 200)]
     public async Task Checkout()
     {
         var response = await Rest.Post("/orders")

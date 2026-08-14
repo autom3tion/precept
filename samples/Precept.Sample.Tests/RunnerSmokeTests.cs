@@ -86,7 +86,7 @@ public class RunnerSmokeTests
     public void Pending() => throw new PreceptPendingException("Step not implemented yet.");
 
     [Test("A flaky test passes once it is retried")]
-    [Retry(3, DelayMilliseconds = 5)]
+    [Retry(2, DelayMilliseconds = 5)]
     public void EventuallyPasses()
     {
         var attempt = PreceptTestContext.Current!.Attempt;

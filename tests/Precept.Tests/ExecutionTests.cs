@@ -18,7 +18,7 @@ public class ExecutionTests
     private static readonly PreceptSettings Settings = new()
     {
         MaxParallelism = 1,
-        DefaultRetryAttempts = 1,
+        DefaultRetries = 0,
         ArtifactDirectory = Path.Combine(Path.GetTempPath(), "precept-tests"),
     };
 
@@ -137,6 +137,32 @@ public class ExecutionTests
 
         Check.Equal(PreceptOutcome.Passed, result.Outcome, "the third attempt succeeds");
         Check.Equal(3, result.Attempts, "the result reports how many attempts it took");
+    }
+
+    [Test("A retried test keeps every attempt's log, headed by which attempt it was")]
+    public async Task RetryKeepsEveryAttemptsLog()
+    {
+        RetryFixture.Attempts = 0;
+        var result = await RunAsync(Case<RetryFixture>(nameof(RetryFixture.EventuallyPasses)));
+        var log = string.Join(System.Environment.NewLine, result.Messages);
+
+        Check.Contains("[Attempt 1 of 3] Failed: attempt 1", log, "a failed attempt says why it failed");
+        Check.Contains("ran body 1", log, "what the first attempt logged survives its rerun");
+        Check.Contains("[Attempt 3 of 3] Passed", log, "the attempt that finally passed is marked too");
+    }
+
+    [Test("A test that passes first time gets no attempt banner")]
+    public async Task NoBannerWithoutARetry()
+    {
+        // Two attempts already spent, so the body passes on its first run here.
+        RetryFixture.Attempts = 2;
+        var result = await RunAsync(Case<RetryFixture>(nameof(RetryFixture.EventuallyPasses)));
+
+        Check.Equal(1, result.Attempts, "the fixture passed without being rerun");
+        Check.Contains("ran body 3", string.Join(System.Environment.NewLine, result.Messages), "its own log is still there");
+        Check.False(
+            result.Messages.Any(m => m.StartsWith("[Attempt", StringComparison.Ordinal)),
+            "an un-retried test reads exactly as it did before");
     }
 
     [Test("Retry gives up after the configured number of attempts")]
