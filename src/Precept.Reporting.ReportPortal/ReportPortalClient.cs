@@ -70,37 +70,39 @@ internal sealed class ReportPortalClient : IDisposable
     public Task FinishItemAsync(string itemUuid, object request, CancellationToken cancellationToken) =>
         SendAsync(HttpMethod.Put, $"api/v1/{_project}/item/{itemUuid}", request, cancellationToken);
 
-    /// <summary>Sends log entries. The endpoint takes a batch, so one call covers a whole test.</summary>
-    public Task LogAsync(IReadOnlyList<object> entries, CancellationToken cancellationToken) =>
-        entries.Count == 0
-            ? Task.CompletedTask
-            : SendAsync(HttpMethod.Post, $"api/v1/{_project}/log", entries, cancellationToken);
-
     /// <summary>
-    /// Sends one log entry carrying a file.
+    /// Sends a batch of log entries, with the files any of them name.
     /// </summary>
     /// <remarks>
-    /// Attachments go up as <c>multipart/form-data</c>: a <c>json_request_part</c> holding the log
-    /// entries — each naming its file — and one <c>file</c> part per attachment. The names are
-    /// fixed by the server, and an entry whose <c>file.name</c> does not match a part's filename is
-    /// stored without its attachment.
+    /// Always <c>multipart/form-data</c>, attachments or not: a <c>json_request_part</c> holding the
+    /// entries and one <c>file</c> part per attachment. The batch and the single-entry endpoint share
+    /// a path, and it is the content type that tells them apart — <c>POST …/log</c> as plain JSON
+    /// takes one entry <em>object</em> and answers a JSON array with 400, which is what silently cost
+    /// every test its log. The part names are fixed by the server, and an entry whose
+    /// <c>file.name</c> does not match a part's filename is stored without its attachment.
     /// </remarks>
-    public async Task LogFileAsync(
-        object entry,
-        string fileName,
-        byte[] content,
-        string contentType,
+    public async Task LogAsync(
+        IReadOnlyList<object> entries,
+        IReadOnlyList<ReportPortalFile> files,
         CancellationToken cancellationToken)
     {
+        if (entries.Count == 0)
+        {
+            return;
+        }
+
         using var form = new MultipartFormDataContent();
 
-        var json = new StringContent(JsonSerializer.Serialize(new[] { entry }, Json));
+        var json = new StringContent(JsonSerializer.Serialize(entries, Json));
         json.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         form.Add(json, "json_request_part");
 
-        var file = new ByteArrayContent(content);
-        file.Headers.ContentType = new MediaTypeHeaderValue(contentType);
-        form.Add(file, "file", fileName);
+        foreach (var file in files)
+        {
+            var content = new ByteArrayContent(file.Content);
+            content.Headers.ContentType = new MediaTypeHeaderValue(file.ContentType);
+            form.Add(content, "file", file.Name);
+        }
 
         using var request = new HttpRequestMessage(HttpMethod.Post, $"api/v1/{_project}/log") { Content = form };
         using var response = await _client.SendAsync(request, cancellationToken).ConfigureAwait(false);
@@ -162,3 +164,9 @@ internal sealed class ReportPortalClient : IDisposable
 
     private sealed record EntryCreated(string? Id);
 }
+
+/// <summary>A file on its way up as the attachment of a log entry.</summary>
+/// <param name="Name">File name, matching the entry's <c>file.name</c>.</param>
+/// <param name="Content">The bytes.</param>
+/// <param name="ContentType">Media type the dashboard renders it as.</param>
+internal sealed record ReportPortalFile(string Name, byte[] Content, string ContentType);

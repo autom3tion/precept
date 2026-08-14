@@ -1,3 +1,5 @@
+using System.Runtime.ExceptionServices;
+
 namespace Precept.Reporting.ReportPortal;
 
 /// <summary>
@@ -96,12 +98,27 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
                 startTime = ReportPortalClient.Timestamp(test.StartTime),
                 description = Describe(test),
                 attributes = Attributes(test),
-                retry = test.Attempts > 1 ? true : (bool?)null,
+                // No `retry` flag, however many attempts it took: to ReportPortal a retry is another
+                // item for a test it has already been told about, which it then nests under that
+                // first item and leaves out of the launch's statistics. Precept reports a retried
+                // test once, with its final verdict — the attempts are in the description.
                 hasStats = true,
             },
             cancellationToken).ConfigureAwait(false);
 
-        await SendLogsAsync(itemUuid, test, cancellationToken).ConfigureAwait(false);
+        // The verdict is the load-bearing call and a log entry is not: an item left IN_PROGRESS is
+        // what makes ReportPortal interrupt the whole launch, so a rejected log costs this test its
+        // log lines and nothing else. The failure is rethrown once the item is closed, so the run
+        // still hears about it.
+        Exception? logFailure = null;
+        try
+        {
+            await SendLogsAsync(itemUuid, test, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logFailure = ex;
+        }
 
         await _api.FinishItemAsync(
             itemUuid,
@@ -117,6 +134,11 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
             cancellationToken).ConfigureAwait(false);
 
         suite.EndTime = test.EndTime > suite.EndTime ? test.EndTime : suite.EndTime;
+
+        if (logFailure is not null)
+        {
+            ExceptionDispatchInfo.Capture(logFailure).Throw();
+        }
     }
 
     /// <inheritdoc />
@@ -130,13 +152,24 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
         }
 
         // Suites before the launch: ReportPortal refuses to finish a launch that still has an open
-        // item under it, and answers with an error naming an id nobody can do anything with.
+        // item under it, and answers with an error naming an id nobody can do anything with. One
+        // suite that will not close must not stop the others or the launch, or a single bad item
+        // leaves the run open for ReportPortal's own job to find later and mark interrupted.
+        Exception? suiteFailure = null;
+
         foreach (var suite in _suites.Values)
         {
-            await _api.FinishItemAsync(
-                suite.Uuid,
-                new { launchUuid = _launchUuid, endTime = ReportPortalClient.Timestamp(suite.EndTime) },
-                cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await _api.FinishItemAsync(
+                    suite.Uuid,
+                    new { launchUuid = _launchUuid, endTime = ReportPortalClient.Timestamp(suite.EndTime) },
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                suiteFailure ??= ex;
+            }
         }
 
         _suites.Clear();
@@ -147,6 +180,11 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
             cancellationToken).ConfigureAwait(false);
 
         _launchUuid = null;
+
+        if (suiteFailure is not null)
+        {
+            ExceptionDispatchInfo.Capture(suiteFailure).Throw();
+        }
     }
 
     /// <inheritdoc />
@@ -187,7 +225,7 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
 
         if (_settings.LogMessages)
         {
-            entries.AddRange(test.Messages.Select(message => LogEntry(itemUuid, test.StartTime, "info", message)));
+            entries.AddRange(test.Messages.Select(message => LogEntry(itemUuid, test.StartTime, "INFO", message)));
         }
 
         if (test.Failure is { } failure)
@@ -195,17 +233,17 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
             entries.Add(LogEntry(
                 itemUuid,
                 test.EndTime,
-                "error",
+                "ERROR",
                 failure.StackTrace is { Length: > 0 } stack
                     ? $"{failure.Message}{System.Environment.NewLine}{stack}"
                     : failure.Message));
         }
         else if (test.SkipReason is { Length: > 0 } reason)
         {
-            entries.Add(LogEntry(itemUuid, test.EndTime, "warn", reason));
+            entries.Add(LogEntry(itemUuid, test.EndTime, "WARN", reason));
         }
 
-        await _api!.LogAsync(entries, cancellationToken).ConfigureAwait(false);
+        await _api!.LogAsync(entries, [], cancellationToken).ConfigureAwait(false);
 
         if (_settings.AttachArtifacts && (_settings.AttachOnSuccess || test.Outcome is not PreceptOutcome.Passed))
         {
@@ -228,19 +266,22 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
             var content = await File.ReadAllBytesAsync(artifact.Path, cancellationToken).ConfigureAwait(false);
             var name = Path.GetFileName(artifact.Path);
 
-            await _api!.LogFileAsync(
-                new
-                {
-                    launchUuid = _launchUuid,
-                    itemUuid,
-                    time = ReportPortalClient.Timestamp(test.EndTime),
-                    level = test.Outcome is PreceptOutcome.Failed ? "error" : "info",
-                    message = artifact.Description,
-                    file = new { name },
-                },
-                name,
-                content,
-                ContentTypeOf(name),
+            // One call per artifact rather than one batch for the test: two artifacts sharing a file
+            // name would otherwise be two parts ReportPortal cannot tell apart, and a run's traces
+            // are large enough that a request per file is the kinder shape anyway.
+            await _api!.LogAsync(
+                [
+                    new
+                    {
+                        launchUuid = _launchUuid,
+                        itemUuid,
+                        time = ReportPortalClient.Timestamp(test.EndTime),
+                        level = test.Outcome is PreceptOutcome.Failed ? "ERROR" : "INFO",
+                        message = artifact.Description,
+                        file = new { name },
+                    },
+                ],
+                [new ReportPortalFile(name, content, ContentTypeOf(name))],
                 cancellationToken).ConfigureAwait(false);
         }
     }

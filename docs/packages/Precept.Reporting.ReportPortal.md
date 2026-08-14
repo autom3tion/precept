@@ -38,6 +38,9 @@ failure as an error with its stack trace, and the files a failing test captured 
 screenshots, traces, request logs — as attachments on the item, so a failure in the dashboard opens
 with the screenshot already there.
 Skipped tests are closed as `NOT_ISSUE` so nobody has to triage a test that was never meant to run.
+A scenario that passed only after a retry is one test item carrying its attempt count, not a chain of
+them: ReportPortal's own retry flag nests an item under an earlier one and leaves it out of the
+launch's statistics, and the earlier one is a report Precept never sends.
 
 Set `"LaunchMode": "DEBUG"` in `precept.local.json` to keep a developer's runs out of the project's
 statistics.

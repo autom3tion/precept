@@ -126,7 +126,77 @@ public class ReporterIntegrationTests
 
         var log = http.Calls.Single(c => c.Path == "/api/v1/acme/log");
         Check.Contains("opened the basket", log.Body, "what the test logged is kept");
-        Check.Contains("\"level\":\"error\"", log.Body, "and the failure is an error, not a note");
+        Check.Contains("\"level\":\"ERROR\"", log.Body, "and the failure is an error, not a note");
+    }
+
+    [Test("Logs go up as the batch multipart the endpoint accepts, not as a JSON array")]
+    public async Task ReportPortalSendsLogsAsABatch()
+    {
+        var http = new FakeHttp();
+        var reporter = new ReportPortalReporter(ReportPortalSettings(), http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(
+            Report("a", PreceptOutcome.Passed) with { Messages = ["opened the basket"] },
+            CancellationToken.None);
+
+        var log = http.Calls.Single(c => c.Path == "/api/v1/acme/log");
+
+        // POST …/log as plain JSON is the single-entry endpoint and answers an array with 400, which
+        // took the item's finish call down with it and left the launch to be interrupted.
+        Check.Contains("multipart/form-data", log.ContentType, "the batch endpoint is the multipart one");
+        Check.Contains("name=json_request_part", log.Body, "with the entries in the part the server names");
+    }
+
+    [Test("A log ReportPortal refuses still leaves the test with its verdict")]
+    public async Task ReportPortalFinishesTheItemWhenLoggingFails()
+    {
+        var http = new FakeHttp { Reject = call => call.Path.EndsWith("/log", StringComparison.Ordinal) };
+        var reporter = new ReportPortalReporter(ReportPortalSettings(), http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+
+        await Check.ThrowsAsync<InvalidOperationException>(
+            () => reporter.OnTestFinishedAsync(
+                Report("a", PreceptOutcome.Passed) with { Messages = ["opened the basket"] },
+                CancellationToken.None),
+            "the run is still told the log was lost");
+
+        var finish = http.Calls.Single(c => c is { Method: "PUT", Path: "/api/v1/acme/item/id-3" });
+        Check.Contains("\"status\":\"PASSED\"", finish.Body, "an item left in progress is what interrupts the launch");
+    }
+
+    [Test("A suite that will not close still lets the launch finish")]
+    public async Task ReportPortalFinishesTheLaunchWhenASuiteFails()
+    {
+        var http = new FakeHttp { Reject = call => call is { Method: "PUT", Path: "/api/v1/acme/item/id-2" } };
+        var reporter = new ReportPortalReporter(ReportPortalSettings(), http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(Report("a", PreceptOutcome.Passed), CancellationToken.None);
+
+        await Check.ThrowsAsync<InvalidOperationException>(
+            () => reporter.OnRunFinishedAsync(Summary(passed: 1), CancellationToken.None),
+            "the run hears about the suite that would not close");
+
+        Check.Equal(
+            1,
+            http.Calls.Count(c => c.Path == "/api/v1/acme/launch/id-1/finish"),
+            "a launch left open is one ReportPortal's own job marks interrupted later");
+    }
+
+    [Test("A retried test is one item, and not one ReportPortal leaves out of its statistics")]
+    public async Task ReportPortalDoesNotReportATestAsARetry()
+    {
+        var http = new FakeHttp();
+        var reporter = new ReportPortalReporter(ReportPortalSettings(), http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(Report("a", PreceptOutcome.Passed) with { Attempts = 3 }, CancellationToken.None);
+
+        var item = http.Calls.Single(c => c is { Method: "POST", Path: "/api/v1/acme/item/id-2" });
+        Check.False(item.Body.Contains("\"retry\"", StringComparison.Ordinal), "no item is nested under one that was never sent");
+        Check.Contains("3 attempts", item.Body, "the retries are described instead");
     }
 
     [Test("ReportPortal reporting enabled without a project says so on the way in")]
@@ -425,6 +495,9 @@ public class ReporterIntegrationTests
 
         public HttpClient Client => _client;
 
+        /// <summary>Calls this destination refuses, so a reporter can be watched failing one of them.</summary>
+        public Func<Call, bool>? Reject { get; init; }
+
         /// <summary>The calls as one line, for asserting on a whole sequence at once.</summary>
         public string Trace => string.Join(",", Calls.Select(c => $"{c.Method} {c.Path}"));
 
@@ -434,14 +507,28 @@ public class ReporterIntegrationTests
                 ? string.Empty
                 : await request.Content.ReadAsStringAsync(cancellationToken);
 
-            var path = request.RequestUri!.AbsolutePath;
-            Calls.Add(new Call(request.Method.Method, path, request.RequestUri.GetLeftPart(UriPartial.Path), body));
+            var call = new Call(
+                request.Method.Method,
+                request.RequestUri!.AbsolutePath,
+                request.RequestUri.GetLeftPart(UriPartial.Path),
+                body,
+                request.Content?.Headers.ContentType?.ToString() ?? string.Empty);
+
+            Calls.Add(call);
+
+            if (Reject?.Invoke(call) is true)
+            {
+                return new HttpResponseMessage(HttpStatusCode.BadRequest)
+                {
+                    Content = new StringContent("""{"message":"nope"}""", Encoding.UTF8, "application/json"),
+                };
+            }
 
             var id = ++_ids;
 
             // The two services identify things differently — ReportPortal by UUID, Azure DevOps by
             // integer — so the answer has to depend on who asked.
-            var json = path.Contains("/_apis/", StringComparison.Ordinal)
+            var json = call.Path.Contains("/_apis/", StringComparison.Ordinal)
                 ? $$"""{"id":{{AzureRunId}},"webAccessUrl":"https://dev.azure.com/acme/Web/_TestManagement/Runs","value":[{"id":{{id + 100}}}]}"""
                 : $$"""{"id":"id-{{id}}"}""";
 
@@ -462,5 +549,5 @@ public class ReporterIntegrationTests
         }
     }
 
-    private sealed record Call(string Method, string Path, string Url, string Body);
+    private sealed record Call(string Method, string Path, string Url, string Body, string ContentType);
 }
