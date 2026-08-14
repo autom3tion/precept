@@ -14,8 +14,15 @@ namespace Precept.Reporting.Teams;
 /// </remarks>
 internal static class TeamsCard
 {
+    /// <summary>Teams collapses actions past the sixth into an overflow nobody opens.</summary>
+    private const int MaxActions = 6;
+
     /// <summary>The whole webhook payload — the <c>attachments</c> envelope with one card in it.</summary>
-    public static object Message(PreceptRunSummary run, PreceptTeamsSettings settings, Func<string, string?> variable)
+    public static object Message(
+        PreceptRunSummary run,
+        PreceptTeamsSettings settings,
+        Func<string, string?> variable,
+        IReadOnlyList<PreceptRunLink> links)
     {
         var build = TeamsPipeline.Detect(variable);
 
@@ -27,13 +34,17 @@ internal static class TeamsCard
                 new
                 {
                     contentType = "application/vnd.microsoft.card.adaptive",
-                    content = Content(run, settings, build),
+                    content = Content(run, settings, build, links),
                 },
             },
         };
     }
 
-    private static object Content(PreceptRunSummary run, PreceptTeamsSettings settings, TeamsPipelineBuild? build)
+    private static object Content(
+        PreceptRunSummary run,
+        PreceptTeamsSettings settings,
+        TeamsPipelineBuild? build,
+        IReadOnlyList<PreceptRunLink> links)
     {
         var compact = settings.Variant is PreceptTeamsCardVariant.Compact;
 
@@ -48,7 +59,7 @@ internal static class TeamsCard
             // which crushes a row of count tiles into two lines. A one-line card wants the default.
             msteams = compact ? null : new { width = "Full" },
             body = Body(run, settings, build),
-            actions = Actions(settings, build),
+            actions = Actions(settings, build, links),
         };
     }
 
@@ -397,25 +408,69 @@ internal static class TeamsCard
     }
 
     /// <summary>
-    /// The button. A configured <see cref="PreceptTeamsSettings.RunUrl"/> wins; failing that, the
-    /// agent's own build — which is the link somebody reading the card actually wants, and the one
-    /// nobody should have to configure into a test project.
+    /// The buttons: one per place this run can be read — the build, the ReportPortal launch, the
+    /// Azure DevOps test run — as the reporters that opened them posted to
+    /// <see cref="PreceptRunLinks"/>.
     /// </summary>
-    private static object[] Actions(PreceptTeamsSettings settings, TeamsPipelineBuild? build)
+    /// <remarks>
+    /// <para>
+    /// The build's own button is a configured <see cref="PreceptTeamsSettings.RunUrl"/> if there is
+    /// one, and the agent's build otherwise — the link somebody reading the card actually wants, and
+    /// the one nobody should have to configure into a test project.
+    /// </para>
+    /// <para>
+    /// The detected build is dropped when a reporter has posted a link into the same service, which
+    /// on an Azure DevOps agent is the usual case: <c>Open build</c> and <c>Open Azure DevOps</c> are
+    /// two buttons into one place, and the test run is the more useful half — it holds the results,
+    /// the messages and the screenshots this card deliberately leaves out, with its build one click
+    /// further on. A <see cref="PreceptTeamsSettings.RunUrl"/> that was configured by hand is never
+    /// dropped: it was asked for.
+    /// </para>
+    /// <para>
+    /// Teams stops showing actions past the sixth, so the list is capped rather than silently
+    /// truncated by the renderer.
+    /// </para>
+    /// </remarks>
+    private static object[] Actions(
+        PreceptTeamsSettings settings,
+        TeamsPipelineBuild? build,
+        IReadOnlyList<PreceptRunLink> links)
     {
-        var url = string.IsNullOrWhiteSpace(settings.RunUrl) ? build?.Url : settings.RunUrl;
-        if (string.IsNullOrWhiteSpace(url))
+        var reports = settings.LinkToOtherReports ? links : [];
+        var actions = new List<object>();
+
+        var configured = !string.IsNullOrWhiteSpace(settings.RunUrl);
+        var url = configured ? settings.RunUrl : build?.Url;
+
+        if (!string.IsNullOrWhiteSpace(url) && (configured || !reports.Any(link => SameService(link.Url, url))))
         {
-            return [];
+            var title = settings.RunUrlTitle ?? (configured || build is null ? "Open the run" : $"Open build {build.Label}");
+
+            actions.Add(new { type = "Action.OpenUrl", title, url });
         }
 
-        var title = settings.RunUrlTitle
-                    ?? (string.IsNullOrWhiteSpace(settings.RunUrl) && build is not null
-                        ? $"Open build {build.Label}"
-                        : "Open the run");
+        foreach (var link in reports)
+        {
+            if (actions.Count == MaxActions)
+            {
+                break;
+            }
 
-        return [new { type = "Action.OpenUrl", title, url }];
+            actions.Add(new { type = "Action.OpenUrl", title = $"Open {link.Name}", url = link.Url });
+        }
+
+        return [.. actions];
     }
+
+    /// <summary>
+    /// Whether two addresses lead into the same service, which for a build and the test run filed
+    /// against it means the same host — <c>dev.azure.com</c> for both, while a ReportPortal
+    /// deployment is somewhere else entirely.
+    /// </summary>
+    private static bool SameService(string left, string right) =>
+        Uri.TryCreate(left, UriKind.Absolute, out var first)
+        && Uri.TryCreate(right, UriKind.Absolute, out var second)
+        && string.Equals(first.Host, second.Host, StringComparison.OrdinalIgnoreCase);
 
     private static object? Image(PreceptTeamsSettings settings, string size) =>
         string.IsNullOrWhiteSpace(settings.ImageUrl)

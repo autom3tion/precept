@@ -53,6 +53,7 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
 
     private readonly PreceptAzureDevOpsSettings _settings;
     private readonly HttpClient _client;
+    private readonly PreceptRunLinks? _links;
     private readonly bool _ownsClient;
     private readonly List<Pending> _pending = [];
 
@@ -72,15 +73,24 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
     private int _withoutPoint;
 
     /// <summary>Creates the reporter with a client of its own.</summary>
-    public AzureDevOpsReporter(PreceptAzureDevOpsSettings settings)
-        : this(settings, client: null)
+    /// <param name="settings">The reporter's settings.</param>
+    /// <param name="links">
+    /// Where the test run's address is posted for the run's other reporters, so a Teams card can
+    /// carry a button to it. Optional.
+    /// </param>
+    public AzureDevOpsReporter(PreceptAzureDevOpsSettings settings, PreceptRunLinks? links = null)
+        : this(settings, client: null, links)
     {
     }
 
     /// <summary>Creates the reporter over a client you own — a proxy-aware one, or a fake in a test.</summary>
-    public AzureDevOpsReporter(PreceptAzureDevOpsSettings settings, HttpClient? client)
+    /// <param name="settings">The reporter's settings.</param>
+    /// <param name="client">The client the calls go out on.</param>
+    /// <param name="links">Where the test run's address is posted for the run's other reporters.</param>
+    public AzureDevOpsReporter(PreceptAzureDevOpsSettings settings, HttpClient? client, PreceptRunLinks? links = null)
     {
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _links = links;
         _ownsClient = client is null;
         _client = client ?? new HttpClient
         {
@@ -156,6 +166,10 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
 
         _runId = created?.Id ?? throw new InvalidOperationException("Azure DevOps created a test run but returned no id.");
         _runUrl = created.WebAccessUrl;
+
+        // Posted now rather than when the run is completed: the card that renders it is written at
+        // the end of the Precept run, on a pump of its own, and would find nothing there.
+        _links?.Add("Azure DevOps", _runUrl);
     }
 
     /// <inheritdoc />

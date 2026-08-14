@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.ExceptionServices;
 
 namespace Precept.Reporting.ReportPortal;
@@ -31,6 +32,7 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
 {
     private readonly PreceptReportPortalSettings _settings;
     private readonly HttpClient? _client;
+    private readonly PreceptRunLinks? _links;
     private readonly Dictionary<string, Suite> _suites = new(StringComparer.Ordinal);
 
     private ReportPortalClient? _api;
@@ -38,16 +40,25 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
     private DateTimeOffset _launchStart;
 
     /// <summary>Creates the reporter with a client of its own.</summary>
-    public ReportPortalReporter(PreceptReportPortalSettings settings)
-        : this(settings, client: null)
+    /// <param name="settings">The reporter's settings.</param>
+    /// <param name="links">
+    /// Where the launch's address is posted for the run's other reporters, so a Teams card can carry
+    /// a button to the dashboard. Optional.
+    /// </param>
+    public ReportPortalReporter(PreceptReportPortalSettings settings, PreceptRunLinks? links = null)
+        : this(settings, client: null, links)
     {
     }
 
     /// <summary>Creates the reporter over a client you own — a proxy-aware one, or a fake in a test.</summary>
-    public ReportPortalReporter(PreceptReportPortalSettings settings, HttpClient? client)
+    /// <param name="settings">The reporter's settings.</param>
+    /// <param name="client">The client the calls go out on.</param>
+    /// <param name="links">Where the launch's address is posted for the run's other reporters.</param>
+    public ReportPortalReporter(PreceptReportPortalSettings settings, HttpClient? client, PreceptRunLinks? links = null)
     {
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _client = client;
+        _links = links;
     }
 
     /// <inheritdoc />
@@ -86,6 +97,27 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
                 rerunOf = _settings.Rerun ? _settings.RerunOf : null,
             },
             cancellationToken).ConfigureAwait(false);
+
+        // Posted as soon as the launch exists rather than when it is finished, because the reporter
+        // that wants it — the Teams card — posts at the end of the run and would find nothing there.
+        if (_links is not null)
+        {
+            _links.Add("ReportPortal", await LaunchUrlAsync(_launchUuid, cancellationToken).ConfigureAwait(false));
+        }
+    }
+
+    /// <summary>
+    /// The launch's page on the dashboard, or <see langword="null"/> when the deployment would not
+    /// give up the id it is addressed by.
+    /// </summary>
+    private async Task<string?> LaunchUrlAsync(string launchUuid, CancellationToken cancellationToken)
+    {
+        if (_api is null || await _api.GetLaunchIdAsync(launchUuid, cancellationToken).ConfigureAwait(false) is not { } id)
+        {
+            return null;
+        }
+
+        return $"{_settings.Endpoint!.TrimEnd('/')}/ui/#{_settings.Project}/launches/all/{id.ToString(CultureInfo.InvariantCulture)}";
     }
 
     /// <inheritdoc />

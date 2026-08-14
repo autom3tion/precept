@@ -55,6 +55,41 @@ internal sealed class ReportPortalClient : IDisposable
     public async Task<string> StartLaunchAsync(object request, CancellationToken cancellationToken) =>
         await PostForIdAsync($"api/v1/{_project}/launch", request, cancellationToken).ConfigureAwait(false);
 
+    /// <summary>
+    /// The launch's numeric id, which is what its page on the dashboard is addressed by — or
+    /// <see langword="null"/> when this deployment will not say.
+    /// </summary>
+    /// <remarks>
+    /// A launch is created and reported against by UUID, and the id the UI uses is a different
+    /// number that only this call answers. It returns null rather than throwing on any refusal: the
+    /// id buys a link on somebody else's card, and a run that has just opened its launch
+    /// successfully must not be failed over a nicety.
+    /// </remarks>
+    public async Task<long?> GetLaunchIdAsync(string launchUuid, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var response = await _client
+                .GetAsync($"api/v1/{_project}/launch/uuid/{launchUuid}", cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            var launch = await response.Content
+                .ReadFromJsonAsync<LaunchResource>(Json, cancellationToken)
+                .ConfigureAwait(false);
+
+            return launch?.Id;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Finishes the launch. Everything under it must already be finished.</summary>
     public Task FinishLaunchAsync(string launchUuid, object request, CancellationToken cancellationToken) =>
         SendAsync(HttpMethod.Put, $"api/v1/{_project}/launch/{launchUuid}/finish", request, cancellationToken);
@@ -163,6 +198,8 @@ internal sealed class ReportPortalClient : IDisposable
     }
 
     private sealed record EntryCreated(string? Id);
+
+    private sealed record LaunchResource(long? Id);
 }
 
 /// <summary>A file on its way up as the attachment of a log entry.</summary>

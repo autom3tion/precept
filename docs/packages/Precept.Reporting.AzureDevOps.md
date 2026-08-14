@@ -71,6 +71,10 @@ for nothing — the reporter is never started, so a missing token is not an erro
 see [CI and local runs](https://github.com/autom3tion/precept#ci-and-local-runs) for how a run is
 recognised as CI.
 
+The test run's page is posted to the run's `PreceptRunLinks` as soon as Azure DevOps creates it, so a
+run that also reports to Teams gets an **Open Azure DevOps** button on its card — see
+[linking a run's reports to each other](https://github.com/autom3tion/precept#linking-a-runs-reports-to-each-other).
+
 ---
 
 Part of **[Precept](https://github.com/autom3tion/precept#readme)**, a .NET 10 test automation framework.

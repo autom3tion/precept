@@ -46,6 +46,15 @@ nothing is configured into the test project and a run off an agent renders the s
 on rather than a table of blanks. The same detection gives every variant its button: leave `RunUrl`
 unset and the card links to the build that ran the suite.
 
+**The card links the run's other reports.** Register `Precept.Reporting.ReportPortal` or
+`Precept.Reporting.AzureDevOps` alongside it and the card grows a button per destination — *Open
+ReportPortal*, *Open Azure DevOps* — because each of those reporters posts what it opened to
+`PreceptRunLinks` as soon as it has an address. Nothing to configure: those ids are assigned while
+the run is running. One button per service, so the detected build steps aside for an Azure DevOps
+test run rather than sitting next to it. `"LinkToOtherReports": false` turns them off, and a reporter
+of your own can post to the same board and be linked the same way. See
+[linking a run's reports to each other](https://github.com/autom3tion/precept#linking-a-runs-reports-to-each-other).
+
 `ImageUrl` puts a picture on the card — a pipeline status badge, a team logo. It must be an `https`
 address every reader's Teams client can fetch without signing in, because the card renders in their
 client and not on the agent. `ImagePlacement` takes `Thumbnail` (the default, beside the heading),

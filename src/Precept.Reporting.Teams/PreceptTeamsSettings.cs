@@ -160,6 +160,18 @@ public sealed class PreceptTeamsSettings
     public string? RunUrlTitle { get; set; }
 
     /// <summary>
+    /// Add a button for every other destination this run reported to — the ReportPortal launch, the
+    /// Azure DevOps test run — as those reporters posted them to <see cref="PreceptRunLinks"/>.
+    /// </summary>
+    /// <remarks>
+    /// On by default: a channel message whose whole job is to be the way in should lead to the
+    /// dashboard the run is on. Nothing to configure — the addresses are assigned while the run is
+    /// running, so a reporter that opens one posts it and this reads whatever is there. A run where
+    /// no other reporter is registered has nothing to add and the card is unchanged.
+    /// </remarks>
+    public bool LinkToOtherReports { get; set; } = true;
+
+    /// <summary>
     /// Extra rows for the card's fact list — a build number, a branch, a release. Values usually
     /// come from CI through <c>PRECEPT_REPORTING__TEAMS__FACTS__BUILD</c>.
     /// </summary>
@@ -191,7 +203,9 @@ public static class PreceptTeamsServiceCollectionExtensions
         // Constructed here rather than by the container's own constructor selection, so that the
         // test seam for the HTTP handler cannot change which constructor is picked.
         services.AddSingleton<IPreceptReporter>(provider =>
-            new TeamsReporter(provider.GetRequiredService<PreceptTeamsSettings>()));
+            new TeamsReporter(
+                provider.GetRequiredService<PreceptTeamsSettings>(),
+                provider.GetService<PreceptRunLinks>()));
 
         return services;
     }

@@ -244,6 +244,7 @@ From there a missing API key *is* an error, because you have just asked that mac
 | `PRECEPT_REPORTING__TEAMS__MAXFAILUREMESSAGELENGTH` | `300` | Longest a failure message may be on the `Detailed` card. |
 | `PRECEPT_REPORTING__TEAMS__RUNURL` | the agent's build | Where the card's button goes. Left unset, the Azure DevOps build or GitHub Actions run the suite is executing in. |
 | `PRECEPT_REPORTING__TEAMS__RUNURLTITLE` | `Open build <number>` | Label on that button; `Open the run` when no build was detected. |
+| `PRECEPT_REPORTING__TEAMS__LINKTOOTHERREPORTS` | `true` | A button per destination this run also reported to — the ReportPortal launch, the Azure DevOps test run. |
 | `PRECEPT_REPORTING__TEAMS__FACTS__<KEY>` | none | An extra row on the card's fact list — a build number, a branch, a browser. |
 | `PRECEPT_REPORTING__TEAMS__TIMEOUTSECONDS` | `30` | How long the post may take before it is given up on. |
 

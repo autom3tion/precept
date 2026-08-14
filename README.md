@@ -51,7 +51,7 @@ Microsoft.Testing.Platform → dotnet test / IDE / TRX
 - [Execution model](#execution-model) — grouping and parallelism, [why a high `MaxParallelism` can look ignored](#why-a-high-maxparallelism-can-look-ignored), [retries, timeouts and reporting](#retries-timeouts-and-reporting)
 - [Filtering](#filtering) — [from the command line](#selecting-from-the-command-line), [per environment](#removing-tests-from-an-environment), [the expression language](#the-expression-language)
 - [Artifacts and logging](#artifacts-and-logging) — log lines, attachments, TRX and Azure DevOps, [seeing the Gherkin steps a scenario ran](#seeing-the-gherkin-steps-a-scenario-ran)
-- [Reporting](#reporting) — ReportPortal, Teams, Azure DevOps test cases, [what the Teams card looks like](#what-the-teams-card-looks-like), [CI and local runs](#ci-and-local-runs), [writing a reporter](#writing-a-reporter), [what it costs a run](#what-reporting-costs-a-run)
+- [Reporting](#reporting) — ReportPortal, Teams, Azure DevOps test cases, [what the Teams card looks like](#what-the-teams-card-looks-like), [linking a run's reports to each other](#linking-a-runs-reports-to-each-other), [CI and local runs](#ci-and-local-runs), [writing a reporter](#writing-a-reporter), [what it costs a run](#what-reporting-costs-a-run)
 - [Running a suite on CI](docs/ci/azure-devops.md) — an Azure Pipelines example with the whole run configuration in its **Run pipeline** dialog
 
 **The project itself**
@@ -1115,6 +1115,22 @@ An image is optional and yours: a pipeline's status badge, a team logo, a shield
 
 `ImagePlacement` takes `Thumbnail` (the default, beside the heading), `Banner` (full width, under it) or `None` — which is how an overlay drops the image for one environment without deleting the URL from the shared file. The address has to be one every reader's Teams client can fetch without signing in: the card is rendered in their client, not on the agent, so a link into a private artifact store renders as a broken image for the whole channel.
 
+### Linking a run's reports to each other
+
+A run that reports to ReportPortal *and* to Teams should say so on the card:
+
+```
+[ Open Azure DevOps ]  [ Open ReportPortal ]
+```
+
+Those buttons need no configuration, and could not have any: a launch id is assigned by ReportPortal when the launch is opened, and a test run id by Azure DevOps when the run is created. So each reporter posts what it opened to `PreceptRunLinks` — a noticeboard registered for every run — and the Teams card renders whatever is on it. Register the reporters and the buttons appear; `"LinkToOtherReports": false` turns them off.
+
+**One button per service, not one per URL.** The agent's build and the test run filed against it are two ways into the same Azure DevOps, so the detected build gives way when a reporter has posted a link into the same host — the test run holds the results, the messages and the screenshots this card leaves out, and its build is one click further on. Without the Azure DevOps reporter registered there is nothing to give way to, and the card links the build as before. A `RunUrl` you configured by hand is never the one dropped: you asked for it.
+
+It is a noticeboard rather than a protocol, and the distinction is visible in one place. Reporters run on pumps of their own, so nothing orders ReportPortal opening its launch against Teams building its card; each destination posts its address as soon as it has one — at the *start* of the run, not the end — and the card renders whatever is there when it is written. A run long enough to be worth a card has always had both. The alternative was a reporter that waits on another reporter's web service before the first test runs, and that is a worse trade than a button that is very occasionally one short.
+
+A reporter of your own can post to the same board, and is then linked from the card exactly like the shipped ones — see [writing a reporter](#writing-a-reporter).
+
 ### CI and local runs
 
 **The three shipped reporters only report from a build agent.** A launch, a test run and a channel message all belong to a pipeline; a developer's machine has neither the credentials for them nor a reason to add its runs to the project's statistics. So the registration above is the whole story on CI, and on a laptop the same suite reports nothing and asks for nothing — the reporters are never started, which is why a missing API key is not an error there either. One line says what happened, and it is not a warning:
@@ -1249,6 +1265,18 @@ services.AddPreceptReporter<SlowTestReporter, SlowTestSettings>();   // binds Re
 ```
 
 `PreceptTestReport` carries the verdict, the timings, the attempt count, the categories, the lines the test logged, the files it captured and the exception itself. It names the test twice over: `ClassName` and `MethodName` are the code behind it, while `SuiteName` and `DisplayName` are what it is called — the Gherkin feature and scenario titles for a generated test, so a dashboard groups by "Checkout" rather than by `Acme.Tests.CheckoutFeature`. `SuiteName` falls back to `ClassName` for a class whose `[TestSuite]` was given no title, and `SuiteDescription` carries the feature narrative — the lines under the `Feature:` heading, dedented so a destination that renders markdown does not read them as a code block — or `null` when there is none. `PreceptRunSummary` carries the counts, the wall-clock duration, and the failures — up to `MaxTrackedFailures` of them — because accumulating those is otherwise the first thing every summary notifier has to write.
+
+A reporter that opens something with an address of its own — a launch, a test run, a dashboard page — can post it to `PreceptRunLinks`, which is registered for every run and injectable like any other dependency. That is how the Teams card carries a button to the ReportPortal launch without either package knowing about the other; see [linking a run's reports to each other](#linking-a-runs-reports-to-each-other).
+
+```csharp
+public sealed class DashboardReporter(PreceptRunLinks links) : IPreceptReporter
+{
+    public string Name => "Dashboard";
+
+    public async Task OnRunStartingAsync(PreceptRunStarting run, CancellationToken cancellationToken) =>
+        links.Add("Dashboard", await OpenPageAsync(run, cancellationToken));
+}
+```
 
 Return `IsEnabled => false` when a reporter has nothing to do; it is then never given a queue at all. Return `CiOnly => true` when it belongs to a pipeline rather than to a machine — see [CI and local runs](#ci-and-local-runs) — and it is left out of a developer's run before it is ever started. Throw from `OnRunStartingAsync` when it is switched on but has no endpoint or credential to talk to: that is the moment somebody is still watching the console, and by then the run has already established that this reporter was meant to report from here.
 

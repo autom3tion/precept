@@ -58,6 +58,11 @@ so a launch somebody opens from a chat message leads back to the pipeline run th
 appended to your `Description` rather than replacing it, and a run anywhere else — a developer's
 machine, another CI — has nothing appended.
 
+The link goes the other way too: the launch's own page is posted to the run's `PreceptRunLinks` as
+soon as it is opened, so a run that also reports to Teams gets an **Open ReportPortal** button on its
+card. Nothing to configure — a launch id is assigned by the server, so it could not have been. See
+[linking a run's reports to each other](https://github.com/autom3tion/precept#linking-a-runs-reports-to-each-other).
+
 Reporting runs on a queue of its own, so a slow ReportPortal deployment costs the run nothing until
 the very end, where it gets `Reporting:ShutdownTimeoutSeconds` to finish sending.
 

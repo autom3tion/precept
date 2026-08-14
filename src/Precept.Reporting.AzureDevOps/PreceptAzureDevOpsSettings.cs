@@ -205,7 +205,9 @@ public static class PreceptAzureDevOpsServiceCollectionExtensions
             configure);
 
         services.AddSingleton<IPreceptReporter>(provider =>
-            new AzureDevOpsReporter(provider.GetRequiredService<PreceptAzureDevOpsSettings>()));
+            new AzureDevOpsReporter(
+                provider.GetRequiredService<PreceptAzureDevOpsSettings>(),
+                provider.GetService<PreceptRunLinks>()));
 
         return services;
     }

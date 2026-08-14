@@ -35,25 +35,35 @@ public sealed class TeamsReporter : IPreceptReporter, IDisposable
 
     private readonly PreceptTeamsSettings _settings;
     private readonly HttpClient _client;
+    private readonly PreceptRunLinks? _links;
     private readonly bool _ownsClient;
 
     /// <summary>Creates the reporter with a client of its own.</summary>
-    public TeamsReporter(PreceptTeamsSettings settings)
-        : this(settings, CreateClient(settings), ownsClient: true)
+    /// <param name="settings">The reporter's settings.</param>
+    /// <param name="links">
+    /// Where the run's other reporters post what they opened, so the card can link the ReportPortal
+    /// launch and the Azure DevOps test run. Optional.
+    /// </param>
+    public TeamsReporter(PreceptTeamsSettings settings, PreceptRunLinks? links = null)
+        : this(settings, CreateClient(settings), ownsClient: true, links)
     {
     }
 
     /// <summary>Creates the reporter over a client you own — a proxy-aware one, or a fake in a test.</summary>
-    public TeamsReporter(PreceptTeamsSettings settings, HttpClient client)
-        : this(settings, client, ownsClient: false)
+    /// <param name="settings">The reporter's settings.</param>
+    /// <param name="client">The client the post goes out on.</param>
+    /// <param name="links">Where the run's other reporters post what they opened.</param>
+    public TeamsReporter(PreceptTeamsSettings settings, HttpClient client, PreceptRunLinks? links = null)
+        : this(settings, client, ownsClient: false, links)
     {
     }
 
-    private TeamsReporter(PreceptTeamsSettings settings, HttpClient client, bool ownsClient)
+    private TeamsReporter(PreceptTeamsSettings settings, HttpClient client, bool ownsClient, PreceptRunLinks? links)
     {
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _ownsClient = ownsClient;
+        _links = links;
     }
 
     /// <inheritdoc />
@@ -90,8 +100,10 @@ public sealed class TeamsReporter : IPreceptReporter, IDisposable
             return;
         }
 
+        var message = BuildMessage(run, _settings, variable: null, _links?.All());
+
         using var response = await _client
-            .PostAsJsonAsync(_settings.WebhookUrl, BuildMessage(run, _settings), Json, cancellationToken)
+            .PostAsJsonAsync(_settings.WebhookUrl, message, Json, cancellationToken)
             .ConfigureAwait(false);
 
         if (!response.IsSuccessStatusCode)
@@ -121,15 +133,20 @@ public sealed class TeamsReporter : IPreceptReporter, IDisposable
     /// Where the pipeline variables behind <see cref="PreceptTeamsCardVariant.Pipeline"/> and the
     /// build link are read from. Defaults to the environment.
     /// </param>
+    /// <param name="links">
+    /// The other destinations this run reported to, each of which becomes a button. Defaults to
+    /// none.
+    /// </param>
     public static object BuildMessage(
         PreceptRunSummary run,
         PreceptTeamsSettings settings,
-        Func<string, string?>? variable = null)
+        Func<string, string?>? variable = null,
+        IReadOnlyList<PreceptRunLink>? links = null)
     {
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(settings);
 
-        return TeamsCard.Message(run, settings, variable ?? System.Environment.GetEnvironmentVariable);
+        return TeamsCard.Message(run, settings, variable ?? System.Environment.GetEnvironmentVariable, links ?? []);
     }
 
     private bool ShouldPost(PreceptRunSummary run) => _settings.NotifyOn switch

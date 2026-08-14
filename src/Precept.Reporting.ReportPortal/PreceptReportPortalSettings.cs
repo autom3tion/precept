@@ -115,7 +115,9 @@ public static class PreceptReportPortalServiceCollectionExtensions
             configure);
 
         services.AddSingleton<IPreceptReporter>(provider =>
-            new ReportPortalReporter(provider.GetRequiredService<PreceptReportPortalSettings>()));
+            new ReportPortalReporter(
+                provider.GetRequiredService<PreceptReportPortalSettings>(),
+                provider.GetService<PreceptRunLinks>()));
 
         return services;
     }

@@ -317,6 +317,66 @@ public class ReporterIntegrationTests
         Check.Contains("Reporting:ReportPortal:Project", failure.Message, "the message names the key to set");
     }
 
+    [Test("ReportPortal posts its launch where the run's other reporters can link it")]
+    public async Task ReportPortalPublishesItsLaunch()
+    {
+        var links = new PreceptRunLinks();
+        var http = new FakeHttp
+        {
+            Respond = call => call.Path.Contains("/launch/uuid/", StringComparison.Ordinal) ? """{"id":4711}""" : null,
+        };
+
+        await new ReportPortalReporter(ReportPortalSettings(), http.Client, links)
+            .OnRunStartingAsync(RunStarting(), CancellationToken.None);
+
+        Check.Equal(
+            "https://rp.example.com/ui/#acme/launches/all/4711",
+            links.All().Single().Url,
+            "the dashboard page, addressed by the id only the server can give");
+    }
+
+    [Test("A deployment that will not name the launch costs a button, not the run")]
+    public async Task ReportPortalSurvivesAnUnreadableLaunchId()
+    {
+        var links = new PreceptRunLinks();
+        var http = new FakeHttp { Reject = call => call.Path.Contains("/launch/uuid/", StringComparison.Ordinal) };
+
+        var reporter = new ReportPortalReporter(ReportPortalSettings(), http.Client, links);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+
+        Check.Equal(0, links.All().Count, "nothing is posted");
+        Check.Equal(
+            1,
+            http.Calls.Count(c => c is { Method: "POST", Path: "/api/v1/acme/launch" }),
+            "and the launch itself opened as it always does");
+    }
+
+    [Test("The launch is looked up only when somebody is there to link it")]
+    public async Task ReportPortalAsksForNothingItCannotUse()
+    {
+        var http = new FakeHttp();
+
+        await new ReportPortalReporter(ReportPortalSettings(), http.Client)
+            .OnRunStartingAsync(RunStarting(), CancellationToken.None);
+
+        Check.Equal("POST /api/v1/acme/launch", http.Trace, "a run with no other reporter costs one call, as before");
+    }
+
+    [Test("Azure DevOps posts its test run where the run's other reporters can link it")]
+    public async Task AzureDevOpsPublishesItsTestRun()
+    {
+        var links = new PreceptRunLinks();
+
+        await new AzureDevOpsReporter(AzureDevOpsSettings(), new FakeHttp().Client, links)
+            .OnRunStartingAsync(RunStarting(), CancellationToken.None);
+
+        var link = links.All().Single();
+
+        Check.Equal("Azure DevOps", link.Name, "under the name the card puts on the button");
+        Check.Contains("_TestManagement/Runs", link.Url, "at the address Azure DevOps gave the run");
+    }
+
     [Test("Every shipped reporter is CI-only until it is told otherwise")]
     public void ShippedReportersAreCiOnly()
     {
@@ -507,6 +567,84 @@ public class ReporterIntegrationTests
 
         Check.Contains("Expected 3, got 4.", card, "the variant that lists failures lists them");
         Check.Contains("and 8 more", card, "the count comes from the run, not from the shortened list");
+    }
+
+    [Test("The card links wherever else this run was reported")]
+    public void TeamsLinksTheOtherReports()
+    {
+        var links = new PreceptRunLinks();
+        links.Add("ReportPortal", "https://rp.example.com/ui/#acme/launches/all/4711");
+
+        var card = JsonSerializer.Serialize(
+            TeamsReporter.BuildMessage(Summary(passed: 4), new PreceptTeamsSettings(), AzurePipeline(), links.All()));
+
+        Check.Contains("Open build 20260304.3", card, "the build comes first");
+        Check.Contains("Open ReportPortal", card, "then the launch that reporter opened");
+        Check.Contains("launches/all/4711", card, "at the address it posted");
+    }
+
+    [Test("Two buttons into Azure DevOps are one button")]
+    public void TeamsDropsTheBuildForTheTestRunBesideIt()
+    {
+        var links = new PreceptRunLinks();
+        links.Add("Azure DevOps", "https://dev.azure.com/acme/Web/_TestManagement/Runs?runId=7");
+        links.Add("ReportPortal", "https://rp.example.com/ui/#acme/launches/all/4711");
+
+        var card = JsonSerializer.Deserialize<JsonElement>(JsonSerializer.Serialize(
+            TeamsReporter.BuildMessage(Summary(passed: 4), new PreceptTeamsSettings(), AzurePipeline(), links.All())));
+
+        var actions = card.GetProperty("attachments")[0].GetProperty("content").GetProperty("actions");
+
+        Check.Equal(2, actions.GetArrayLength(), "the detected build gives way to the test run in the same service");
+        Check.Equal("Open Azure DevOps", actions[0].GetProperty("title").GetString()!, "which is the half that holds the results");
+        Check.Equal("Open ReportPortal", actions[1].GetProperty("title").GetString()!, "and the other service keeps its own button");
+    }
+
+    [Test("A link somebody configured by hand is never the one dropped")]
+    public void TeamsKeepsAConfiguredLinkBesideTheTestRun()
+    {
+        var links = new PreceptRunLinks();
+        links.Add("Azure DevOps", "https://dev.azure.com/acme/Web/_TestManagement/Runs?runId=7");
+
+        var settings = new PreceptTeamsSettings { RunUrl = "https://dev.azure.com/acme/Web/_build/results?buildId=4821" };
+
+        var card = JsonSerializer.Deserialize<JsonElement>(JsonSerializer.Serialize(
+            TeamsReporter.BuildMessage(Summary(passed: 4), settings, AzurePipeline(), links.All())));
+
+        Check.Equal(
+            2,
+            card.GetProperty("attachments")[0].GetProperty("content").GetProperty("actions").GetArrayLength(),
+            "a URL that was asked for stays, however close to the other it leads");
+    }
+
+    [Test("A channel that only wants the build says so once")]
+    public void TeamsCanRefuseTheOtherReports()
+    {
+        var links = new PreceptRunLinks();
+        links.Add("ReportPortal", "https://rp.example.com/ui/#acme/launches/all/4711");
+
+        var settings = new PreceptTeamsSettings { LinkToOtherReports = false };
+
+        var card = JsonSerializer.Serialize(
+            TeamsReporter.BuildMessage(Summary(passed: 4), settings, AzurePipeline(), links.All()));
+
+        Check.Contains("Open build 20260304.3", card, "the build is still there");
+        Check.False(card.Contains("ReportPortal", StringComparison.Ordinal), "the launch is not");
+    }
+
+    [Test("A run link posted twice replaces the first rather than adding a second button")]
+    public void RunLinksAreNamed()
+    {
+        var links = new PreceptRunLinks();
+        links.Add("ReportPortal", "https://rp.example.com/first");
+        links.Add("reportportal", "https://rp.example.com/second");
+        links.Add("Nothing", null);
+        links.Add("Nothing", "   ");
+
+        var link = links.All().Single();
+
+        Check.Equal("https://rp.example.com/second", link.Url, "the later address wins");
+        Check.Equal("ReportPortal", link.Name, "under the name it was first posted with");
     }
 
     [Test("Teams reporting enabled without a webhook says so on the way in")]
