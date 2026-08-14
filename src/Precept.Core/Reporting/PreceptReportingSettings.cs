@@ -30,6 +30,25 @@ public sealed class PreceptReportingSettings
     public bool Enabled { get; set; } = true;
 
     /// <summary>
+    /// Overrides where every reporter runs, whatever each one says for itself:
+    /// <see langword="true"/> confines the lot to a build agent, <see langword="false"/> lets the lot
+    /// run anywhere. Unset — the default — each reporter decides, and the three shipped ones are
+    /// CI-only.
+    /// </summary>
+    /// <remarks>
+    /// This is the one line a developer adds to <c>precept.local.json</c> for an evening of sending
+    /// real reports from their own machine, and the one line a suite of purely local reporters adds
+    /// to <c>precept.json</c> to say so once. Whether a run counts as CI is
+    /// <see cref="PreceptSettings.IsContinuousIntegration"/>.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// { "Reporting": { "CiOnly": false } }
+    /// </code>
+    /// </example>
+    public bool? CiOnly { get; set; }
+
+    /// <summary>
     /// How many events may be waiting for one reporter before further ones are dropped.
     /// </summary>
     /// <remarks>

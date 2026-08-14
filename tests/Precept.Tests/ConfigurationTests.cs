@@ -100,4 +100,45 @@ public class ConfigurationTests
 
         Check.Equal("default-client", auth.ClientId, "falls back to the class defaults");
     }
+
+    [Test("A build agent is recognised by the variable its own system sets")]
+    [TestCase("TF_BUILD", "True", DisplayName = "Azure DevOps")]
+    [TestCase("BUILD_BUILDID", "4821", DisplayName = "an Azure DevOps agent without TF_BUILD")]
+    [TestCase("GITHUB_ACTIONS", "true", DisplayName = "GitHub Actions")]
+    [TestCase("GITLAB_CI", "true", DisplayName = "GitLab")]
+    [TestCase("TEAMCITY_VERSION", "2024.03", DisplayName = "TeamCity")]
+    [TestCase("JENKINS_URL", "https://ci.example.com/", DisplayName = "Jenkins")]
+    [TestCase("bamboo_buildKey", "WEB-REG-1", DisplayName = "Bamboo")]
+    public void CiIsDetectedFromItsVariable(string name, string value) =>
+        Check.True(
+            PreceptSettings.DetectContinuousIntegration(n => n == name ? value : null),
+            $"{name} is a build agent's");
+
+    [Test("CI says what it says, so a shell can turn the detection off")]
+    [TestCase("true", true)]
+    [TestCase("1", true)]
+    [TestCase("false", false, DisplayName = "CI=false is not a build agent")]
+    [TestCase("0", false, DisplayName = "CI=0 is not a build agent")]
+    [TestCase("", false, DisplayName = "an empty CI is no answer at all")]
+    public void TheGenericVariableIsReadAsAFlag(string value, bool expected) =>
+        Check.Equal(
+            expected,
+            PreceptSettings.DetectContinuousIntegration(n => n == "CI" ? value : null),
+            $"CI={value}");
+
+    [Test("A machine with none of the variables is not a build agent")]
+    public void ADeveloperMachineIsNotCi() =>
+        Check.False(PreceptSettings.DetectContinuousIntegration(_ => null), "nothing says otherwise");
+
+    [Test("Configuration overrides the detection, so a local run can report for real")]
+    public void CiCanBeDeclaredInConfiguration()
+    {
+        Check.True(
+            SettingsWith(("IsContinuousIntegration", "true")).IsContinuousIntegration,
+            "PRECEPT_ISCONTINUOUSINTEGRATION, or a key in an overlay, wins over what the machine looks like");
+
+        Check.False(
+            SettingsWith(("IsContinuousIntegration", "false")).IsContinuousIntegration,
+            "and in the other direction, for an agent that should not report");
+    }
 }

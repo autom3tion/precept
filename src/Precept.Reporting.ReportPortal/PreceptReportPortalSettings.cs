@@ -24,6 +24,20 @@ public sealed class PreceptReportPortalSettings
     /// <summary>Whether to report to ReportPortal at all.</summary>
     public bool Enabled { get; set; } = true;
 
+    /// <summary>
+    /// Report only from a build agent, which is the default: a launch belongs to a pipeline, and a
+    /// developer's machine has neither the API key nor a reason to add runs to the project's
+    /// statistics. Set it to <see langword="false"/> — or <c>Reporting:CiOnly</c>, for every
+    /// reporter at once — to report from your own machine.
+    /// </summary>
+    /// <remarks>
+    /// Left on, a local run does not merely send nothing: the reporter is never started, so a
+    /// missing <see cref="ApiKey"/> is not an error either. It becomes one the moment you ask this
+    /// machine to report, which is the moment you want to hear about it. What counts as a build
+    /// agent is <see cref="PreceptSettings.IsContinuousIntegration"/>.
+    /// </remarks>
+    public bool CiOnly { get; set; } = true;
+
     /// <summary>Base address of the ReportPortal instance, without the <c>/api</c> path.</summary>
     public string? Endpoint { get; set; }
 

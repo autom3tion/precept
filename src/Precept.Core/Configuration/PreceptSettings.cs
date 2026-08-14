@@ -25,6 +25,20 @@ public sealed class PreceptSettings
     public string Environment { get; set; } = DefaultEnvironment;
 
     /// <summary>
+    /// Whether this run is on a build agent. Detected from the variables the common CI systems set,
+    /// and overridable like any other setting — <c>PRECEPT_ISCONTINUOUSINTEGRATION=true</c> makes a
+    /// developer's run behave as a CI one for the evening, without a file to edit and revert.
+    /// </summary>
+    /// <remarks>
+    /// This is a different axis from <see cref="Environment"/>, which says <em>what</em> is under
+    /// test. Where the run happens decides other things: the shipped reporters are CI-only by
+    /// default, so a suite that files results against a shared dashboard on the agent neither posts
+    /// from a laptop nor complains there about the credentials a laptop has no business holding.
+    /// See <see cref="PreceptReportingSettings.CiOnly"/>.
+    /// </remarks>
+    public bool IsContinuousIntegration { get; set; } = DetectedContinuousIntegration;
+
+    /// <summary>
     /// How many units of work may be in flight at once, where a unit is whatever
     /// <see cref="ParallelScope"/> says it is. Defaults to the processor count. A run cannot exceed
     /// the number of units it actually has, so this is a ceiling and not a target.
@@ -262,6 +276,72 @@ public sealed class PreceptSettings
         AppContext.GetData(EnvironmentBuildProperty) is string value && !string.IsNullOrWhiteSpace(value)
             ? value.Trim()
             : null;
+
+    /// <summary>
+    /// Whether the variables given are a build agent's. Takes the lookup as a parameter so the rules
+    /// can be tested without a process-wide environment, which parallel tests cannot share.
+    /// </summary>
+    /// <param name="variable">Where a variable is read from — normally <c>Environment.GetEnvironmentVariable</c>.</param>
+    /// <remarks>
+    /// Every name here is set by one system and by nothing else, so its presence is the whole test.
+    /// <c>CI</c> is the exception: it is the closest thing to a convention, and it is also the one a
+    /// person exports by hand — which is why <c>CI=false</c> has to mean what it says rather than
+    /// counting as "present".
+    /// </remarks>
+    public static bool DetectContinuousIntegration(Func<string, string?> variable)
+    {
+        ArgumentNullException.ThrowIfNull(variable);
+
+        if (variable("CI") is { } ci && !string.IsNullOrWhiteSpace(ci))
+        {
+            var value = ci.Trim();
+            return !value.Equals("false", StringComparison.OrdinalIgnoreCase)
+                   && !value.Equals("0", StringComparison.Ordinal)
+                   && !value.Equals("no", StringComparison.OrdinalIgnoreCase);
+        }
+
+        foreach (var name in CiVariables)
+        {
+            if (!string.IsNullOrWhiteSpace(variable(name)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// One variable per system, and both spellings of Bamboo's because a lookup is case-insensitive
+    /// on Windows and not on anything else. <c>BUILD_BUILDID</c> is there for the self-hosted Azure
+    /// DevOps agent that exports the build variables without <c>TF_BUILD</c>.
+    /// </summary>
+    private static readonly string[] CiVariables =
+    [
+        "TF_BUILD",
+        "BUILD_BUILDID",
+        "GITHUB_ACTIONS",
+        "GITLAB_CI",
+        "JENKINS_URL",
+        "HUDSON_URL",
+        "TEAMCITY_VERSION",
+        "bamboo_buildKey",
+        "BAMBOO_BUILDKEY",
+        "CIRCLECI",
+        "APPVEYOR",
+        "BUILDKITE",
+        "DRONE",
+        "CODEBUILD_BUILD_ID",
+        "TRAVIS",
+    ];
+
+    /// <summary>
+    /// Read once, and declared after <see cref="CiVariables"/> because static initialisers run in
+    /// the order they are written. A process's environment does not change under it, and every
+    /// settings object built during a run would otherwise walk the whole list again.
+    /// </summary>
+    private static readonly bool DetectedContinuousIntegration =
+        DetectContinuousIntegration(System.Environment.GetEnvironmentVariable);
 }
 
 /// <summary>

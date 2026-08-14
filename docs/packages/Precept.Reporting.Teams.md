@@ -33,6 +33,14 @@ as `PRECEPT_REPORTING__TEAMS__WEBHOOKURL` rather than committing it. Create it f
 **Workflows** connector; the payload is the Adaptive Card envelope a workflow URL expects, not the
 retired Office 365 connector's `MessageCard`.
 
+**Cards are posted from a build agent only**, so a channel hears about the pipeline's runs and not
+about every run somebody starts while writing a scenario. A developer's run posts nothing and asks
+for nothing — the reporter is never started, so a missing webhook is not an error there. Add
+`{ "Reporting": { "CiOnly": false } }` to `precept.local.json` to post from your own machine while
+working on the card, and see
+[CI and local runs](https://github.com/autom3tion/precept#ci-and-local-runs) for how a run is
+recognised as CI.
+
 One HTTP call, after the last test, built from the summary Precept already keeps. Nothing is sent
 per test: a channel does not want one message per scenario, and reporting never runs on a test's
 thread in any case.

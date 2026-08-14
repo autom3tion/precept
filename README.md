@@ -50,7 +50,7 @@ Microsoft.Testing.Platform → dotnet test / IDE / TRX
 - [Execution model](#execution-model) — grouping and parallelism, [why a high `MaxParallelism` can look ignored](#why-a-high-maxparallelism-can-look-ignored), [retries, timeouts and reporting](#retries-timeouts-and-reporting)
 - [Filtering](#filtering) — [from the command line](#selecting-from-the-command-line), [per environment](#removing-tests-from-an-environment), [the expression language](#the-expression-language)
 - [Artifacts and logging](#artifacts-and-logging) — log lines, attachments, TRX and Azure DevOps, [seeing the Gherkin steps a scenario ran](#seeing-the-gherkin-steps-a-scenario-ran)
-- [Reporting](#reporting) — ReportPortal, Teams, Azure DevOps test cases, [writing a reporter](#writing-a-reporter), [what it costs a run](#what-reporting-costs-a-run)
+- [Reporting](#reporting) — ReportPortal, Teams, Azure DevOps test cases, [CI and local runs](#ci-and-local-runs), [writing a reporter](#writing-a-reporter), [what it costs a run](#what-reporting-costs-a-run)
 
 **The project itself**
 
@@ -76,7 +76,7 @@ Microsoft.Testing.Platform → dotnet test / IDE / TRX
 | `Precept.Reporting.Teams` | Posts a summary Adaptive Card to a Teams channel at the end of a run. |
 | `Precept.Reporting.AzureDevOps` | Files the results as an Azure DevOps test run, linked to the Test Case work items scenarios name. |
 | `Precept.Sample.Tests` | Working sample: plain C# tests plus Gherkin scenarios driving the API and web modules. |
-| `Precept.Tests` | The framework's own test suite — 211 tests covering discovery, execution, source location, tag parsing, assertions, test data and reporting, run on Precept itself. |
+| `Precept.Tests` | The framework's own test suite — 242 tests covering discovery, execution, source location, tag parsing, assertions, test data and reporting, run on Precept itself. |
 | `Precept.PackageTests` | Consumes the built packages the way an outside project would, to prove they install and work. Lives in `eng/package-tests`, outside the solution. |
 
 ## Installing
@@ -1035,15 +1035,39 @@ public sealed class Startup : IPreceptStartup
 }
 ```
 
-Every reporter has an `Enabled` flag of its own, so `precept.local.json` can switch the lot off for a developer's run without touching the startup:
-
-```json
-{ "Reporting": { "ReportPortal": { "Enabled": false }, "Teams": { "Enabled": false } } }
-```
-
 Endpoints belong in `precept.json`; keys and webhook URLs do not. They are credentials, and the environment-variable override is what keeps them out of source control — `PRECEPT_REPORTING__REPORTPORTAL__APIKEY`, `PRECEPT_REPORTING__TEAMS__WEBHOOKURL`, `PRECEPT_REPORTING__AZUREDEVOPS__PERSONALACCESSTOKEN`.
 
 Each package's page documents its own settings: [ReportPortal](docs/packages/Precept.Reporting.ReportPortal.md), [Teams](docs/packages/Precept.Reporting.Teams.md), [Azure DevOps](docs/packages/Precept.Reporting.AzureDevOps.md).
+
+### CI and local runs
+
+**The three shipped reporters only report from a build agent.** A launch, a test run and a channel message all belong to a pipeline; a developer's machine has neither the credentials for them nor a reason to add its runs to the project's statistics. So the registration above is the whole story on CI, and on a laptop the same suite reports nothing and asks for nothing — the reporters are never started, which is why a missing API key is not an error there either. One line says what happened, and it is not a warning:
+
+```
+[Precept] ReportPortal, Teams, AzureDevOps reporting is CI-only and this run is not on a build agent, so nothing is sent.
+```
+
+A run counts as CI when the agent's own variable is set — `TF_BUILD`, `GITHUB_ACTIONS`, `GITLAB_CI`, `JENKINS_URL`, `TEAMCITY_VERSION`, `BUILDKITE` and the rest, or a `CI` that does not say `false`. Nothing to configure on the pipeline: the agent has already said so.
+
+To report from your own machine — checking a card's layout, or filling a dashboard while writing the integration — one key in `precept.local.json` brings them all in:
+
+```json
+{ "Reporting": { "CiOnly": false } }
+```
+
+`PRECEPT_REPORTING__CIONLY=false` does the same for a single run, and `Reporting:<Reporter>:CiOnly` for a single reporter. From there the settings are ordinary settings again: a missing key *is* an error, because you have just asked this machine to report.
+
+The detection itself is a setting as well, at the top level rather than under `Reporting`: `PRECEPT_ISCONTINUOUSINTEGRATION=true` makes a local run behave as a CI one throughout, and `"IsContinuousIntegration": false` in an overlay takes an agent back out of it.
+
+This is a different axis from the [environment](#configuration), which says *what* is under test. A pipeline running against staging and a developer running against staging want the same `precept.staging.json` and different reporting, which is exactly what the two separate switches give.
+
+A reporter you write yourself is not CI-only unless it says so — a CSV file or a local dashboard keeps working everywhere. Return `true` from `CiOnly`, or bind a setting to it, when it needs a credential. `Reporting:CiOnly` overrides every reporter either way, in both directions.
+
+Each reporter also keeps an `Enabled` flag of its own, for switching one off outright:
+
+```json
+{ "Reporting": { "ReportPortal": { "Enabled": false } } }
+```
 
 ### Linking scenarios to Azure DevOps test cases
 
@@ -1113,7 +1137,7 @@ services.AddPreceptReporter<SlowTestReporter, SlowTestSettings>();   // binds Re
 
 `PreceptTestReport` carries the verdict, the timings, the attempt count, the categories, the lines the test logged, the files it captured and the exception itself. It names the test twice over: `ClassName` and `MethodName` are the code behind it, while `SuiteName` and `DisplayName` are what it is called — the Gherkin feature and scenario titles for a generated test, so a dashboard groups by "Checkout" rather than by `Acme.Tests.CheckoutFeature`. `SuiteName` falls back to `ClassName` for a class whose `[TestSuite]` was given no title, and `SuiteDescription` carries the feature narrative — the lines under the `Feature:` heading, dedented so a destination that renders markdown does not read them as a code block — or `null` when there is none. `PreceptRunSummary` carries the counts, the wall-clock duration, and the failures — up to `MaxTrackedFailures` of them — because accumulating those is otherwise the first thing every summary notifier has to write.
 
-Return `IsEnabled => false` when a reporter has nothing to do; it is then never given a queue at all. Throw from `OnRunStartingAsync` when it is switched on but has no endpoint or credential to talk to — that is the moment somebody is still watching the console, and it is how the three shipped reporters report a missing setting.
+Return `IsEnabled => false` when a reporter has nothing to do; it is then never given a queue at all. Return `CiOnly => true` when it belongs to a pipeline rather than to a machine — see [CI and local runs](#ci-and-local-runs) — and it is left out of a developer's run before it is ever started. Throw from `OnRunStartingAsync` when it is switched on but has no endpoint or credential to talk to: that is the moment somebody is still watching the console, and by then the run has already established that this reporter was meant to report from here.
 
 ### What reporting costs a run
 
@@ -1130,6 +1154,8 @@ The consequences of never blocking are worth knowing about:
 | Setting | Default | |
 | --- | --- | --- |
 | `Reporting:Enabled` | `true` | `false` builds no pipeline at all |
+| `Reporting:CiOnly` | unset | overrides every reporter: `false` reports from anywhere, `true` from a build agent only |
+| `Reporting:<Reporter>:CiOnly` | `true` for the shipped three | where that one reporter runs |
 | `Reporting:QueueCapacity` | `4096` | events one reporter may have waiting |
 | `Reporting:ShutdownTimeoutSeconds` | `60` | how long the run waits for reporters to flush |
 | `Reporting:MaxFailures` | `10` | throws before a reporter is dropped |

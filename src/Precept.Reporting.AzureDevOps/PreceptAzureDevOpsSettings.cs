@@ -24,6 +24,20 @@ public sealed class PreceptAzureDevOpsSettings
     /// <summary>Whether to create a test run at all.</summary>
     public bool Enabled { get; set; } = true;
 
+    /// <summary>
+    /// File results only from a build agent, which is the default: a test run belongs to a pipeline,
+    /// and results a developer produced while writing a scenario are not the ones a test plan should
+    /// show as its latest. Set it to <see langword="false"/> — or <c>Reporting:CiOnly</c>, for every
+    /// reporter at once — to file from your own machine.
+    /// </summary>
+    /// <remarks>
+    /// Left on, a local run does not merely file nothing: the reporter is never started, so a
+    /// missing <see cref="PersonalAccessToken"/> is not an error either. It becomes one the moment
+    /// you ask this machine to file results. What counts as a build agent is
+    /// <see cref="PreceptSettings.IsContinuousIntegration"/>.
+    /// </remarks>
+    public bool CiOnly { get; set; } = true;
+
     /// <summary>The organization, for example <c>https://dev.azure.com/acme</c>.</summary>
     public string? OrganizationUrl { get; set; }
 

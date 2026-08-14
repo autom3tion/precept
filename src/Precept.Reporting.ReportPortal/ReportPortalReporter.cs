@@ -57,6 +57,9 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
     public bool IsEnabled => _settings.Enabled;
 
     /// <inheritdoc />
+    public bool CiOnly => _settings.CiOnly;
+
+    /// <inheritdoc />
     public async Task OnRunStartingAsync(PreceptRunStarting run, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(run);

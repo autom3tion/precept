@@ -62,6 +62,21 @@ public interface IPreceptReporter
     bool IsEnabled => true;
 
     /// <summary>
+    /// Whether this reporter only takes part on a build agent. Defaults to <see langword="false"/>,
+    /// so a reporter that writes a file or posts to something local keeps working wherever the run
+    /// does; a reporter that needs a credential and files into a shared dashboard should return
+    /// <see langword="true"/>, or a setting of its own defaulting to it, as the shipped three do.
+    /// </summary>
+    /// <remarks>
+    /// A CI-only reporter is left out of a run that is not on an agent — not constructed a queue,
+    /// never started, and so never in a position to complain about the endpoint or the API key that
+    /// machine was never given. <c>Reporting:CiOnly</c> overrides this for every reporter at once,
+    /// and <see cref="PreceptSettings.IsContinuousIntegration"/> is what decides whether a run
+    /// counts as CI.
+    /// </remarks>
+    bool CiOnly => false;
+
+    /// <summary>
     /// Called once, before the first test starts. Throwing here drops this reporter from the run,
     /// with the error reported — which is what a reporter should do when it is enabled but has no
     /// endpoint or credentials to talk to.

@@ -65,6 +65,9 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
     /// <inheritdoc />
     public bool IsEnabled => _settings.Enabled;
 
+    /// <inheritdoc />
+    public bool CiOnly => _settings.CiOnly;
+
     /// <summary>The run Azure DevOps created, once it has, for anything that wants to link to it.</summary>
     public string? RunUrl => _runUrl;
 

@@ -214,6 +214,98 @@ public class ReportPipelineTests
         Check.True(pipeline.Dispatcher is null, "a run with nothing to report to has no pipeline");
     }
 
+    [Test("A CI-only reporter sits out a run that is not on a build agent")]
+    public async Task CiOnlyReportersAreLeftOutLocally()
+    {
+        var pipeline = await BuildAsync(new RecordingReporter { CiOnlyValue = true });
+
+        Check.True(pipeline.Dispatcher is null, "nothing is constructed for a reporter that has nowhere to report from");
+        Check.True(
+            pipeline.Diagnostics.Any(d => d.Contains("CI-only", StringComparison.Ordinal)),
+            $"and the run says so, so silence is not mistaken for a broken reporter: {string.Join(" | ", pipeline.Diagnostics)}");
+    }
+
+    [Test("A disabled reporter stays disabled on a build agent, whatever it says about CI")]
+    public async Task EnabledIsTheMasterSwitch()
+    {
+        var pipeline = await BuildAsync(
+            new RecordingReporter { IsEnabledValue = false, CiOnlyValue = true },
+            isCi: true);
+
+        Check.True(pipeline.Dispatcher is null, "Enabled is answered first, so CiOnly never gets a say");
+        Check.Equal(0, pipeline.Diagnostics.Count, "and a reporter switched off outright is not something to report");
+    }
+
+    [Test("Reporting:CiOnly cannot bring back a reporter that is switched off")]
+    public async Task TheOverrideDoesNotResurrectADisabledReporter()
+    {
+        var pipeline = await BuildAsync(
+            new RecordingReporter { IsEnabledValue = false },
+            settings => settings.CiOnly = false);
+
+        Check.True(pipeline.Dispatcher is null, "the override is over where a reporter runs, not over whether it runs");
+    }
+
+    [Test("A CI-only reporter takes part on a build agent")]
+    public async Task CiOnlyReportersRunOnAnAgent()
+    {
+        var reporter = new RecordingReporter { CiOnlyValue = true };
+        var pipeline = await BuildAsync(reporter, isCi: true);
+
+        pipeline.Dispatcher!.RunStarting(testCount: 1);
+        await pipeline.Dispatcher.CompleteAsync(CancellationToken.None);
+
+        Check.Equal("run-starting,run-finished", string.Join(",", reporter.Events), "the run reaches it");
+    }
+
+    [Test("A reporter left out for being CI-only is never started, so it cannot complain about its credentials")]
+    public async Task ACiOnlyReporterIsNeverAskedToStartLocally()
+    {
+        // The whole point of the gate: a reporter configured for the pipeline throws on the way in
+        // when the machine has no API key, and a developer's run should never get that far.
+        var broken = new ThrowingReporter(onStartOnly: true) { CiOnlyValue = true };
+        var pipeline = await BuildAsync([broken]);
+
+        Check.Equal(0, broken.StartCalls, "it was never asked to start");
+        Check.False(
+            pipeline.Diagnostics.Any(d => d.Contains("could not start", StringComparison.Ordinal)),
+            $"so nothing is reported as broken: {string.Join(" | ", pipeline.Diagnostics)}");
+    }
+
+    [Test("Reporting:CiOnly set to false brings the CI-only reporters into a local run")]
+    public async Task CiOnlyCanBeTurnedOffForEveryReporterAtOnce()
+    {
+        var reporter = new RecordingReporter { CiOnlyValue = true };
+        var pipeline = await BuildAsync(reporter, settings => settings.CiOnly = false);
+
+        pipeline.Dispatcher!.RunStarting(testCount: 1);
+        await pipeline.Dispatcher.CompleteAsync(CancellationToken.None);
+
+        Check.Equal("run-starting,run-finished", string.Join(",", reporter.Events), "one key reports from here");
+    }
+
+    [Test("Reporting:CiOnly set to true confines a reporter that would otherwise run anywhere")]
+    public async Task CiOnlyCanBeImposedOnEveryReporterAtOnce()
+    {
+        var pipeline = await BuildAsync(new RecordingReporter(), settings => settings.CiOnly = true);
+
+        Check.True(pipeline.Dispatcher is null, "the pipeline-wide setting overrides what a reporter says for itself");
+    }
+
+    [Test("A local reporter still runs beside one that is waiting for CI")]
+    public async Task ALocalReporterIsUnaffectedByACiOnlyOne()
+    {
+        var local = new RecordingReporter();
+        var remote = new RecordingReporter { CiOnlyValue = true };
+        var pipeline = await BuildAsync([local, remote]);
+
+        pipeline.Dispatcher!.RunStarting(testCount: 1);
+        await pipeline.Dispatcher.CompleteAsync(CancellationToken.None);
+
+        Check.Equal("run-starting,run-finished", string.Join(",", local.Events), "a reporter writing locally keeps working");
+        Check.Equal(0, remote.Events.Count, "and the CI-only one still sends nothing");
+    }
+
     [Test("A run with no reporters registered costs nothing")]
     public async Task NoReportersMeansNoPipeline()
     {
@@ -275,14 +367,20 @@ public class ReportPipelineTests
         Check.True(report.Categories.Contains("fixture"), "and the class's, which is how a suite-wide tag reaches a report");
     }
 
-    private static Task<Pipeline> BuildAsync(IPreceptReporter reporter, Action<PreceptReportingSettings>? configure = null) =>
-        BuildAsync([reporter], configure);
+    private static Task<Pipeline> BuildAsync(
+        IPreceptReporter reporter,
+        Action<PreceptReportingSettings>? configure = null,
+        bool isCi = false) =>
+        BuildAsync([reporter], configure, isCi);
 
     private static async Task<Pipeline> BuildAsync(
         IPreceptReporter[] reporters,
-        Action<PreceptReportingSettings>? configure = null)
+        Action<PreceptReportingSettings>? configure = null,
+        bool isCi = false)
     {
-        var settings = new PreceptSettings { Environment = "test" };
+        // Stated rather than detected: these tests are themselves run both on a developer's machine
+        // and on an agent, and the CI gate must not be one of the things that differs between them.
+        var settings = new PreceptSettings { Environment = "test", IsContinuousIntegration = isCi };
         configure?.Invoke(settings.Reporting);
 
         var services = new ServiceCollection();
@@ -356,7 +454,11 @@ public class ReportPipelineTests
     {
         public bool IsEnabledValue { get; init; } = true;
 
+        public bool CiOnlyValue { get; init; }
+
         public bool IsEnabled => IsEnabledValue;
+
+        public bool CiOnly => CiOnlyValue;
 
         public List<string> Events { get; } = [];
 
@@ -399,6 +501,10 @@ public class ReportPipelineTests
         private readonly bool _onStartOnly;
 
         public ThrowingReporter(bool onStartOnly = false) => _onStartOnly = onStartOnly;
+
+        public bool CiOnlyValue { get; init; }
+
+        public bool CiOnly => CiOnlyValue;
 
         public int StartCalls { get; private set; }
 

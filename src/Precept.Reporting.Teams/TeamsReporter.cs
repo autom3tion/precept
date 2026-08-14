@@ -59,6 +59,9 @@ public sealed class TeamsReporter : IPreceptReporter, IDisposable
     public bool IsEnabled => _settings.Enabled;
 
     /// <inheritdoc />
+    public bool CiOnly => _settings.CiOnly;
+
+    /// <inheritdoc />
     public Task OnRunStartingAsync(PreceptRunStarting run, CancellationToken cancellationToken)
     {
         // Checked at the start rather than at the end, so a missing webhook is reported while the

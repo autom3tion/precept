@@ -58,6 +58,13 @@ From a pipeline, pass the build's own token:
 The job needs *Allow scripts to access the OAuth token*, and the build service identity needs test
 management rights on the project.
 
+**Test runs are created from a build agent only**, so a test plan's latest outcome is the pipeline's
+and not whatever a developer last ran while writing the scenario. A local run files nothing and asks
+for nothing — the reporter is never started, so a missing token is not an error there. Add
+`{ "Reporting": { "CiOnly": false } }` to `precept.local.json` to file from your own machine, and
+see [CI and local runs](https://github.com/autom3tion/precept#ci-and-local-runs) for how a run is
+recognised as CI.
+
 ---
 
 Part of **[Precept](https://github.com/autom3tion/precept#readme)**, a .NET 10 test automation framework.

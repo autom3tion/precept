@@ -33,8 +33,22 @@ public enum PreceptTeamsNotifyOn
 /// </example>
 public sealed class PreceptTeamsSettings
 {
-    /// <summary>Whether to post at all. Off in an overlay is how a local run stays out of the channel.</summary>
+    /// <summary>Whether to post at all.</summary>
     public bool Enabled { get; set; } = true;
+
+    /// <summary>
+    /// Post only from a build agent, which is the default: a channel wants to hear about the
+    /// pipeline's runs, not about every run a developer starts while working on a scenario. Set it
+    /// to <see langword="false"/> — or <c>Reporting:CiOnly</c>, for every reporter at once — to post
+    /// from your own machine.
+    /// </summary>
+    /// <remarks>
+    /// Left on, a local run does not merely stay out of the channel: the reporter is never started,
+    /// so a missing <see cref="WebhookUrl"/> is not an error either. It becomes one the moment you
+    /// ask this machine to post. What counts as a build agent is
+    /// <see cref="PreceptSettings.IsContinuousIntegration"/>.
+    /// </remarks>
+    public bool CiOnly { get; set; } = true;
 
     /// <summary>
     /// The incoming webhook to post to, from the channel's <c>Workflows</c> connector.

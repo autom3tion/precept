@@ -31,6 +31,13 @@ public sealed class Startup : IPreceptStartup
 Supply the API key from CI as `PRECEPT_REPORTING__REPORTPORTAL__APIKEY`; a key in a committed
 `precept.json` is a key anyone with the repository can post launches with.
 
+**Launches are opened from a build agent only.** A developer's run reports nothing and asks for
+nothing — the reporter is never started, so the API key that machine does not have is not an error
+there. Add `{ "Reporting": { "CiOnly": false } }` to `precept.local.json` to report from your own
+machine, and see
+[CI and local runs](https://github.com/autom3tion/precept#ci-and-local-runs) for how a run is
+recognised as CI.
+
 Each `.feature` becomes a suite, named by its feature title rather than by the class Reqnroll
 generated from it and described by the narrative under that title, and each scenario a test item
 tagged with the scenario's own Gherkin tags. Whatever the test logged goes up as log entries, a
@@ -42,8 +49,8 @@ A scenario that passed only after a retry is one test item carrying its attempt 
 them: ReportPortal's own retry flag nests an item under an earlier one and leaves it out of the
 launch's statistics, and the earlier one is a report Precept never sends.
 
-Set `"LaunchMode": "DEBUG"` in `precept.local.json` to keep a developer's runs out of the project's
-statistics.
+Set `"LaunchMode": "DEBUG"` alongside `"CiOnly": false` to keep the launches a developer's machine
+does send out of the project's statistics.
 
 A run on an Azure DevOps agent describes its launch with a link back to the build, from the variables
 the agent already sets (`BUILD_BUILDID`, `SYSTEM_TEAMFOUNDATIONCOLLECTIONURI`, `SYSTEM_TEAMPROJECT`) —

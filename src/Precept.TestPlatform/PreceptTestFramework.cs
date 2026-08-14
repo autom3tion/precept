@@ -175,7 +175,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         }
         catch (Exception ex)
         {
-            await ReportAsync($"[Precept] Shutting the reporting pipeline down failed: {ex.Message}", isError: true, cancellationToken)
+            await ReportAsync($"[Precept] Shutting the reporting pipeline down failed: {ex.Message}", PreceptReportSeverity.Error, cancellationToken)
                 .ConfigureAwait(false);
         }
         finally
@@ -185,19 +185,24 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
     }
 
     /// <summary>Writes a line about the run itself — not about a test — to the platform's output.</summary>
-    private async Task ReportAsync(string message, bool isError, CancellationToken cancellationToken)
+    private async Task ReportAsync(string message, PreceptReportSeverity severity, CancellationToken cancellationToken)
     {
         if (_output is null)
         {
             // No output device means a hosted run — the framework's own tests, chiefly. Losing the
             // line entirely would make a misconfigured reporter invisible there.
-            Console.Error.WriteLine(message);
+            (severity is PreceptReportSeverity.Error ? Console.Error : Console.Out).WriteLine(message);
             return;
         }
 
-        IOutputDeviceData data = isError
-            ? new ErrorMessageOutputDeviceData(message)
-            : new WarningMessageOutputDeviceData(message);
+        // A reporter deliberately sitting out is plain text: colouring it as a warning would make a
+        // suite that reports only from CI look faulty on every developer's run.
+        IOutputDeviceData data = severity switch
+        {
+            PreceptReportSeverity.Error => new ErrorMessageOutputDeviceData(message),
+            PreceptReportSeverity.Warning => new WarningMessageOutputDeviceData(message),
+            _ => new FormattedTextOutputDeviceData(message),
+        };
 
         await _output.DisplayAsync(this, data, cancellationToken).ConfigureAwait(false);
     }

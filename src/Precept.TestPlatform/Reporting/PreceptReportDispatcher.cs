@@ -4,11 +4,24 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Precept.TestPlatform.Reporting;
 
-/// <summary>Somewhere for the pipeline to say what went wrong with a reporter.</summary>
+/// <summary>How loudly the pipeline is saying something.</summary>
+internal enum PreceptReportSeverity
+{
+    /// <summary>Worth knowing and not worth colouring — a reporter that is deliberately sitting out.</summary>
+    Information,
+
+    /// <summary>Something went wrong once and the run's report is still expected to arrive.</summary>
+    Warning,
+
+    /// <summary>The run has lost a report, or part of one.</summary>
+    Error,
+}
+
+/// <summary>Somewhere for the pipeline to say what has happened to a reporter.</summary>
 /// <param name="message">The line to show.</param>
-/// <param name="isError">True for something that cost the run its report, false for a warning.</param>
+/// <param name="severity">How it should be shown.</param>
 /// <param name="cancellationToken">The run's token.</param>
-internal delegate Task PreceptReportDiagnostic(string message, bool isError, CancellationToken cancellationToken);
+internal delegate Task PreceptReportDiagnostic(string message, PreceptReportSeverity severity, CancellationToken cancellationToken);
 
 /// <summary>
 /// Fans a run's events out to the registered <see cref="IPreceptReporter"/>s without letting any of
@@ -67,7 +80,8 @@ internal sealed class PreceptReportDispatcher
 
     /// <summary>
     /// Builds the pipeline for a run, or returns <see langword="null"/> when there is nothing to
-    /// report to — reporting switched off, no reporter registered, or every one of them disabled.
+    /// report to — reporting switched off, no reporter registered, every one of them disabled, or
+    /// every one of them CI-only on a run that is not on a build agent.
     /// </summary>
     /// <remarks>
     /// Resolving the reporters is the one place a bad registration can be caught, and it must not
@@ -86,19 +100,39 @@ internal sealed class PreceptReportDispatcher
             return null;
         }
 
+        IPreceptReporter[] enabled;
         IPreceptReporter[] reporters;
         try
         {
-            reporters = [.. services.GetServices<IPreceptReporter>().Where(r => r.IsEnabled)];
+            enabled = [.. services.GetServices<IPreceptReporter>().Where(r => r.IsEnabled)];
+
+            // The CI gate is applied here, before a reporter is ever started, because that is what
+            // keeps a laptop quiet: a reporter left out never reaches OnRunStartingAsync and so is
+            // never in a position to throw over the credentials this machine was never given.
+            reporters = settings.IsContinuousIntegration
+                ? enabled
+                : [.. enabled.Where(r => !(settings.Reporting.CiOnly ?? r.CiOnly))];
         }
         catch (Exception ex)
         {
             await diagnostic(
                 $"[Precept] Reporting is off for this run: the registered reporters could not be created. {ex}",
-                true,
+                PreceptReportSeverity.Error,
                 cancellationToken).ConfigureAwait(false);
 
             return null;
+        }
+
+        if (reporters.Length < enabled.Length)
+        {
+            var names = enabled.Except(reporters).Select(SafeNameOf);
+
+            await diagnostic(
+                $"[Precept] {string.Join(", ", names)} reporting is CI-only and this run is not on a build agent, " +
+                $"so nothing is sent. Add \"Reporting\": {{ \"CiOnly\": false }} to precept.local.json to report " +
+                $"from here.",
+                PreceptReportSeverity.Information,
+                cancellationToken).ConfigureAwait(false);
         }
 
         return reporters.Length == 0 ? null : new PreceptReportDispatcher(reporters, settings, assemblyName, diagnostic);
@@ -203,6 +237,22 @@ internal sealed class PreceptReportDispatcher
         }
     }
 
+    /// <summary>
+    /// The reporter's name, without letting a broken <c>Name</c> property become the reason a
+    /// failure cannot be reported.
+    /// </summary>
+    private static string SafeNameOf(IPreceptReporter reporter)
+    {
+        try
+        {
+            return reporter.Name;
+        }
+        catch
+        {
+            return reporter.GetType().Name;
+        }
+    }
+
     private enum ReportEventKind
     {
         RunStarting,
@@ -251,7 +301,7 @@ internal sealed class PreceptReportDispatcher
             });
         }
 
-        public string Name => SafeName(_reporter);
+        public string Name => SafeNameOf(_reporter);
 
         public void Start() => _pump = Task.Run(PumpAsync);
 
@@ -291,7 +341,7 @@ internal sealed class PreceptReportDispatcher
                     $"[Precept] Reporter '{Name}' did not finish sending before the reporting shutdown timeout; " +
                     $"whatever it had left is abandoned. Raise Reporting:ShutdownTimeoutSeconds if this run is " +
                     $"simply larger than the destination is quick.",
-                    true,
+                    PreceptReportSeverity.Error,
                     cancellationToken).ConfigureAwait(false);
 
                 await _abort.CancelAsync().ConfigureAwait(false);
@@ -304,7 +354,7 @@ internal sealed class PreceptReportDispatcher
                     $"[Precept] Reporter '{Name}' fell behind and {_dropped} " +
                     $"{(_dropped == 1 ? "event was" : "events were")} dropped, so its report is incomplete. " +
                     $"Raise Reporting:QueueCapacity, or batch the sends inside the reporter.",
-                    true,
+                    PreceptReportSeverity.Error,
                     cancellationToken).ConfigureAwait(false);
             }
 
@@ -369,7 +419,7 @@ internal sealed class PreceptReportDispatcher
             if (evt.Kind is ReportEventKind.RunStarting)
             {
                 _stopped = true;
-                await _diagnostic($"[Precept] Reporter '{Name}' could not start and is off for this run. {exception}", true, CancellationToken.None)
+                await _diagnostic($"[Precept] Reporter '{Name}' could not start and is off for this run. {exception}", PreceptReportSeverity.Error, CancellationToken.None)
                     .ConfigureAwait(false);
                 return;
             }
@@ -380,31 +430,17 @@ internal sealed class PreceptReportDispatcher
                 await _diagnostic(
                     $"[Precept] Reporter '{Name}' failed {_failures} times and is off for the rest of the run. " +
                     $"Last failure: {exception.Message}",
-                    true,
+                    PreceptReportSeverity.Error,
                     CancellationToken.None).ConfigureAwait(false);
                 return;
             }
 
             if (_failures == 1)
             {
-                await _diagnostic($"[Precept] Reporter '{Name}' failed: {exception.Message}", false, CancellationToken.None)
-                    .ConfigureAwait(false);
-            }
-        }
-
-        /// <summary>
-        /// The reporter's name, without letting a broken <c>Name</c> property become the reason a
-        /// failure cannot be reported.
-        /// </summary>
-        private static string SafeName(IPreceptReporter reporter)
-        {
-            try
-            {
-                return reporter.Name;
-            }
-            catch
-            {
-                return reporter.GetType().Name;
+                await _diagnostic(
+                    $"[Precept] Reporter '{Name}' failed: {exception.Message}",
+                    PreceptReportSeverity.Warning,
+                    CancellationToken.None).ConfigureAwait(false);
             }
         }
     }

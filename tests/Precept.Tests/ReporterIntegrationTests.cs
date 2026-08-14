@@ -317,6 +317,21 @@ public class ReporterIntegrationTests
         Check.Contains("Reporting:ReportPortal:Project", failure.Message, "the message names the key to set");
     }
 
+    [Test("Every shipped reporter is CI-only until it is told otherwise")]
+    public void ShippedReportersAreCiOnly()
+    {
+        // The default that keeps a developer's machine out of a shared dashboard, and keeps it from
+        // being asked for credentials it was never given. Asserted on the reporters rather than on
+        // the settings classes because it is the reporter the pipeline reads it from.
+        Check.True(new ReportPortalReporter(new PreceptReportPortalSettings()).CiOnly, "ReportPortal");
+        Check.True(new TeamsReporter(new PreceptTeamsSettings()).CiOnly, "Teams");
+        Check.True(new AzureDevOpsReporter(new PreceptAzureDevOpsSettings()).CiOnly, "Azure DevOps");
+
+        Check.False(
+            new ReportPortalReporter(new PreceptReportPortalSettings { CiOnly = false }).CiOnly,
+            "and the setting is what the reporter answers with, so an overlay can bring it home");
+    }
+
     [Test("Teams posts one card carrying the counts")]
     public async Task TeamsPostsASummaryCard()
     {
