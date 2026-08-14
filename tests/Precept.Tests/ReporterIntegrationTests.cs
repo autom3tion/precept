@@ -199,6 +199,56 @@ public class ReporterIntegrationTests
         Check.Contains("3 attempts", item.Body, "the retries are described instead");
     }
 
+    [Test("A launch from an Azure DevOps agent links back to the build")]
+    public void ReportPortalLinksTheLaunchToItsBuild()
+    {
+        var description = ReportPortalReporter.LaunchDescription(
+            RunStarting(),
+            ReportPortalSettings(),
+            Pipeline(new()
+            {
+                ["BUILD_BUILDID"] = "4821",
+                ["BUILD_BUILDNUMBER"] = "20260304.2",
+                ["SYSTEM_TEAMFOUNDATIONCOLLECTIONURI"] = "https://dev.azure.com/acme/",
+                ["SYSTEM_TEAMPROJECT"] = "Web",
+            }));
+
+        Check.Contains("Precept run against 'staging'.", description, "the description it would have had is still there");
+        Check.Contains(
+            "[Azure DevOps build 20260304.2](https://dev.azure.com/acme/Web/_build/results?buildId=4821)",
+            description,
+            "and a Markdown link to the build, by the number the pipeline shows");
+    }
+
+    [Test("A build with nothing to address it is named rather than linked")]
+    public void ReportPortalNamesABuildItCannotAddress()
+    {
+        var description = ReportPortalReporter.LaunchDescription(
+            RunStarting(),
+            ReportPortalSettings(),
+            Pipeline(new() { ["BUILD_BUILDID"] = "4821" }));
+
+        Check.Contains("Azure DevOps build 4821.", description, "the id alone is what somebody searches with");
+        Check.False(description.Contains('[', StringComparison.Ordinal), "a link nobody could follow is not offered");
+    }
+
+    [Test("A run outside a pipeline keeps the description it was given")]
+    public void ReportPortalDescribesALocalRunAsItself()
+    {
+        var settings = ReportPortalSettings();
+        settings.Description = "Nightly regression";
+
+        Check.Equal(
+            "Nightly regression",
+            ReportPortalReporter.LaunchDescription(RunStarting(), settings, Pipeline([])),
+            "no build, nothing appended");
+
+        Check.Equal(
+            "Precept run against 'staging'.",
+            ReportPortalReporter.LaunchDescription(RunStarting(), ReportPortalSettings(), Pipeline([])),
+            "and an unconfigured one falls back to the environment it ran against");
+    }
+
     [Test("ReportPortal reporting enabled without a project says so on the way in")]
     public async Task ReportPortalNeedsItsConfiguration()
     {
@@ -420,6 +470,10 @@ public class ReporterIntegrationTests
         Check.Equal("NotExecuted", AzureDevOpsReporter.Outcome(PreceptOutcome.Skipped), "a skip is a test that did not run");
         Check.Equal("Inconclusive", AzureDevOpsReporter.Outcome(PreceptOutcome.Inconclusive), "and a pending step is inconclusive");
     }
+
+    /// <summary>Stands in for the variables an agent sets, so no test has to touch the process's own.</summary>
+    private static Func<string, string?> Pipeline(Dictionary<string, string> variables) =>
+        name => variables.GetValueOrDefault(name);
 
     private static PreceptReportPortalSettings ReportPortalSettings() => new()
     {

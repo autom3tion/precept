@@ -45,6 +45,12 @@ launch's statistics, and the earlier one is a report Precept never sends.
 Set `"LaunchMode": "DEBUG"` in `precept.local.json` to keep a developer's runs out of the project's
 statistics.
 
+A run on an Azure DevOps agent describes its launch with a link back to the build, from the variables
+the agent already sets (`BUILD_BUILDID`, `SYSTEM_TEAMFOUNDATIONCOLLECTIONURI`, `SYSTEM_TEAMPROJECT`) —
+so a launch somebody opens from a chat message leads back to the pipeline run that produced it. It is
+appended to your `Description` rather than replacing it, and a run anywhere else — a developer's
+machine, another CI — has nothing appended.
+
 Reporting runs on a queue of its own, so a slow ReportPortal deployment costs the run nothing until
 the very end, where it gets `Reporting:ShutdownTimeoutSeconds` to finish sending.
 

@@ -66,7 +66,7 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
             new
             {
                 name = _settings.LaunchName ?? run.AssemblyName,
-                description = _settings.Description ?? $"Precept run against '{run.Environment}'.",
+                description = LaunchDescription(run, _settings),
                 startTime = ReportPortalClient.Timestamp(run.StartTime),
                 mode = _settings.LaunchMode,
                 attributes,
@@ -189,6 +189,70 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
 
     /// <inheritdoc />
     public void Dispose() => _api?.Dispose();
+
+    /// <summary>
+    /// The launch's description: whatever was configured, or a line naming the environment, and —
+    /// when the run is on an Azure DevOps agent — a link to the build it belongs to.
+    /// </summary>
+    /// <param name="run">The run being opened.</param>
+    /// <param name="settings">The reporter's settings.</param>
+    /// <param name="variable">Where the pipeline variables are read from. Defaults to the environment.</param>
+    /// <remarks>
+    /// The link is what turns a launch somebody opened from a chat message back into the build that
+    /// produced it, without anybody having to configure the build's own address into the test project
+    /// — an agent already knows it, and a developer's machine has no build to point at.
+    /// </remarks>
+    public static string LaunchDescription(
+        PreceptRunStarting run,
+        PreceptReportPortalSettings settings,
+        Func<string, string?>? variable = null)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        ArgumentNullException.ThrowIfNull(settings);
+
+        var description = settings.Description is { Length: > 0 } configured
+            ? configured
+            : $"Precept run against '{run.Environment}'.";
+
+        return BuildLink(variable ?? System.Environment.GetEnvironmentVariable) is { } link
+            ? $"{description}{System.Environment.NewLine}{System.Environment.NewLine}{link}"
+            : description;
+    }
+
+    /// <summary>
+    /// A link to the Azure DevOps build, built from the variables an agent sets: <c>BUILD_BUILDID</c>
+    /// identifies it, <c>SYSTEM_TEAMFOUNDATIONCOLLECTIONURI</c> and <c>SYSTEM_TEAMPROJECT</c> address
+    /// it, and <c>BUILD_BUILDNUMBER</c> is what the pipeline calls it on screen. Nothing outside a
+    /// pipeline sets <c>BUILD_BUILDID</c>, which is what makes its presence the whole test.
+    /// </summary>
+    private static string? BuildLink(Func<string, string?> variable)
+    {
+        if (Variable(variable, "BUILD_BUILDID") is not { } buildId)
+        {
+            return null;
+        }
+
+        var label = Variable(variable, "BUILD_BUILDNUMBER") ?? buildId;
+        var collection = Variable(variable, "SYSTEM_TEAMFOUNDATIONCOLLECTIONURI")
+                         ?? Variable(variable, "SYSTEM_TEAMFOUNDATIONSERVERURI");
+
+        // A self-hosted agent can be given the build id without the addressing variables, and the id
+        // alone is still worth carrying: it is what somebody types into the pipeline's own search.
+        if (collection is null || Variable(variable, "SYSTEM_TEAMPROJECT") is not { } project)
+        {
+            return $"Azure DevOps build {label}.";
+        }
+
+        var url = $"{collection.TrimEnd('/')}/{Uri.EscapeDataString(project)}/_build/results" +
+                  $"?buildId={Uri.EscapeDataString(buildId)}";
+
+        // ReportPortal renders a launch description as Markdown, so this is a link on the dashboard.
+        return $"[Azure DevOps build {label}]({url})";
+    }
+
+    /// <summary>A pipeline variable, with a blank one — which an agent does set — read as absent.</summary>
+    private static string? Variable(Func<string, string?> variable, string name) =>
+        variable(name) is { } value && !string.IsNullOrWhiteSpace(value) ? value.Trim() : null;
 
     private async Task<Suite> GetOrStartSuiteAsync(PreceptTestReport test, CancellationToken cancellationToken)
     {
