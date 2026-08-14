@@ -66,7 +66,7 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
             new
             {
                 name = _settings.LaunchName ?? run.AssemblyName,
-                description = _settings.Description ?? $"Precept run {run.RunId} against '{run.Environment}'.",
+                description = _settings.Description ?? $"Precept run against '{run.Environment}'.",
                 startTime = ReportPortalClient.Timestamp(run.StartTime),
                 mode = _settings.LaunchMode,
                 attributes,
