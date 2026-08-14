@@ -1,6 +1,7 @@
 using global::Reqnroll;
 using global::Reqnroll.Infrastructure;
 using global::Reqnroll.Plugins;
+using global::Reqnroll.Tracing;
 using global::Reqnroll.UnitTestProvider;
 using Precept.Reqnroll;
 
@@ -34,7 +35,16 @@ public class PreceptRuntimePlugin : IRuntimePlugin
         // the execution engine on the test-thread container, or a binding through the scenario
         // container below it — gets Precept's. Scenario containers inherit from this one.
         runtimePluginEvents.CustomizeTestThreadDependencies += (_, args) =>
+        {
             args.ObjectContainer.RegisterTypeAs<PreceptTestObjectResolver, ITestObjectResolver>();
+
+            // The test-thread container is the only one this can be registered on. Reqnroll resolves
+            // a trace listener out of the global container while it is still building it — that is
+            // what writes the "Loading plugin" lines — and BoDi refuses to re-register an interface
+            // it has already resolved, so a global registration throws. Step tracing goes through
+            // the test thread's TestTracer, so this is the container that matters anyway.
+            args.ObjectContainer.RegisterTypeAs<PreceptTraceListener, ITraceListener>();
+        };
     }
 }
 

@@ -410,6 +410,16 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
 
         AddArtifacts(node, result);
 
+        // What the test logged, as the platform's own notion of a test's output. Without this the
+        // lines only ever surfaced through the failure explanation, so a passing test's log — which
+        // for a Gherkin scenario is the list of steps it ran — was reported nowhere at all. The
+        // platform's --show-stdout decides whether it is printed; an IDE shows it per test either way.
+        if (result.Messages.Count > 0)
+        {
+            node.Properties.Add(new StandardOutputProperty(
+                string.Join(System.Environment.NewLine, result.Messages)));
+        }
+
         if (WritesTrx)
         {
             AddTrxResultProperties(node, result);
