@@ -25,9 +25,27 @@ namespace Precept.Reporting.AzureDevOps;
 /// <c>testCase.id</c>, so the Test Case work item shows its own latest automated outcome, and a
 /// test plan reports coverage from the run instead of from a file of names.
 /// </para>
+/// <para>
+/// Under a <see cref="PreceptAzureDevOpsSettings.TestPlanId"/> the run is a <em>planned</em> one and
+/// the rules are stricter: Azure DevOps rejects the whole batch unless every result names the test
+/// point it fills. Points are resolved from the work items the scenarios name and cached for the
+/// run, so a suite pays one query per hundred-odd new test cases and nothing per result.
+/// </para>
 /// </remarks>
 public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
 {
+    /// <summary>
+    /// The points query has no released api-version — 7.1 does not answer it — so this call asks for
+    /// the preview by name rather than following <see cref="PreceptAzureDevOpsSettings.ApiVersion"/>.
+    /// </summary>
+    private const string PointsApiVersion = "7.1-preview.2";
+
+    /// <summary>Test cases per points query; the query answers with at most a thousand points.</summary>
+    private const int PointQueryBatch = 200;
+
+    /// <summary>Work items per revision lookup, the documented cap of the batch read.</summary>
+    private const int WorkItemQueryBatch = 200;
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
@@ -38,9 +56,18 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
     private readonly bool _ownsClient;
     private readonly List<Pending> _pending = [];
 
+    // Test case → the points it occupies in the plan, and its work item revision. Both are resolved
+    // once and kept: a suite reruns the same test cases every night, and a plan does not move under
+    // a run. An empty array is an answer — that test case is not in this plan.
+    private readonly Dictionary<int, int[]> _points = [];
+    private readonly Dictionary<int, int> _revisions = [];
+
     private int? _runId;
     private string? _runUrl;
+    private string? _runComment;
     private Regex? _titlePattern;
+    private int _withoutTestCase;
+    private int _withoutPoint;
 
     /// <summary>Creates the reporter with a client of its own.</summary>
     public AzureDevOpsReporter(PreceptAzureDevOpsSettings settings)
@@ -71,6 +98,9 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
     /// <summary>The run Azure DevOps created, once it has, for anything that wants to link to it.</summary>
     public string? RunUrl => _runUrl;
 
+    /// <summary>Whether this run belongs to a test plan, and so may carry planned results only.</summary>
+    private bool IsPlanned => _settings.TestPlanId is not null;
+
     /// <inheritdoc />
     public async Task OnRunStartingAsync(PreceptRunStarting run, CancellationToken cancellationToken)
     {
@@ -84,7 +114,27 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
         // reported while somebody is still watching the console, like every other bad setting.
         _titlePattern = TitlePattern(_settings.TestCaseTitlePattern);
 
+        if (_settings.TestSuiteId is not null && _settings.TestPlanId is null)
+        {
+            throw new InvalidOperationException(
+                "'Reporting:AzureDevOps:TestSuiteId' narrows the plan a run is filed under, so it " +
+                "needs 'TestPlanId' as well.");
+        }
+
+        // A planned run can carry nothing but planned results, so a plan with no way to read a work
+        // item out of a scenario would file an empty run — worth saying now rather than at the end.
+        if (IsPlanned && _titlePattern is null && string.IsNullOrEmpty(_settings.TestCaseTagPrefix))
+        {
+            throw new InvalidOperationException(
+                $"'Reporting:AzureDevOps:TestPlanId' is set to {_settings.TestPlanId}, and a result " +
+                "can only be filed under a test plan when it names the Test Case work item it " +
+                "covers — but both 'TestCaseTagPrefix' and 'TestCaseTitlePattern' are empty, so no " +
+                "test can name one.");
+        }
+
         Authenticate();
+
+        _runComment = $"Precept run {run.RunId}, {run.TestCount} tests against '{run.Environment}'.";
 
         var created = await PostAsync<TestRunCreated>(
             Url("test/runs"),
@@ -96,7 +146,7 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
                 state = "InProgress",
                 plan = _settings.TestPlanId is { } plan ? new { id = plan.ToString(CultureInfo.InvariantCulture) } : null,
                 build = _settings.BuildId is { } build ? new { id = build.ToString(CultureInfo.InvariantCulture) } : null,
-                comment = $"Precept run {run.RunId}, {run.TestCount} tests against '{run.Environment}'.",
+                comment = _runComment,
             },
             cancellationToken).ConfigureAwait(false);
 
@@ -125,6 +175,14 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
         // case — so it is two results, not one result with a list.
         if (testCaseIds.Count == 0)
         {
+            // Nothing to file it against under a plan: a planned result fills a test point, and a
+            // test naming no work item names no point. Counted so the run can say what it is missing.
+            if (IsPlanned)
+            {
+                _withoutTestCase++;
+                return;
+            }
+
             _pending.Add(new Pending(test, TestCaseId: null));
         }
         else
@@ -153,7 +211,7 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
         using var request = new HttpRequestMessage(HttpMethod.Patch, Url($"test/runs/{_runId}"))
         {
             Content = JsonContent.Create(
-                new { state = "Completed", completedDate = Timestamp(run.EndTime) },
+                new { state = "Completed", completedDate = Timestamp(run.EndTime), comment = Unfiled() },
                 options: Json),
         };
 
@@ -309,6 +367,16 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
         var batch = _pending.ToArray();
         _pending.Clear();
 
+        if (IsPlanned)
+        {
+            batch = await PlanAsync(batch, cancellationToken).ConfigureAwait(false);
+
+            if (batch.Length == 0)
+            {
+                return;
+            }
+        }
+
         var created = await PostAsync<ResultList>(
             Url($"test/runs/{_runId}/results"),
             batch.Select(BuildResult).ToArray(),
@@ -325,6 +393,147 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
         {
             await AttachAsync(results[i].Id, batch[i].Test, cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Turns each pending result into the test point it fills, dropping the ones the plan has no
+    /// slot for.
+    /// </summary>
+    /// <remarks>
+    /// A run created under a plan is a planned run, and Azure DevOps answers a batch of results with
+    /// <c>400 TestPointId, testCaseId, testCaseRevision, testCaseTitle must be specified for planned
+    /// test results</c> unless every one of them carries all four. A test point is a plan, a suite, a
+    /// configuration and a test case together, so it cannot be read off a scenario's tag — it has to
+    /// be looked up.
+    /// </remarks>
+    private async Task<Pending[]> PlanAsync(Pending[] batch, CancellationToken cancellationToken)
+    {
+        await ResolvePointsAsync(batch.Select(pending => pending.TestCaseId!.Value), cancellationToken)
+            .ConfigureAwait(false);
+
+        var planned = new List<Pending>(batch.Length);
+
+        foreach (var pending in batch)
+        {
+            var testCase = pending.TestCaseId!.Value;
+
+            if (_points.GetValueOrDefault(testCase) is not { Length: > 0 } points)
+            {
+                _withoutPoint++;
+                continue;
+            }
+
+            // The same test case can sit in two suites of a plan, or under two configurations, and
+            // each of those is its own planned slot: the scenario covered all of them.
+            planned.AddRange(points.Select(point => pending with
+            {
+                TestPointId = point,
+
+                // A revision has to be on a planned result, and Azure DevOps records the one it is
+                // given rather than checking it — so a work item whose revision did not come back
+                // is filed against its first, not left out of the run.
+                TestCaseRevision = _revisions.GetValueOrDefault(testCase, 1),
+            }));
+        }
+
+        return [.. planned];
+    }
+
+    /// <summary>
+    /// Learns which points cover the given test cases, for the test cases not already known.
+    /// </summary>
+    private async Task ResolvePointsAsync(IEnumerable<int> testCaseIds, CancellationToken cancellationToken)
+    {
+        var unknown = testCaseIds.Distinct().Where(id => !_points.ContainsKey(id)).ToArray();
+
+        if (unknown.Length == 0)
+        {
+            return;
+        }
+
+        foreach (var chunk in unknown.Chunk(PointQueryBatch))
+        {
+            // The query filters by test case rather than by plan — it has no plan filter — so the
+            // plan and suite are applied here, to points that may belong to any plan in the project.
+            var query = await PostAsync<TestPointQuery>(
+                Url("test/points", PointsApiVersion),
+                new { pointsFilter = new { testcaseIds = chunk } },
+                cancellationToken).ConfigureAwait(false);
+
+            // An empty array is an answer: those test cases are in no plan. A missing one is not, and
+            // reading it as "no points" would quietly file the whole run as unplanned.
+            var points = query?.Points ?? throw new InvalidOperationException(
+                "Azure DevOps returned no 'points' when asked which test points cover test cases " +
+                $"{string.Join(", ", chunk)}. The response was not a test point query.");
+
+            var covered = points
+                .Where(InPlan)
+                .Select(point => (TestCase: Number(point.TestCase?.Id), point.Id))
+                .Where(point => point.TestCase is not null)
+                .GroupBy(point => point.TestCase!.Value)
+                .ToDictionary(group => group.Key, group => group.Select(point => point.Id).Distinct().ToArray());
+
+            foreach (var id in chunk)
+            {
+                _points[id] = covered.GetValueOrDefault(id, []);
+            }
+        }
+
+        await ResolveRevisionsAsync(unknown.Where(id => _points[id].Length > 0), cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Reads the work item revisions a planned result has to carry.</summary>
+    private async Task ResolveRevisionsAsync(IEnumerable<int> testCaseIds, CancellationToken cancellationToken)
+    {
+        foreach (var chunk in testCaseIds.ToArray().Chunk(WorkItemQueryBatch))
+        {
+            var items = await GetAsync<WorkItemList>(
+                Url("wit/workitems") + $"&ids={string.Join(',', chunk)}&fields=System.Rev",
+                cancellationToken).ConfigureAwait(false);
+
+            foreach (var item in items?.Value ?? [])
+            {
+                if (item.Revision is { } revision)
+                {
+                    _revisions[item.Id] = revision;
+                }
+            }
+        }
+    }
+
+    /// <summary>Whether a point belongs to the plan — and the suite, when one was named — being reported.</summary>
+    private bool InPlan(TestPointRef point) =>
+        Number(point.TestPlan?.Id) == _settings.TestPlanId &&
+        (_settings.TestSuiteId is not { } suite || Number(point.Suite?.Id) == suite);
+
+    /// <summary>
+    /// What the run says when it completes about the results it could not file. There is nowhere
+    /// else to say it: a reporter has no console of its own, and a planned run that silently holds
+    /// half a suite is worse than one that says which half is missing.
+    /// </summary>
+    private string? Unfiled()
+    {
+        if (_withoutTestCase == 0 && _withoutPoint == 0)
+        {
+            return null;
+        }
+
+        var comment = new StringBuilder(_runComment);
+
+        if (_withoutTestCase > 0)
+        {
+            comment.Append(CultureInfo.InvariantCulture, $" {_withoutTestCase} test(s) named no Test Case work item and were left out of this planned run.");
+        }
+
+        if (_withoutPoint > 0)
+        {
+            var suite = _settings.TestSuiteId is { } id ? $", suite {id}" : string.Empty;
+
+            comment.Append(CultureInfo.InvariantCulture, $" {_withoutPoint} result(s) named a Test Case with no test point in plan {_settings.TestPlanId}{suite}.");
+        }
+
+        return Shorten(comment.ToString(), 4000);
     }
 
     private object BuildResult(Pending pending)
@@ -346,6 +555,8 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
             stackTrace = Shorten(test.FailureStackTrace, 4000),
             comment = Comment(test),
             testCase = pending.TestCaseId is { } id ? new { id = id.ToString(CultureInfo.InvariantCulture) } : null,
+            testPoint = pending.TestPointId is { } point ? new { id = point.ToString(CultureInfo.InvariantCulture) } : null,
+            testCaseRevision = pending.TestCaseRevision,
         };
     }
 
@@ -437,6 +648,18 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
         return await response.Content.ReadFromJsonAsync<T>(Json, cancellationToken).ConfigureAwait(false);
     }
 
+    private async Task<T?> GetAsync<T>(string url, CancellationToken cancellationToken)
+    {
+        using var response = await _client.GetAsync(url, cancellationToken).ConfigureAwait(false);
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+
+        return await response.Content.ReadFromJsonAsync<T>(Json, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Azure DevOps writes the ids of its references as strings; these are numbers.</summary>
+    private static int? Number(string? value) =>
+        int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : null;
+
     /// <summary>
     /// Fails with what Azure DevOps said. Its 401 for a token missing test-management scope arrives
     /// as an HTML sign-in page rather than as JSON, so the body is worth having even when it is not
@@ -479,12 +702,38 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
         }
     }
 
-    /// <summary>One result waiting to be sent: the test, and the work item it is filed against.</summary>
-    private readonly record struct Pending(PreceptTestReport Test, int? TestCaseId);
+    /// <summary>
+    /// One result waiting to be sent: the test, the work item it is filed against, and — in a
+    /// planned run, once the plan has been asked — the point it fills.
+    /// </summary>
+    private readonly record struct Pending(
+        PreceptTestReport Test,
+        int? TestCaseId,
+        int? TestPointId = null,
+        int? TestCaseRevision = null);
 
     private sealed record TestRunCreated(int Id, string? WebAccessUrl);
 
     private sealed record ResultList(TestResultCreated[]? Value);
 
     private sealed record TestResultCreated(int Id);
+
+    private sealed record TestPointQuery(TestPointRef[]? Points);
+
+    private sealed record TestPointRef(int Id, Reference? TestCase, Reference? TestPlan, Reference? Suite);
+
+    private sealed record Reference(string? Id);
+
+    private sealed record WorkItemList(WorkItem[]? Value);
+
+    /// <summary>
+    /// A work item read for its revision alone. The batch read answers with <c>rev</c> beside the
+    /// fields that were asked for, but which of the two carries it has moved between api-versions,
+    /// so both are read.
+    /// </summary>
+    private sealed record WorkItem(int Id, int? Rev, Dictionary<string, JsonElement>? Fields)
+    {
+        public int? Revision => Rev ?? (Fields?.TryGetValue("System.Rev", out var value) is true &&
+            value.TryGetInt32(out var revision) ? revision : null);
+    }
 }

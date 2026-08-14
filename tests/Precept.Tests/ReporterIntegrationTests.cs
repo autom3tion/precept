@@ -461,6 +461,159 @@ public class ReporterIntegrationTests
         Check.Contains("\"state\":\"Completed\"", completion.Body, "and it is closed");
     }
 
+    [Test("A run filed under a test plan carries the test point each result fills")]
+    public async Task AzureDevOpsFilesPlannedResultsAgainstTestPoints()
+    {
+        var http = PlannedProject();
+        var settings = AzureDevOpsSettings();
+        settings.TestPlanId = 412;
+        settings.TestSuiteId = 413;
+
+        var reporter = new AzureDevOpsReporter(settings, http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(
+            Report("a", PreceptOutcome.Passed) with { Categories = ["tc:41207"] },
+            CancellationToken.None);
+        await reporter.OnRunFinishedAsync(Summary(passed: 1), CancellationToken.None);
+
+        var results = http.Calls.Single(c => c.Path.EndsWith("/results", StringComparison.Ordinal));
+
+        // Without all three Azure DevOps answers 400: a planned result names the slot it fills, not
+        // only the work item it covers.
+        Check.Contains("\"testPoint\":{\"id\":\"9001\"}", results.Body, "the planned slot the result fills");
+        Check.Contains("\"testCase\":{\"id\":\"41207\"}", results.Body, "the work item it covers");
+        Check.Contains("\"testCaseRevision\":5", results.Body, "and the revision that has to come with it");
+    }
+
+    [Test("A test case the plan holds twice is reported into both of its points")]
+    public async Task AzureDevOpsFilesEveryPointOfATestCase()
+    {
+        var http = PlannedProject();
+        var settings = AzureDevOpsSettings();
+        settings.TestPlanId = 412;
+
+        var reporter = new AzureDevOpsReporter(settings, http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(
+            Report("a", PreceptOutcome.Passed) with { Categories = ["tc:41207"] },
+            CancellationToken.None);
+        await reporter.OnRunFinishedAsync(Summary(passed: 1), CancellationToken.None);
+
+        var results = http.Calls.Single(c => c.Path.EndsWith("/results", StringComparison.Ordinal));
+
+        Check.Contains("\"testPoint\":{\"id\":\"9001\"}", results.Body, "the point in the first suite");
+        Check.Contains("\"testPoint\":{\"id\":\"9002\"}", results.Body, "and the one in the second");
+        Check.Equal(2, results.Body.Split("\"testPoint\":").Length - 1, "two slots, two results, and no third");
+    }
+
+    [Test("A suite narrows a planned run to the points that belong to it")]
+    public async Task AzureDevOpsNarrowsAPlannedRunToItsSuite()
+    {
+        var http = PlannedProject();
+        var settings = AzureDevOpsSettings();
+        settings.TestPlanId = 412;
+        settings.TestSuiteId = 414;
+
+        var reporter = new AzureDevOpsReporter(settings, http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(
+            Report("a", PreceptOutcome.Passed) with { Categories = ["tc:41207"] },
+            CancellationToken.None);
+        await reporter.OnRunFinishedAsync(Summary(passed: 1), CancellationToken.None);
+
+        var results = http.Calls.Single(c => c.Path.EndsWith("/results", StringComparison.Ordinal));
+
+        Check.Equal(1, results.Body.Split("\"testPoint\":").Length - 1, "one suite, one result");
+        Check.Contains("\"testPoint\":{\"id\":\"9002\"}", results.Body, "and it is that suite's point");
+    }
+
+    [Test("A planned run leaves out what it cannot file, and the run says how much")]
+    public async Task AzureDevOpsSaysWhatAPlannedRunLeftOut()
+    {
+        var http = PlannedProject();
+        var settings = AzureDevOpsSettings();
+        settings.TestPlanId = 412;
+
+        var reporter = new AzureDevOpsReporter(settings, http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(Report("a", PreceptOutcome.Passed), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(
+            Report("b", PreceptOutcome.Passed) with { Categories = ["tc:41208"] },
+            CancellationToken.None);
+        await reporter.OnRunFinishedAsync(Summary(passed: 2), CancellationToken.None);
+
+        Check.False(
+            http.Calls.Any(c => c.Path.EndsWith("/results", StringComparison.Ordinal)),
+            "neither test could be filed, so nothing was posted rather than a batch Azure DevOps would refuse");
+
+        var completion = http.Calls.Single(c => c.Method == "PATCH");
+
+        Check.Contains("1 test(s) named no Test Case", completion.Body, "the untagged test is accounted for");
+        Check.Contains("no test point in plan 412", completion.Body, "and so is the one whose test case is in another plan");
+    }
+
+    [Test("The plan is asked about a test case once, however many scenarios cover it")]
+    public async Task AzureDevOpsResolvesEachTestCaseOnce()
+    {
+        var http = PlannedProject();
+        var settings = AzureDevOpsSettings();
+        settings.TestPlanId = 412;
+        settings.TestSuiteId = 413;
+        settings.BatchSize = 1;
+
+        var reporter = new AzureDevOpsReporter(settings, http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(
+            Report("a", PreceptOutcome.Passed) with { Categories = ["tc:41207"] },
+            CancellationToken.None);
+        await reporter.OnTestFinishedAsync(
+            Report("b", PreceptOutcome.Failed) with { Categories = ["tc:41207"] },
+            CancellationToken.None);
+        await reporter.OnRunFinishedAsync(Summary(passed: 1, failed: 1), CancellationToken.None);
+
+        Check.Equal(
+            1,
+            http.Calls.Count(c => c.Path.EndsWith("/points", StringComparison.Ordinal)),
+            "the second batch reads the map the first one built");
+    }
+
+    [Test("A test suite without a test plan is a setting that cannot mean anything")]
+    public async Task AzureDevOpsSuiteNeedsAPlan()
+    {
+        var settings = AzureDevOpsSettings();
+        settings.TestSuiteId = 413;
+
+        var reporter = new AzureDevOpsReporter(settings, new FakeHttp().Client);
+
+        var failure = await Check.ThrowsAsync<InvalidOperationException>(
+            () => reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None),
+            "a suite that narrows no plan is refused");
+
+        Check.Contains("TestPlanId", failure.Message, "the message names the key that is missing");
+    }
+
+    [Test("A test plan with no way to read a test case out of a scenario is refused on the way in")]
+    public async Task AzureDevOpsPlanNeedsATestCaseMapping()
+    {
+        var settings = AzureDevOpsSettings();
+        settings.TestPlanId = 412;
+        settings.TestCaseTagPrefix = "";
+        settings.TestCaseTitlePattern = null;
+
+        var reporter = new AzureDevOpsReporter(settings, new FakeHttp().Client);
+
+        var failure = await Check.ThrowsAsync<InvalidOperationException>(
+            () => reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None),
+            "a planned run that could only ever be empty is refused");
+
+        Check.Contains("TestCaseTagPrefix", failure.Message, "the message names what to set");
+    }
+
     [Test("A test with no Test Case tag is still part of the run")]
     public void AzureDevOpsReadsTestCaseTags()
     {
@@ -557,6 +710,24 @@ public class ReporterIntegrationTests
         PersonalAccessToken = "pat",
     };
 
+    /// <summary>
+    /// An Azure DevOps project holding one plan worth reporting: test case 41207 sits in suites 413
+    /// and 414 of plan 412, while 41208 belongs to a plan this run is not filing against.
+    /// </summary>
+    private static FakeHttp PlannedProject() => new()
+    {
+        Respond = call => call.Path.EndsWith("/points", StringComparison.Ordinal)
+            ? """
+              {"points":[
+                {"id":9001,"testCase":{"id":"41207"},"testPlan":{"id":"412"},"suite":{"id":"413"}},
+                {"id":9002,"testCase":{"id":"41207"},"testPlan":{"id":"412"},"suite":{"id":"414"}},
+                {"id":9003,"testCase":{"id":"41208"},"testPlan":{"id":"999"},"suite":{"id":"998"}}]}
+              """
+            : call.Path.EndsWith("/workitems", StringComparison.Ordinal)
+                ? """{"count":1,"value":[{"id":41207,"rev":5}]}"""
+                : null,
+    };
+
     private static PreceptRunStarting RunStarting() => new()
     {
         RunId = "run-1",
@@ -630,6 +801,13 @@ public class ReporterIntegrationTests
         /// <summary>Calls this destination refuses, so a reporter can be watched failing one of them.</summary>
         public Func<Call, bool>? Reject { get; init; }
 
+        /// <summary>
+        /// Bodies this destination answers with, for the calls whose answer a reporter reads back —
+        /// which test points a plan holds, what revision a work item is at. Returning null leaves
+        /// the call to the canned answer below.
+        /// </summary>
+        public Func<Call, string?>? Respond { get; init; }
+
         /// <summary>The calls as one line, for asserting on a whole sequence at once.</summary>
         public string Trace => string.Join(",", Calls.Select(c => $"{c.Method} {c.Path}"));
 
@@ -660,9 +838,9 @@ public class ReporterIntegrationTests
 
             // The two services identify things differently — ReportPortal by UUID, Azure DevOps by
             // integer — so the answer has to depend on who asked.
-            var json = call.Path.Contains("/_apis/", StringComparison.Ordinal)
+            var json = Respond?.Invoke(call) ?? (call.Path.Contains("/_apis/", StringComparison.Ordinal)
                 ? $$"""{"id":{{AzureRunId}},"webAccessUrl":"https://dev.azure.com/acme/Web/_TestManagement/Runs","value":[{"id":{{id + 100}}}]}"""
-                : $$"""{"id":"id-{{id}}"}""";
+                : $$"""{"id":"id-{{id}}"}""");
 
             return new HttpResponseMessage(HttpStatusCode.OK)
             {

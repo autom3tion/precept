@@ -59,7 +59,33 @@ public sealed class PreceptAzureDevOpsSettings
     public string? RunName { get; set; }
 
     /// <summary>Test plan the run is filed under, when the results belong to one.</summary>
+    /// <remarks>
+    /// <para>
+    /// A run under a plan is a <em>planned</em> run, and Azure DevOps accepts a result into one only
+    /// when it names the <b>test point</b> it fills — a test case in a suite, under a configuration —
+    /// not merely the Test Case work item. Precept resolves those points itself, from the work items
+    /// its scenarios name through <see cref="TestCaseTagPrefix"/> and
+    /// <see cref="TestCaseTitlePattern"/>, so a plan needs no mapping file of its own.
+    /// </para>
+    /// <para>
+    /// What it does need is scenarios that name their work items: a test mapped to none, or to one
+    /// with no point in this plan, has no slot to be filed into and is left out of the run. How many
+    /// were left out, and why, is written into the run's comment when it completes.
+    /// </para>
+    /// </remarks>
     public int? TestPlanId { get; set; }
+
+    /// <summary>
+    /// Suite within <see cref="TestPlanId"/> whose points the results are filed against. Optional:
+    /// left unset, every point the plan has for a test case is filed, which is what a plan with one
+    /// suite per feature means.
+    /// </summary>
+    /// <remarks>
+    /// It matters when a plan holds the same test case more than once — in two suites, or under two
+    /// configurations. Each of those is a separate planned slot, so a scenario covering that test
+    /// case is reported into each of them; naming a suite narrows it to the one that run is for.
+    /// </remarks>
+    public int? TestSuiteId { get; set; }
 
     /// <summary>Build the run is associated with, so it appears on that build's Tests tab.</summary>
     public int? BuildId { get; set; }
@@ -106,6 +132,10 @@ public sealed class PreceptAzureDevOpsSettings
     /// or through <see cref="TestCaseTitlePattern"/>. Off by default: an unmapped test still belongs
     /// in the run, it just is not linked to a work item.
     /// </summary>
+    /// <remarks>
+    /// A <see cref="TestPlanId"/> implies it — a planned run has no place to put a result that fills
+    /// no test point — so this setting is about ordinary runs.
+    /// </remarks>
     public bool OnlyMappedTests { get; set; }
 
     /// <summary>

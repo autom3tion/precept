@@ -1114,6 +1114,29 @@ The title is read with `TestCaseTitlePattern`, a regular expression with a group
 
 The default, `^\s*(?:\[(?<id>\d+)\]\s*)+`, is anchored at the start of the title deliberately: an unanchored pattern also finds ids nobody wrote — `Scenario: The cart shows [3] items` — and Azure DevOps rejects a whole batch of results when one of them names a work item that is not a Test Case. Set either setting to `""` to switch that source off; a test that names no work item at all is still part of the run unless `OnlyMappedTests` says otherwise.
 
+#### Running against a test plan
+
+`TestPlanId` turns the run into a *planned* one, and Azure DevOps then accepts a result only when it names the **test point** it fills — a test case in a suite, under a configuration — rather than just the Test Case work item. Precept resolves those points from the ids the scenarios already carry, so the mapping stays in the feature files:
+
+```json
+{
+  "Reporting": {
+    "AzureDevOps": { "TestPlanId": 412, "TestSuiteId": 413 }
+  }
+}
+```
+
+`TestSuiteId` is optional and narrows the run. Without it, a test case the plan holds in two suites — or under two configurations — is two planned slots, and the scenario covering it is reported into each; naming a suite files only that suite's point. The token needs to read the plan for this, which the build service's own `Test Management` rights cover.
+
+What a planned run cannot hold is a result that fills no slot: a test naming no work item, or naming one that is not in the plan, is left out of it. That is not silent — the count and the reason are written into the run's comment when it completes:
+
+```
+Precept run 3f2a…, 240 tests against 'staging'. 12 test(s) named no Test Case work item and were
+left out of this planned run. 3 result(s) named a Test Case with no test point in plan 412.
+```
+
+Leave `TestPlanId` unset if that is not what you want. The link to the work item comes from the result's test case, not from the plan, so an unplanned run still updates each Test Case's latest automated outcome — and it keeps the unmapped tests.
+
 ### Writing a reporter
 
 `IPreceptReporter` has four events and a default implementation for each, so a reporter overrides only what it needs:

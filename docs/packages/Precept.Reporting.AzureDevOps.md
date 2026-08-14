@@ -24,8 +24,7 @@ Scenario: [41207] A customer checks out with a stored card
   "Reporting": {
     "AzureDevOps": {
       "OrganizationUrl": "https://dev.azure.com/acme",
-      "Project": "Web",
-      "TestPlanId": 412
+      "Project": "Web"
     }
   }
 }
@@ -36,6 +35,12 @@ latest automated outcome and a test plan reports coverage from the run. A `@tc:4
 same for a suite that prefers tags. A scenario covering two test cases names both — `[41207][41208]`,
 or two tags — and is reported against each. Unmapped tests are still part of the run — set
 `"OnlyMappedTests": true` if the run should contain nothing else.
+
+Add `"TestPlanId": 412` — and optionally `"TestSuiteId"` — to file the run under a test plan. Precept
+then resolves the test point each scenario's work item occupies in that plan, which is what Azure
+DevOps requires of a planned result; a test that fills no point in the plan is left out of the run
+and counted in its comment. See
+[running against a test plan](https://github.com/autom3tion/precept#running-against-a-test-plan).
 
 The title is read with `TestCaseTitlePattern`, a regular expression with a group named `id`
 (`^\s*(?:\[(?<id>\d+)\]\s*)+` by default), so `41207: A customer checks out` or `TC-41207 …` is a
