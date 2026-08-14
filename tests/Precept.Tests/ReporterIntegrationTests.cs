@@ -461,6 +461,66 @@ public class ReporterIntegrationTests
         Check.Contains("\"state\":\"Completed\"", completion.Body, "and it is closed");
     }
 
+    [Test("The run and its results are attributed to whoever the token belongs to")]
+    public async Task AzureDevOpsAttributesTheRunToTheToken()
+    {
+        var http = new FakeHttp
+        {
+            Respond = call => call.Path.EndsWith("/connectionData", StringComparison.Ordinal)
+                ? """{"authenticatedUser":{"id":"b3f0-9d1c","providerDisplayName":"Sergey"}}"""
+                : null,
+        };
+
+        var reporter = new AzureDevOpsReporter(AzureDevOpsSettings(), http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(Report("a", PreceptOutcome.Passed), CancellationToken.None);
+        await reporter.OnRunFinishedAsync(Summary(passed: 1), CancellationToken.None);
+
+        // Without these the run and every result in it read as "Unassigned": Azure DevOps knows
+        // whose token posted them and still does not fill the field in.
+        var run = http.Calls.First(c => c.Path.EndsWith("/runs", StringComparison.Ordinal));
+        Check.Contains("\"owner\":{\"id\":\"b3f0-9d1c\",\"displayName\":\"Sergey\"}", run.Body, "the run has an owner");
+
+        var results = http.Calls.Single(c => c.Path.EndsWith("/results", StringComparison.Ordinal));
+        Check.Contains("\"runBy\":{\"id\":\"b3f0-9d1c\"", results.Body, "and each result says who ran it");
+    }
+
+    [Test("A named identity attributes the run to somebody other than the token")]
+    public async Task AzureDevOpsAttributesTheRunToANamedIdentity()
+    {
+        var http = new FakeHttp();
+        var settings = AzureDevOpsSettings();
+        settings.RunBy = "qa@acme.com";
+
+        var reporter = new AzureDevOpsReporter(settings, http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+
+        var run = http.Calls.Single(c => c.Path.EndsWith("/runs", StringComparison.Ordinal));
+
+        Check.Contains("\"uniqueName\":\"qa@acme.com\"", run.Body, "a name goes up for Azure DevOps to resolve");
+        Check.False(
+            http.Calls.Any(c => c.Path.EndsWith("/connectionData", StringComparison.Ordinal)),
+            "and the organization is not asked who the token is when it has been told");
+    }
+
+    [Test("A token that may not say who it is still files its run")]
+    public async Task AzureDevOpsFilesAnUnattributedRun()
+    {
+        var http = new FakeHttp { Reject = call => call.Path.EndsWith("/connectionData", StringComparison.Ordinal) };
+        var reporter = new AzureDevOpsReporter(AzureDevOpsSettings(), http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(Report("a", PreceptOutcome.Passed), CancellationToken.None);
+        await reporter.OnRunFinishedAsync(Summary(passed: 1), CancellationToken.None);
+
+        var run = http.Calls.First(c => c.Path.EndsWith("/runs", StringComparison.Ordinal));
+
+        Check.False(run.Body.Contains("owner", StringComparison.Ordinal), "the run is filed unassigned rather than not at all");
+        Check.Contains("\"state\":\"InProgress\"", run.Body, "and it is a run like any other");
+    }
+
     [Test("A run filed under a test plan carries the test point each result fills")]
     public async Task AzureDevOpsFilesPlannedResultsAgainstTestPoints()
     {

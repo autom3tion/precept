@@ -65,6 +65,7 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
     private int? _runId;
     private string? _runUrl;
     private string? _runComment;
+    private object? _identity;
     private Regex? _titlePattern;
     private bool _revisionsUnreadable;
     private int _withoutTestCase;
@@ -135,6 +136,7 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
 
         Authenticate();
 
+        _identity = await ResolveIdentityAsync(cancellationToken).ConfigureAwait(false);
         _runComment = $"Precept run {run.RunId}, {run.TestCount} tests against '{run.Environment}'.";
 
         var created = await PostAsync<TestRunCreated>(
@@ -147,6 +149,7 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
                 state = "InProgress",
                 plan = _settings.TestPlanId is { } plan ? new { id = plan.ToString(CultureInfo.InvariantCulture) } : null,
                 build = _settings.BuildId is { } build ? new { id = build.ToString(CultureInfo.InvariantCulture) } : null,
+                owner = _identity,
                 comment = _runComment,
             },
             cancellationToken).ConfigureAwait(false);
@@ -397,6 +400,43 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
     }
 
     /// <summary>
+    /// Who the run and its results are attributed to, as an identity Azure DevOps can store.
+    /// </summary>
+    /// <remarks>
+    /// Azure DevOps leaves <em>Run by</em> empty unless it is told, even though it knows perfectly
+    /// well whose token posted the run — so a run that says nothing reads as <c>Unassigned</c>. It is
+    /// asked once, and best-effort like the revisions: <c>connectionData</c> is an organization-level
+    /// call rather than a test one, and a run is worth more than the name on it.
+    /// </remarks>
+    private async Task<object?> ResolveIdentityAsync(CancellationToken cancellationToken)
+    {
+        if (_settings.RunBy is { Length: > 0 } runBy)
+        {
+            // An identity is stored by GUID; a name is something Azure DevOps has to look up, and
+            // uniqueName is the one it resolves — a display name matches nobody.
+            return Guid.TryParse(runBy, out _)
+                ? new { id = runBy }
+                : new { uniqueName = runBy, displayName = runBy };
+        }
+
+        using var response = await _client
+            .GetAsync(
+                $"{_settings.OrganizationUrl!.TrimEnd('/')}/_apis/connectionData?api-version={_settings.ApiVersion}-preview",
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            return null;
+        }
+
+        var user = (await response.Content.ReadFromJsonAsync<ConnectionData>(Json, cancellationToken)
+            .ConfigureAwait(false))?.AuthenticatedUser;
+
+        return user?.Id is { Length: > 0 } id ? new { id, displayName = user.ProviderDisplayName } : null;
+    }
+
+    /// <summary>
     /// Turns each pending result into the test point it fills, dropping the ones the plan has no
     /// slot for.
     /// </summary>
@@ -590,6 +630,7 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
             errorMessage = Shorten(test.FailureMessage ?? test.SkipReason, 4000),
             stackTrace = Shorten(test.FailureStackTrace, 4000),
             comment = Comment(test),
+            runBy = _identity,
             testCase = pending.TestCaseId is { } id ? new { id = id.ToString(CultureInfo.InvariantCulture) } : null,
             testPoint = pending.TestPointId is { } point ? new { id = point.ToString(CultureInfo.InvariantCulture) } : null,
             testCaseRevision = pending.TestCaseRevision,
@@ -745,6 +786,10 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
     private sealed record ResultList(TestResultCreated[]? Value);
 
     private sealed record TestResultCreated(int Id);
+
+    private sealed record ConnectionData(Identity? AuthenticatedUser);
+
+    private sealed record Identity(string? Id, string? ProviderDisplayName);
 
     private sealed record TestPointQuery(TestPointRef[]? Points);
 

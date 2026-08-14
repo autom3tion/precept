@@ -1114,6 +1114,18 @@ The title is read with `TestCaseTitlePattern`, a regular expression with a group
 
 The default, `^\s*(?:\[(?<id>\d+)\]\s*)+`, is anchored at the start of the title deliberately: an unanchored pattern also finds ids nobody wrote — `Scenario: The cart shows [3] items` — and Azure DevOps rejects a whole batch of results when one of them names a work item that is not a Test Case. Set either setting to `""` to switch that source off; a test that names no work item at all is still part of the run unless `OnlyMappedTests` says otherwise.
 
+#### Who a run belongs to
+
+Azure DevOps shows a run's *Run by* as `Unassigned` unless it is told who ran it — it does not take that from the token that posted the results. Precept asks the organization who the token is and files the run and every result under that identity: your own account from a laptop, the build service from a pipeline. It is one call at the start of the run, and a token not allowed to make it leaves the field empty rather than failing the run.
+
+`RunBy` attributes a run to somebody else — an identity GUID, or a unique name for Azure DevOps to resolve:
+
+```json
+{ "Reporting": { "AzureDevOps": { "RunBy": "qa@acme.com" } } }
+```
+
+This is unrelated to `BuildId`, which associates the run with a build so it appears on that build's **Tests** tab and nothing more.
+
 #### Running against a test plan
 
 `TestPlanId` turns the run into a *planned* one, and Azure DevOps then accepts a result only when it names the **test point** it fills — a test case in a suite, under a configuration — rather than just the Test Case work item. Precept resolves those points from the ids the scenarios already carry, so the mapping stays in the feature files:

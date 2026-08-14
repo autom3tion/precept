@@ -66,6 +66,26 @@ public sealed class PreceptAzureDevOpsSettings
     /// <summary>Name of the test run. Defaults to the assembly name and the environment.</summary>
     public string? RunName { get; set; }
 
+    /// <summary>
+    /// Who the run and its results are attributed to — Azure DevOps shows it as <em>Run by</em>.
+    /// Defaults to whoever the token belongs to: your own account for a personal access token, and
+    /// the build service identity from a pipeline.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Azure DevOps does not fill this in from the token that posted the run, which is why a run that
+    /// says nothing about it is shown as <em>Unassigned</em>. Precept asks the organization who the
+    /// token is, once per run — and if it is not allowed to, leaves the field alone rather than
+    /// failing the run.
+    /// </para>
+    /// <para>
+    /// Set it to attribute a run to somebody else: an identity GUID is used as it stands, and
+    /// anything else is sent as a unique name — <c>qa@acme.com</c> — for Azure DevOps to resolve. A
+    /// name it cannot resolve leaves the run unassigned, as it was.
+    /// </para>
+    /// </remarks>
+    public string? RunBy { get; set; }
+
     /// <summary>Test plan the run is filed under, when the results belong to one.</summary>
     /// <remarks>
     /// <para>
