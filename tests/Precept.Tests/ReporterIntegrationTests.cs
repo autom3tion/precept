@@ -464,7 +464,7 @@ public class ReporterIntegrationTests
     [Test("A run filed under a test plan carries the test point each result fills")]
     public async Task AzureDevOpsFilesPlannedResultsAgainstTestPoints()
     {
-        var http = PlannedProject();
+        var http = new FakeHttp { Respond = PlannedProject() };
         var settings = AzureDevOpsSettings();
         settings.TestPlanId = 412;
         settings.TestSuiteId = 413;
@@ -489,7 +489,7 @@ public class ReporterIntegrationTests
     [Test("A test case the plan holds twice is reported into both of its points")]
     public async Task AzureDevOpsFilesEveryPointOfATestCase()
     {
-        var http = PlannedProject();
+        var http = new FakeHttp { Respond = PlannedProject() };
         var settings = AzureDevOpsSettings();
         settings.TestPlanId = 412;
 
@@ -511,7 +511,7 @@ public class ReporterIntegrationTests
     [Test("A suite narrows a planned run to the points that belong to it")]
     public async Task AzureDevOpsNarrowsAPlannedRunToItsSuite()
     {
-        var http = PlannedProject();
+        var http = new FakeHttp { Respond = PlannedProject() };
         var settings = AzureDevOpsSettings();
         settings.TestPlanId = 412;
         settings.TestSuiteId = 414;
@@ -533,7 +533,7 @@ public class ReporterIntegrationTests
     [Test("A planned run leaves out what it cannot file, and the run says how much")]
     public async Task AzureDevOpsSaysWhatAPlannedRunLeftOut()
     {
-        var http = PlannedProject();
+        var http = new FakeHttp { Respond = PlannedProject() };
         var settings = AzureDevOpsSettings();
         settings.TestPlanId = 412;
 
@@ -556,10 +556,50 @@ public class ReporterIntegrationTests
         Check.Contains("no test point in plan 412", completion.Body, "and so is the one whose test case is in another plan");
     }
 
+    [Test("A token that may not read work items still files its planned results")]
+    public async Task AzureDevOpsFilesPlannedResultsWithoutWorkItemAccess()
+    {
+        // What a token scoped to test management alone answers: it reads test points, and refuses
+        // the work item the revision would come from.
+        var http = new FakeHttp
+        {
+            Respond = PlannedProject(),
+            Reject = call => call.Path.EndsWith("/workitems", StringComparison.Ordinal),
+        };
+
+        var settings = AzureDevOpsSettings();
+        settings.TestPlanId = 412;
+        settings.TestSuiteId = 413;
+        settings.BatchSize = 1;
+
+        var reporter = new AzureDevOpsReporter(settings, http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(
+            Report("a", PreceptOutcome.Passed) with { Categories = ["tc:41207"] },
+            CancellationToken.None);
+        await reporter.OnTestFinishedAsync(
+            Report("b", PreceptOutcome.Passed) with { Categories = ["tc:41209"] },
+            CancellationToken.None);
+        await reporter.OnRunFinishedAsync(Summary(passed: 2), CancellationToken.None);
+
+        var results = http.Calls.First(c => c.Path.EndsWith("/results", StringComparison.Ordinal));
+
+        Check.Contains("\"testCaseRevision\":1", results.Body, "the result is filed with a revision Azure DevOps accepts");
+        Check.Equal(
+            1,
+            http.Calls.Count(c => c.Path.EndsWith("/workitems", StringComparison.Ordinal)),
+            "and the refusal is taken as an answer rather than asked again every batch");
+
+        var completion = http.Calls.Single(c => c.Method == "PATCH");
+
+        Check.Contains("Work Items (read)", completion.Body, "the run says what the token was missing");
+    }
+
     [Test("The plan is asked about a test case once, however many scenarios cover it")]
     public async Task AzureDevOpsResolvesEachTestCaseOnce()
     {
-        var http = PlannedProject();
+        var http = new FakeHttp { Respond = PlannedProject() };
         var settings = AzureDevOpsSettings();
         settings.TestPlanId = 412;
         settings.TestSuiteId = 413;
@@ -711,22 +751,22 @@ public class ReporterIntegrationTests
     };
 
     /// <summary>
-    /// An Azure DevOps project holding one plan worth reporting: test case 41207 sits in suites 413
-    /// and 414 of plan 412, while 41208 belongs to a plan this run is not filing against.
+    /// An Azure DevOps project holding one plan worth reporting: test cases 41207 and 41209 sit in
+    /// plan 412 — 41207 in both of its suites — while 41208 belongs to a plan this run is not filing
+    /// against.
     /// </summary>
-    private static FakeHttp PlannedProject() => new()
-    {
-        Respond = call => call.Path.EndsWith("/points", StringComparison.Ordinal)
+    private static Func<Call, string?> PlannedProject() => call =>
+        call.Path.EndsWith("/points", StringComparison.Ordinal)
             ? """
               {"points":[
                 {"id":9001,"testCase":{"id":"41207"},"testPlan":{"id":"412"},"suite":{"id":"413"}},
                 {"id":9002,"testCase":{"id":"41207"},"testPlan":{"id":"412"},"suite":{"id":"414"}},
-                {"id":9003,"testCase":{"id":"41208"},"testPlan":{"id":"999"},"suite":{"id":"998"}}]}
+                {"id":9003,"testCase":{"id":"41208"},"testPlan":{"id":"999"},"suite":{"id":"998"}},
+                {"id":9004,"testCase":{"id":"41209"},"testPlan":{"id":"412"},"suite":{"id":"413"}}]}
               """
             : call.Path.EndsWith("/workitems", StringComparison.Ordinal)
-                ? """{"count":1,"value":[{"id":41207,"rev":5}]}"""
-                : null,
-    };
+                ? """{"count":2,"value":[{"id":41207,"rev":5},{"id":41209,"rev":2}]}"""
+                : null;
 
     private static PreceptRunStarting RunStarting() => new()
     {

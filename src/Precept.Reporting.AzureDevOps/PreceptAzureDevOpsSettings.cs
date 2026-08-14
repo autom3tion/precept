@@ -48,10 +48,18 @@ public sealed class PreceptAzureDevOpsSettings
     /// A personal access token with <c>Test Management (read &amp; write)</c>.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// That scope is the whole requirement, <see cref="TestPlanId"/> included — reading the plan's
+    /// test points is a test API. <c>Work Items (read)</c> is worth adding but never needed: it is
+    /// what lets a planned result carry the test case's real revision instead of its first, and a
+    /// token without it files results all the same.
+    /// </para>
+    /// <para>
     /// From a pipeline this is normally the build's own token, passed in as
     /// <c>PRECEPT_REPORTING__AZUREDEVOPS__PERSONALACCESSTOKEN: $(System.AccessToken)</c> — which
     /// needs the job's <c>Allow scripts to access the OAuth token</c> option, and the build service
     /// identity granted test management rights on the project.
+    /// </para>
     /// </remarks>
     public string? PersonalAccessToken { get; set; }
 

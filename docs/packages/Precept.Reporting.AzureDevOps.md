@@ -39,7 +39,8 @@ or two tags — and is reported against each. Unmapped tests are still part of t
 Add `"TestPlanId": 412` — and optionally `"TestSuiteId"` — to file the run under a test plan. Precept
 then resolves the test point each scenario's work item occupies in that plan, which is what Azure
 DevOps requires of a planned result; a test that fills no point in the plan is left out of the run
-and counted in its comment. See
+and counted in its comment. It needs no scope beyond `Test Management`, though `Work Items (read)`
+lets each planned result carry its test case's real revision. See
 [running against a test plan](https://github.com/autom3tion/precept#running-against-a-test-plan).
 
 The title is read with `TestCaseTitlePattern`, a regular expression with a group named `id`

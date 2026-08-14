@@ -66,6 +66,7 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
     private string? _runUrl;
     private string? _runComment;
     private Regex? _titlePattern;
+    private bool _revisionsUnreadable;
     private int _withoutTestCase;
     private int _withoutPoint;
 
@@ -483,14 +484,42 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
             .ConfigureAwait(false);
     }
 
-    /// <summary>Reads the work item revisions a planned result has to carry.</summary>
+    /// <summary>
+    /// Reads the work item revisions a planned result carries, as far as this token is allowed to.
+    /// </summary>
+    /// <remarks>
+    /// Deliberately best-effort, and the one call here that is not fatal. This is the Work Items API,
+    /// not the test one: a token scoped to <c>Test Management</c> alone — the build service's, and
+    /// every token that files results today — reads test points happily and answers <c>401</c> here.
+    /// Azure DevOps only requires a revision to be <em>present</em> on a planned result and records
+    /// what it is given rather than checking it against the work item, so a run that cannot read one
+    /// files the first revision instead of filing nothing. Adding <c>Work Items (read)</c> to the
+    /// token is what makes the number the real one.
+    /// </remarks>
     private async Task ResolveRevisionsAsync(IEnumerable<int> testCaseIds, CancellationToken cancellationToken)
     {
+        if (_revisionsUnreadable)
+        {
+            return;
+        }
+
         foreach (var chunk in testCaseIds.ToArray().Chunk(WorkItemQueryBatch))
         {
-            var items = await GetAsync<WorkItemList>(
+            using var response = await _client.GetAsync(
                 Url("wit/workitems") + $"&ids={string.Join(',', chunk)}&fields=System.Rev",
                 cancellationToken).ConfigureAwait(false);
+
+            // Asked once. A token that may not read work items will not start being allowed to
+            // halfway through a run, and a refusal per batch is a run of noise for a field nobody
+            // validates.
+            if (!response.IsSuccessStatusCode)
+            {
+                _revisionsUnreadable = true;
+                return;
+            }
+
+            var items = await response.Content.ReadFromJsonAsync<WorkItemList>(Json, cancellationToken)
+                .ConfigureAwait(false);
 
             foreach (var item in items?.Value ?? [])
             {
@@ -508,13 +537,13 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
         (_settings.TestSuiteId is not { } suite || Number(point.Suite?.Id) == suite);
 
     /// <summary>
-    /// What the run says when it completes about the results it could not file. There is nowhere
-    /// else to say it: a reporter has no console of its own, and a planned run that silently holds
-    /// half a suite is worse than one that says which half is missing.
+    /// What the run says when it completes about the results it could not file, and the one field it
+    /// could not read. There is nowhere else to say it: a reporter has no console of its own, and a
+    /// planned run that silently holds half a suite is worse than one that says which half is missing.
     /// </summary>
     private string? Unfiled()
     {
-        if (_withoutTestCase == 0 && _withoutPoint == 0)
+        if (_withoutTestCase == 0 && _withoutPoint == 0 && !_revisionsUnreadable)
         {
             return null;
         }
@@ -531,6 +560,13 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
             var suite = _settings.TestSuiteId is { } id ? $", suite {id}" : string.Empty;
 
             comment.Append(CultureInfo.InvariantCulture, $" {_withoutPoint} result(s) named a Test Case with no test point in plan {_settings.TestPlanId}{suite}.");
+        }
+
+        if (_revisionsUnreadable)
+        {
+            comment.Append(
+                " Test case revisions were recorded as 1: this token may not read work items. Add " +
+                "'Work Items (read)' to it for the real revision.");
         }
 
         return Shorten(comment.ToString(), 4000);
@@ -643,14 +679,6 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
     private async Task<T?> PostAsync<T>(string url, object body, CancellationToken cancellationToken)
     {
         using var response = await _client.PostAsJsonAsync(url, body, Json, cancellationToken).ConfigureAwait(false);
-        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
-
-        return await response.Content.ReadFromJsonAsync<T>(Json, cancellationToken).ConfigureAwait(false);
-    }
-
-    private async Task<T?> GetAsync<T>(string url, CancellationToken cancellationToken)
-    {
-        using var response = await _client.GetAsync(url, cancellationToken).ConfigureAwait(false);
         await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
         return await response.Content.ReadFromJsonAsync<T>(Json, cancellationToken).ConfigureAwait(false);

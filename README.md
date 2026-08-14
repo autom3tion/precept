@@ -1126,7 +1126,9 @@ The default, `^\s*(?:\[(?<id>\d+)\]\s*)+`, is anchored at the start of the title
 }
 ```
 
-`TestSuiteId` is optional and narrows the run. Without it, a test case the plan holds in two suites — or under two configurations — is two planned slots, and the scenario covering it is reported into each; naming a suite files only that suite's point. The token needs to read the plan for this, which the build service's own `Test Management` rights cover.
+`TestSuiteId` is optional and narrows the run. Without it, a test case the plan holds in two suites — or under two configurations — is two planned slots, and the scenario covering it is reported into each; naming a suite files only that suite's point. Reading the plan's points is a test API, so `Test Management (read & write)` is still the whole requirement.
+
+A planned result also has to carry the test case's revision, and *that* is a work item read — a scope a token filing test results does not otherwise need. Precept asks for it, takes a refusal as the answer, and files revision 1 rather than failing the run; Azure DevOps records the number it is given without checking it. Add `Work Items (read)` to the token for the real one. Either way the run says which it did.
 
 What a planned run cannot hold is a result that fills no slot: a test naming no work item, or naming one that is not in the plan, is left out of it. That is not silent — the count and the reason are written into the run's comment when it completes:
 
