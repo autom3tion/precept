@@ -67,7 +67,8 @@ internal static class PreceptTestDiscoverer
         var testClass = new PreceptTestClass
         {
             Type = type,
-            DisplayName = feature?.DisplayName ?? type.Name,
+            SuiteName = feature?.DisplayName ?? type.FullName ?? type.Name,
+            SuiteDescription = Narrative(feature?.Description),
             NonParallelizable = classNonParallel,
             BeforeFeature = FindHook<BeforeSuiteAttribute>(methods, mustBeStatic: true, type),
             AfterFeature = FindHook<AfterSuiteAttribute>(methods, mustBeStatic: true, type),
@@ -367,6 +368,31 @@ internal static class PreceptTestDiscoverer
                 return next;
             }
         }
+    }
+
+    /// <summary>
+    /// Cleans up a suite's narrative for a report. Gherkin keeps the indentation the lines had under
+    /// the <c>Feature:</c> heading, and a destination that renders markdown — ReportPortal does —
+    /// turns an indented line into a code block, so the common indent is taken off; relative
+    /// indentation inside the narrative survives. An absent narrative arrives as an empty string,
+    /// because the generator always writes the argument, and is normalised to null so a reporter has
+    /// one thing to check rather than two.
+    /// </summary>
+    private static string? Narrative(string? description)
+    {
+        if (string.IsNullOrWhiteSpace(description))
+        {
+            return null;
+        }
+
+        var lines = description.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+        var indent = lines
+            .Where(line => !string.IsNullOrWhiteSpace(line))
+            .Min(line => line.Length - line.TrimStart(' ', '\t').Length);
+
+        return string.Join(
+            System.Environment.NewLine,
+            lines.Select(line => (line.Length >= indent ? line[indent..] : line.TrimStart(' ', '\t')).TrimEnd()));
     }
 
     /// <summary>Turns <c>ACustomerCanCheckOut</c> into <c>A customer can check out</c>.</summary>

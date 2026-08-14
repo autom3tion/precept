@@ -35,6 +35,18 @@ public sealed record PreceptTestStarting
     /// <summary>Full name of the class declaring the test.</summary>
     public required string ClassName { get; init; }
 
+    /// <summary>
+    /// Title of the suite the test belongs to: the Gherkin feature title, or whatever
+    /// <c>[TestSuite("…")]</c> was given, falling back to <see cref="ClassName"/>.
+    /// </summary>
+    public required string SuiteName { get; init; }
+
+    /// <summary>
+    /// The suite's narrative — the lines under a Gherkin feature heading — or
+    /// <see langword="null"/> when it has none.
+    /// </summary>
+    public string? SuiteDescription { get; init; }
+
     /// <summary>When the test started.</summary>
     public required DateTimeOffset StartTime { get; init; }
 
@@ -53,6 +65,19 @@ public sealed record PreceptTestReport
 
     /// <summary>Full name of the class declaring the test.</summary>
     public required string ClassName { get; init; }
+
+    /// <summary>
+    /// Title of the suite the test belongs to: the Gherkin feature title, or whatever
+    /// <c>[TestSuite("…")]</c> was given, falling back to <see cref="ClassName"/>. This is what a
+    /// report groups by — <see cref="ClassName"/> stays the identity of the code behind it.
+    /// </summary>
+    public required string SuiteName { get; init; }
+
+    /// <summary>
+    /// The suite's narrative — the "In order to… As a… I want…" lines under a Gherkin feature
+    /// heading — or <see langword="null"/> when it has none.
+    /// </summary>
+    public string? SuiteDescription { get; init; }
 
     /// <summary>Name of the test method.</summary>
     public required string MethodName { get; init; }

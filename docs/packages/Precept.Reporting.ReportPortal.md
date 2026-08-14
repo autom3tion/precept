@@ -1,6 +1,6 @@
 # Precept.Reporting.ReportPortal
 
-ReportPortal reporting for Precept: a launch per run, a suite per class, a test item per scenario,
+ReportPortal reporting for Precept: a launch per run, a suite per feature, a test item per scenario,
 with logs and artifacts attached.
 
 ```bash
@@ -31,10 +31,12 @@ public sealed class Startup : IPreceptStartup
 Supply the API key from CI as `PRECEPT_REPORTING__REPORTPORTAL__APIKEY`; a key in a committed
 `precept.json` is a key anyone with the repository can post launches with.
 
-Each `.feature` becomes a suite and each scenario a test item, tagged with the scenario's own
-Gherkin tags. Whatever the test logged goes up as log entries, a failure as an error with its stack
-trace, and the files a failing test captured — Playwright screenshots, traces, request logs — as
-attachments on the item, so a failure in the dashboard opens with the screenshot already there.
+Each `.feature` becomes a suite, named by its feature title rather than by the class Reqnroll
+generated from it and described by the narrative under that title, and each scenario a test item
+tagged with the scenario's own Gherkin tags. Whatever the test logged goes up as log entries, a
+failure as an error with its stack trace, and the files a failing test captured — Playwright
+screenshots, traces, request logs — as attachments on the item, so a failure in the dashboard opens
+with the screenshot already there.
 Skipped tests are closed as `NOT_ISSUE` so nobody has to triage a test that was never meant to run.
 
 Set `"LaunchMode": "DEBUG"` in `precept.local.json` to keep a developer's runs out of the project's

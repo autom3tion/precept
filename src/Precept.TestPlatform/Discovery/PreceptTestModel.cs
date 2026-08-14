@@ -46,7 +46,20 @@ internal sealed class PreceptTestClass
 {
     public required Type Type { get; init; }
 
-    public required string DisplayName { get; init; }
+    /// <summary>
+    /// Title from <c>[TestSuite("…")]</c> — the Gherkin feature title on a generated class — falling
+    /// back to the full type name. Reports group by it, so a feature reads as its own title rather
+    /// than as the class Reqnroll named after it.
+    /// </summary>
+    public required string SuiteName { get; init; }
+
+    /// <summary>
+    /// Narrative from <c>[TestSuite(Description = "…")]</c> — the lines under a Gherkin feature
+    /// heading — or <see langword="null"/> when the suite has none. The generator writes an empty
+    /// string for a feature without one, which is normalised away here so a reporter has one thing
+    /// to check rather than two.
+    /// </summary>
+    public string? SuiteDescription { get; init; }
 
     /// <summary>Static hook run once before the first test of this class.</summary>
     public MethodInfo? BeforeFeature { get; init; }

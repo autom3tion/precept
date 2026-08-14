@@ -76,7 +76,7 @@ Microsoft.Testing.Platform → dotnet test / IDE / TRX
 | `Precept.Reporting.Teams` | Posts a summary Adaptive Card to a Teams channel at the end of a run. |
 | `Precept.Reporting.AzureDevOps` | Files the results as an Azure DevOps test run, linked to the Test Case work items scenarios name. |
 | `Precept.Sample.Tests` | Working sample: plain C# tests plus Gherkin scenarios driving the API and web modules. |
-| `Precept.Tests` | The framework's own test suite — 204 tests covering discovery, execution, source location, tag parsing, assertions, test data and reporting, run on Precept itself. |
+| `Precept.Tests` | The framework's own test suite — 211 tests covering discovery, execution, source location, tag parsing, assertions, test data and reporting, run on Precept itself. |
 | `Precept.PackageTests` | Consumes the built packages the way an outside project would, to prove they install and work. Lives in `eng/package-tests`, outside the solution. |
 
 ## Installing
@@ -1007,7 +1007,7 @@ Three integrations ship, and the interface behind them is the same one you would
 
 | Package | Sends |
 | --- | --- |
-| `Precept.Reporting.ReportPortal` | A launch per run, a suite per class, a test item per scenario, with logs and captured files attached. |
+| `Precept.Reporting.ReportPortal` | A launch per run, a suite per feature, a test item per scenario, with logs and captured files attached. |
 | `Precept.Reporting.Teams` | One Adaptive Card at the end of a run, listing what failed. |
 | `Precept.Reporting.AzureDevOps` | A test run whose results are filed against the Test Case work items your scenarios name, in their titles or in a tag. |
 
@@ -1111,7 +1111,7 @@ A reporter is resolved from the container, so it can take dependencies — inclu
 services.AddPreceptReporter<SlowTestReporter, SlowTestSettings>();   // binds Reporting:SlowTest
 ```
 
-`PreceptTestReport` carries the verdict, the timings, the attempt count, the categories, the lines the test logged, the files it captured and the exception itself. `PreceptRunSummary` carries the counts, the wall-clock duration, and the failures — up to `MaxTrackedFailures` of them — because accumulating those is otherwise the first thing every summary notifier has to write.
+`PreceptTestReport` carries the verdict, the timings, the attempt count, the categories, the lines the test logged, the files it captured and the exception itself. It names the test twice over: `ClassName` and `MethodName` are the code behind it, while `SuiteName` and `DisplayName` are what it is called — the Gherkin feature and scenario titles for a generated test, so a dashboard groups by "Checkout" rather than by `Acme.Tests.CheckoutFeature`. `SuiteName` falls back to `ClassName` for a class whose `[TestSuite]` was given no title, and `SuiteDescription` carries the feature narrative — the lines under the `Feature:` heading, dedented so a destination that renders markdown does not read them as a code block — or `null` when there is none. `PreceptRunSummary` carries the counts, the wall-clock duration, and the failures — up to `MaxTrackedFailures` of them — because accumulating those is otherwise the first thing every summary notifier has to write.
 
 Return `IsEnabled => false` when a reporter has nothing to do; it is then never given a queue at all. Throw from `OnRunStartingAsync` when it is switched on but has no endpoint or credential to talk to — that is the moment somebody is still watching the console, and it is how the three shipped reporters report a missing setting.
 

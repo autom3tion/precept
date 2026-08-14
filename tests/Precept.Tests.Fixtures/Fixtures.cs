@@ -42,7 +42,9 @@ public class NotATestClass
     }
 }
 
-[TestSuite("Basic")]
+// The narrative is indented the way Gherkin hands it over, tabs included, so discovery's clean-up
+// of it is exercised by every test that reads a report.
+[TestSuite("Basic", Description = "\tIn order to report a run\n\tAs a dashboard\n\tI want the feature narrative")]
 [TestCategory("fixture")]
 public class BasicFixture
 {

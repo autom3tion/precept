@@ -264,6 +264,11 @@ public class ReportPipelineTests
         Check.Equal(test.Uid, report.TestId, "the id a reporter correlates on");
         Check.Equal("Extra category", report.DisplayName, "the name a dashboard shows");
         Check.Equal("Precept.Tests.Fixtures.BasicFixture", report.ClassName, "the class it is filed under");
+        Check.Equal("Basic", report.SuiteName, "the suite title a report groups by, which for a feature is its Gherkin title");
+        Check.Equal(
+            string.Join(Environment.NewLine, "In order to report a run", "As a dashboard", "I want the feature narrative"),
+            report.SuiteDescription,
+            "and the narrative under the heading, with the Gherkin indentation taken off so markdown does not read it as code");
         Check.Equal(nameof(BasicFixture.ExtraCategory), report.MethodName, "the method");
         Check.Equal(PreceptOutcome.Passed, report.Outcome, "the verdict");
         Check.True(report.Categories.Contains("extra"), "the method's own tag");
@@ -317,6 +322,7 @@ public class ReportPipelineTests
         TestId = id,
         DisplayName = id,
         ClassName = "Acme.Tests.Checkout",
+        SuiteName = "Checkout",
         StartTime = DateTimeOffset.UtcNow,
     };
 
@@ -329,6 +335,7 @@ public class ReportPipelineTests
             TestId = id,
             DisplayName = id,
             ClassName = "Acme.Tests.Checkout",
+            SuiteName = "Checkout",
             MethodName = id,
             Outcome = outcome,
             StartTime = now,

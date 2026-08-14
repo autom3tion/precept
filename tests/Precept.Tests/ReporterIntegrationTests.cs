@@ -51,6 +51,54 @@ public class ReporterIntegrationTests
             "the class is one suite however many scenarios it holds");
     }
 
+    [Test("The suite is named by the feature title, not by the generated class")]
+    public async Task ReportPortalNamesTheSuiteByItsTitle()
+    {
+        var http = new FakeHttp();
+        var reporter = new ReportPortalReporter(ReportPortalSettings(), http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(Report("a", PreceptOutcome.Passed), CancellationToken.None);
+
+        var suite = http.Calls.First(c => c is { Method: "POST", Path: "/api/v1/acme/item" });
+        Check.Contains("\"name\":\"Checkout\"", suite.Body, "the feature title is what the dashboard shows");
+        Check.False(suite.Body.Contains("CheckoutFeature", StringComparison.Ordinal), "not the class Reqnroll named after it");
+        Check.Contains("I want to pay", suite.Body, "and the feature narrative is the suite's description");
+    }
+
+    [Test("A suite with no narrative sends no description at all")]
+    public async Task ReportPortalOmitsAnAbsentNarrative()
+    {
+        var http = new FakeHttp();
+        var reporter = new ReportPortalReporter(ReportPortalSettings(), http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(
+            Report("a", PreceptOutcome.Passed) with { SuiteDescription = null },
+            CancellationToken.None);
+
+        var suite = http.Calls.First(c => c is { Method: "POST", Path: "/api/v1/acme/item" });
+        Check.False(suite.Body.Contains("description", StringComparison.Ordinal), "an empty description is not sent as one");
+    }
+
+    [Test("Two features sharing a title stay two suites")]
+    public async Task ReportPortalKeepsSuitesApartByClass()
+    {
+        var http = new FakeHttp();
+        var reporter = new ReportPortalReporter(ReportPortalSettings(), http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(Report("a", PreceptOutcome.Passed), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(
+            Report("b", PreceptOutcome.Passed) with { ClassName = "Acme.Tests.Mobile.CheckoutFeature" },
+            CancellationToken.None);
+
+        Check.Equal(
+            2,
+            http.Calls.Count(c => c is { Method: "POST", Path: "/api/v1/acme/item" }),
+            "the class is the identity, the title only the label");
+    }
+
     [Test("A skipped test is closed as one nobody has to triage")]
     public async Task ReportPortalMarksSkipsAsNotAnIssue()
     {
@@ -346,6 +394,8 @@ public class ReporterIntegrationTests
         TestId = id,
         DisplayName = id,
         ClassName = "Acme.Tests.CheckoutFeature",
+        SuiteName = "Checkout",
+        SuiteDescription = "As a shopper\nI want to pay",
         MethodName = id,
         Outcome = outcome,
         StartTime = Start,

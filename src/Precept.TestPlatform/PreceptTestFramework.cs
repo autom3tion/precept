@@ -376,6 +376,8 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
                     TestId = test.Uid,
                     DisplayName = test.DisplayName,
                     ClassName = test.DeclaringClass.Type.FullName ?? test.DeclaringClass.Type.Name,
+                    SuiteName = test.DeclaringClass.SuiteName,
+                    SuiteDescription = test.DeclaringClass.SuiteDescription,
                     StartTime = DateTimeOffset.UtcNow,
                     Categories = test.Categories,
                 });
@@ -479,6 +481,8 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         TestId = test.Uid,
         DisplayName = test.DisplayName,
         ClassName = test.DeclaringClass.Type.FullName ?? test.DeclaringClass.Type.Name,
+        SuiteName = test.DeclaringClass.SuiteName,
+        SuiteDescription = test.DeclaringClass.SuiteDescription,
         MethodName = test.Method.Name,
         Categories = test.Categories,
         Outcome = result.Outcome,

@@ -1,8 +1,9 @@
 namespace Precept.Reporting.ReportPortal;
 
 /// <summary>
-/// Reports a run to ReportPortal: a launch for the run, a suite for each test class, and a test
-/// item for each scenario, carrying its log lines and captured files.
+/// Reports a run to ReportPortal: a launch for the run, a suite for each test class — named by its
+/// feature title, when it has one — and a test item for each scenario, carrying its log lines and
+/// captured files.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -158,14 +159,19 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
             return existing;
         }
 
+        // Named by the suite's title — the Gherkin feature title for a generated class — but keyed
+        // by the class name, which is the one that is unique: two features may share a title.
         var uuid = await _api!.StartItemAsync(
             parentUuid: null,
             new
             {
-                name = test.ClassName,
+                name = test.SuiteName,
                 type = "SUITE",
                 launchUuid = _launchUuid,
                 startTime = ReportPortalClient.Timestamp(test.StartTime),
+                // The feature narrative, when the suite has one. Null is dropped by the client's
+                // serializer rather than sent as an empty description.
+                description = test.SuiteDescription,
                 hasStats = true,
             },
             cancellationToken).ConfigureAwait(false);
