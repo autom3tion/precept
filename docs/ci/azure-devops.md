@@ -216,6 +216,9 @@ The variable name is the configuration key with `:` written as `__`:
 | `Reporting:Teams:Facts:Branch` | `PRECEPT_REPORTING__TEAMS__FACTS__BRANCH` |
 | `Reporting:AzureDevOps:TestPlanId` | `PRECEPT_REPORTING__AZUREDEVOPS__TESTPLANID` |
 
+That table is a selection. [`docs/environment-variables.md`](../environment-variables.md) is the
+complete list — every setting Precept has, with its default and what it does.
+
 The rule holds for [settings of your own](../../README.md#your-own-settings) too — an `AuthSettings`
 class bound to the `Auth` section reads `PRECEPT_AUTH__CLIENTSECRET`, which is how a client secret
 reaches the suite from a variable group without ever being in the repository. A dictionary's last

@@ -47,4 +47,5 @@ Part of **[Precept](https://github.com/autom3tion/precept#readme)**, a .NET 10 t
 Full documentation: [running a suite](https://github.com/autom3tion/precept#running) ·
 [execution model](https://github.com/autom3tion/precept#execution-model) ·
 [filtering](https://github.com/autom3tion/precept#filtering) ·
-[configuration](https://github.com/autom3tion/precept#configuration)
+[configuration](https://github.com/autom3tion/precept#configuration) ·
+[environment variables](https://github.com/autom3tion/precept/blob/main/docs/environment-variables.md)

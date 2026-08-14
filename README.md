@@ -35,6 +35,7 @@ Microsoft.Testing.Platform → dotnet test / IDE / TRX
 **Configuring a suite**
 
 - [Configuration](#configuration) — `precept.json`, and [settings of your own](#your-own-settings)
+- [Environment variables](docs/environment-variables.md) — every `PRECEPT_*` variable, with its default
 - [Environments](#environments) — overlays, resolution order, [switching environments from an IDE](#switching-environments-from-an-ide)
 - [Startup](#startup) — `IPreceptStartup`, run-wide setup and teardown
 - [Dependency injection](#dependency-injection) — lifetimes, step definitions, [page objects](#page-objects)
@@ -442,6 +443,11 @@ For a one-off, `ToSatisfyAsync(predicate, "be …")` needs no method at all.
 ```
 
 Comments and trailing commas are allowed in these files; .NET's JSON configuration provider skips them.
+
+Every setting in these files can also be set from the environment — `Web:Headless` is
+`PRECEPT_WEB__HEADLESS` — which is how a pipeline overrides a run and how a credential stays out of
+source control. [`docs/environment-variables.md`](docs/environment-variables.md) is the complete
+list, with each default.
 
 `Precept.TestPlatform` copies `precept.json` and every `precept.*.json` beside it to the output directory, so adding one of these files is all there is to it — no `<None Update>` to write. Set `<EnablePreceptSettingsCopy>false</EnablePreceptSettingsCopy>` to take that over yourself; a file the project already gives `CopyToOutputDirectory` is left alone either way.
 
