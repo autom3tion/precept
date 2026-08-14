@@ -268,7 +268,7 @@ public class ReporterIntegrationTests
 
         Check.Contains("Precept run against 'staging'.", description, "the description it would have had is still there");
         Check.Contains(
-            "[Azure DevOps build 20260304.2](https://dev.azure.com/acme/Web/_build/results?buildId=4821)",
+            "[Azure DevOps build 20260304.2](https://dev.azure.com/acme/Web/_build/results?buildId=4821&view=results)",
             description,
             "and a Markdown link to the build, by the number the pipeline shows");
     }

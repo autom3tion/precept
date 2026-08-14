@@ -288,7 +288,7 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
         }
 
         var url = $"{collection.TrimEnd('/')}/{Uri.EscapeDataString(project)}/_build/results" +
-                  $"?buildId={Uri.EscapeDataString(buildId)}";
+                  $"?buildId={Uri.EscapeDataString(buildId)}&view=results";
 
         // ReportPortal renders a launch description as Markdown, so this is a link on the dashboard.
         return $"[Azure DevOps build {label}]({url})";
