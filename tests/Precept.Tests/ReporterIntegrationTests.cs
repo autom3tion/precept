@@ -1,0 +1,355 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Precept.Reporting.AzureDevOps;
+using Precept.Reporting.ReportPortal;
+using Precept.Reporting.Teams;
+
+namespace Precept.Tests;
+
+/// <summary>
+/// Covers what the shipped reporters put on the wire. Nothing here talks to a real service: the
+/// point is the shape of the calls and the order they go out in, which is the part that a live
+/// endpoint would only tell you about by rejecting it in CI.
+/// </summary>
+[TestSuite("Reporter integrations")]
+[TestCategory("unit")]
+public class ReporterIntegrationTests
+{
+    private static readonly DateTimeOffset Start = new(2026, 3, 4, 9, 0, 0, TimeSpan.Zero);
+
+    [Test("ReportPortal opens a launch, a suite for the class and a step for the test")]
+    public async Task ReportPortalBuildsTheHierarchy()
+    {
+        var http = new FakeHttp();
+        var reporter = new ReportPortalReporter(ReportPortalSettings(), http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(Report("a", PreceptOutcome.Passed), CancellationToken.None);
+        await reporter.OnRunFinishedAsync(Summary(passed: 1), CancellationToken.None);
+
+        Check.Equal(
+            "POST /api/v1/acme/launch,POST /api/v1/acme/item,POST /api/v1/acme/item/id-2,PUT /api/v1/acme/item/id-3,PUT /api/v1/acme/item/id-2,PUT /api/v1/acme/launch/id-1/finish",
+            http.Trace,
+            "the launch, the suite, the step, and everything closed from the inside out");
+    }
+
+    [Test("Two tests in one class share the suite")]
+    public async Task ReportPortalReusesTheSuite()
+    {
+        var http = new FakeHttp();
+        var reporter = new ReportPortalReporter(ReportPortalSettings(), http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(Report("a", PreceptOutcome.Passed), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(Report("b", PreceptOutcome.Passed), CancellationToken.None);
+        await reporter.OnRunFinishedAsync(Summary(passed: 2), CancellationToken.None);
+
+        Check.Equal(
+            1,
+            http.Calls.Count(c => c is { Method: "POST", Path: "/api/v1/acme/item" }),
+            "the class is one suite however many scenarios it holds");
+    }
+
+    [Test("A skipped test is closed as one nobody has to triage")]
+    public async Task ReportPortalMarksSkipsAsNotAnIssue()
+    {
+        var http = new FakeHttp();
+        var reporter = new ReportPortalReporter(ReportPortalSettings(), http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(Report("a", PreceptOutcome.Skipped), CancellationToken.None);
+
+        var finish = http.Calls.Last(c => c.Method == "PUT");
+        Check.Contains("\"status\":\"SKIPPED\"", finish.Body, "the verdict reaches ReportPortal");
+        Check.Contains("NOT_ISSUE", finish.Body, "and it does not land in the To Investigate queue");
+    }
+
+    [Test("A failure and the lines the test logged go up as log entries")]
+    public async Task ReportPortalSendsLogs()
+    {
+        var http = new FakeHttp();
+        var reporter = new ReportPortalReporter(ReportPortalSettings(), http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(
+            Report("a", PreceptOutcome.Failed) with { Messages = ["opened the basket"] },
+            CancellationToken.None);
+
+        var log = http.Calls.Single(c => c.Path == "/api/v1/acme/log");
+        Check.Contains("opened the basket", log.Body, "what the test logged is kept");
+        Check.Contains("\"level\":\"error\"", log.Body, "and the failure is an error, not a note");
+    }
+
+    [Test("ReportPortal reporting enabled without a project says so on the way in")]
+    public async Task ReportPortalNeedsItsConfiguration()
+    {
+        var settings = ReportPortalSettings();
+        settings.Project = null;
+
+        var reporter = new ReportPortalReporter(settings, new FakeHttp().Client);
+
+        var failure = await Check.ThrowsAsync<InvalidOperationException>(
+            () => reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None),
+            "an unconfigured reporter refuses to start");
+
+        Check.Contains("Reporting:ReportPortal:Project", failure.Message, "the message names the key to set");
+    }
+
+    [Test("Teams posts one card carrying the counts")]
+    public async Task TeamsPostsASummaryCard()
+    {
+        var http = new FakeHttp();
+        var settings = new PreceptTeamsSettings { WebhookUrl = "https://teams.example.com/hook" };
+        var reporter = new TeamsReporter(settings, http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnRunFinishedAsync(Summary(passed: 4, failed: 1), CancellationToken.None);
+
+        var call = http.Calls.Single();
+        Check.Equal("https://teams.example.com/hook", call.Url, "it goes to the configured webhook");
+        Check.Contains("AdaptiveCard", call.Body, "as the card shape a Workflows webhook accepts");
+        Check.Contains("4 passed, 1 failed", call.Body, "with the counts on it");
+    }
+
+    [Test("A green run says nothing when the channel only wants failures")]
+    public async Task TeamsStaysQuietWhenAskedTo()
+    {
+        var http = new FakeHttp();
+        var settings = new PreceptTeamsSettings
+        {
+            WebhookUrl = "https://teams.example.com/hook",
+            NotifyOn = PreceptTeamsNotifyOn.Failure,
+        };
+
+        await new TeamsReporter(settings, http.Client).OnRunFinishedAsync(Summary(passed: 4), CancellationToken.None);
+
+        Check.Equal(0, http.Calls.Count, "nothing is posted");
+    }
+
+    [Test("The card says how many failures it is not showing")]
+    public void TeamsAdmitsWhatItLeftOut()
+    {
+        var settings = new PreceptTeamsSettings { MaxFailuresListed = 1 };
+        var summary = Summary(failed: 9) with
+        {
+            Failures = [Report("a", PreceptOutcome.Failed), Report("b", PreceptOutcome.Failed)],
+        };
+
+        var card = JsonSerializer.Serialize(TeamsReporter.BuildMessage(summary, settings));
+
+        Check.Contains("and 8 more", card, "the count comes from the run, not from the shortened list");
+    }
+
+    [Test("Teams reporting enabled without a webhook says so on the way in")]
+    public async Task TeamsNeedsAWebhook()
+    {
+        var reporter = new TeamsReporter(new PreceptTeamsSettings(), new FakeHttp().Client);
+
+        var failure = await Check.ThrowsAsync<InvalidOperationException>(
+            () => reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None),
+            "an unconfigured reporter refuses to start");
+
+        Check.Contains("Reporting:Teams:WebhookUrl", failure.Message, "the message names the key to set");
+    }
+
+    [Test("Azure DevOps files a result against the Test Case a scenario is tagged with")]
+    public async Task AzureDevOpsLinksResultsToTestCases()
+    {
+        var http = new FakeHttp();
+        var reporter = new AzureDevOpsReporter(AzureDevOpsSettings(), http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(
+            Report("a", PreceptOutcome.Failed) with { Categories = ["smoke", "tc:41207"] },
+            CancellationToken.None);
+        await reporter.OnRunFinishedAsync(Summary(failed: 1), CancellationToken.None);
+
+        var results = http.Calls.Single(c => c.Path.EndsWith("/results", StringComparison.Ordinal));
+        Check.Contains("\"testCase\":{\"id\":\"41207\"}", results.Body, "the work item is on the result");
+        Check.Contains("\"outcome\":\"Failed\"", results.Body, "with the verdict Azure DevOps records");
+    }
+
+    [Test("A scenario covering two test cases is reported against both")]
+    public async Task AzureDevOpsReportsEveryCoveredTestCase()
+    {
+        var http = new FakeHttp();
+        var reporter = new AzureDevOpsReporter(AzureDevOpsSettings(), http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(
+            Report("a", PreceptOutcome.Passed) with { Categories = ["tc:1", "tc:2"] },
+            CancellationToken.None);
+        await reporter.OnRunFinishedAsync(Summary(passed: 1), CancellationToken.None);
+
+        var results = http.Calls.Single(c => c.Path.EndsWith("/results", StringComparison.Ordinal));
+        Check.Contains("\"id\":\"1\"", results.Body, "the first test case is covered");
+        Check.Contains("\"id\":\"2\"", results.Body, "and so is the second");
+    }
+
+    [Test("Results are sent in batches rather than one call per test")]
+    public async Task AzureDevOpsBatchesResults()
+    {
+        var http = new FakeHttp();
+        var settings = AzureDevOpsSettings();
+        settings.BatchSize = 2;
+
+        var reporter = new AzureDevOpsReporter(settings, http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        for (var i = 0; i < 5; i++)
+        {
+            await reporter.OnTestFinishedAsync(Report($"test-{i}", PreceptOutcome.Passed), CancellationToken.None);
+        }
+
+        await reporter.OnRunFinishedAsync(Summary(passed: 5), CancellationToken.None);
+
+        // Two full batches while the run was going, and the remaining one flushed at the end.
+        Check.Equal(
+            3,
+            http.Calls.Count(c => c.Path.EndsWith("/results", StringComparison.Ordinal)),
+            "five results cost three calls, not five");
+    }
+
+    [Test("The test run is completed, so Azure DevOps stops showing it as in progress")]
+    public async Task AzureDevOpsCompletesTheRun()
+    {
+        var http = new FakeHttp();
+        var reporter = new AzureDevOpsReporter(AzureDevOpsSettings(), http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnRunFinishedAsync(Summary(passed: 1), CancellationToken.None);
+
+        var completion = http.Calls.Single(c => c.Method == "PATCH");
+        Check.Contains("/_apis/test/runs/7", completion.Path, "the run it created is the run it closes");
+        Check.Contains("\"state\":\"Completed\"", completion.Body, "and it is closed");
+    }
+
+    [Test("A test with no Test Case tag is still part of the run")]
+    public void AzureDevOpsReadsTestCaseTags()
+    {
+        Check.Equal(0, AzureDevOpsReporter.TestCaseIds(["smoke"], "tc:").Count, "an untagged test maps to nothing");
+        Check.Equal(41207, AzureDevOpsReporter.TestCaseIds(["TC:41207"], "tc:").Single(), "the prefix is case-insensitive");
+        Check.Equal(0, AzureDevOpsReporter.TestCaseIds(["tc:not-a-number"], "tc:").Count, "a tag that is not an id is ignored");
+    }
+
+    [Test("Every Precept verdict maps onto an Azure DevOps outcome")]
+    public void AzureDevOpsMapsEveryOutcome()
+    {
+        Check.Equal("Passed", AzureDevOpsReporter.Outcome(PreceptOutcome.Passed), "a pass");
+        Check.Equal("Failed", AzureDevOpsReporter.Outcome(PreceptOutcome.Failed), "a failure");
+        Check.Equal("NotExecuted", AzureDevOpsReporter.Outcome(PreceptOutcome.Skipped), "a skip is a test that did not run");
+        Check.Equal("Inconclusive", AzureDevOpsReporter.Outcome(PreceptOutcome.Inconclusive), "and a pending step is inconclusive");
+    }
+
+    private static PreceptReportPortalSettings ReportPortalSettings() => new()
+    {
+        Endpoint = "https://rp.example.com",
+        Project = "acme",
+        ApiKey = "key",
+    };
+
+    private static PreceptAzureDevOpsSettings AzureDevOpsSettings() => new()
+    {
+        OrganizationUrl = "https://dev.azure.com/acme",
+        Project = "Web",
+        PersonalAccessToken = "pat",
+    };
+
+    private static PreceptRunStarting RunStarting() => new()
+    {
+        RunId = "run-1",
+        Environment = "staging",
+        AssemblyName = "Acme.Tests",
+        StartTime = Start,
+        TestCount = 1,
+    };
+
+    private static PreceptRunSummary Summary(int passed = 0, int failed = 0) => new()
+    {
+        RunId = "run-1",
+        Environment = "staging",
+        AssemblyName = "Acme.Tests",
+        StartTime = Start,
+        EndTime = Start.AddMinutes(2),
+        Total = passed + failed,
+        Passed = passed,
+        Failed = failed,
+        Skipped = 0,
+        Inconclusive = 0,
+        Flaky = 0,
+    };
+
+    private static PreceptTestReport Report(string id, PreceptOutcome outcome) => new()
+    {
+        TestId = id,
+        DisplayName = id,
+        ClassName = "Acme.Tests.CheckoutFeature",
+        MethodName = id,
+        Outcome = outcome,
+        StartTime = Start,
+        EndTime = Start.AddSeconds(3),
+        Duration = TimeSpan.FromSeconds(3),
+        Failure = outcome is PreceptOutcome.Failed ? new PreceptAssertionException("Expected 3, got 4.") : null,
+        SkipReason = outcome is PreceptOutcome.Skipped ? "no payment sandbox here" : null,
+    };
+
+    /// <summary>
+    /// Stands in for the destination. Every call is recorded, and anything that asks for an id gets
+    /// a predictable one, so a test can assert on the hierarchy a reporter built rather than only
+    /// on the number of calls it made.
+    /// </summary>
+    private sealed class FakeHttp : HttpMessageHandler
+    {
+        /// <summary>The run id Azure DevOps hands back, so a test can assert the run is closed again.</summary>
+        private const int AzureRunId = 7;
+
+        private readonly HttpClient _client;
+
+        private int _ids;
+
+        public FakeHttp() => _client = new HttpClient(this);
+
+        public List<Call> Calls { get; } = [];
+
+        public HttpClient Client => _client;
+
+        /// <summary>The calls as one line, for asserting on a whole sequence at once.</summary>
+        public string Trace => string.Join(",", Calls.Select(c => $"{c.Method} {c.Path}"));
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var body = request.Content is null
+                ? string.Empty
+                : await request.Content.ReadAsStringAsync(cancellationToken);
+
+            var path = request.RequestUri!.AbsolutePath;
+            Calls.Add(new Call(request.Method.Method, path, request.RequestUri.GetLeftPart(UriPartial.Path), body));
+
+            var id = ++_ids;
+
+            // The two services identify things differently — ReportPortal by UUID, Azure DevOps by
+            // integer — so the answer has to depend on who asked.
+            var json = path.Contains("/_apis/", StringComparison.Ordinal)
+                ? $$"""{"id":{{AzureRunId}},"webAccessUrl":"https://dev.azure.com/acme/Web/_TestManagement/Runs","value":[{"id":{{id + 100}}}]}"""
+                : $$"""{"id":"id-{{id}}"}""";
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json"),
+            };
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _client.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+    }
+
+    private sealed record Call(string Method, string Path, string Url, string Body);
+}

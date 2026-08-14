@@ -9,6 +9,7 @@ using Microsoft.Testing.Platform.Requests;
 using Microsoft.Testing.Platform.TestHost;
 using Precept.TestPlatform.Discovery;
 using Precept.TestPlatform.Execution;
+using Precept.TestPlatform.Reporting;
 
 namespace Precept.TestPlatform;
 
@@ -28,6 +29,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
 
     private IReadOnlyList<PreceptTestClass>? _discovered;
     private int _excludedByConfiguration;
+    private PreceptReportDispatcher? _reports;
 
     public PreceptTestFramework(
         Assembly testAssembly,
@@ -149,8 +151,55 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         }
         finally
         {
+            // Before the container goes: the reporters live in it, and a batching one still has a
+            // summary to send.
+            await CompleteReportingAsync(context.CancellationToken).ConfigureAwait(false);
             await DisposeServicesAsync().ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Lets the reporters finish, and makes sure that whatever they do while finishing cannot lose
+    /// the run its results — the tests are over and their verdicts are already published.
+    /// </summary>
+    private async Task CompleteReportingAsync(CancellationToken cancellationToken)
+    {
+        if (_reports is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _reports.CompleteAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            await ReportAsync($"[Precept] Shutting the reporting pipeline down failed: {ex.Message}", isError: true, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            _reports = null;
+        }
+    }
+
+    /// <summary>Writes a line about the run itself — not about a test — to the platform's output.</summary>
+    private async Task ReportAsync(string message, bool isError, CancellationToken cancellationToken)
+    {
+        if (_output is null)
+        {
+            // No output device means a hosted run — the framework's own tests, chiefly. Losing the
+            // line entirely would make a misconfigured reporter invisible there.
+            Console.Error.WriteLine(message);
+            return;
+        }
+
+        IOutputDeviceData data = isError
+            ? new ErrorMessageOutputDeviceData(message)
+            : new WarningMessageOutputDeviceData(message);
+
+        await _output.DisplayAsync(this, data, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -307,14 +356,29 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         var sessionUid = request.Session.SessionUid;
         var executor = new PreceptTestExecutor(_services);
 
+        // Materialised because the reporters are told up front how many tests are coming, and a
+        // filter chain enumerated twice would discover them twice.
+        var selected = Filter(classes, request.Filter).ToArray();
+
+        await StartReportingAsync(selected.Length, context.CancellationToken).ConfigureAwait(false);
+
         await new PreceptTestSchedule(_settings).RunAsync(
-            Filter(classes, request.Filter),
+            selected,
             async (testClass, test, setupFailure) =>
             {
                 var node = CreateNode(test);
 
                 node.Properties.Add(InProgressTestNodeStateProperty.CachedInstance);
                 await context.MessageBus.PublishAsync(this, new TestNodeUpdateMessage(sessionUid, node)).ConfigureAwait(false);
+
+                _reports?.TestStarting(new PreceptTestStarting
+                {
+                    TestId = test.Uid,
+                    DisplayName = test.DisplayName,
+                    ClassName = test.DeclaringClass.Type.FullName ?? test.DeclaringClass.Type.Name,
+                    StartTime = DateTimeOffset.UtcNow,
+                    Categories = test.Categories,
+                });
 
                 // A broken [BeforeSuite] hook fails every test in the class rather than
                 // silently letting them run against half-built state. A hook that abandons the feature
@@ -363,7 +427,62 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         });
 
         await context.MessageBus.PublishAsync(this, new TestNodeUpdateMessage(sessionUid, node)).ConfigureAwait(false);
+
+        // After the platform has the verdict, and never awaited: handing a result to the reporters
+        // is a record and a non-blocking write per reporter, whatever the destination costs.
+        _reports?.TestFinished(BuildReport(test, result));
     }
+
+    /// <summary>
+    /// Brings the reporting pipeline up for a run, and only for a run — a discovery request, or
+    /// <c>--list-tests</c>, must not open a ReportPortal launch or post to a Teams channel.
+    /// </summary>
+    private async Task StartReportingAsync(int testCount, CancellationToken cancellationToken)
+    {
+        _reports = await PreceptReportDispatcher.CreateAsync(
+            _services,
+            _settings,
+            _testAssembly.GetName().Name ?? "tests",
+            ReportAsync,
+            cancellationToken).ConfigureAwait(false);
+
+        if (_reports is null)
+        {
+            return;
+        }
+
+        _reports.RunStarting(testCount);
+
+        if (_output is not null)
+        {
+            await _output.DisplayAsync(
+                this,
+                new FormattedTextOutputDeviceData(
+                    $"[Precept] Reporting to {string.Join(", ", _reports.ReporterNames)} (run {_reports.RunId})."),
+                cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Turns a finished test into the shape a reporter sees.</summary>
+    internal static PreceptTestReport BuildReport(PreceptTestCase test, PreceptTestResult result) => new()
+    {
+        TestId = test.Uid,
+        DisplayName = test.DisplayName,
+        ClassName = test.DeclaringClass.Type.FullName ?? test.DeclaringClass.Type.Name,
+        MethodName = test.Method.Name,
+        Categories = test.Categories,
+        Outcome = result.Outcome,
+        SkipReason = result.SkipReason,
+        Failure = result.Failure,
+        StartTime = result.StartTime,
+        EndTime = result.EndTime,
+        Duration = result.Duration,
+        Attempts = result.Attempts,
+        Messages = [.. result.Messages],
+        Artifacts = [.. result.Artifacts],
+        SourceFile = test.SourceFile,
+        SourceLine = test.SourceLine,
+    };
 
     /// <summary>
     /// Adds what a TRX report wants from a finished test: the exception behind a failure, split into

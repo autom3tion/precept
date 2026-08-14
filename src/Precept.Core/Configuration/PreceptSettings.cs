@@ -55,6 +55,13 @@ public sealed class PreceptSettings
     /// <summary>Settings for the assertion engine.</summary>
     public PreceptAssertionSettings Assertions { get; set; } = new();
 
+    /// <summary>
+    /// Settings for the reporting pipeline. Each reporter's own settings live in a subsection of
+    /// the same <c>Reporting</c> block and are bound separately — see
+    /// <see cref="PreceptReportingSettings"/>.
+    /// </summary>
+    public PreceptReportingSettings Reporting { get; set; } = new();
+
     /// <summary>Named database connection strings for the data module.</summary>
     public Dictionary<string, string> ConnectionStrings { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 

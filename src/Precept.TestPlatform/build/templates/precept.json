@@ -32,6 +32,7 @@
 
   // Everything omitted keeps its default: MaxParallelism is the processor count, ParallelScope is
   // "Class", artifacts go to PreceptArtifacts beside the test binary. Module sections ("Web", "Api",
-  // "ConnectionStrings") and sections of your own go here too -- see the Configuration section of
-  // Precept's README.
+  // "ConnectionStrings"), the "Reporting" block if you send results to ReportPortal, Teams or Azure
+  // DevOps, and sections of your own go here too -- see the Configuration section of Precept's
+  // README.
 }
