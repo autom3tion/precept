@@ -51,6 +51,7 @@ Microsoft.Testing.Platform → dotnet test / IDE / TRX
 - [Filtering](#filtering) — [from the command line](#selecting-from-the-command-line), [per environment](#removing-tests-from-an-environment), [the expression language](#the-expression-language)
 - [Artifacts and logging](#artifacts-and-logging) — log lines, attachments, TRX and Azure DevOps, [seeing the Gherkin steps a scenario ran](#seeing-the-gherkin-steps-a-scenario-ran)
 - [Reporting](#reporting) — ReportPortal, Teams, Azure DevOps test cases, [CI and local runs](#ci-and-local-runs), [writing a reporter](#writing-a-reporter), [what it costs a run](#what-reporting-costs-a-run)
+- [Running a suite on CI](docs/ci/azure-devops.md) — an Azure Pipelines example with the whole run configuration in its **Run pipeline** dialog
 
 **The project itself**
 
@@ -199,6 +200,8 @@ dotnet run --project samples/Precept.Sample.Tests -- --list-tests
 ```
 
 `global.json` opts `dotnet test` into the Microsoft.Testing.Platform runner, which the .NET 10 SDK requires for MTP-based projects.
+
+On a build agent, [`docs/ci/azure-devops.md`](docs/ci/azure-devops.md) is a complete Azure Pipelines example — environment, filters, parallelism, retries and each reporter chosen from the **Run pipeline** dialog — with the two YAML files to copy into a suite's repository.
 
 ## Writing tests
 
@@ -1052,7 +1055,7 @@ public sealed class Startup : IPreceptStartup
 
 Endpoints belong in `precept.json`; keys and webhook URLs do not. They are credentials, and the environment-variable override is what keeps them out of source control — `PRECEPT_REPORTING__REPORTPORTAL__APIKEY`, `PRECEPT_REPORTING__TEAMS__WEBHOOKURL`, `PRECEPT_REPORTING__AZUREDEVOPS__PERSONALACCESSTOKEN`.
 
-Each package's page documents its own settings: [ReportPortal](docs/packages/Precept.Reporting.ReportPortal.md), [Teams](docs/packages/Precept.Reporting.Teams.md), [Azure DevOps](docs/packages/Precept.Reporting.AzureDevOps.md).
+Each package's page documents its own settings: [ReportPortal](docs/packages/Precept.Reporting.ReportPortal.md), [Teams](docs/packages/Precept.Reporting.Teams.md), [Azure DevOps](docs/packages/Precept.Reporting.AzureDevOps.md). What a pipeline has to pass them, and where the credentials come from, is [`docs/ci/azure-devops.md`](docs/ci/azure-devops.md).
 
 ### CI and local runs
 

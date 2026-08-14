@@ -41,6 +41,7 @@ current="$(sed -n 's:.*<VersionPrefix>\(.*\)</VersionPrefix>.*:\1:p' "$props" | 
 # repository so that a stray version in a sample or a test fixture cannot be rewritten by accident.
 files=(
 	"$repo_root/README.md"
+	"$repo_root/docs/ci/azure-devops.md"
 	"$repo_root/src/Precept.Templates/templates/precept-web/Precept.Web.Tests.csproj"
 	"$repo_root/src/Precept.Templates/templates/precept-web-reqnroll/Precept.Web.Reqnroll.Tests.csproj"
 )
