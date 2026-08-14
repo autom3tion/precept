@@ -233,6 +233,67 @@ public class ReporterIntegrationTests
         Check.Equal(0, AzureDevOpsReporter.TestCaseIds(["tc:not-a-number"], "tc:").Count, "a tag that is not an id is ignored");
     }
 
+    [Test("A scenario can name its Test Case in the title instead of a tag")]
+    public async Task AzureDevOpsReadsTestCaseIdsFromTheTitle()
+    {
+        var http = new FakeHttp();
+        var reporter = new AzureDevOpsReporter(AzureDevOpsSettings(), http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(
+            Report("a", PreceptOutcome.Passed) with { DisplayName = "[41207] A customer checks out with a stored card" },
+            CancellationToken.None);
+        await reporter.OnRunFinishedAsync(Summary(passed: 1), CancellationToken.None);
+
+        var results = http.Calls.Single(c => c.Path.EndsWith("/results", StringComparison.Ordinal));
+        Check.Contains("\"testCase\":{\"id\":\"41207\"}", results.Body, "the title named the work item");
+    }
+
+    [Test("A work item named by both the title and a tag is still one result")]
+    public async Task AzureDevOpsDoesNotReportATestCaseTwice()
+    {
+        var http = new FakeHttp();
+        var reporter = new AzureDevOpsReporter(AzureDevOpsSettings(), http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(
+            Report("a", PreceptOutcome.Passed) with { DisplayName = "[1] Checkout", Categories = ["tc:1", "tc:2"] },
+            CancellationToken.None);
+        await reporter.OnRunFinishedAsync(Summary(passed: 1), CancellationToken.None);
+
+        var results = http.Calls.Single(c => c.Path.EndsWith("/results", StringComparison.Ordinal));
+        Check.Equal(
+            2,
+            results.Body.Split("\"testCase\":").Length - 1,
+            "two work items are covered, and the one named twice is filed once");
+    }
+
+    [Test("The default title pattern reads only ids a scenario meant to declare")]
+    public void AzureDevOpsReadsTestCaseTitles()
+    {
+        var pattern = new PreceptAzureDevOpsSettings().TestCaseTitlePattern;
+
+        Check.Equal(41207, AzureDevOpsReporter.TestCaseIdsInTitle("[41207] Checkout", pattern).Single(), "a leading id is the work item");
+        Check.Equal(2, AzureDevOpsReporter.TestCaseIdsInTitle("[1][2] Checkout", pattern).Count, "a scenario can lead with two");
+        Check.Equal(0, AzureDevOpsReporter.TestCaseIdsInTitle("The cart shows [3] items", pattern).Count, "an id mid-title is prose, not a mapping");
+        Check.Equal(0, AzureDevOpsReporter.TestCaseIdsInTitle("[41207] Checkout", pattern: null).Count, "and no pattern maps nothing");
+    }
+
+    [Test("A title pattern that cannot work is reported as the setting it is")]
+    public async Task AzureDevOpsRejectsAnUnusableTitlePattern()
+    {
+        var settings = AzureDevOpsSettings();
+        settings.TestCaseTitlePattern = @"^\[(\d+)\]";
+
+        var reporter = new AzureDevOpsReporter(settings, new FakeHttp().Client);
+
+        var failure = await Check.ThrowsAsync<InvalidOperationException>(
+            () => reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None),
+            "a pattern with no 'id' group would silently map nothing");
+
+        Check.Contains("named 'id'", failure.Message, "the message says what the pattern is missing");
+    }
+
     [Test("Every Precept verdict maps onto an Azure DevOps outcome")]
     public void AzureDevOpsMapsEveryOutcome()
     {

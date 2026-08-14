@@ -1,7 +1,7 @@
 # Precept.Reporting.AzureDevOps
 
 Azure DevOps reporting for Precept: a test run per suite execution, with results filed against the
-Test Case work items the scenarios are tagged with.
+Test Case work items the scenarios name — in their titles, or in a tag.
 
 ```bash
 dotnet add package Precept.Reporting.AzureDevOps
@@ -16,8 +16,7 @@ public sealed class Startup : IPreceptStartup
 ```
 
 ```gherkin
-@smoke @tc:41207
-Scenario: A customer checks out with a stored card
+Scenario: [41207] A customer checks out with a stored card
 ```
 
 ```json
@@ -32,10 +31,16 @@ Scenario: A customer checks out with a stored card
 }
 ```
 
-A `@tc:41207` tag files that scenario's result against Test Case work item 41207, so the work item
-shows its own latest automated outcome and a test plan reports coverage from the run. A scenario
-covering two test cases carries two tags and is reported against both. Untagged tests are still part
-of the run — set `"OnlyMappedTests": true` if the run should contain nothing else.
+That scenario's result is filed against Test Case work item 41207, so the work item shows its own
+latest automated outcome and a test plan reports coverage from the run. A `@tc:41207` tag does the
+same for a suite that prefers tags. A scenario covering two test cases names both — `[41207][41208]`,
+or two tags — and is reported against each. Unmapped tests are still part of the run — set
+`"OnlyMappedTests": true` if the run should contain nothing else.
+
+The title is read with `TestCaseTitlePattern`, a regular expression with a group named `id`
+(`^\s*(?:\[(?<id>\d+)\]\s*)+` by default), so `41207: A customer checks out` or `TC-41207 …` is a
+pattern away. See
+[linking scenarios to test cases](https://github.com/autom3tion/precept#linking-scenarios-to-azure-devops-test-cases).
 
 This is the Test Results API rather than a `.trx` published by the `PublishTestResults` task; the
 difference is that link to the work item. Results are batched, so a thousand-scenario suite costs

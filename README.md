@@ -74,7 +74,7 @@ Microsoft.Testing.Platform → dotnet test / IDE / TRX
 | `Precept.Containers` | Docker-backed dependencies for a run, via Testcontainers, overridable by configuration. |
 | `Precept.Reporting.ReportPortal` | Reports a run to ReportPortal as a launch, with logs and captured files on each test item. |
 | `Precept.Reporting.Teams` | Posts a summary Adaptive Card to a Teams channel at the end of a run. |
-| `Precept.Reporting.AzureDevOps` | Files the results as an Azure DevOps test run, linked to the Test Case work items scenarios are tagged with. |
+| `Precept.Reporting.AzureDevOps` | Files the results as an Azure DevOps test run, linked to the Test Case work items scenarios name. |
 | `Precept.Sample.Tests` | Working sample: plain C# tests plus Gherkin scenarios driving the API and web modules. |
 | `Precept.Tests` | The framework's own test suite — 204 tests covering discovery, execution, source location, tag parsing, assertions, test data and reporting, run on Precept itself. |
 | `Precept.PackageTests` | Consumes the built packages the way an outside project would, to prove they install and work. Lives in `eng/package-tests`, outside the solution. |
@@ -1009,7 +1009,7 @@ Three integrations ship, and the interface behind them is the same one you would
 | --- | --- |
 | `Precept.Reporting.ReportPortal` | A launch per run, a suite per class, a test item per scenario, with logs and captured files attached. |
 | `Precept.Reporting.Teams` | One Adaptive Card at the end of a run, listing what failed. |
-| `Precept.Reporting.AzureDevOps` | A test run whose results are filed against the Test Case work items your scenarios are tagged with. |
+| `Precept.Reporting.AzureDevOps` | A test run whose results are filed against the Test Case work items your scenarios name, in their titles or in a tag. |
 
 Reference the package and register it in your [startup](#startup); everything else is configuration:
 
@@ -1047,14 +1047,33 @@ Each package's page documents its own settings: [ReportPortal](docs/packages/Pre
 
 ### Linking scenarios to Azure DevOps test cases
 
-A tag names the work item, so the mapping lives beside the scenario rather than in a spreadsheet:
+The mapping lives beside the scenario rather than in a spreadsheet, and a scenario can carry it either in its title or in a tag:
+
+```gherkin
+Scenario: [41207] A customer checks out with a stored card
+```
 
 ```gherkin
 @smoke @tc:41207
 Scenario: A customer checks out with a stored card
 ```
 
-That result is filed against Test Case 41207, which is what makes the work item show its own latest automated outcome and a test plan report coverage from the run. A scenario covering two test cases carries two tags and is reported against both.
+Either way that result is filed against Test Case 41207, which is what makes the work item show its own latest automated outcome and a test plan report coverage from the run. A scenario covering two test cases names both — `[41207][41208]`, or two tags — and is reported against each; naming one work item in both places still files one result.
+
+The title is read with `TestCaseTitlePattern`, a regular expression with a group named `id`, so the convention is yours:
+
+```json
+{
+  "Reporting": {
+    "AzureDevOps": {
+      "TestCaseTitlePattern": "^\\s*(?<id>\\d+)\\s*[:-]\\s*",
+      "TestCaseTagPrefix": ""
+    }
+  }
+}
+```
+
+The default, `^\s*(?:\[(?<id>\d+)\]\s*)+`, is anchored at the start of the title deliberately: an unanchored pattern also finds ids nobody wrote — `Scenario: The cart shows [3] items` — and Azure DevOps rejects a whole batch of results when one of them names a work item that is not a Test Case. Set either setting to `""` to switch that source off; a test that names no work item at all is still part of the run unless `OnlyMappedTests` says otherwise.
 
 ### Writing a reporter
 

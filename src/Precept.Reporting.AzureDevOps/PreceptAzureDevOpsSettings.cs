@@ -52,18 +52,45 @@ public sealed class PreceptAzureDevOpsSettings
 
     /// <summary>
     /// Tag prefix that names the Test Case work item a scenario covers: <c>@tc:41207</c> files this
-    /// test's result against work item 41207.
+    /// test's result against work item 41207. Set it to null or empty to read ids from the title
+    /// only.
     /// </summary>
     /// <remarks>
     /// Matched case-insensitively, and the leading <c>@</c> of a Gherkin tag is already stripped by
     /// the time a category reaches a reporter. A test carrying several is reported once per work
     /// item, which is what a scenario covering two test cases means.
     /// </remarks>
-    public string TestCaseTagPrefix { get; set; } = "tc:";
+    public string? TestCaseTagPrefix { get; set; } = "tc:";
 
     /// <summary>
-    /// Report only tests carrying a <see cref="TestCaseTagPrefix"/> tag. Off by default: an
-    /// untagged test still belongs in the run, it just is not linked to a work item.
+    /// Pattern that reads the Test Case work item out of the test's title, so a suite can carry its
+    /// ids where they are already visible — <c>Scenario: [41207] A customer checks out</c> — rather
+    /// than in a tag per scenario.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A regular expression with a group named <c>id</c>, matched case-insensitively. Every capture
+    /// of that group is a work item, which is how the default reads
+    /// <c>[41207][41208] A customer checks out</c> as two: a repeated group, one result each.
+    /// </para>
+    /// <para>
+    /// The default is anchored at the start of the title deliberately. An unanchored pattern also
+    /// matches ids nobody wrote — <c>Scenario: The cart shows [3] items</c> would be filed against
+    /// work item 3 — and Azure DevOps rejects the whole batch when one result names a work item
+    /// that is not a Test Case.
+    /// </para>
+    /// <para>
+    /// Other conventions are a pattern away: <c>^\s*(?&lt;id&gt;\d+)\s*[:-]</c> for
+    /// <c>41207: A customer checks out</c>, or <c>^\s*TC-(?&lt;id&gt;\d+)\s*[:-]?\s*</c> for
+    /// <c>TC-41207 A customer checks out</c>. Set it to null or empty to read ids from tags only.
+    /// </para>
+    /// </remarks>
+    public string? TestCaseTitlePattern { get; set; } = @"^\s*(?:\[(?<id>\d+)\]\s*)+";
+
+    /// <summary>
+    /// Report only tests that name a Test Case work item, in a <see cref="TestCaseTagPrefix"/> tag
+    /// or through <see cref="TestCaseTitlePattern"/>. Off by default: an unmapped test still belongs
+    /// in the run, it just is not linked to a work item.
     /// </summary>
     public bool OnlyMappedTests { get; set; }
 

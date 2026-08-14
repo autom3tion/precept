@@ -4,12 +4,13 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace Precept.Reporting.AzureDevOps;
 
 /// <summary>
 /// Files a Precept run as an Azure DevOps test run, with each result linked to the Test Case work
-/// item its scenario is tagged with.
+/// item its scenario names — in a tag, or in its own title.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -39,6 +40,7 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
 
     private int? _runId;
     private string? _runUrl;
+    private Regex? _titlePattern;
 
     /// <summary>Creates the reporter with a client of its own.</summary>
     public AzureDevOpsReporter(PreceptAzureDevOpsSettings settings)
@@ -74,6 +76,10 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
         Require(_settings.OrganizationUrl, "OrganizationUrl");
         Require(_settings.Project, "Project");
         Require(_settings.PersonalAccessToken, "PersonalAccessToken");
+
+        // Compiled here rather than in the constructor so a pattern that does not compile is
+        // reported while somebody is still watching the console, like every other bad setting.
+        _titlePattern = TitlePattern(_settings.TestCaseTitlePattern);
 
         Authenticate();
 
@@ -112,8 +118,8 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
             return;
         }
 
-        // A scenario tagged with two work items covers both, and Azure DevOps records coverage per
-        // test case — so it is two results, not one result with a list.
+        // A scenario naming two work items covers both, and Azure DevOps records coverage per test
+        // case — so it is two results, not one result with a list.
         if (testCaseIds.Count == 0)
         {
             _pending.Add(new Pending(test, TestCaseId: null));
@@ -168,9 +174,14 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
     /// the part of this integration a suite has to get right, and it is worth being able to check
     /// it without a pipeline.
     /// </summary>
-    public static IReadOnlyList<int> TestCaseIds(IEnumerable<string> categories, string prefix)
+    public static IReadOnlyList<int> TestCaseIds(IEnumerable<string> categories, string? prefix)
     {
         ArgumentNullException.ThrowIfNull(categories);
+
+        if (string.IsNullOrEmpty(prefix))
+        {
+            return [];
+        }
 
         List<int>? ids = null;
 
@@ -188,6 +199,15 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
         return (IReadOnlyList<int>?)ids ?? [];
     }
 
+    /// <summary>
+    /// The Test Case work items a test names in its title, read with
+    /// <see cref="PreceptAzureDevOpsSettings.TestCaseTitlePattern"/>. Exposed for the same reason as
+    /// the tag mapping: a suite that keeps its ids in scenario titles wants to check the pattern
+    /// against its titles before a pipeline does.
+    /// </summary>
+    public static IReadOnlyList<int> TestCaseIdsInTitle(string displayName, string? pattern) =>
+        TestCaseIdsInTitle(displayName, TitlePattern(pattern));
+
     /// <summary>Maps a Precept verdict onto the outcomes Azure DevOps records.</summary>
     public static string Outcome(PreceptOutcome outcome) => outcome switch
     {
@@ -197,8 +217,84 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
         _ => "Inconclusive",
     };
 
-    private IReadOnlyList<int> TestCaseIds(PreceptTestReport test) =>
-        TestCaseIds(test.Categories, _settings.TestCaseTagPrefix);
+    private IReadOnlyList<int> TestCaseIds(PreceptTestReport test)
+    {
+        var tagged = TestCaseIds(test.Categories, _settings.TestCaseTagPrefix);
+        var titled = TestCaseIdsInTitle(test.DisplayName, _titlePattern);
+
+        if (titled.Count == 0)
+        {
+            return tagged;
+        }
+
+        // A scenario that both carries the tag and spells the id in its title covers one work item,
+        // and one work item is one result.
+        return tagged.Count == 0 ? titled : tagged.Union(titled).ToArray();
+    }
+
+    private static IReadOnlyList<int> TestCaseIdsInTitle(string displayName, Regex? pattern)
+    {
+        if (pattern is null || string.IsNullOrEmpty(displayName))
+        {
+            return [];
+        }
+
+        List<int>? ids = null;
+
+        foreach (Match match in pattern.Matches(displayName))
+        {
+            // Every capture of the group, not just its last value: a repeated group is how a single
+            // pattern reads "[41207][41208] …" as two work items.
+            foreach (Capture capture in match.Groups["id"].Captures)
+            {
+                if (int.TryParse(capture.ValueSpan, NumberStyles.None, CultureInfo.InvariantCulture, out var id))
+                {
+                    (ids ??= []).Add(id);
+                }
+            }
+        }
+
+        return (IReadOnlyList<int>?)ids ?? [];
+    }
+
+    /// <summary>
+    /// Compiles the title pattern, with the two mistakes it can contain reported as settings rather
+    /// than as a regular expression nobody asked to write.
+    /// </summary>
+    private static Regex? TitlePattern(string? pattern)
+    {
+        if (string.IsNullOrWhiteSpace(pattern))
+        {
+            return null;
+        }
+
+        Regex regex;
+
+        try
+        {
+            // A pattern comes from configuration, so it is worth a timeout: backtracking on a
+            // thousand titles is a hang, and a hang here is a run that never files its results.
+            regex = new Regex(
+                pattern,
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+                TimeSpan.FromSeconds(1));
+        }
+        catch (ArgumentException exception)
+        {
+            throw new InvalidOperationException(
+                $"'Reporting:AzureDevOps:TestCaseTitlePattern' is not a valid regular expression: {exception.Message}",
+                exception);
+        }
+
+        if (!regex.GetGroupNames().Contains("id", StringComparer.Ordinal))
+        {
+            throw new InvalidOperationException(
+                "'Reporting:AzureDevOps:TestCaseTitlePattern' must capture the work item in a group " +
+                @"named 'id', as in ""^\s*\[(?<id>\d+)\]"".");
+        }
+
+        return regex;
+    }
 
     private async Task FlushAsync(CancellationToken cancellationToken)
     {
