@@ -357,6 +357,99 @@ public class McpToolTests
         Check.Contains("not called anywhere", answer, "the data files are read by nothing until it is");
     }
 
+    // The module catalogue. The server references every module so that these answers come out of the
+    // assemblies rather than out of a list someone kept up to date by hand — so what is asserted is
+    // that the reflected parts are really reflected, not that a particular sentence was written.
+
+    [Test("Every module is listed when none is named")]
+    public void ModulesAreListed()
+    {
+        var answer = ModuleTools.Render(module: null, context: null);
+
+        foreach (var package in (string[])["Precept.Api", "Precept.Web", "Precept.Data", "Precept.Grpc",
+                     "Precept.Containers", "Precept.TestData", "Precept.Reporting.Teams", "Precept.Reqnroll"])
+        {
+            Check.Contains(package, answer, "a module the server cannot name is one an agent will not use");
+        }
+    }
+
+    [Test("A module's settings keys and defaults are read from the settings type")]
+    public void ModuleSettingsComeFromTheType()
+    {
+        var answer = ModuleTools.Render("Web", context: null);
+        var defaults = new PreceptWebSettings();
+
+        Check.Contains("\"Web\" section", answer, "the section name comes from PreceptSettings.SectionNameFor");
+        Check.Contains($"Browser                      \"{defaults.Browser}\"", answer, "and the default from the type itself");
+        Check.Contains($"TimeoutMilliseconds          {defaults.TimeoutMilliseconds}", answer, "not from a copy of it here");
+    }
+
+    [Test("A module's assertions are found by their shape, not listed by hand")]
+    public void ModuleAssertionsAreReflected()
+    {
+        var answer = ModuleTools.Render("Api", context: null);
+
+        Check.Contains("Subject<ApiResponse>", answer, "the subject an assertion extends is the grouping");
+        Check.Contains("ToHaveStatusAsync", answer, "and the real method names are what an agent will call");
+    }
+
+    [Test("Values the run computes are not reported as settings")]
+    public void ModuleSettingsExcludeComputedValues()
+    {
+        var answer = ModuleTools.Render("TestPlatform", context: null);
+
+        Check.Contains("MaxParallelism", answer, "a bound setting is listed");
+        Check.False(answer.Contains("BasePath", StringComparison.Ordinal),
+            "a read-only path belongs to whichever process is asking, and this one is the server");
+        Check.False(answer.Contains("EnvironmentFilePath", StringComparison.Ordinal),
+            "same for the file path derived from it");
+    }
+
+    [Test("A module a project has not taken up is reported as missing, not assumed")]
+    public async Task ModuleStatusInAProject()
+    {
+        using var project = new McpProject()
+            .Referencing("Precept.Api")
+            .File("Startup.cs", "services.AddPreceptApi();");
+
+        var answer = ModuleTools.Render("Api", await project.LoadAsync());
+
+        Check.Contains("referenced; registered in Startup.cs", answer, "both halves are read from the project");
+        Check.Contains("no \"Api\" section", answer, "and the settings section it has not got");
+    }
+
+    [Test("A configured section for a module nobody registered is called out")]
+    public async Task ModuleConfiguredButNotRegistered()
+    {
+        using var project = new McpProject()
+            .File("precept.json", """{ "Api": { "BaseUrl": "https://api.example.com" } }""");
+
+        var answer = ModuleTools.Render("Api", await project.LoadAsync());
+
+        Check.Contains("never called, so none of it is read", answer,
+            "settings bound by nothing are the quietest way to be pointed at the wrong host");
+    }
+
+    [Test("Core is reported as arriving with the runner, not as a missing package")]
+    public async Task CoreIsNotSomethingToAdd()
+    {
+        using var project = new McpProject();
+
+        var answer = ModuleTools.Render("Precept.Core", await project.LoadAsync());
+
+        Check.Contains("arrives with Precept.TestPlatform", answer,
+            "a project has every one of Core's types without listing it, so 'NOT referenced' would be false");
+    }
+
+    [Test("A name that matches no module says so and lists what there is")]
+    public void UnknownModule()
+    {
+        var answer = ModuleTools.Render("Selenium", context: null);
+
+        Check.Contains("No Precept module matches", answer, "inventing one would be worse than saying no");
+        Check.Contains("Precept.Web", answer, "and the list is the answer to what was probably meant");
+    }
+
     // Symptom lookup.
 
     [Test("A known symptom is mapped onto its cause")]

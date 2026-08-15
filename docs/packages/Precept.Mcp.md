@@ -36,6 +36,7 @@ To skip the install entirely, use `"command": "dnx"` with
 | `precept_explain_environment` | Which of the five sources decided the environment, and which `precept.{environment}.json` that loads. |
 | `precept_explain_parallelism` | The effective width of a run, and why a higher `MaxParallelism` may schedule nothing extra. |
 | `precept_explain_failure` | Maps an error message or symptom onto its known cause. |
+| `precept_explain_module` | What a module is for, its one-line registration, its entry point and settings section with the real defaults, the assertions it adds — and which modules a project already references, registers and configures. |
 | `precept_explain_testdata` | How `Precept.TestData` is used — files and overlays, `{{token}}` generators, the type-to-set convention, factories and pools — plus what the project already has and whether its data files reach the output directory. |
 | `precept_validate_filter` | Parses a filter with the runner's own parser, and catches the leading `@` that the test platform reads as a response file. |
 
@@ -49,7 +50,12 @@ edit to you.
 
 ## Which Precept is answering
 
-A tool package bundles its dependencies, so the server carries its own `Precept.Core` and answers
+The server references **every** Precept package, not just `Precept.Core`, and reads the answers out
+of those assemblies: settings sections with their real defaults, the assertions each module adds,
+the test data naming convention, which `{{token}}` names are built in. Nothing here is a
+transcription that a release can quietly falsify.
+
+A tool package bundles its dependencies, so the server carries its own copy of them and answers
 out of that: the filter parser, the environment order and the settings names it reports are the
 server's version, not necessarily the project's. A global install is one version for the whole
 machine, which is how a second repository on a second Precept version gets answered for by the

@@ -18,6 +18,16 @@
     <ToolCommandName>precept-mcp</ToolCommandName>
 
     <PackageTags>$(PackageTags);mcp;model-context-protocol;ai;agent;diagnostics</PackageTags>
+
+    <!--
+      Referencing Precept.TestPlatform brings Microsoft.Testing.Platform.MSBuild with it, and its
+      targets generate an entry point for a project they take to be a test application — which
+      collides with this one's top-level statements (CS7022). This is a server, not a suite.
+    -->
+    <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
+    <GenerateTestingPlatformEntryPoint>false</GenerateTestingPlatformEntryPoint>
+
+    <PlaywrightPlatform>none</PlaywrightPlatform>
   </PropertyGroup>
 
   <ItemGroup>
@@ -25,16 +35,46 @@
     <PackageReference Include="Microsoft.Extensions.Hosting" />
   </ItemGroup>
 
+  <!--
+    Every module, not only Core. The server runs none of them: it loads their assemblies to answer
+    out of the real thing — settings types with their real section names and defaults, the test data
+    naming convention, which {{token}} names are built in, which assertions a module adds. A guide
+    that restates those from memory goes stale on the release that changes one of them, and silently.
+
+    PackAsTool bundles dependencies, so this is what the tool package weighs. Adding a module here is
+    part of adding a module: a server that cannot answer about half the framework is the thing this
+    costs download size to avoid.
+  -->
   <ItemGroup>
     <ProjectReference Include="../Precept.Core/Precept.Core.csproj" />
-
-    <!--
-      Not because the server runs any test data, but so that the answers about it come out of the
-      module itself: the settings section and its defaults, the set-naming convention, and which
-      {{token}} names are built in. A guide that restates those from memory is a guide that goes
-      stale on the release that changes one of them.
-    -->
+    <ProjectReference Include="../Precept.TestPlatform/Precept.TestPlatform.csproj" />
+    <ProjectReference Include="../Precept.Api/Precept.Api.csproj" />
+    <ProjectReference Include="../Precept.Web/Precept.Web.csproj" />
+    <ProjectReference Include="../Precept.Data/Precept.Data.csproj" />
+    <ProjectReference Include="../Precept.Grpc/Precept.Grpc.csproj" />
+    <ProjectReference Include="../Precept.Containers/Precept.Containers.csproj" />
     <ProjectReference Include="../Precept.TestData/Precept.TestData.csproj" />
+    <ProjectReference Include="../Precept.Reporting.ReportPortal/Precept.Reporting.ReportPortal.csproj" />
+    <ProjectReference Include="../Precept.Reporting.Teams/Precept.Reporting.Teams.csproj" />
+    <ProjectReference Include="../Precept.Reporting.AzureDevOps/Precept.Reporting.AzureDevOps.csproj" />
   </ItemGroup>
+
+  <!--
+    Playwright's targets copy its driver — node binaries for every platform, 127 MB — into
+    Precept.Web's output, and a project reference carries that content onward into this one. A tool
+    package would then ship a browser driver to every machine that installs the server, which never
+    launches a browser: it reads Microsoft.Playwright's *assembly* so that what it says about
+    Precept.Web comes from the real types. PlaywrightPlatform=none is Playwright's own opt-out but
+    belongs to the project that references the package, so it cannot help here — the driver is
+    dropped on the way into the package instead, and `dotnet build` keeps it in bin, unused.
+  -->
+  <Target Name="_PreceptDropPlaywrightDriver" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <_PreceptPlaywrightDriver
+        Include="@(ResolvedFileToPublish)"
+        Condition="$([System.String]::Copy('%(RelativePath)').StartsWith('.playwright')) OR '%(RelativePath)' == 'playwright.ps1'" />
+      <ResolvedFileToPublish Remove="@(_PreceptPlaywrightDriver)" />
+    </ItemGroup>
+  </Target>
 
 </Project>
