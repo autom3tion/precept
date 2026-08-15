@@ -118,5 +118,63 @@ echo "==> Running the consumer's tests"
 # Microsoft.Testing.Platform's `dotnet test` takes the project via --project, not positionally.
 dotnet test --project "$project" --no-restore --configuration Release ${restore_args[@]+"${restore_args[@]}"}
 
+# Precept.Mcp is a `dotnet tool`, not a library, so the consumer project above cannot exercise it:
+# a tool package is never a PackageReference. It gets its own gate — installed from the same local
+# feed and made to complete an MCP handshake, which is the cheapest thing that proves the entry
+# point, the tool command name and the runtime dependencies all survived packing.
+tool_path="$repo_root/artifacts/tool-install"
+rm -rf "$tool_path"
+
+tool_args=()
+if [[ -n "$version" ]]; then
+	tool_args+=(--version "$version")
+else
+	# eng/pack.sh --suffix produces a prerelease, which tool install will not take without this.
+	tool_args+=(--prerelease)
+fi
+
+echo
+echo "==> Installing Precept.Mcp as a tool"
+dotnet tool install Precept.Mcp \
+	--tool-path "$tool_path" \
+	--add-source "$repo_root/artifacts/packages" \
+	${tool_args[@]+"${tool_args[@]}"}
+
+echo
+echo "==> Checking that the MCP server answers a handshake"
+# The server exits as soon as stdin closes, so the sleep holds it open long enough to write the
+# reply. Only stdout is captured: everything diagnostic goes to stderr precisely because stdout is
+# the JSON-RPC channel, and a single stray line on it would corrupt the frame a client reads.
+handshake="$( { printf '%s\n' \
+	'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"verify","version":"0"}}}' \
+	'{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+	'{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+	sleep 5; } | "$tool_path/precept-mcp" 2>/dev/null )"
+
+if ! grep -q '"serverInfo"' <<<"$handshake"; then
+	echo "FAILED: precept-mcp did not answer initialize." >&2
+	echo "$handshake" >&2
+	exit 1
+fi
+
+if ! grep -q 'precept_diagnose_project' <<<"$handshake"; then
+	echo "FAILED: precept-mcp started but published no tools." >&2
+	echo "$handshake" >&2
+	exit 1
+fi
+
+# Every line on stdout has to be a JSON-RPC message. A build banner, a log line or a stray
+# Console.WriteLine here is invisible in normal use and fatal to a client.
+while IFS= read -r line; do
+	[[ -z "$line" ]] && continue
+	if [[ "$line" != '{"'* ]]; then
+		echo "FAILED: precept-mcp wrote non-protocol output to stdout, which corrupts the transport:" >&2
+		echo "  $line" >&2
+		exit 1
+	fi
+done <<<"$handshake"
+
+rm -rf "$tool_path"
+
 echo
 echo "==> Packages verified against an external consumer."

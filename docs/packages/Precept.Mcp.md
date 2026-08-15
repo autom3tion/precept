@@ -1,0 +1,53 @@
+# Precept.Mcp
+
+An [MCP](https://modelcontextprotocol.io) server that lets a coding agent inspect a Precept test
+project. It answers the questions Precept cannot answer for itself at runtime: why a green build
+found no tests, which of five sources decided the environment, why raising `MaxParallelism` changed
+nothing, and what a filter expression will actually select.
+
+This is a **tool**, not a library — nothing in your test code references it.
+
+```bash
+dotnet tool install --global Precept.Mcp
+```
+
+Then point an MCP client at it. Checked into the repository as `.mcp.json`, this is picked up by
+Claude Code and other clients that read it:
+
+```json
+{
+  "mcpServers": {
+    "precept": {
+      "command": "precept-mcp"
+    }
+  }
+}
+```
+
+To skip the install entirely, use `"command": "dnx"` with
+`"args": ["Precept.Mcp", "--yes"]` — the package is fetched and run on demand.
+
+## What it does
+
+| Tool | Answers |
+| --- | --- |
+| `precept_diagnose_project` | Feature files that generate no code-behind, duplicate scenarios from a stray `.feature` under `bin`, settings that never reach the test binary, `dotnet test` pointed at the wrong runner, a `.runsettings` nothing reads, an environment with no overlay, a reporter the CI gate will drop. |
+| `precept_explain_environment` | Which of the five sources decided the environment, and which `precept.{environment}.json` that loads. |
+| `precept_explain_parallelism` | The effective width of a run, and why a higher `MaxParallelism` may schedule nothing extra. |
+| `precept_explain_failure` | Maps an error message or symptom onto its known cause. |
+| `precept_validate_filter` | Parses a filter with the runner's own parser, and catches the leading `@` that the test platform reads as a response file. |
+
+Every check is one of Precept's *silent* failure modes — the ones where the build is green, the run
+is green, and the answer is quietly wrong. A compiler error needs no help.
+
+The server is read-only. It reports each finding with the edit that would fix it and leaves the
+edit to you.
+
+---
+
+Part of **[Precept](https://github.com/autom3tion/precept#readme)**, a .NET 10 test automation framework.
+Full documentation: [configuration](https://github.com/autom3tion/precept#configuration) ·
+[environments](https://github.com/autom3tion/precept#environments) ·
+[execution model](https://github.com/autom3tion/precept#execution-model) ·
+[filtering](https://github.com/autom3tion/precept#filtering) ·
+[reporting](https://github.com/autom3tion/precept#reporting)

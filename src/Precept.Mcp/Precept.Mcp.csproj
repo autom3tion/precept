@@ -4,17 +4,20 @@
     <TargetFramework>net10.0</TargetFramework>
     <OutputType>Exe</OutputType>
 
-    <!--
-      Not packable yet. Shipping this as a `dotnet tool` package needs more than IsPackable: a
-      docs/packages/Precept.Mcp.md stub, a line in eng/set-version.sh's file list, and a separate
-      path in eng/verify-packages.sh — that script installs packages into a consumer project with
-      PackageReference, which is not how a tool package is consumed. Until then the server is run
-      from source (see .mcp.json at the repository root), which is enough to develop against it.
+    <IsPackable>true</IsPackable>
+    <PackageId>Precept.Mcp</PackageId>
+    <Description>MCP server for Precept test projects: diagnoses the configuration faults that do not report themselves, and explains environment resolution, parallelism and filters to a coding agent.</Description>
 
-      When it does ship, add: <IsPackable>true</IsPackable>, <PackAsTool>true</PackAsTool>,
-      <ToolCommandName>precept-mcp</ToolCommandName>, <PackageId>, <Description>.
+    <!--
+      A tool package, not a library: nothing in a consumer's code calls this, so it is never a
+      PackageReference. A global tool install puts `precept-mcp` on the PATH, and `dnx Precept.Mcp`
+      runs it without installing anything — which is what an MCP client configuration wants, since
+      the client launches the command itself.
     -->
-    <IsPackable>false</IsPackable>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>precept-mcp</ToolCommandName>
+
+    <PackageTags>$(PackageTags);mcp;model-context-protocol;ai;agent;diagnostics</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
