@@ -104,7 +104,7 @@ public static class PreceptReportPortalServiceCollectionExtensions
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configure">Overrides applied after <c>Reporting:ReportPortal</c> is bound.</param>
-    public static IServiceCollection AddPreceptReportPortal(
+    public static IServiceCollection AddPreceptReportPortalReporting(
         this IServiceCollection services,
         Action<PreceptReportPortalSettings>? configure = null)
     {

@@ -11,7 +11,7 @@ dotnet add package Precept.Reporting.ReportPortal
 public sealed class Startup : IPreceptStartup
 {
     public void ConfigureServices(IServiceCollection services, PreceptSettings settings) =>
-        services.AddPreceptReportPortal();
+        services.AddPreceptReportPortalReporting();
 }
 ```
 

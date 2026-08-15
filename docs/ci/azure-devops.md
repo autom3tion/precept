@@ -80,7 +80,7 @@ public sealed class Startup : IPreceptStartup
 {
     public void ConfigureServices(IServiceCollection services, PreceptSettings settings)
     {
-        services.AddPreceptReportPortal();
+        services.AddPreceptReportPortalReporting();
         services.AddPreceptTeamsReporting();
         services.AddPreceptAzureDevOpsReporting();
     }

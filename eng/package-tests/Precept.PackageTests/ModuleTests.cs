@@ -79,7 +79,7 @@ public class ModuleTests
         // Precept.Core's AddPreceptSettings and IPreceptReporter — so resolving all three proves the
         // reporting packages found the same Core the runner did, rather than a second copy of it.
         var provider = new ServiceCollection()
-            .AddPreceptReportPortal()
+            .AddPreceptReportPortalReporting()
             .AddPreceptTeamsReporting()
             .AddPreceptAzureDevOpsReporting()
             .BuildServiceProvider();
