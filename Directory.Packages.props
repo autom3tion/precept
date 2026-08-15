@@ -28,7 +28,18 @@
     <PackageVersion Include="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="10.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Configuration.Json" Version="10.0.0" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0" />
-    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.0" />
+    <!--
+      A patch ahead of its siblings on purpose: ModelContextProtocol.Core floors this at 10.0.10, and
+      with CentralPackageTransitivePinningEnabled a lower central version is a hard NU1109 downgrade
+      rather than a silent resolve. Same shape as the SSH.NET pin below — a floor lift inside the
+      dependency's own range, not an override.
+    -->
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.10" />
+  </ItemGroup>
+
+  <ItemGroup Label="MCP">
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.0" />
+    <PackageVersion Include="ModelContextProtocol" Version="2.2.0" />
   </ItemGroup>
 
   <ItemGroup Label="Modules">

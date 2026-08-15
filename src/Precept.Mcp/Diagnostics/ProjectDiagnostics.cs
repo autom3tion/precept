@@ -1,0 +1,347 @@
+using System.Text.Json;
+using Precept.Mcp.Projects;
+
+namespace Precept.Mcp.Diagnostics;
+
+/// <summary>
+/// The checks. Every one of these is a failure mode that does not announce itself — a green build
+/// with no tests, a run against the wrong environment, a reporter that posts nothing. A consumer can
+/// find a compiler error on their own; these are the ones where nothing goes red and the answer is
+/// quietly wrong.
+/// </summary>
+internal static class ProjectDiagnostics
+{
+    /// <summary>Runs every check against a project.</summary>
+    public static IReadOnlyList<Diagnostic> Run(ProjectContext context)
+    {
+        List<Diagnostic> diagnostics = [];
+
+        FeatureCodeBehind(context, diagnostics);
+        StrayFeatureFiles(context, diagnostics);
+        DotnetTestRunner(context, diagnostics);
+        SettingsReachOutput(context, diagnostics);
+        RunSettings(context, diagnostics);
+        EnvironmentOverlay(context, diagnostics);
+        ReportingCiGate(context, diagnostics);
+
+        return diagnostics;
+    }
+
+    /// <summary>
+    /// PMCP001 — feature files that produced no code-behind. This is the worst failure Precept has,
+    /// because every signal points at success: the build is green, the run is green, and the suite
+    /// is empty.
+    /// </summary>
+    private static void FeatureCodeBehind(ProjectContext context, List<Diagnostic> diagnostics)
+    {
+        var features = context.FeatureFiles;
+
+        if (features.Count == 0)
+        {
+            return;
+        }
+
+        var wired = context.References("Precept.Reqnroll") ||
+                    context.References("Reqnroll.Tools.MsBuild.Generation");
+
+        if (context.Evaluated && !wired)
+        {
+            diagnostics.Add(new Diagnostic(
+                Severity.Error,
+                "PMCP001",
+                $"{features.Count} feature file(s), but nothing generates code-behind for them",
+                "Reqnroll's MSBuild generator is what turns a .feature file into a [TestSuite] class. " +
+                "Without it the feature files are inert content: the project compiles, the run is " +
+                "green, and not one scenario is discovered.",
+                "Add <PackageReference Include=\"Precept.Reqnroll\" /> to the project. It flows " +
+                "Reqnroll.Tools.MsBuild.Generation with IncludeAssets=\"all\", which is what carries " +
+                "the generator's targets across the package boundary.",
+                context.ProjectFile.FullName));
+
+            return;
+        }
+
+        // Only meaningful once something has been built — on a fresh clone nothing is generated yet,
+        // and reporting that as a fault would be noise on every first run.
+        if (!System.IO.Directory.Exists(context.OutputDirectory))
+        {
+            return;
+        }
+
+        var missing = features
+            .Where(feature => !File.Exists(feature + ".cs"))
+            .ToArray();
+
+        if (missing.Length > 0)
+        {
+            diagnostics.Add(new Diagnostic(
+                Severity.Error,
+                "PMCP001",
+                $"{missing.Length} of {features.Count} feature file(s) have no generated code-behind",
+                "The project has been built, so a .feature with no sibling .feature.cs means the " +
+                "generator did not run for it and its scenarios are not in the suite. Nothing fails: " +
+                "the build is green and the run just has fewer tests than it should.\n\n" +
+                string.Join('\n', missing.Select(file => $"  - {Relative(context, file)}")) + "\n\n" +
+                "Reqnroll caches code-behind against the feature file, so a generator change does not " +
+                "regenerate anything by itself.",
+                "Delete **/*.feature.cs and rebuild. If they are still missing, check that the " +
+                "Reqnroll.Tools.MsBuild.Generation assets are not being excluded — the generator " +
+                "ships its targets in build/, so an ExcludeAssets that covers Build silently disables it.",
+                context.ProjectFile.FullName));
+        }
+    }
+
+    /// <summary>PMCP002 — feature files under an output path, each one a duplicate of every scenario in it.</summary>
+    private static void StrayFeatureFiles(ProjectContext context, List<Diagnostic> diagnostics)
+    {
+        var stray = context.StrayFeatureFiles;
+
+        if (stray.Count == 0)
+        {
+            return;
+        }
+
+        var guarded = context.References("Precept.Reqnroll");
+
+        diagnostics.Add(new Diagnostic(
+            guarded ? Severity.Warning : Severity.Error,
+            "PMCP002",
+            $"{stray.Count} feature file(s) under bin/ or obj/",
+            "Reqnroll globs **\\*.feature with no exclude, so a copy under an output path is generated " +
+            "a second time into a class named after the path it was found at — and every scenario in " +
+            "it is discovered twice, once under each namespace.\n\n" +
+            string.Join('\n', stray.Select(file => $"  - {Relative(context, file)}")) +
+            (guarded
+                ? "\n\nPrecept.Reqnroll's targets drop these from the item, so the current build is not " +
+                  "affected. They are still stale files that will confuse the next person to grep."
+                : "\n\nNothing in this project removes them from Reqnroll's item, so the duplicates are live."),
+            "Delete them, and check what copied them there — an over-broad CopyToOutputDirectory on a " +
+            "None glob is the usual cause.",
+            context.Directory.FullName));
+    }
+
+    /// <summary>
+    /// PMCP003 — <c>dotnet test</c> with neither opt-in. On the .NET 10 SDK this does not fall back
+    /// to VSTest and quietly do the wrong thing; it fails outright, which at least is loud. It is
+    /// here because the message does not name either of the two fixes.
+    /// </summary>
+    private static void DotnetTestRunner(ProjectContext context, List<Diagnostic> diagnostics)
+    {
+        if (!context.Evaluated)
+        {
+            return;
+        }
+
+        var supported = context.Property("TestingPlatformDotnetTestSupport");
+
+        if (supported.Equals("true", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (context.GlobalJson is { } globalJson && DeclaresPlatformRunner(globalJson))
+        {
+            return;
+        }
+
+        diagnostics.Add(new Diagnostic(
+            Severity.Warning,
+            "PMCP003",
+            "`dotnet test` is not pointed at Microsoft.Testing.Platform",
+            "Precept runs on Microsoft.Testing.Platform, not VSTest. With neither opt-in in place, " +
+            "`dotnet test` fails on the .NET 10 SDK. `dotnet run --project` works either way, which is " +
+            "why this can go unnoticed until CI runs the other command.\n\n" +
+            (supported.Equals("false", StringComparison.OrdinalIgnoreCase)
+                ? "TestingPlatformDotnetTestSupport is set to false in this project, which turns off the " +
+                  "opt-in that Precept.TestPlatform's build props would otherwise supply."
+                : "Referencing Precept.TestPlatform as a package sets TestingPlatformDotnetTestSupport " +
+                  "for you; a ProjectReference does not, because a project reference does not import " +
+                  "the package's build props."),
+            "Add a global.json with {\"test\": {\"runner\": \"Microsoft.Testing.Platform\"}}, or set " +
+            "<TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport> in the project.",
+            context.GlobalJson?.FullName ?? context.ProjectFile.FullName));
+    }
+
+    private static bool DeclaresPlatformRunner(FileInfo globalJson)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(globalJson.FullName));
+
+            return document.RootElement.TryGetProperty("test", out var test) &&
+                   test.TryGetProperty("runner", out var runner) &&
+                   string.Equals(runner.GetString(), "Microsoft.Testing.Platform", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// PMCP004 — settings files that never reach the test binary. <c>PreceptSettings.Load</c> reads
+    /// them from beside the assembly, so a precept.json that stays in the project directory is a
+    /// suite silently running on defaults.
+    /// </summary>
+    private static void SettingsReachOutput(ProjectContext context, List<Diagnostic> diagnostics)
+    {
+        var settings = context.SettingsFiles;
+
+        if (settings.Count == 0 || !System.IO.Directory.Exists(context.OutputDirectory))
+        {
+            return;
+        }
+
+        var missing = settings
+            .Where(file => !File.Exists(Path.Combine(context.OutputDirectory, Path.GetFileName(file))))
+            .ToArray();
+
+        if (missing.Length == 0)
+        {
+            return;
+        }
+
+        var disabled = context
+            .Property("EnablePreceptSettingsCopy")
+            .Equals("false", StringComparison.OrdinalIgnoreCase);
+
+        diagnostics.Add(new Diagnostic(
+            Severity.Warning,
+            "PMCP004",
+            $"{missing.Length} settings file(s) are not in the output directory",
+            "Settings are read from beside the test binary. A file that stays behind in the project " +
+            "directory changes nothing about the run — the suite uses the defaults and says nothing.\n\n" +
+            string.Join('\n', missing.Select(file => $"  - {Path.GetFileName(file)}")) +
+            (disabled
+                ? "\n\nEnablePreceptSettingsCopy is false in this project, which is what turns off " +
+                  "Precept.TestPlatform's copy."
+                : "\n\nPrecept.TestPlatform's targets copy precept.json and precept.*.json for you, so " +
+                  "this usually means the project is not referencing that package, or the last build " +
+                  "predates the file."),
+            "Rebuild first. If they still do not appear, add " +
+            "<None Update=\"precept*.json\" CopyToOutputDirectory=\"PreserveNewest\" /> to the project.",
+            context.OutputDirectory));
+    }
+
+    /// <summary>PMCP005 — a .runsettings file, which nothing in this stack reads.</summary>
+    private static void RunSettings(ProjectContext context, List<Diagnostic> diagnostics)
+    {
+        string[] files;
+
+        try
+        {
+            files = System.IO.Directory.GetFiles(context.Directory.FullName, "*.runsettings");
+        }
+        catch (IOException)
+        {
+            return;
+        }
+
+        if (files.Length == 0)
+        {
+            return;
+        }
+
+        diagnostics.Add(new Diagnostic(
+            Severity.Warning,
+            "PMCP005",
+            ".runsettings is VSTest-only and is ignored here",
+            "Microsoft.Testing.Platform does not read .runsettings at all. Whatever this file " +
+            "configures — parallelism, timeouts, data collectors, a results directory — is not in " +
+            "effect, and nothing warns that it was skipped.\n\n" +
+            string.Join('\n', files.Select(file => $"  - {Path.GetFileName(file)}")),
+            "Move run configuration into precept.json, and anything that has to be a command-line " +
+            "option into testconfig.json under \"commandLineOptions\".",
+            files[0]));
+    }
+
+    /// <summary>
+    /// PMCP006 — an environment with no overlay. Usually a typo in the name, and the symptom is a
+    /// suite running happily against the defaults from precept.json.
+    /// </summary>
+    private static void EnvironmentOverlay(ProjectContext context, List<Diagnostic> diagnostics)
+    {
+        var winner = EnvironmentResolution.Resolve(context);
+        var environment = winner.Value!;
+        var overlay = $"precept.{environment}.json";
+
+        if (File.Exists(Path.Combine(context.Directory.FullName, overlay)))
+        {
+            return;
+        }
+
+        // The default environment having no overlay is the normal case, not a finding.
+        if (environment.Equals(PreceptSettings.DefaultEnvironment, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var available = context.SettingsFiles
+            .Select(Path.GetFileName)
+            .Where(name => name is not null && name != PreceptSettings.BaseFileName)
+            .ToArray();
+
+        diagnostics.Add(new Diagnostic(
+            Severity.Warning,
+            "PMCP006",
+            $"Environment '{environment}' has no overlay file",
+            $"The run resolves to '{environment}' (from {winner.Source}), so it would load {overlay} — " +
+            "and there is no such file. The run does not fail; it uses precept.json unchanged, which " +
+            "looks exactly like a working run against the wrong target.\n\n" +
+            (available.Length > 0
+                ? "Overlays that do exist: " + string.Join(", ", available)
+                : "There are no overlay files in this project."),
+            $"Create {overlay}, or correct the environment name at its source ({winner.Origin}).",
+            context.Directory.FullName));
+    }
+
+    /// <summary>
+    /// PMCP007 — a reporter configured on a machine the CI gate will drop it from. Not a fault: it
+    /// is the designed behaviour, and it is the first thing someone asks about when a local run
+    /// posts nothing.
+    /// </summary>
+    private static void ReportingCiGate(ProjectContext context, List<Diagnostic> diagnostics)
+    {
+        using var document = context.ReadSettings(PreceptSettings.BaseFileName);
+
+        if (document is null ||
+            !document.RootElement.TryGetProperty(PreceptReportingSettings.SectionName, out var reporting) ||
+            reporting.ValueKind != JsonValueKind.Object)
+        {
+            return;
+        }
+
+        var reporters = reporting
+            .EnumerateObject()
+            .Where(property => property.Value.ValueKind == JsonValueKind.Object)
+            .Select(property => property.Name)
+            .ToArray();
+
+        if (reporters.Length == 0)
+        {
+            return;
+        }
+
+        if (PreceptSettings.DetectContinuousIntegration(System.Environment.GetEnvironmentVariable))
+        {
+            return;
+        }
+
+        diagnostics.Add(new Diagnostic(
+            Severity.Info,
+            "PMCP007",
+            $"{reporters.Length} reporter(s) configured, and this machine is not CI",
+            $"Configured: {string.Join(", ", reporters)}.\n\n" +
+            "The shipped reporters default to CiOnly, and the dispatcher drops a CiOnly reporter " +
+            "before starting it when IsContinuousIntegration is false. So a local run posts nothing — " +
+            "and, deliberately, does not complain about the API key this machine was never given.\n\n" +
+            "This is the designed behaviour, not a misconfiguration. It is reported because 'my " +
+            "reporter is configured and nothing arrived' has exactly this cause most of the time.",
+            "To exercise a reporter locally, set PRECEPT_ISCONTINUOUSINTEGRATION=true for the run, or " +
+            "set \"CiOnly\": false in that reporter's section.",
+            Path.Combine(context.Directory.FullName, PreceptSettings.BaseFileName)));
+    }
+
+    private static string Relative(ProjectContext context, string path) =>
+        Path.GetRelativePath(context.Directory.FullName, path);
+}
