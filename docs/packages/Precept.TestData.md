@@ -40,6 +40,10 @@ generates fresh ones, so a test that failed on a duplicate key stops colliding w
 
 The module's types live in the root `Precept` namespace, so a step definition needs no further `using`.
 
+A coding agent can get all of this — checked against the project in front of it, down to which set a
+type reads and whether the data files reach the output directory — from `precept_explain_testdata` in
+[Precept.Mcp](Precept.Mcp.md).
+
 ---
 
 Part of **[Precept](https://github.com/autom3tion/precept#readme)**, a .NET 10 test automation framework.

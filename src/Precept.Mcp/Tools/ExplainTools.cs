@@ -1,0 +1,412 @@
+using System.ComponentModel;
+using System.Text;
+using System.Text.Json;
+using ModelContextProtocol.Server;
+using Precept.Mcp.Projects;
+
+namespace Precept.Mcp.Tools;
+
+/// <summary>
+/// Answers for behaviour that is correct but invisible — a resolution order with five sources, a
+/// parallelism limit that is a ceiling and not a target, an exception whose message names the
+/// symptom and not the cause.
+/// </summary>
+[McpServerToolType]
+internal static class ExplainTools
+{
+    [McpServerTool(Name = "precept_explain_environment")]
+    [Description("""
+        Shows which environment a Precept run will use, which of the five sources decided it, and
+        which precept.{environment}.json overlay that loads.
+
+        Call this when a suite behaves as though it is pointed at the wrong target — wrong base URL,
+        wrong connection string, settings that seem to be ignored — or before changing an environment
+        so you know what currently wins. The resolution order is five deep and every layer of it is
+        silent, so guessing from precept.json alone is usually wrong.
+        """)]
+    public static async Task<string> ExplainEnvironment(
+        [Description("Path to the test project's .csproj, or a directory containing exactly one.")]
+        string projectPath,
+        [Description("A --precept-environment value to simulate. Omit to see what a plain run resolves to.")]
+        string? requestedEnvironment = null,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var context = await ProjectContext.LoadAsync(projectPath, cancellationToken);
+
+            return RenderEnvironment(context, requestedEnvironment);
+        }
+        catch (ArgumentException ex)
+        {
+            return $"Could not inspect '{projectPath}': {ex.Message}";
+        }
+    }
+
+    /// <summary>The body of <see cref="ExplainEnvironment"/>, once the project has been loaded.</summary>
+    /// <param name="context">The project.</param>
+    /// <param name="requestedEnvironment">A <c>--precept-environment</c> value to simulate.</param>
+    /// <param name="variable">Environment-variable lookup; the server's own process by default.</param>
+    internal static string RenderEnvironment(
+        ProjectContext context,
+        string? requestedEnvironment = null,
+        Func<string, string?>? variable = null)
+    {
+        var candidates = EnvironmentResolution.Candidates(context, requestedEnvironment, variable);
+        var winner = candidates.First(candidate => !string.IsNullOrWhiteSpace(candidate.Value));
+
+        var text = new StringBuilder();
+        text.AppendLine($"# Environment for {context.ProjectFile.Name}");
+        text.AppendLine();
+        text.AppendLine($"Resolves to **{winner.Value}**, from {winner.Source} ({winner.Origin}).");
+        text.AppendLine();
+        text.AppendLine("Sources, in precedence order — the first with a value wins:");
+        text.AppendLine();
+
+        foreach (var candidate in candidates)
+        {
+            var mark = candidate == winner ? "->" : "  ";
+            var value = candidate.Value is { } set ? $"'{set}'" : "(not set)";
+            text.AppendLine($"{mark} {candidate.Source,-32} {value}   [{candidate.Origin}]");
+        }
+
+        var overlay = Path.Combine(context.Directory.FullName, $"precept.{winner.Value}.json");
+        text.AppendLine();
+        var isDefault = winner.Value!.Equals(PreceptSettings.DefaultEnvironment, StringComparison.OrdinalIgnoreCase);
+
+        text.AppendLine(File.Exists(overlay)
+            ? $"Overlay: {Path.GetFileName(overlay)} exists and is layered over precept.json."
+            : isDefault
+                ? $"Overlay: {Path.GetFileName(overlay)} does not exist, which is the normal case for the " +
+                  "default environment — precept.json is the whole configuration."
+                : $"Overlay: {Path.GetFileName(overlay)} does NOT exist, so the run uses precept.json " +
+                  "unchanged. For an environment that was named deliberately this is usually a typo, and " +
+                  "it looks exactly like a working run against the wrong target.");
+
+        text.AppendLine();
+        text.AppendLine("PRECEPT_* environment variables are read last of all and override anything a file set.");
+        text.AppendLine();
+        text.AppendLine("Note: environment variables above are this server's own process, which is the same " +
+                        "machine a local run would use — but not the same as a CI agent's.");
+        text.AppendLine($"Note: {PreceptVersions.Provenance(context)}");
+
+        foreach (var note in context.Notes)
+        {
+            text.AppendLine($"Note: {note}");
+        }
+
+        return text.ToString().TrimEnd();
+    }
+
+    [McpServerTool(Name = "precept_explain_parallelism")]
+    [Description("""
+        Explains how wide a Precept run will actually go, and why raising MaxParallelism may change
+        nothing.
+
+        Call this when a suite runs slower than the configured parallelism suggests it should, when
+        raising MaxParallelism had no effect, or when deciding between class-scoped and test-scoped
+        parallelism. MaxParallelism is a ceiling on units in flight, not a target — and with the
+        default class scope a suite of two feature files has two units however high the limit is set.
+        """)]
+    public static async Task<string> ExplainParallelism(
+        [Description("Path to the test project's .csproj, or a directory containing exactly one.")]
+        string projectPath,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var context = await ProjectContext.LoadAsync(projectPath, cancellationToken);
+
+            return RenderParallelism(context);
+        }
+        catch (ArgumentException ex)
+        {
+            return $"Could not inspect '{projectPath}': {ex.Message}";
+        }
+    }
+
+    /// <summary>The body of <see cref="ExplainParallelism"/>, once the project has been loaded.</summary>
+    /// <param name="context">The project.</param>
+    /// <param name="processors">
+    /// The core count standing in for <see cref="System.Environment.ProcessorCount"/>. It is the
+    /// default for an unset limit, so an assertion about the effective width cannot be written
+    /// against it without saying what it is.
+    /// </param>
+    internal static string RenderParallelism(ProjectContext context, int? processors = null)
+    {
+        var cores = processors ?? System.Environment.ProcessorCount;
+        using var settings = MergedSettings(context);
+
+        var scope = Read(settings, "ParallelScope") ?? nameof(PreceptParallelScope.Class);
+        var configured = Read(settings, "MaxParallelism");
+        var limit = int.TryParse(configured, out var parsed) && parsed > 0
+            ? parsed
+            : cores;
+        var limitOrigin = configured is null
+            ? $"defaulted to Environment.ProcessorCount ({cores}) on this machine"
+            : "from settings";
+
+        var features = context.FeatureFiles.Count;
+        var suites = CountTestSuites(context);
+        var classes = features + suites;
+
+        var text = new StringBuilder();
+        text.AppendLine($"# Parallelism for {context.ProjectFile.Name}");
+        text.AppendLine();
+        text.AppendLine($"MaxParallelism : {limit} ({limitOrigin})");
+        text.AppendLine($"ParallelScope  : {scope}");
+        text.AppendLine();
+        text.AppendLine($"Units of work available (estimated by counting sources, not by discovery):");
+        text.AppendLine($"  {features} feature file(s)      -> Reqnroll emits one class per feature");
+        text.AppendLine($"  {suites} [TestSuite] class(es) in hand-written .cs");
+        text.AppendLine($"  {classes} class(es) in total");
+        text.AppendLine();
+
+        if (scope.Equals(nameof(PreceptParallelScope.Test), StringComparison.OrdinalIgnoreCase))
+        {
+            text.AppendLine($"With Test scope a unit is one test, so the run can reach the full limit of {limit} " +
+                            "as long as there are that many tests. Scenarios of the same feature may then run at " +
+                            "the same time: anything one scenario leaves behind for the next — a static field, a " +
+                            "shared row, Reqnroll's FeatureContext — is no longer sequenced. [BeforeSuite] still " +
+                            "completes before any of the class's tests and [AfterSuite] still runs after the last.");
+        }
+        else
+        {
+            var effective = Math.Min(limit, classes);
+            text.AppendLine($"With Class scope a unit is a whole class, so the effective width is " +
+                            $"min({limit}, {classes}) = **{effective}**. Tests inside one class run one after " +
+                            "another.");
+
+            if (classes > 0 && classes < limit)
+            {
+                text.AppendLine();
+                text.AppendLine($"Raising MaxParallelism above {classes} will change nothing here: there are only " +
+                                $"{classes} units to schedule. To use the whole limit, either split the work " +
+                                "across more classes/features, or set \"ParallelScope\": \"Test\" and accept that " +
+                                "scenarios of one feature no longer run in order.");
+            }
+        }
+
+        text.AppendLine();
+        text.AppendLine("Anything marked [NonParallelizable] is held back and run afterwards, alone, whatever the " +
+                        "scope. The runner reports the effective width at startup — that line is the ground truth " +
+                        "if this estimate looks wrong.");
+        text.AppendLine();
+        text.AppendLine($"Note: {PreceptVersions.Provenance(context)}");
+
+        foreach (var note in context.Notes)
+        {
+            text.AppendLine($"Note: {note}");
+        }
+
+        return text.ToString().TrimEnd();
+    }
+
+    [McpServerTool(Name = "precept_explain_failure")]
+    [Description("""
+        Maps a Precept or Reqnroll error message, exception or symptom onto its known cause.
+
+        Call this with the text of a failure before investigating it by hand — several of Precept's
+        failure modes report a symptom that points nowhere near the cause, and a few report nothing
+        at all. Pass the exception message, the console output, or a plain description of what went
+        wrong ("no tests were found", "every scenario runs twice").
+        """)]
+    public static string ExplainFailure(
+        [Description("The error message, exception text, or a description of the symptom.")]
+        string symptom)
+    {
+        if (string.IsNullOrWhiteSpace(symptom))
+        {
+            return "Describe the failure, or paste its message.";
+        }
+
+        var matches = KnownFailures
+            .Where(failure => failure.Matches(symptom))
+            .ToArray();
+
+        if (matches.Length == 0)
+        {
+            return $"""
+                No known Precept failure mode matches that.
+
+                It is most likely an ordinary test or product failure rather than a framework
+                configuration fault. If the project misbehaves without a clear error — a green build
+                with no tests, duplicated scenarios, settings that seem ignored — run
+                precept_diagnose_project against it, which checks the silent failure modes directly.
+                """;
+        }
+
+        var text = new StringBuilder();
+        text.AppendLine($"{matches.Length} known cause(s) match.");
+
+        foreach (var match in matches)
+        {
+            text.AppendLine();
+            text.AppendLine($"## {match.Title}");
+            text.AppendLine();
+            text.AppendLine(match.Cause);
+            text.AppendLine();
+            text.AppendLine($"Fix: {match.Fix}");
+        }
+
+        return text.ToString().TrimEnd();
+    }
+
+    private sealed record KnownFailure(string[] Signals, string Title, string Cause, string Fix)
+    {
+        public bool Matches(string symptom) =>
+            Signals.Any(signal => symptom.Contains(signal, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static readonly KnownFailure[] KnownFailures =
+    [
+        new(
+            ["response file", "could not find file \"smoke", "--precept-filter"],
+            "A filter value starting with '@' was read as a response file",
+            "Microsoft.Testing.Platform treats a leading '@' on an argument as a response file, so " +
+            "`--precept-filter \"@smoke\"` never reaches Precept's parser — the platform tries to open " +
+            "a file instead.",
+            "Drop the leading '@' or wrap the expression in parentheses: \"smoke and not @slow\" or " +
+            "\"(@smoke and not @slow)\". Both select the same tests. Use precept_validate_filter to check."),
+
+        new(
+            ["ObjectContainerException", "ITraceListener", "already resolved"],
+            "A Reqnroll container registration came too late",
+            "BoDi throws when an interface it has already resolved is registered again. Reqnroll " +
+            "resolves ITraceListener out of the global container while it is still building it — that " +
+            "is what writes the 'Loading plugin' lines — so anything replacing it there is a re-registration.",
+            "Register the listener on the test-thread container, not the global one. That is where " +
+            "Precept's own PreceptTraceListener is registered."),
+
+        new(
+            ["MSB1011", "more than one project", "specify which project"],
+            "`dotnet test` was given a positional path",
+            "MTP's `dotnet test` is not VSTest's: it takes --project <csproj>, not a positional path. " +
+            "A positional argument is interpreted as something else entirely.",
+            "Run `dotnet test --project <path>/<name>.csproj`, or `dotnet run --project <path>` which " +
+            "works regardless of the runner setting."),
+
+        new(
+            ["no test", "zero test", "0 tests", "nothing was discovered", "not discovered", "empty suite"],
+            "Feature files that compile to nothing",
+            "Reqnroll's MSBuild generator turns .feature files into [TestSuite] classes. When its " +
+            "targets do not reach the project — the assets are excluded, or Precept.Reqnroll is not " +
+            "referenced — the features become inert content. The build stays green and the suite is empty.\n\n" +
+            "A second possibility: the Filter section of precept.json excludes them. That filter is " +
+            "applied during discovery, so excluded tests are never published as nodes at all.",
+            "Run precept_diagnose_project, which checks both directly: whether each .feature has a " +
+            "generated .feature.cs beside it, and what the settings filter excludes."),
+
+        new(
+            ["twice", "duplicate", "duplicated", "two copies", "double"],
+            "Scenarios discovered twice",
+            "Reqnroll globs **\\*.feature with no exclude. A feature file that ended up under bin/ or " +
+            "obj/ is generated a second time into a class named after its path, so every scenario in " +
+            "it appears once under each namespace.",
+            "Delete the .feature files under output paths, and find what copied them there — an " +
+            "over-broad CopyToOutputDirectory on a None glob is the usual cause. " +
+            "precept_diagnose_project lists them."),
+
+        new(
+            [".runsettings", "runsettings"],
+            ".runsettings is not read",
+            "Microsoft.Testing.Platform does not read .runsettings at all — it is VSTest-only. The file " +
+            "is ignored in full, with no warning that it was skipped.",
+            "Move run configuration into precept.json. Anything that has to be a command-line option " +
+            "goes in testconfig.json under \"commandLineOptions\" — that is how an IDE with nowhere to " +
+            "type it supplies --precept-environment."),
+
+        new(
+            ["api key", "apikey", "reporter", "nothing was posted", "no results were sent", "report portal", "reportportal"],
+            "A reporter that never started",
+            "The shipped reporters default to CiOnly, and PreceptReportDispatcher.CreateAsync drops a " +
+            "CiOnly reporter from a run where IsContinuousIntegration is false — before it is started. " +
+            "So a laptop run posts nothing, and deliberately does not throw about the credentials that " +
+            "machine was never given. Once a run has established that it should report, a missing key " +
+            "is a throw, and that is the right behaviour.",
+            "For a local run set PRECEPT_ISCONTINUOUSINTEGRATION=true, or \"CiOnly\": false in that " +
+            "reporter's section. On an agent, check that the agent's own CI variable is set — " +
+            "IsContinuousIntegration is detected from them and is an ordinary bound setting."),
+
+        new(
+            ["wrong environment", "wrong url", "wrong base", "settings ignored", "settings are ignored", "precept.json"],
+            "Settings that are not where the run reads them",
+            "PreceptSettings.Load reads precept.json from beside the test binary, not from the project " +
+            "directory. A file that is not copied to the output directory changes nothing, and the run " +
+            "uses the defaults without comment.\n\n" +
+            "The other half of this is environment resolution: five sources decide which overlay " +
+            "loads, and an environment with no overlay file silently means precept.json unchanged.",
+            "Run precept_diagnose_project for the copy check, and precept_explain_environment to see " +
+            "which of the five sources is deciding the environment."),
+
+        new(
+            ["no test data at", "test data", "testdata", "AddPreceptTestData", "TestDataStore"],
+            "Test data that was never loaded, or was looked for under the wrong name",
+            "Data files are read from beside the test binary, and Precept's targets copy precept*.json " +
+            "but not testdata*.json — a data file left behind in the project directory loads nothing, " +
+            "and every lookup into it fails as though the keys were wrong. 'Data files loaded:' in the " +
+            "message is the thing to read: an empty list means the file never arrived.\n\n" +
+            "The other half is the set name. Get<T>(\"admin\") reads the set T maps to, which is the " +
+            "plural of the type name with a Test prefix and a Data/Dto/Model suffix dropped — so " +
+            "VehicleDto reads 'vehicles', not 'vehicleDtos'.",
+            "Run precept_explain_testdata against the project: it lists which data files reach the " +
+            "output directory, what sets are in them, and — given a type name — which set that type " +
+            "reads."),
+
+        new(
+            ["only the last attempt", "retry", "attempt", "flaky"],
+            "Retry attempts and what reaches the report",
+            "Each retry attempt gets its own DI scope and its own PreceptTestContext, so on its own only " +
+            "the last attempt's log would reach the result — a scenario that failed twice and passed on " +
+            "the third would report one clean green run. PreceptTestExecutor merges the attempts under " +
+            "[Attempt n of m] headers for exactly that reason.\n\n" +
+            "[Retry(n)] and DefaultRetries count reruns, not runs: 0 means no rerun. The discoverer adds " +
+            "the one run every test makes to get MaxAttempts, and attempts is what the executor, the " +
+            "banner and PreceptTestReport.Attempts all speak in.",
+            "Read the merged log on the failing result. If you are comparing a count against a config " +
+            "value, remember the config is reruns and the report is attempts — they differ by one."),
+    ];
+
+    private static JsonDocument? MergedSettings(ProjectContext context)
+    {
+        // Only the base file: the overlay is layered by the configuration builder at run time, and
+        // reproducing that merge here would be a second implementation of it to keep in step. The
+        // two keys this reads are run-wide and are almost always set in the base file.
+        return context.ReadSettings(PreceptSettings.BaseFileName);
+    }
+
+    private static string? Read(JsonDocument? settings, string key) =>
+        settings is not null && settings.RootElement.TryGetProperty(key, out var value)
+            ? value.ValueKind switch
+            {
+                JsonValueKind.String => value.GetString(),
+                JsonValueKind.Number => value.GetRawText(),
+                _ => null,
+            }
+            : null;
+
+    private static int CountTestSuites(ProjectContext context) =>
+        context.SourceFiles.Sum(file => CountOccurrences(file, "[TestSuite"));
+
+    private static int CountOccurrences(string path, string token)
+    {
+        try
+        {
+            var count = 0;
+
+            foreach (var line in File.ReadLines(path))
+            {
+                if (line.Contains(token, StringComparison.Ordinal))
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+        catch (IOException)
+        {
+            return 0;
+        }
+    }
+}

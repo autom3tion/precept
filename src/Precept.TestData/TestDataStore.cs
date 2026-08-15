@@ -329,7 +329,16 @@ public sealed class TestDataStore : IAsyncDisposable
             return attribute.Set;
         }
 
-        var name = type.Name.AsSpan();
+        return ConventionalSetName(type.Name);
+    }
+
+    /// <summary>
+    /// The same rules over a bare type name, for a caller that has the name but not the type — the
+    /// MCP server answering "which set will this read?" about a project it is not running.
+    /// </summary>
+    internal static string ConventionalSetName(string typeName)
+    {
+        var name = typeName.AsSpan();
 
         foreach (var prefix in (ReadOnlySpan<string>)["Precept", "Test"])
         {

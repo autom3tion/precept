@@ -8,6 +8,7 @@
     <Project Path="src/Precept.Core/Precept.Core.csproj" />
     <Project Path="src/Precept.Data/Precept.Data.csproj" />
     <Project Path="src/Precept.Grpc/Precept.Grpc.csproj" />
+    <Project Path="src/Precept.Mcp/Precept.Mcp.csproj" />
     <Project Path="src/Precept.Reporting.AzureDevOps/Precept.Reporting.AzureDevOps.csproj" />
     <Project Path="src/Precept.Reporting.ReportPortal/Precept.Reporting.ReportPortal.csproj" />
     <Project Path="src/Precept.Reporting.Teams/Precept.Reporting.Teams.csproj" />

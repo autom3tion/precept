@@ -11,6 +11,10 @@
 # installs an old Precept for anyone who scaffolds a project, quietly and with no error. The same
 # goes for the install snippets in the documentation. --check runs in CI so the two cannot drift.
 #
+# Two spellings carry a version, not one: a PackageReference for the libraries, and `Package@version`
+# for Precept.Mcp, which is a tool an MCP client launches with `dnx` rather than a reference. The
+# second is a documented snippet people copy, so it goes stale exactly the same way.
+#
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -18,13 +22,13 @@ props="$repo_root/Directory.Build.props"
 check=false
 
 if [[ $# -ne 1 ]]; then
-	sed -n '2,14p' "${BASH_SOURCE[0]}"
+	sed -n '2,18p' "${BASH_SOURCE[0]}"
 	exit 1
 fi
 
 case "$1" in
 	--check) check=true ;;
-	-h|--help) sed -n '2,14p' "${BASH_SOURCE[0]}"; exit 0 ;;
+	-h|--help) sed -n '2,18p' "${BASH_SOURCE[0]}"; exit 0 ;;
 	*)
 		version="$1"
 		if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -51,13 +55,23 @@ while IFS= read -r doc; do files+=("$doc"); done < <(find "$repo_root/docs/packa
 # Precept's own ProjectReferences, must survive untouched.
 pattern='s|\(<PackageReference Include="Precept\.[A-Za-z.]*" Version="\)[^"]*"|\1'"$version"'"|g'
 
+# The `dnx Precept.Mcp@0.2.0` form. Requiring a digit after the @ is what leaves the README's
+# `Precept.Mcp@<version>` placeholder alone — it is prose about pinning, not a pin.
+tool_grep='Precept\.[A-Za-z.]*@[0-9]'
+tool_pattern='s|\(Precept\.[A-Za-z.]*@\)[0-9][0-9A-Za-z.-]*|\1'"$version"'|g'
+
 failed=false
 
 if [[ "$check" == true ]]; then
 	for file in "${files[@]}"; do
 		[[ -f "$file" ]] || continue
-		stale="$(grep -n '<PackageReference Include="Precept\.[A-Za-z.]*" Version="' "$file" \
-			| grep -v "Version=\"$version\"" || true)"
+		stale="$( {
+			grep -n '<PackageReference Include="Precept\.[A-Za-z.]*" Version="' "$file" \
+				| grep -v "Version=\"$version\"" || true
+			# Anchoring the tail matters: without it 0.2.10 would satisfy a check for 0.2.1.
+			grep -n "$tool_grep" "$file" \
+				| grep -v "@$version\([^0-9A-Za-z.-]\|$\)" || true
+		} )"
 		if [[ -n "$stale" ]]; then
 			echo "FAILED: ${file#$repo_root/} does not use $version:" >&2
 			echo "$stale" >&2
@@ -82,7 +96,7 @@ rm -f "$props.bak"
 
 for file in "${files[@]}"; do
 	[[ -f "$file" ]] || continue
-	sed -i.bak "$pattern" "$file"
+	sed -i.bak -e "$pattern" -e "$tool_pattern" "$file"
 	rm -f "$file.bak"
 done
 

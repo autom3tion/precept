@@ -77,8 +77,9 @@ Microsoft.Testing.Platform → dotnet test / IDE / TRX
 | `Precept.Reporting.ReportPortal` | Reports a run to ReportPortal as a launch, with logs and captured files on each test item. |
 | `Precept.Reporting.Teams` | Posts a summary Adaptive Card to a Teams channel at the end of a run, in one of four layouts. |
 | `Precept.Reporting.AzureDevOps` | Files the results as an Azure DevOps test run, linked to the Test Case work items scenarios name. |
+| `Precept.Mcp` | An MCP server that lets a coding agent diagnose a Precept project — the silent failure modes, environment resolution, effective parallelism, filter expressions, test data, and what every module offers. Packaged as a `dotnet tool`, not a library. |
 | `Precept.Sample.Tests` | Working sample: plain C# tests plus Gherkin scenarios driving the API and web modules. |
-| `Precept.Tests` | The framework's own test suite — 242 tests covering discovery, execution, source location, tag parsing, assertions, test data and reporting, run on Precept itself. |
+| `Precept.Tests` | The framework's own test suite — 361 tests covering discovery, execution, source location, tag parsing, assertions, test data and reporting, run on Precept itself. |
 | `Precept.PackageTests` | Consumes the built packages the way an outside project would, to prove they install and work. Lives in `eng/package-tests`, outside the solution. |
 
 ## Installing
@@ -103,6 +104,22 @@ Precept ships as a set of NuGet packages. Pick the one for what you are testing;
 `Precept.Core` is published too, but referencing it directly is only useful for a library of shared
 step definitions or helpers that must not drag in the runner — or for a
 [reporter of your own](#writing-a-reporter), which needs nothing else.
+
+`Precept.Mcp` is published as a **`dotnet tool`**, not a library — it is a server a coding agent
+talks to, so nothing in a test project references it:
+
+```bash
+dotnet tool install --global Precept.Mcp
+```
+
+Point an MCP client at the `precept-mcp` command, or at `dnx Precept.Mcp` to run it without
+installing anything. See [`docs/packages/Precept.Mcp.md`](docs/packages/Precept.Mcp.md).
+
+The tool package bundles its own `Precept.Core`, so the server answers out of *its* version rather
+than the project's — which is why a global install, being one version for the whole machine, can
+answer a second repository with the first one's rules. It reports the difference rather than hiding
+it: every answer names the version behind it, and `precept_diagnose_project` raises `PMCP008` when
+the two could disagree. `dnx Precept.Mcp@<version>` pins it per project.
 
 A complete test project:
 
