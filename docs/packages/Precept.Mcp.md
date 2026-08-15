@@ -3,7 +3,8 @@
 An [MCP](https://modelcontextprotocol.io) server that lets a coding agent inspect a Precept test
 project. It answers the questions Precept cannot answer for itself at runtime: why a green build
 found no tests, which of five sources decided the environment, why raising `MaxParallelism` changed
-nothing, and what a filter expression will actually select.
+nothing, what a filter expression will actually select, and how the suite's test data is meant to be
+written.
 
 This is a **tool**, not a library — nothing in your test code references it.
 
@@ -31,14 +32,17 @@ To skip the install entirely, use `"command": "dnx"` with
 
 | Tool | Answers |
 | --- | --- |
-| `precept_diagnose_project` | Feature files that generate no code-behind, duplicate scenarios from a stray `.feature` under `bin`, settings that never reach the test binary, `dotnet test` pointed at the wrong runner, a `.runsettings` nothing reads, an environment with no overlay, a reporter the CI gate will drop. |
+| `precept_diagnose_project` | Feature files that generate no code-behind, duplicate scenarios from a stray `.feature` under `bin`, settings that never reach the test binary, test data files that never reach it either, `dotnet test` pointed at the wrong runner, a `.runsettings` nothing reads, an environment with no overlay, a reporter the CI gate will drop. |
 | `precept_explain_environment` | Which of the five sources decided the environment, and which `precept.{environment}.json` that loads. |
 | `precept_explain_parallelism` | The effective width of a run, and why a higher `MaxParallelism` may schedule nothing extra. |
 | `precept_explain_failure` | Maps an error message or symptom onto its known cause. |
+| `precept_explain_testdata` | How `Precept.TestData` is used — files and overlays, `{{token}}` generators, the type-to-set convention, factories and pools — plus what the project already has and whether its data files reach the output directory. |
 | `precept_validate_filter` | Parses a filter with the runner's own parser, and catches the leading `@` that the test platform reads as a response file. |
 
 Every check is one of Precept's *silent* failure modes — the ones where the build is green, the run
-is green, and the answer is quietly wrong. A compiler error needs no help.
+is green, and the answer is quietly wrong. A compiler error needs no help. The explanations are
+there for the same reason: a convention, a precedence order or a copy step that is nowhere in the
+project's own source is the thing an agent guesses at, and guesses wrong.
 
 The server is read-only. It reports each finding with the edit that would fix it and leaves the
 edit to you.

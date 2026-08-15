@@ -415,6 +415,100 @@ public class McpDiagnosticsTests
             "a scalar in the section is a setting, not a reporter");
     }
 
+    // PMCP009 — data files are the one kind of Precept file the targets do not copy, so this is the
+    // module's silent failure: the tests fail red, on a message about the keys they asked for.
+
+    [Test("A data file that never reached the output directory is reported")]
+    public async Task TestDataThatNeverReachesTheOutput()
+    {
+        using var project = new McpProject()
+            .Referencing("Precept.TestData")
+            .File("testdata.json", """{ "users": { "admin": {} } }""")
+            .Built();
+
+        var finding = Reported(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP009",
+            "the data is read from beside the binary, and it is not there");
+
+        Check.Contains("testdata.json", finding.Detail, "the finding names the file");
+        Check.Contains("CopyToOutputDirectory", finding.Fix!, "and the fix is the copy step nobody was told to write");
+    }
+
+    [Test("A data file that was copied is not reported")]
+    public async Task TestDataCopiedToOutput()
+    {
+        using var project = new McpProject()
+            .Referencing("Precept.TestData")
+            .File("testdata.json", """{ "users": { "admin": {} } }""")
+            .Built("testdata.json");
+
+        Silent(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP009",
+            "the data reaches the run");
+    }
+
+    [Test("An overlay for the resolved environment is checked alongside its base file")]
+    public async Task TestDataOverlayIsCheckedToo()
+    {
+        using var project = new McpProject()
+            .Referencing("Precept.TestData")
+            .File("testdata.json", "{}")
+            .File("testdata.staging.json", "{}")
+            .Built("testdata.json");
+
+        var finding = Reported(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine(("PRECEPT_ENVIRONMENT", "staging"))),
+            "PMCP009",
+            "the overlay the run would load is missing from the output");
+
+        Check.Contains("testdata.staging.json", finding.Detail, "the finding names the overlay");
+        Check.False(
+            finding.Detail.Contains("- testdata.json", StringComparison.Ordinal),
+            "the base file was copied and is not listed as missing");
+    }
+
+    [Test("An unbuilt project says nothing about data files not being copied")]
+    public async Task UnbuiltProjectSaysNothingAboutTestData()
+    {
+        using var project = new McpProject()
+            .Referencing("Precept.TestData")
+            .File("testdata.json", "{}");
+
+        Silent(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP009",
+            "nothing has been copied anywhere yet");
+    }
+
+    [Test("A project that does not use the module is not told to copy a file nothing reads")]
+    public async Task TestDataFileInAProjectThatDoesNotUseIt()
+    {
+        using var project = new McpProject().File("testdata.json", "{}").Built();
+
+        Silent(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP009",
+            "the module is neither referenced, registered nor configured, so the file is read by nothing");
+    }
+
+    [Test("A configured data set is enough to check, without a reference the evaluation can see")]
+    public async Task TestDataConfiguredInSettings()
+    {
+        using var project = new McpProject()
+            .File("precept.json", """{ "TestData": { "Files": [ "vehicles.json" ] } }""")
+            .File("vehicles.json", "{}")
+            .Built("precept.json");
+
+        var finding = Reported(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP009",
+            "a project that names its data files is using them");
+
+        Check.Contains("vehicles.json", finding.Detail, "the configured name is the one checked, not the default");
+    }
+
     // PMCP008 — the finding about the tool rather than about the project. The versions here are
     // derived from the server's own rather than written down, so that a release does not silently
     // turn the pair into two versions that no longer diverge.

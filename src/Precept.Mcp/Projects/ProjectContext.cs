@@ -172,6 +172,33 @@ internal sealed class ProjectContext
             segment.Equals("obj", StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>
+    /// Hand-written C# in the project: everything under it except generated code-behind and
+    /// anything below an output path. Several checks answer "does this project call X anywhere?",
+    /// and a match inside <c>bin</c> or inside a <c>.feature.cs</c> would answer it wrongly.
+    /// </summary>
+    public IReadOnlyList<string> SourceFiles
+    {
+        get
+        {
+            try
+            {
+                return
+                [
+                    .. System.IO.Directory
+                        .EnumerateFiles(Directory.FullName, "*.cs", SearchOption.AllDirectories)
+                        .Where(file => !file.EndsWith(".feature.cs", StringComparison.OrdinalIgnoreCase))
+                        .Where(file => !IsUnderOutputPath(file))
+                        .Order(StringComparer.Ordinal),
+                ];
+            }
+            catch (IOException)
+            {
+                return [];
+            }
+        }
+    }
+
     /// <summary>Settings files in the project directory, base first.</summary>
     public IReadOnlyList<string> SettingsFiles
     {

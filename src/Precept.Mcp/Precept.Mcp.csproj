@@ -6,7 +6,7 @@
 
     <IsPackable>true</IsPackable>
     <PackageId>Precept.Mcp</PackageId>
-    <Description>MCP server for Precept test projects: diagnoses the configuration faults that do not report themselves, and explains environment resolution, parallelism and filters to a coding agent.</Description>
+    <Description>MCP server for Precept test projects: diagnoses the configuration faults that do not report themselves, and explains environment resolution, parallelism, filters and test data to a coding agent.</Description>
 
     <!--
       A tool package, not a library: nothing in a consumer's code calls this, so it is never a
@@ -27,6 +27,14 @@
 
   <ItemGroup>
     <ProjectReference Include="../Precept.Core/Precept.Core.csproj" />
+
+    <!--
+      Not because the server runs any test data, but so that the answers about it come out of the
+      module itself: the settings section and its defaults, the set-naming convention, and which
+      {{token}} names are built in. A guide that restates those from memory is a guide that goes
+      stale on the release that changes one of them.
+    -->
+    <ProjectReference Include="../Precept.TestData/Precept.TestData.csproj" />
   </ItemGroup>
 
 </Project>

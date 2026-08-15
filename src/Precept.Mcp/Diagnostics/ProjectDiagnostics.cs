@@ -31,6 +31,7 @@ internal static class ProjectDiagnostics
         RunSettings(context, diagnostics);
         EnvironmentOverlay(context, diagnostics, variable);
         ReportingCiGate(context, diagnostics, variable);
+        TestDataReachesOutput(context, diagnostics, variable);
         VersionSkew(context, diagnostics);
 
         return diagnostics;
@@ -355,6 +356,59 @@ internal static class ProjectDiagnostics
             "To exercise a reporter locally, set PRECEPT_ISCONTINUOUSINTEGRATION=true for the run, or " +
             "set \"CiOnly\": false in that reporter's section.",
             Path.Combine(context.Directory.FullName, PreceptSettings.BaseFileName)));
+    }
+
+    /// <summary>
+    /// PMCP009 — test data files that never reach the test binary. The module's counterpart to
+    /// PMCP004, and the reason it is a separate check: <c>Precept.TestPlatform.targets</c> copies
+    /// <c>precept*.json</c> but deliberately not data files, whose names are the consumer's to
+    /// choose — so this one is not a stale build, it is a copy step nobody was told to write.
+    /// </summary>
+    private static void TestDataReachesOutput(
+        ProjectContext context,
+        List<Diagnostic> diagnostics,
+        Func<string, string?> variable)
+    {
+        // Nothing has been copied anywhere on a fresh clone, and reporting that as a fault would be
+        // noise on every first run — the same rule PMCP004 follows.
+        if (!System.IO.Directory.Exists(context.OutputDirectory))
+        {
+            return;
+        }
+
+        var environment = EnvironmentResolution.Resolve(context, requested: null, variable).Value!;
+        var layout = TestDataLayout.For(context, environment);
+
+        if (!layout.InUse(context))
+        {
+            return;
+        }
+
+        var missing = layout.NotCopied;
+
+        if (missing.Count == 0)
+        {
+            return;
+        }
+
+        diagnostics.Add(new Diagnostic(
+            Severity.Warning,
+            "PMCP009",
+            $"{missing.Count} test data file(s) are not in the output directory",
+            "Test data is read from beside the test binary, like settings. A data file left behind in " +
+            "the project directory is loaded by nothing, and every lookup into it fails with 'no test " +
+            "data at ...' — which reads like a data set with the wrong keys rather than a file that " +
+            "was never there.\n\n" +
+            string.Join('\n', missing.Select(file => $"  - {file.Name}")) + "\n\n" +
+            "Precept.TestPlatform's targets copy precept*.json for you and deliberately do not copy " +
+            "these: the names are yours to choose, and a glob broad enough to catch them would catch " +
+            "a consumer's own JSON too. The 'Data files loaded:' list in the exception is what " +
+            "confirms it — an empty one is this.",
+            "Rebuild first, in case the last build predates the file. If they still do not appear, add " +
+            "<None Update=\"testdata*.json\" CopyToOutputDirectory=\"PreserveNewest\" /> to the project " +
+            "— and match the pattern to the file names if they are not the default. " +
+            "precept_explain_testdata reports the same files with what is in them.",
+            layout.DataDirectory));
     }
 
     /// <summary>

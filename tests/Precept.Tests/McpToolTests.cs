@@ -242,6 +242,121 @@ public class McpToolTests
         Check.Contains(PreceptVersions.Server, FilterTools.ValidateFilter("smoke and"), "and so is a rejection");
     }
 
+    // Test data. The guide is prose and is not asserted as prose; what is asserted is the part that
+    // is a claim about the project in front of it, and the naming convention, which an agent will
+    // write a data file against.
+
+    [Test("The guide stands on its own, with no project to read")]
+    public void TestDataGuideNeedsNoProject()
+    {
+        var answer = TestDataTools.Render(context: null);
+
+        Check.Contains("AddPreceptTestData", answer, "nothing works before the module is registered");
+        Check.Contains("CopyToOutputDirectory", answer, "and the data files reach the run no other way");
+        Check.Contains("PRECEPT_TESTDATA__", answer, "which is how a password stays out of the repository");
+        Check.Contains(PreceptVersions.Server, answer, "the version behind the answer is part of the answer");
+    }
+
+    [Test("A type name is resolved to its set by the module's own convention")]
+    public void TestDataSetNameFollowsTheConvention()
+    {
+        Check.Contains("`VehicleDto` gives `Vehicles`", TestDataTools.Render(null, "VehicleDto"), "a Dto suffix is dropped");
+        Check.Contains("`TestUser` gives `Users`", TestDataTools.Render(null, "TestUser"), "and so is a Test prefix");
+        Check.Contains("`Company` gives `Companies`", TestDataTools.Render(null, "Company"), "y after a consonant pluralises to ies");
+        Check.Contains("TestDataSet", TestDataTools.Render(null, "Company"), "and the overrides a bare name cannot show are named");
+    }
+
+    [Test("Data files are reported with the environment overlay the run would look for")]
+    public async Task TestDataFilesFollowTheEnvironment()
+    {
+        using var project = new McpProject().File("testdata.json", """{ "users": { "admin": {} } }""");
+
+        var answer = TestDataTools.Render(
+            await project.LoadAsync(),
+            variable: McpProject.Machine(("PRECEPT_ENVIRONMENT", "staging")));
+
+        Check.Contains("testdata.staging.json", answer, "each file is followed by its overlay for the resolved environment");
+        Check.Contains("has not been built", answer, "and an unbuilt project is not accused of failing to copy anything");
+    }
+
+    [Test("A data file that never reached the output directory is the finding, not the data in it")]
+    public async Task TestDataFileNotCopiedToOutput()
+    {
+        using var project = new McpProject()
+            .File("testdata.json", """{ "users": { "admin": {} } }""")
+            .Built();
+
+        var answer = TestDataTools.Render(await project.LoadAsync(), variable: McpProject.Machine());
+
+        Check.Contains("NOT in the output directory", answer, "which is where the run reads them from");
+        Check.Contains("CopyToOutputDirectory=\"PreserveNewest\"", answer, "and the edit that fixes it");
+    }
+
+    [Test("A data file that was copied is not reported at all")]
+    public async Task TestDataFileCopiedToOutput()
+    {
+        using var project = new McpProject()
+            .File("testdata.json", """{ "users": { "admin": {} } }""")
+            .Built("testdata.json");
+
+        var answer = TestDataTools.Render(await project.LoadAsync(), variable: McpProject.Machine());
+
+        Check.False(answer.Contains("NOT in the output directory", StringComparison.Ordinal),
+            "a false positive here is acted on by an agent, so the silent case is the one that matters");
+        Check.Contains("in the output directory — loaded", answer, "and the file is reported as loaded");
+    }
+
+    [Test("A configured file that does not exist is reported as adding nothing, not as an error")]
+    public async Task TestDataConfiguredFileIsMissing()
+    {
+        using var project = new McpProject()
+            .File("precept.json", """{ "TestData": { "Files": [ "testdata.json", "vehicles.json" ] } }""")
+            .File("testdata.json", "{}");
+
+        var answer = TestDataTools.Render(await project.LoadAsync(), variable: McpProject.Machine());
+
+        Check.Contains("vehicles.json", answer, "the settings named it, so the answer accounts for it");
+        Check.Contains("not an error", answer, "a missing data file is how one environment carries data another does not");
+    }
+
+    [Test("A set written as an array is reported as the pool it can be")]
+    public async Task TestDataArraySetIsAPool()
+    {
+        using var project = new McpProject().File(
+            "testdata.json",
+            """{ "users": { "admin": {}, "editor": {} }, "drivers": [ { "username": "one" }, { "username": "two" } ] }""");
+
+        var answer = TestDataTools.Render(await project.LoadAsync(), variable: McpProject.Machine());
+
+        Check.Contains("2 item(s): admin, editor", answer, "an object set is its keys");
+        Check.Contains("array of 2", answer, "and an array is a candidate pool");
+        Check.Contains("LeaseAsync", answer, "with the call that takes one from it");
+    }
+
+    [Test("A token nothing will expand is reported, and a registered one is not")]
+    public async Task TestDataUnknownToken()
+    {
+        using var project = new McpProject()
+            .File("testdata.json", """{ "vehicles": { "van": { "vin": "{{vin}}", "plate": "{{unqiue}}" } } }""")
+            .File("Startup.cs", """services.AddPreceptTestData(data => data.AddToken("vin", c => Vin.Generate()));""");
+
+        var answer = TestDataTools.Render(await project.LoadAsync(), variable: McpProject.Machine());
+
+        Check.Contains("{{unqiue}} is not a built-in token", answer, "the typo throws when a test reads that value");
+        Check.Contains("{{vin}} is not built in; this project registers it", answer, "and the one the project added does not");
+        Check.False(answer.Contains("{{unique}} is not", StringComparison.Ordinal), "a built-in token is not questioned");
+    }
+
+    [Test("A project that never registers the module is told so")]
+    public async Task TestDataIsNotRegistered()
+    {
+        using var project = new McpProject().File("testdata.json", "{}");
+
+        var answer = TestDataTools.Render(await project.LoadAsync(), variable: McpProject.Machine());
+
+        Check.Contains("not called anywhere", answer, "the data files are read by nothing until it is");
+    }
+
     // Symptom lookup.
 
     [Test("A known symptom is mapped onto its cause")]
@@ -260,6 +375,15 @@ public class McpToolTests
 
         Check.Contains("Scenarios discovered twice", answer, "the cause of a duplicate");
         Check.Contains("cause(s) match", answer, "and the count of what matched");
+    }
+
+    [Test("A missing data item is mapped onto the file that never reached the output directory")]
+    public void FailureLookupExplainsMissingTestData()
+    {
+        var answer = ExplainTools.ExplainFailure("There is no test data at 'users:admin'. Data files loaded: none.");
+
+        Check.Contains("Data files loaded:", answer, "an empty list there is the file never arriving, not the keys being wrong");
+        Check.Contains("precept_explain_testdata", answer, "and the tool that checks it against the project");
     }
 
     [Test("An ordinary test failure is not given a framework explanation")]

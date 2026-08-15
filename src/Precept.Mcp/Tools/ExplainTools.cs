@@ -340,6 +340,20 @@ internal static class ExplainTools
             "which of the five sources is deciding the environment."),
 
         new(
+            ["no test data at", "test data", "testdata", "AddPreceptTestData", "TestDataStore"],
+            "Test data that was never loaded, or was looked for under the wrong name",
+            "Data files are read from beside the test binary, and Precept's targets copy precept*.json " +
+            "but not testdata*.json — a data file left behind in the project directory loads nothing, " +
+            "and every lookup into it fails as though the keys were wrong. 'Data files loaded:' in the " +
+            "message is the thing to read: an empty list means the file never arrived.\n\n" +
+            "The other half is the set name. Get<T>(\"admin\") reads the set T maps to, which is the " +
+            "plural of the type name with a Test prefix and a Data/Dto/Model suffix dropped — so " +
+            "VehicleDto reads 'vehicles', not 'vehicleDtos'.",
+            "Run precept_explain_testdata against the project: it lists which data files reach the " +
+            "output directory, what sets are in them, and — given a type name — which set that type " +
+            "reads."),
+
+        new(
             ["only the last attempt", "retry", "attempt", "flaky"],
             "Retry attempts and what reaches the report",
             "Each retry attempt gets its own DI scope and its own PreceptTestContext, so on its own only " +
@@ -371,22 +385,8 @@ internal static class ExplainTools
             }
             : null;
 
-    private static int CountTestSuites(ProjectContext context)
-    {
-        try
-        {
-            return System.IO.Directory
-                .EnumerateFiles(context.Directory.FullName, "*.cs", SearchOption.AllDirectories)
-                .Where(file => !file.EndsWith(".feature.cs", StringComparison.OrdinalIgnoreCase))
-                .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-                .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-                .Sum(file => CountOccurrences(file, "[TestSuite"));
-        }
-        catch (IOException)
-        {
-            return 0;
-        }
-    }
+    private static int CountTestSuites(ProjectContext context) =>
+        context.SourceFiles.Sum(file => CountOccurrences(file, "[TestSuite"));
 
     private static int CountOccurrences(string path, string token)
     {
