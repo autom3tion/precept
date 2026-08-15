@@ -36,10 +36,10 @@ files over one job template.
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Precept.TestPlatform" Version="0.1.3" />
-    <PackageReference Include="Precept.Reqnroll" Version="0.1.3" />
-    <PackageReference Include="Precept.Web" Version="0.1.3" />
-    <PackageReference Include="Precept.Api" Version="0.1.3" />
+    <PackageReference Include="Precept.TestPlatform" Version="0.2.0" />
+    <PackageReference Include="Precept.Reqnroll" Version="0.2.0" />
+    <PackageReference Include="Precept.Web" Version="0.2.0" />
+    <PackageReference Include="Precept.Api" Version="0.2.0" />
 
     <!-- The TRX is what Azure DevOps' Tests tab is built from, and it is an extension rather
          than part of the platform: without this package --report-trx is not an option and the
@@ -47,9 +47,9 @@ files over one job template.
     <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" Version="2.3.3" />
 
     <!-- Only for the reporters the suite actually uses. -->
-    <PackageReference Include="Precept.Reporting.ReportPortal" Version="0.1.3" />
-    <PackageReference Include="Precept.Reporting.Teams" Version="0.1.3" />
-    <PackageReference Include="Precept.Reporting.AzureDevOps" Version="0.1.3" />
+    <PackageReference Include="Precept.Reporting.ReportPortal" Version="0.2.0" />
+    <PackageReference Include="Precept.Reporting.Teams" Version="0.2.0" />
+    <PackageReference Include="Precept.Reporting.AzureDevOps" Version="0.2.0" />
   </ItemGroup>
 
 </Project>
