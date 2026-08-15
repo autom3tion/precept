@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <PackageId>Precept.Reporting.ReportPortal</PackageId>
+    <RootNamespace>Precept.Reporting.ReportPortal</RootNamespace>
+    <Description>ReportPortal reporting for Precept: a launch per run, a suite per class, a test item per scenario, with logs and artifacts attached.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Precept.Core/Precept.Core.csproj" />
+  </ItemGroup>
+
+</Project>

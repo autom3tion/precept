@@ -34,6 +34,9 @@
     <PackageReference Include="Precept.TestData" Version="$(PreceptPackageVersion)" />
     <PackageReference Include="Precept.Grpc" Version="$(PreceptPackageVersion)" />
     <PackageReference Include="Precept.Containers" Version="$(PreceptPackageVersion)" />
+    <PackageReference Include="Precept.Reporting.ReportPortal" Version="$(PreceptPackageVersion)" />
+    <PackageReference Include="Precept.Reporting.Teams" Version="$(PreceptPackageVersion)" />
+    <PackageReference Include="Precept.Reporting.AzureDevOps" Version="$(PreceptPackageVersion)" />
   </ItemGroup>
 
 </Project>

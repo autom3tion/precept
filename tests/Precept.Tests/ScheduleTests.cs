@@ -21,7 +21,7 @@ public class ScheduleTests
     private static readonly Type[] TwoClasses = [typeof(BasicFixture), typeof(RowFixture)];
 
     private static PreceptSettings SettingsFor(PreceptParallelScope scope, int maxParallelism) =>
-        new() { MaxParallelism = maxParallelism, ParallelScope = scope, DefaultRetryAttempts = 1 };
+        new() { MaxParallelism = maxParallelism, ParallelScope = scope, DefaultRetries = 0 };
 
     private static IReadOnlyList<PreceptTestCase> TestsIn(PreceptSettings settings, params Type[] types) =>
         PreceptTestDiscoverer.Discover(typeof(BasicFixture).Assembly, settings)

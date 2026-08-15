@@ -14,6 +14,12 @@
   // [Timeout] on a test or suite wins over this either way.
   "DefaultTimeoutMilliseconds": 30000,
 
+  // How many further goes a failing test gets before its failure stands. A test always runs once,
+  // so 0 -- the default -- reruns nothing and 2 means it may run three times in all. [Retry(n)] on
+  // a test or suite wins over this. Every attempt is kept in the test's output, so a test that only
+  // passed on a rerun still shows what failed the first time.
+  "DefaultRetries": 0,
+
   // Tests this environment pretends were never written: absent from the run, from the report and
   // from the test explorer, rather than reported as skipped. Both take a filter expression --
   // "smoke and not wip", "name:*Payment*", "class:*.LegacyTests".
@@ -32,6 +38,7 @@
 
   // Everything omitted keeps its default: MaxParallelism is the processor count, ParallelScope is
   // "Class", artifacts go to PreceptArtifacts beside the test binary. Module sections ("Web", "Api",
-  // "ConnectionStrings") and sections of your own go here too -- see the Configuration section of
-  // Precept's README.
+  // "ConnectionStrings"), the "Reporting" block if you send results to ReportPortal, Teams or Azure
+  // DevOps, and sections of your own go here too -- see the Configuration section of Precept's
+  // README.
 }

@@ -7,7 +7,7 @@ namespace Precept.Tests;
 [TestCategory("unit")]
 public class DiscoveryTests
 {
-    private static readonly PreceptSettings Settings = new() { MaxParallelism = 1, DefaultRetryAttempts = 1 };
+    private static readonly PreceptSettings Settings = new() { MaxParallelism = 1, DefaultRetries = 0 };
 
     private static IReadOnlyList<PreceptTestClass> Discover() =>
         PreceptTestDiscoverer.Discover(typeof(BasicFixture).Assembly, Settings);
@@ -113,9 +113,9 @@ public class DiscoveryTests
         var inherits = CaseNamed(policy, nameof(PolicyFixture.Inherits));
         var overrides = CaseNamed(policy, nameof(PolicyFixture.Overrides));
 
-        Check.Equal(5, inherits.MaxAttempts, "class retry applies when the method has none");
+        Check.Equal(5, inherits.MaxAttempts, "class [Retry(4)] is four reruns on top of the first run");
         Check.Equal(9000, inherits.TimeoutMilliseconds, "class timeout applies when the method has none");
-        Check.Equal(2, overrides.MaxAttempts, "method retry wins");
+        Check.Equal(2, overrides.MaxAttempts, "method [Retry(1)] wins, and is one rerun");
         Check.Equal(1234, overrides.TimeoutMilliseconds, "method timeout wins");
     }
 

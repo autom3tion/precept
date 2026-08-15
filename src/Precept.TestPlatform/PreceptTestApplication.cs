@@ -50,6 +50,8 @@ public static class PreceptTestApplicationBuilderExtensions
                 var services = new ServiceCollection();
                 services.AddSingleton(settings);
                 services.AddSingleton(new PreceptRunPaths(settings.ArtifactDirectory));
+                services.AddSingleton(new PreceptRunLinks());
+                
                 startup?.ConfigureServices(services, settings);
                 configure?.Invoke(services, settings);
 

@@ -42,7 +42,9 @@ public class NotATestClass
     }
 }
 
-[TestSuite("Basic")]
+// The narrative is indented the way Gherkin hands it over, tabs included, so discovery's clean-up
+// of it is exercised by every test that reads a report.
+[TestSuite("Basic", Description = "\tIn order to report a run\n\tAs a dashboard\n\tI want the feature narrative")]
 [TestCategory("fixture")]
 public class BasicFixture
 {
@@ -160,10 +162,11 @@ public class RetryFixture
     public static int Attempts;
 
     [Test("Passes on the third attempt")]
-    [Retry(3)]
+    [Retry(2)]
     public void EventuallyPasses()
     {
         Attempts++;
+        PreceptTestContext.Current?.Log($"ran body {Attempts}");
         if (Attempts < 3)
         {
             throw new PreceptAssertionException($"attempt {Attempts}");
@@ -171,11 +174,11 @@ public class RetryFixture
     }
 
     [Test("Never passes")]
-    [Retry(2)]
+    [Retry(1)]
     public void NeverPasses() => throw new PreceptAssertionException("always fails");
 
     [Test("A skip is not retried")]
-    [Retry(3)]
+    [Retry(2)]
     public void SkipIsNotRetried()
     {
         Journal.Add("skip-attempt");
@@ -231,7 +234,7 @@ public class ScopeFixture
 }
 
 [TestSuite("Policy resolution")]
-[Retry(5)]
+[Retry(4)]
 [Timeout(9000)]
 [TestCategory("class-level")]
 public class PolicyFixture
@@ -242,7 +245,7 @@ public class PolicyFixture
     }
 
     [Test("Overrides the class policy")]
-    [Retry(2)]
+    [Retry(1)]
     [Timeout(1234)]
     public void Overrides()
     {

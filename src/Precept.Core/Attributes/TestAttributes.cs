@@ -105,23 +105,26 @@ public sealed class IgnoreAttribute : Attribute
 public sealed class NonParallelizableAttribute : Attribute;
 
 /// <summary>
-/// Retries the test up to <see cref="MaxAttempts"/> times while it keeps failing. Only the
-/// final attempt is reported as the test outcome; earlier failures are attached as messages.
+/// Reruns the test up to <see cref="Retries"/> further times while it keeps failing, so
+/// <c>[Retry(1)]</c> gives a failing test one more go and <c>[Retry(0)]</c> gives it none. Only the
+/// final attempt is reported as the test outcome; what the earlier ones logged, and why they
+/// failed, is kept in the test's output.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = false, Inherited = true)]
 public sealed class RetryAttribute : Attribute
 {
-    public RetryAttribute(int maxAttempts)
+    public RetryAttribute(int retries)
     {
-        if (maxAttempts < 1)
+        if (retries < 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(maxAttempts), maxAttempts, "Attempt count must be at least 1.");
+            throw new ArgumentOutOfRangeException(nameof(retries), retries, "Retry count cannot be negative.");
         }
 
-        MaxAttempts = maxAttempts;
+        Retries = retries;
     }
 
-    public int MaxAttempts { get; }
+    /// <summary>How many reruns a failing test gets, on top of the run it always makes.</summary>
+    public int Retries { get; }
 
     /// <summary>Delay in milliseconds before each retry.</summary>
     public int DelayMilliseconds { get; set; }
