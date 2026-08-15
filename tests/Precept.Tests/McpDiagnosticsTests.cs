@@ -1,0 +1,584 @@
+using Precept.Mcp.Diagnostics;
+using Precept.Mcp.Projects;
+
+namespace Precept.Tests;
+
+/// <summary>
+/// Covers the MCP server's project checks — the ones a coding agent acts on.
+/// </summary>
+/// <remarks>
+/// Every case here is asserted twice over: that the check fires when the fault is present, and that
+/// it stays silent when it is not. The second half is the half that matters. A diagnostic tool is
+/// read by an agent that will apply the fix it is given, so a false positive does not merely waste a
+/// reader's time — it edits a project that was working.
+/// </remarks>
+[TestSuite("MCP diagnostics")]
+[TestCategory("unit")]
+public class McpDiagnosticsTests
+{
+    private static Diagnostic Reported(IReadOnlyList<Diagnostic> diagnostics, string code, string because)
+    {
+        var found = diagnostics.FirstOrDefault(diagnostic => diagnostic.Code == code);
+
+        Check.True(found is not null, $"{because} (reported: {Codes(diagnostics)})");
+
+        return found!;
+    }
+
+    private static void Silent(IReadOnlyList<Diagnostic> diagnostics, string code, string because) =>
+        Check.False(diagnostics.Any(diagnostic => diagnostic.Code == code), $"{because} (reported: {Codes(diagnostics)})");
+
+    private static string Codes(IReadOnlyList<Diagnostic> diagnostics) =>
+        diagnostics.Count == 0 ? "nothing" : string.Join(", ", diagnostics.Select(diagnostic => diagnostic.Code));
+
+    // PMCP001 — feature files that compile to nothing. The worst of these, because every signal
+    // points at success: the build is green, the run is green, and the suite is empty.
+
+    [Test("A feature file with nothing to generate its code-behind is an error")]
+    public async Task FeaturesWithNoGenerator()
+    {
+        using var project = new McpProject().File("Checkout.feature", "Feature: Checkout");
+
+        var diagnostics = ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine());
+        var finding = Reported(diagnostics, "PMCP001", "nothing in the project generates code-behind");
+
+        Check.Equal(Severity.Error, finding.Severity, "an empty suite that reports success is an error");
+        Check.Contains("Precept.Reqnroll", finding.Fix!, "the fix names the package that carries the generator");
+    }
+
+    [Test("Either package that carries the generator satisfies the check")]
+    public async Task FeaturesWithTheGeneratorPackage()
+    {
+        using var project = new McpProject()
+            .Referencing("Reqnroll.Tools.MsBuild.Generation")
+            .File("Checkout.feature", "Feature: Checkout")
+            .File("Checkout.feature.cs", "// generated")
+            .Built();
+
+        Silent(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP001",
+            "the generator package is referenced directly rather than through Precept.Reqnroll");
+    }
+
+    [Test("A built project with a feature file and no code-behind is an error")]
+    public async Task FeaturesWithNoCodeBehind()
+    {
+        using var project = new McpProject()
+            .Referencing("Precept.Reqnroll")
+            .File("Checkout.feature", "Feature: Checkout")
+            .File("Search.feature", "Feature: Search")
+            .File("Search.feature.cs", "// generated")
+            .Built();
+
+        var diagnostics = ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine());
+        var finding = Reported(diagnostics, "PMCP001", "one of the two features generated nothing");
+
+        Check.Contains("Checkout.feature", finding.Detail, "the finding names the feature that generated nothing");
+        Check.False(
+            finding.Detail.Contains("Search.feature", StringComparison.Ordinal),
+            "the feature that did generate is not listed as missing");
+    }
+
+    [Test("A feature file with its code-behind beside it is not reported")]
+    public async Task FeaturesWithCodeBehind()
+    {
+        using var project = new McpProject()
+            .Referencing("Precept.Reqnroll")
+            .File("Checkout.feature", "Feature: Checkout")
+            .File("Checkout.feature.cs", "// generated")
+            .Built();
+
+        Silent(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP001",
+            "the generator ran");
+    }
+
+    [Test("A project that has never been built is not accused of generating nothing")]
+    public async Task UnbuiltProjectIsNotAFault()
+    {
+        using var project = new McpProject()
+            .Referencing("Precept.Reqnroll")
+            .File("Checkout.feature", "Feature: Checkout");
+
+        Silent(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP001",
+            "on a fresh clone nothing is generated yet, and saying so on every first run is noise");
+    }
+
+    [Test("A suite with no feature files is not told to add a generator")]
+    public async Task NoFeatureFilesNothingToCheck()
+    {
+        using var project = new McpProject().File("CheckoutTests.cs", "[TestSuite] class CheckoutTests;").Built();
+
+        Silent(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP001",
+            "a hand-written suite needs no Gherkin generator");
+    }
+
+    [Test("A project MSBuild could not evaluate is not accused of missing the generator")]
+    public async Task UnevaluatedProjectSkipsTheWiringCheck()
+    {
+        using var project = new McpProject()
+            .NotEvaluated()
+            .File("Checkout.feature", "Feature: Checkout")
+            .File("Checkout.feature.cs", "// generated")
+            .Built();
+
+        var context = await project.LoadAsync();
+
+        Silent(
+            ProjectDiagnostics.Run(context, McpProject.Machine()),
+            "PMCP001",
+            "with no evaluated package list, 'nothing generates code-behind' would be a guess");
+
+        Check.True(context.Notes.Count > 0, "what was lost to the failed evaluation is carried as a caveat");
+    }
+
+    // PMCP002 — Reqnroll globs **\*.feature with no exclude, so a copy under an output path is a
+    // second code-behind and a second copy of every scenario in it.
+
+    [Test("A feature file under an output path is an error where nothing removes it")]
+    public async Task StrayFeatureUnderOutputIsAnError()
+    {
+        using var project = new McpProject()
+            .Built()
+            .File(Path.Combine("bin", "Debug", McpProject.Framework, "Checkout.feature"), "Feature: Checkout");
+
+        var finding = Reported(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP002",
+            "a stray feature file under bin is a live duplicate");
+
+        Check.Equal(Severity.Error, finding.Severity, "nothing in this project drops it from Reqnroll's item");
+        Check.Contains("Checkout.feature", finding.Detail, "the finding names the file");
+    }
+
+    [Test("Precept.Reqnroll's targets drop the duplicate, so it is only a warning")]
+    public async Task StrayFeatureIsOnlyAWarningWhenTheTargetsGuardIt()
+    {
+        using var project = new McpProject()
+            .Referencing("Precept.Reqnroll")
+            .Built()
+            .File(Path.Combine("obj", "Debug", "Checkout.feature"), "Feature: Checkout");
+
+        var finding = Reported(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP002",
+            "a stale file is still worth reporting");
+
+        Check.Equal(Severity.Warning, finding.Severity, "the current build is not affected by it");
+    }
+
+    // PMCP003 — `dotnet test` with neither opt-in. Every test here writes a global.json of its own,
+    // so an ancestor of the temp directory cannot decide the answer.
+
+    [Test("`dotnet test` with neither opt-in is reported")]
+    public async Task DotnetTestNotPointedAtThePlatform()
+    {
+        using var project = new McpProject().File("global.json", "{}");
+
+        var finding = Reported(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP003",
+            "`dotnet test` fails on the .NET 10 SDK without one of the two opt-ins");
+
+        Check.Contains("global.json", finding.Fix!, "the fix names both ways out");
+        Check.Contains("TestingPlatformDotnetTestSupport", finding.Fix!, "the fix names both ways out");
+    }
+
+    [Test("A global.json naming the platform runner settles it")]
+    public async Task GlobalJsonRunnerSilencesIt()
+    {
+        using var project = new McpProject()
+            .File("global.json", """{ "test": { "runner": "Microsoft.Testing.Platform" } }""");
+
+        Silent(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP003",
+            "the runner is declared");
+    }
+
+    [Test("The project property settles it too")]
+    public async Task ProjectPropertySilencesIt()
+    {
+        using var project = new McpProject()
+            .Property("TestingPlatformDotnetTestSupport", "true")
+            .File("global.json", "{}");
+
+        Silent(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP003",
+            "the project opts in on its own");
+    }
+
+    [Test("A property explicitly set to false is named as the cause")]
+    public async Task PropertyExplicitlyFalseIsCalledOut()
+    {
+        using var project = new McpProject()
+            .Property("TestingPlatformDotnetTestSupport", "false")
+            .File("global.json", "{}");
+
+        var finding = Reported(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP003",
+            "the opt-in has been turned off");
+
+        Check.Contains("set to false in this project", finding.Detail, "an explicit false is a different cause from an absent one");
+    }
+
+    [Test("An unevaluated project says nothing about the runner")]
+    public async Task UnevaluatedSaysNothingAboutTheRunner()
+    {
+        using var project = new McpProject().NotEvaluated().File("global.json", "{}");
+
+        Silent(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP003",
+            "the property that decides this could not be read");
+    }
+
+    // PMCP004 — settings are read from beside the test binary, so a file left in the project
+    // directory changes nothing about the run and says nothing about it either.
+
+    [Test("A settings file that never reached the output directory is reported")]
+    public async Task SettingsThatNeverReachTheOutput()
+    {
+        using var project = new McpProject().File("precept.json", "{}").Built();
+
+        var finding = Reported(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP004",
+            "the suite is running on defaults and not saying so");
+
+        Check.Contains("precept.json", finding.Detail, "the finding names the file");
+    }
+
+    [Test("A settings file that was copied is not reported")]
+    public async Task SettingsCopiedToOutput()
+    {
+        using var project = new McpProject().File("precept.json", "{}").Built("precept.json");
+
+        Silent(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP004",
+            "the settings reach the run");
+    }
+
+    [Test("An unbuilt project says nothing about settings not being copied")]
+    public async Task UnbuiltProjectSaysNothingAboutSettings()
+    {
+        using var project = new McpProject().File("precept.json", "{}");
+
+        Silent(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP004",
+            "nothing has been copied anywhere yet");
+    }
+
+    [Test("A project that turned the copy off is told so")]
+    public async Task CopyDisabledIsCalledOut()
+    {
+        using var project = new McpProject()
+            .Property("EnablePreceptSettingsCopy", "false")
+            .File("precept.json", "{}")
+            .Built();
+
+        var finding = Reported(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP004",
+            "the file is still missing from the output");
+
+        Check.Contains("EnablePreceptSettingsCopy", finding.Detail, "the project's own setting is the cause, not a stale build");
+    }
+
+    // PMCP005
+
+    [Test("A .runsettings file is reported as read by nothing")]
+    public async Task RunSettingsIsIgnoredHere()
+    {
+        using var project = new McpProject().File("ci.runsettings", "<RunSettings />");
+
+        var finding = Reported(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP005",
+            "Microsoft.Testing.Platform does not read .runsettings at all");
+
+        Check.Contains("testconfig.json", finding.Fix!, "the fix names the replacement");
+    }
+
+    [Test("A project with no .runsettings is not told about them")]
+    public async Task NoRunSettingsNothingToSay()
+    {
+        using var project = new McpProject();
+
+        Silent(ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()), "PMCP005", "there is no such file");
+    }
+
+    // PMCP006 — an environment with no overlay looks exactly like a working run against the wrong
+    // target.
+
+    [Test("An environment with no overlay file is reported")]
+    public async Task EnvironmentWithNoOverlay()
+    {
+        using var project = new McpProject().File("precept.json", """{ "Environment": "staging" }""");
+
+        var finding = Reported(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP006",
+            "precept.staging.json does not exist");
+
+        Check.Contains("staging", finding.Title, "the finding names the environment");
+        Check.Contains("precept.json", finding.Detail, "and the source that decided it");
+    }
+
+    [Test("An environment whose overlay exists is not reported")]
+    public async Task EnvironmentWithOverlay()
+    {
+        using var project = new McpProject()
+            .File("precept.json", """{ "Environment": "staging" }""")
+            .File("precept.staging.json", "{}");
+
+        Silent(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP006",
+            "the overlay is there");
+    }
+
+    [Test("The default environment needs no overlay of its own")]
+    public async Task DefaultEnvironmentNeedsNoOverlay()
+    {
+        using var project = new McpProject().File("precept.json", "{}");
+
+        Silent(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP006",
+            "precept.json is the whole configuration in the normal case");
+    }
+
+    [Test("An environment variable outranks the settings file, and the check follows it")]
+    public async Task EnvironmentFromTheMachineWins()
+    {
+        using var project = new McpProject()
+            .File("precept.json", """{ "Environment": "staging" }""")
+            .File("precept.staging.json", "{}");
+
+        var finding = Reported(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine(("PRECEPT_ENVIRONMENT", "qa"))),
+            "PMCP006",
+            "the run resolves to qa, whose overlay is missing, however complete staging's is");
+
+        Check.Contains("qa", finding.Title, "the finding names the environment that actually wins");
+    }
+
+    // PMCP007 — the designed CI gate, reported because "my reporter is configured and nothing
+    // arrived" has this cause most of the time.
+
+    [Test("Reporters configured on a machine that is not CI are explained")]
+    public async Task ReportersOnALocalMachine()
+    {
+        using var project = new McpProject()
+            .File("precept.json", """{ "Reporting": { "ReportPortal": { "Endpoint": "https://rp.example.com" } } }""");
+
+        var finding = Reported(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP007",
+            "a local run posts nothing and does not complain");
+
+        Check.Equal(Severity.Info, finding.Severity, "this is the designed behaviour, not a misconfiguration");
+        Check.Contains("ReportPortal", finding.Title + finding.Detail, "the finding names the reporters it means");
+    }
+
+    [Test("The same project on CI has nothing to explain")]
+    public async Task ReportersOnCiAreNotWorthMentioning()
+    {
+        using var project = new McpProject()
+            .File("precept.json", """{ "Reporting": { "ReportPortal": { "Endpoint": "https://rp.example.com" } } }""");
+
+        Silent(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine(("CI", "true"))),
+            "PMCP007",
+            "the reporter will run here, so the gate explains nothing");
+    }
+
+    [Test("A Reporting section holding no reporters is not reported")]
+    public async Task ReportingSectionWithoutReporters()
+    {
+        using var project = new McpProject().File("precept.json", """{ "Reporting": { "Enabled": true } }""");
+
+        Silent(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP007",
+            "a scalar in the section is a setting, not a reporter");
+    }
+
+    // PMCP008 — the finding about the tool rather than about the project. The versions here are
+    // derived from the server's own rather than written down, so that a release does not silently
+    // turn the pair into two versions that no longer diverge.
+
+    private static string Bumped(string version, int majors = 0, int minors = 0)
+    {
+        var parts = version.Split('-')[0].Split('.');
+
+        return $"{int.Parse(parts[0]) + majors}.{int.Parse(parts[1]) + minors}.0";
+    }
+
+    [Test("A project restored against a different Precept than the server carries is reported")]
+    public async Task VersionSkewIsReported()
+    {
+        using var project = new McpProject().Restored(Bumped(PreceptVersions.Server, majors: 1));
+
+        var finding = Reported(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP008",
+            "the server answers out of the Precept.Core its own package bundled");
+
+        Check.Contains(PreceptVersions.Server, finding.Title, "the finding names both versions");
+        Check.Contains("dnx", finding.Fix!, "the fix is to run the server at the project's version");
+    }
+
+    [Test("A minor difference is a divergence while the major is 0")]
+    public async Task MinorSkewDivergesBeforeOneZero()
+    {
+        using var project = new McpProject().Restored(Bumped(PreceptVersions.Server, minors: 1));
+
+        var diagnostics = ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine());
+
+        if (PreceptVersions.Server.StartsWith("0.", StringComparison.Ordinal))
+        {
+            Reported(diagnostics, "PMCP008", "at 0.x it is the minor that carries a breaking change");
+        }
+        else
+        {
+            Silent(diagnostics, "PMCP008", "past 1.0 a minor is additive and cannot change an answer");
+        }
+    }
+
+    [Test("A patch difference is not worth a warning")]
+    public async Task PatchSkewIsNotADivergence()
+    {
+        var parts = PreceptVersions.Server.Split('-')[0].Split('.');
+
+        using var project = new McpProject().Restored($"{parts[0]}.{parts[1]}.{int.Parse(parts[2]) + 7}");
+
+        Silent(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP008",
+            "a patch cannot change the rules this server reports, and a warning on every run is noise");
+    }
+
+    [Test("A matching version is not reported")]
+    public async Task MatchingVersionIsSilent()
+    {
+        using var project = new McpProject().Restored(PreceptVersions.Server);
+
+        Silent(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP008",
+            "the server and the project agree");
+    }
+
+    [Test("A project referencing Precept's own source is compared just the same")]
+    public async Task SourceReferencedPreceptIsStillCompared()
+    {
+        using var project = new McpProject().Restored(Bumped(PreceptVersions.Server, majors: 2), type: "project");
+
+        Reported(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP008",
+            "a source checkout on another version is the same hazard as a package on one");
+    }
+
+    [Test("A project whose version cannot be read is not guessed at")]
+    public async Task UnknownVersionIsNotReported()
+    {
+        using var project = new McpProject().Built();
+
+        Silent(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP008",
+            "nothing has been restored, so there is no version to disagree with");
+    }
+
+    [Test("A version neither side can parse is not called a divergence")]
+    public async Task UnparseableVersionIsNotADivergence()
+    {
+        using var project = new McpProject().Restored("not-a-version");
+
+        Silent(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP008",
+            "crying wolf here would cost the warning what makes it worth reading");
+    }
+
+    // The whole surface, in both directions.
+
+    [Test("A project with nothing wrong with it produces no findings at all")]
+    public async Task ACorrectProjectIsSilent()
+    {
+        using var project = new McpProject()
+            .Referencing("Precept.Reqnroll", "Precept.TestPlatform")
+            .File("global.json", """{ "test": { "runner": "Microsoft.Testing.Platform" } }""")
+            .File("precept.json", """{ "Environment": "staging" }""")
+            .File("precept.staging.json", """{ "MaxParallelism": 4 }""")
+            .File("Checkout.feature", "Feature: Checkout")
+            .File("Checkout.feature.cs", "// generated")
+            .Built("precept.json", "precept.staging.json");
+
+        var diagnostics = ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine());
+
+        Check.Equal(0, diagnostics.Count, $"a correct project must be silent, and reported: {Codes(diagnostics)}");
+    }
+
+    [Test("A malformed settings file is a caveat rather than a crash")]
+    public async Task UnparseableSettingsAreNoted()
+    {
+        using var project = new McpProject().File("precept.json", "{ this is not json");
+
+        var context = await project.LoadAsync();
+        var diagnostics = ProjectDiagnostics.Run(context, McpProject.Machine());
+
+        Check.True(context.Notes.Count > 0, "the file that could not be read is named in the caveats");
+        Silent(diagnostics, "PMCP007", "nothing can be said about reporters in a file that does not parse");
+    }
+
+    // Rendering: what the agent actually receives.
+
+    [Test("Findings are rendered worst-first")]
+    public async Task RenderedWorstFirst()
+    {
+        using var project = new McpProject()
+            .File("global.json", """{ "test": { "runner": "Microsoft.Testing.Platform" } }""")
+            .File("Checkout.feature", "Feature: Checkout")
+            .File("ci.runsettings", "<RunSettings />")
+            .File("precept.json", """{ "Reporting": { "Teams": { "WebhookUrl": "https://example.com" } } }""");
+
+        var context = await project.LoadAsync();
+        var rendered = Diagnostic.Render(context.ProjectFile.FullName, ProjectDiagnostics.Run(context, McpProject.Machine()), context.Notes);
+
+        var error = rendered.IndexOf("PMCP001", StringComparison.Ordinal);
+        var warning = rendered.IndexOf("PMCP005", StringComparison.Ordinal);
+        var info = rendered.IndexOf("PMCP007", StringComparison.Ordinal);
+
+        Check.True(error >= 0 && warning > error, "the error comes before the warning");
+        Check.True(info > warning, "the note comes last");
+        Check.Contains("1 error(s), 1 warning(s), 1 note(s).", rendered, "the summary counts each severity");
+    }
+
+    [Test("A clean project renders as a clean project")]
+    public void RenderedWithNoFindings() =>
+        Check.Contains(
+            "No problems found.",
+            Diagnostic.Render("/tmp/Consumer.csproj", [], []),
+            "an empty list has to say so, not render as an empty document");
+
+    [Test("Caveats are rendered alongside the findings")]
+    public void RenderedCaveats() =>
+        Check.Contains(
+            "- precept.json could not be parsed",
+            Diagnostic.Render("/tmp/Consumer.csproj", [], ["precept.json could not be parsed"]),
+            "an answer must never look more authoritative than it is");
+}

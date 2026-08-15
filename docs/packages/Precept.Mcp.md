@@ -43,6 +43,26 @@ is green, and the answer is quietly wrong. A compiler error needs no help.
 The server is read-only. It reports each finding with the edit that would fix it and leaves the
 edit to you.
 
+## Which Precept is answering
+
+A tool package bundles its dependencies, so the server carries its own `Precept.Core` and answers
+out of that: the filter parser, the environment order and the settings names it reports are the
+server's version, not necessarily the project's. A global install is one version for the whole
+machine, which is how a second repository on a second Precept version gets answered for by the
+first.
+
+The server says so rather than leaving you to find out. Every answer names the version behind it,
+and `precept_diagnose_project` reports `PMCP008` when the two are far enough apart to disagree. To
+pin the server to a project instead, run it per invocation:
+
+```json
+{
+  "mcpServers": {
+    "precept": { "command": "dnx", "args": ["Precept.Mcp@0.2.0", "--yes"] }
+  }
+}
+```
+
 ---
 
 Part of **[Precept](https://github.com/autom3tion/precept#readme)**, a .NET 10 test automation framework.

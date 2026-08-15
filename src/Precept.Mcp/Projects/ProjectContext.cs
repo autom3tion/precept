@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 
 namespace Precept.Mcp.Projects;
@@ -50,15 +49,31 @@ internal sealed class ProjectContext
     /// <summary>Resolves <paramref name="path"/> to a project and gathers its context.</summary>
     /// <param name="path">A <c>.csproj</c>, or a directory holding exactly one.</param>
     /// <param name="ct">Cancellation token.</param>
-    public static async Task<ProjectContext> LoadAsync(string path, CancellationToken ct)
+    /// <param name="evaluate">How to evaluate the project; MSBuild by default.</param>
+    public static async Task<ProjectContext> LoadAsync(
+        string path,
+        CancellationToken ct,
+        ProjectEvaluator? evaluate = null)
     {
         var projectFile = Locate(path);
         var context = new ProjectContext(projectFile);
 
-        await context.EvaluateAsync(ct);
+        context.Apply(await (evaluate ?? MsBuildEvaluator.EvaluateAsync)(projectFile, ct));
         context.GlobalJson = FindUpwards(context.Directory, "global.json");
 
         return context;
+    }
+
+    private void Apply(ProjectEvaluation evaluation)
+    {
+        Properties = evaluation.Properties;
+        PackageReferences = evaluation.PackageReferences;
+        Evaluated = evaluation.Succeeded;
+
+        if (evaluation.Note is { } note)
+        {
+            _notes.Add(note);
+        }
     }
 
     private static FileInfo Locate(string path)
@@ -93,93 +108,6 @@ internal sealed class ProjectContext
         };
     }
 
-    /// <summary>
-    /// Reads properties and items out of MSBuild rather than out of the XML, so that a value set in
-    /// a <c>Directory.Build.props</c>, behind a <c>Condition</c>, or by an imported package's own
-    /// build files is the value reported. <c>-getProperty</c> evaluates without restoring or
-    /// building.
-    /// </summary>
-    private async Task EvaluateAsync(CancellationToken ct)
-    {
-        var properties = string.Join(',', PropertyNames);
-        var start = new ProcessStartInfo("dotnet")
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            WorkingDirectory = Directory.FullName,
-        };
-
-        start.ArgumentList.Add("msbuild");
-        start.ArgumentList.Add(ProjectFile.FullName);
-        start.ArgumentList.Add($"-getProperty:{properties}");
-        start.ArgumentList.Add("-getItem:PackageReference");
-
-        try
-        {
-            using var process = Process.Start(start)
-                ?? throw new InvalidOperationException("could not start dotnet");
-
-            var stdout = await process.StandardOutput.ReadToEndAsync(ct);
-            var stderr = await process.StandardError.ReadToEndAsync(ct);
-            await process.WaitForExitAsync(ct);
-
-            if (process.ExitCode != 0)
-            {
-                _notes.Add($"MSBuild evaluation failed, so checks that need evaluated values were " +
-                           $"skipped: {FirstLine(stderr + stdout)}");
-                return;
-            }
-
-            Parse(stdout);
-            Evaluated = true;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            _notes.Add($"MSBuild could not be run, so checks that need evaluated values were skipped: {ex.Message}");
-        }
-    }
-
-    private static readonly string[] PropertyNames =
-    [
-        "TargetFramework",
-        "OutputPath",
-        "OutputType",
-        "PreceptEnvironment",
-        "TestingPlatformDotnetTestSupport",
-        "IsTestingPlatformApplication",
-        "EnablePreceptSettingsCopy",
-        "AssemblyName",
-    ];
-
-    private void Parse(string json)
-    {
-        using var document = JsonDocument.Parse(json);
-        var root = document.RootElement;
-
-        if (root.TryGetProperty("Properties", out var properties))
-        {
-            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var property in properties.EnumerateObject())
-            {
-                map[property.Name] = property.Value.GetString() ?? string.Empty;
-            }
-
-            Properties = map;
-        }
-
-        if (root.TryGetProperty("Items", out var items) &&
-            items.TryGetProperty("PackageReference", out var references))
-        {
-            PackageReferences =
-            [
-                .. references.EnumerateArray()
-                    .Select(item => item.TryGetProperty("Identity", out var id) ? id.GetString() : null)
-                    .Where(id => !string.IsNullOrEmpty(id))
-                    .Select(id => id!),
-            ];
-        }
-    }
 
     /// <summary>An evaluated property, or the empty string. An unset property and an absent one are
     /// the same thing to MSBuild, and are the same thing here.</summary>
@@ -297,8 +225,4 @@ internal sealed class ProjectContext
 
         return null;
     }
-
-    private static string FirstLine(string text) =>
-        text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .FirstOrDefault() ?? "no output";
 }

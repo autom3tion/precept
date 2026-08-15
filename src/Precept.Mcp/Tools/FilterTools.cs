@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using ModelContextProtocol.Server;
+using Precept.Mcp.Projects;
 
 namespace Precept.Mcp.Tools;
 
@@ -56,6 +57,8 @@ internal static class FilterTools
                 what a word matches against; `and`, `or`, `not` and parentheses combine them; `*` and
                 `?` are wildcards, so a substring match is `name:*checkout*`. Quote anything with a
                 space — `name:"A customer checks out"`.
+
+                {Parser}
                 """;
         }
 
@@ -76,6 +79,18 @@ internal static class FilterTools
             excluded test cannot be resurrected by uid from a stale explorer tree, and its
             [BeforeSuite]/[AfterSuite] hooks do not run. --precept-filter only selects among what
             discovery kept.
+
+            {{Parser}}
             """;
     }
+
+    /// <summary>
+    /// Which parser gave the verdict. This tool takes no project, so it cannot compare itself against
+    /// one — and a "pass here is a pass there" claim is only as good as the two being the same
+    /// version. precept_diagnose_project is the one that can check.
+    /// </summary>
+    private static readonly string Parser =
+        $"(Parsed by the Precept {PreceptVersions.Server} this server carries. If the project runs a " +
+        "different version its parser is the one that decides — precept_diagnose_project reports the " +
+        "difference.)";
 }

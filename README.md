@@ -115,6 +115,12 @@ dotnet tool install --global Precept.Mcp
 Point an MCP client at the `precept-mcp` command, or at `dnx Precept.Mcp` to run it without
 installing anything. See [`docs/packages/Precept.Mcp.md`](docs/packages/Precept.Mcp.md).
 
+The tool package bundles its own `Precept.Core`, so the server answers out of *its* version rather
+than the project's — which is why a global install, being one version for the whole machine, can
+answer a second repository with the first one's rules. It reports the difference rather than hiding
+it: every answer names the version behind it, and `precept_diagnose_project` raises `PMCP008` when
+the two could disagree. `dnx Precept.Mcp@<version>` pins it per project.
+
 A complete test project:
 
 ```xml

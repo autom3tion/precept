@@ -31,7 +31,12 @@ internal static class DiagnosticsTools
             var context = await ProjectContext.LoadAsync(projectPath, cancellationToken);
             var diagnostics = ProjectDiagnostics.Run(context);
 
-            return Diagnostic.Render(context.ProjectFile.FullName, diagnostics, context.Notes);
+            // The provenance line goes out with every answer, not only with a skew: "which Precept
+            // said this" is what makes the rest of the report checkable.
+            return Diagnostic.Render(
+                context.ProjectFile.FullName,
+                diagnostics,
+                [.. context.Notes, PreceptVersions.Provenance(context)]);
         }
         catch (ArgumentException ex)
         {

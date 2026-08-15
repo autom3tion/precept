@@ -80,6 +80,13 @@ internal sealed record Diagnostic(
 
         if (notes.Count > 0)
         {
+            // The no-findings branch above leaves no trailing blank line of its own, and a heading
+            // that butts up against the line before it renders as one paragraph in some readers.
+            if (diagnostics.Count == 0)
+            {
+                text.AppendLine();
+            }
+
             text.AppendLine("## Caveats");
 
             foreach (var note in notes)

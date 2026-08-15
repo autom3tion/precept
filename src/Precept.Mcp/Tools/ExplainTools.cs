@@ -34,54 +34,68 @@ internal static class ExplainTools
         try
         {
             var context = await ProjectContext.LoadAsync(projectPath, cancellationToken);
-            var candidates = EnvironmentResolution.Candidates(context, requestedEnvironment);
-            var winner = candidates.First(candidate => !string.IsNullOrWhiteSpace(candidate.Value));
 
-            var text = new StringBuilder();
-            text.AppendLine($"# Environment for {context.ProjectFile.Name}");
-            text.AppendLine();
-            text.AppendLine($"Resolves to **{winner.Value}**, from {winner.Source} ({winner.Origin}).");
-            text.AppendLine();
-            text.AppendLine("Sources, in precedence order — the first with a value wins:");
-            text.AppendLine();
-
-            foreach (var candidate in candidates)
-            {
-                var mark = candidate == winner ? "->" : "  ";
-                var value = candidate.Value is { } set ? $"'{set}'" : "(not set)";
-                text.AppendLine($"{mark} {candidate.Source,-32} {value}   [{candidate.Origin}]");
-            }
-
-            var overlay = Path.Combine(context.Directory.FullName, $"precept.{winner.Value}.json");
-            text.AppendLine();
-            var isDefault = winner.Value!.Equals(PreceptSettings.DefaultEnvironment, StringComparison.OrdinalIgnoreCase);
-
-            text.AppendLine(File.Exists(overlay)
-                ? $"Overlay: {Path.GetFileName(overlay)} exists and is layered over precept.json."
-                : isDefault
-                    ? $"Overlay: {Path.GetFileName(overlay)} does not exist, which is the normal case for the " +
-                      "default environment — precept.json is the whole configuration."
-                    : $"Overlay: {Path.GetFileName(overlay)} does NOT exist, so the run uses precept.json " +
-                      "unchanged. For an environment that was named deliberately this is usually a typo, and " +
-                      "it looks exactly like a working run against the wrong target.");
-
-            text.AppendLine();
-            text.AppendLine("PRECEPT_* environment variables are read last of all and override anything a file set.");
-            text.AppendLine();
-            text.AppendLine("Note: environment variables above are this server's own process, which is the same " +
-                            "machine a local run would use — but not the same as a CI agent's.");
-
-            foreach (var note in context.Notes)
-            {
-                text.AppendLine($"Note: {note}");
-            }
-
-            return text.ToString().TrimEnd();
+            return RenderEnvironment(context, requestedEnvironment);
         }
         catch (ArgumentException ex)
         {
             return $"Could not inspect '{projectPath}': {ex.Message}";
         }
+    }
+
+    /// <summary>The body of <see cref="ExplainEnvironment"/>, once the project has been loaded.</summary>
+    /// <param name="context">The project.</param>
+    /// <param name="requestedEnvironment">A <c>--precept-environment</c> value to simulate.</param>
+    /// <param name="variable">Environment-variable lookup; the server's own process by default.</param>
+    internal static string RenderEnvironment(
+        ProjectContext context,
+        string? requestedEnvironment = null,
+        Func<string, string?>? variable = null)
+    {
+        var candidates = EnvironmentResolution.Candidates(context, requestedEnvironment, variable);
+        var winner = candidates.First(candidate => !string.IsNullOrWhiteSpace(candidate.Value));
+
+        var text = new StringBuilder();
+        text.AppendLine($"# Environment for {context.ProjectFile.Name}");
+        text.AppendLine();
+        text.AppendLine($"Resolves to **{winner.Value}**, from {winner.Source} ({winner.Origin}).");
+        text.AppendLine();
+        text.AppendLine("Sources, in precedence order — the first with a value wins:");
+        text.AppendLine();
+
+        foreach (var candidate in candidates)
+        {
+            var mark = candidate == winner ? "->" : "  ";
+            var value = candidate.Value is { } set ? $"'{set}'" : "(not set)";
+            text.AppendLine($"{mark} {candidate.Source,-32} {value}   [{candidate.Origin}]");
+        }
+
+        var overlay = Path.Combine(context.Directory.FullName, $"precept.{winner.Value}.json");
+        text.AppendLine();
+        var isDefault = winner.Value!.Equals(PreceptSettings.DefaultEnvironment, StringComparison.OrdinalIgnoreCase);
+
+        text.AppendLine(File.Exists(overlay)
+            ? $"Overlay: {Path.GetFileName(overlay)} exists and is layered over precept.json."
+            : isDefault
+                ? $"Overlay: {Path.GetFileName(overlay)} does not exist, which is the normal case for the " +
+                  "default environment — precept.json is the whole configuration."
+                : $"Overlay: {Path.GetFileName(overlay)} does NOT exist, so the run uses precept.json " +
+                  "unchanged. For an environment that was named deliberately this is usually a typo, and " +
+                  "it looks exactly like a working run against the wrong target.");
+
+        text.AppendLine();
+        text.AppendLine("PRECEPT_* environment variables are read last of all and override anything a file set.");
+        text.AppendLine();
+        text.AppendLine("Note: environment variables above are this server's own process, which is the same " +
+                        "machine a local run would use — but not the same as a CI agent's.");
+        text.AppendLine($"Note: {PreceptVersions.Provenance(context)}");
+
+        foreach (var note in context.Notes)
+        {
+            text.AppendLine($"Note: {note}");
+        }
+
+        return text.ToString().TrimEnd();
     }
 
     [McpServerTool(Name = "precept_explain_parallelism")]
@@ -102,74 +116,90 @@ internal static class ExplainTools
         try
         {
             var context = await ProjectContext.LoadAsync(projectPath, cancellationToken);
-            using var settings = MergedSettings(context);
 
-            var scope = Read(settings, "ParallelScope") ?? nameof(PreceptParallelScope.Class);
-            var configured = Read(settings, "MaxParallelism");
-            var limit = int.TryParse(configured, out var parsed) && parsed > 0
-                ? parsed
-                : System.Environment.ProcessorCount;
-            var limitOrigin = configured is null
-                ? $"defaulted to Environment.ProcessorCount ({System.Environment.ProcessorCount}) on this machine"
-                : "from settings";
-
-            var features = context.FeatureFiles.Count;
-            var suites = CountTestSuites(context);
-            var classes = features + suites;
-
-            var text = new StringBuilder();
-            text.AppendLine($"# Parallelism for {context.ProjectFile.Name}");
-            text.AppendLine();
-            text.AppendLine($"MaxParallelism : {limit} ({limitOrigin})");
-            text.AppendLine($"ParallelScope  : {scope}");
-            text.AppendLine();
-            text.AppendLine($"Units of work available (estimated by counting sources, not by discovery):");
-            text.AppendLine($"  {features} feature file(s)      -> Reqnroll emits one class per feature");
-            text.AppendLine($"  {suites} [TestSuite] class(es) in hand-written .cs");
-            text.AppendLine($"  {classes} class(es) in total");
-            text.AppendLine();
-
-            if (scope.Equals(nameof(PreceptParallelScope.Test), StringComparison.OrdinalIgnoreCase))
-            {
-                text.AppendLine($"With Test scope a unit is one test, so the run can reach the full limit of {limit} " +
-                                "as long as there are that many tests. Scenarios of the same feature may then run at " +
-                                "the same time: anything one scenario leaves behind for the next — a static field, a " +
-                                "shared row, Reqnroll's FeatureContext — is no longer sequenced. [BeforeSuite] still " +
-                                "completes before any of the class's tests and [AfterSuite] still runs after the last.");
-            }
-            else
-            {
-                var effective = Math.Min(limit, classes);
-                text.AppendLine($"With Class scope a unit is a whole class, so the effective width is " +
-                                $"min({limit}, {classes}) = **{effective}**. Tests inside one class run one after " +
-                                "another.");
-
-                if (classes > 0 && classes < limit)
-                {
-                    text.AppendLine();
-                    text.AppendLine($"Raising MaxParallelism above {classes} will change nothing here: there are only " +
-                                    $"{classes} units to schedule. To use the whole limit, either split the work " +
-                                    "across more classes/features, or set \"ParallelScope\": \"Test\" and accept that " +
-                                    "scenarios of one feature no longer run in order.");
-                }
-            }
-
-            text.AppendLine();
-            text.AppendLine("Anything marked [NonParallelizable] is held back and run afterwards, alone, whatever the " +
-                            "scope. The runner reports the effective width at startup — that line is the ground truth " +
-                            "if this estimate looks wrong.");
-
-            foreach (var note in context.Notes)
-            {
-                text.AppendLine($"Note: {note}");
-            }
-
-            return text.ToString().TrimEnd();
+            return RenderParallelism(context);
         }
         catch (ArgumentException ex)
         {
             return $"Could not inspect '{projectPath}': {ex.Message}";
         }
+    }
+
+    /// <summary>The body of <see cref="ExplainParallelism"/>, once the project has been loaded.</summary>
+    /// <param name="context">The project.</param>
+    /// <param name="processors">
+    /// The core count standing in for <see cref="System.Environment.ProcessorCount"/>. It is the
+    /// default for an unset limit, so an assertion about the effective width cannot be written
+    /// against it without saying what it is.
+    /// </param>
+    internal static string RenderParallelism(ProjectContext context, int? processors = null)
+    {
+        var cores = processors ?? System.Environment.ProcessorCount;
+        using var settings = MergedSettings(context);
+
+        var scope = Read(settings, "ParallelScope") ?? nameof(PreceptParallelScope.Class);
+        var configured = Read(settings, "MaxParallelism");
+        var limit = int.TryParse(configured, out var parsed) && parsed > 0
+            ? parsed
+            : cores;
+        var limitOrigin = configured is null
+            ? $"defaulted to Environment.ProcessorCount ({cores}) on this machine"
+            : "from settings";
+
+        var features = context.FeatureFiles.Count;
+        var suites = CountTestSuites(context);
+        var classes = features + suites;
+
+        var text = new StringBuilder();
+        text.AppendLine($"# Parallelism for {context.ProjectFile.Name}");
+        text.AppendLine();
+        text.AppendLine($"MaxParallelism : {limit} ({limitOrigin})");
+        text.AppendLine($"ParallelScope  : {scope}");
+        text.AppendLine();
+        text.AppendLine($"Units of work available (estimated by counting sources, not by discovery):");
+        text.AppendLine($"  {features} feature file(s)      -> Reqnroll emits one class per feature");
+        text.AppendLine($"  {suites} [TestSuite] class(es) in hand-written .cs");
+        text.AppendLine($"  {classes} class(es) in total");
+        text.AppendLine();
+
+        if (scope.Equals(nameof(PreceptParallelScope.Test), StringComparison.OrdinalIgnoreCase))
+        {
+            text.AppendLine($"With Test scope a unit is one test, so the run can reach the full limit of {limit} " +
+                            "as long as there are that many tests. Scenarios of the same feature may then run at " +
+                            "the same time: anything one scenario leaves behind for the next — a static field, a " +
+                            "shared row, Reqnroll's FeatureContext — is no longer sequenced. [BeforeSuite] still " +
+                            "completes before any of the class's tests and [AfterSuite] still runs after the last.");
+        }
+        else
+        {
+            var effective = Math.Min(limit, classes);
+            text.AppendLine($"With Class scope a unit is a whole class, so the effective width is " +
+                            $"min({limit}, {classes}) = **{effective}**. Tests inside one class run one after " +
+                            "another.");
+
+            if (classes > 0 && classes < limit)
+            {
+                text.AppendLine();
+                text.AppendLine($"Raising MaxParallelism above {classes} will change nothing here: there are only " +
+                                $"{classes} units to schedule. To use the whole limit, either split the work " +
+                                "across more classes/features, or set \"ParallelScope\": \"Test\" and accept that " +
+                                "scenarios of one feature no longer run in order.");
+            }
+        }
+
+        text.AppendLine();
+        text.AppendLine("Anything marked [NonParallelizable] is held back and run afterwards, alone, whatever the " +
+                        "scope. The runner reports the effective width at startup — that line is the ground truth " +
+                        "if this estimate looks wrong.");
+        text.AppendLine();
+        text.AppendLine($"Note: {PreceptVersions.Provenance(context)}");
+
+        foreach (var note in context.Notes)
+        {
+            text.AppendLine($"Note: {note}");
+        }
+
+        return text.ToString().TrimEnd();
     }
 
     [McpServerTool(Name = "precept_explain_failure")]

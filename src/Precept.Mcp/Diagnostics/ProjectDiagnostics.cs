@@ -12,8 +12,16 @@ namespace Precept.Mcp.Diagnostics;
 internal static class ProjectDiagnostics
 {
     /// <summary>Runs every check against a project.</summary>
-    public static IReadOnlyList<Diagnostic> Run(ProjectContext context)
+    /// <param name="context">The project.</param>
+    /// <param name="variable">
+    /// Environment-variable lookup, the server's own process by default. Two checks read the machine
+    /// rather than the project — which environment wins, and whether this is CI — and taking the
+    /// lookup as a parameter is what keeps their answers a function of the arguments.
+    /// </param>
+    public static IReadOnlyList<Diagnostic> Run(ProjectContext context, Func<string, string?>? variable = null)
     {
+        variable ??= System.Environment.GetEnvironmentVariable;
+
         List<Diagnostic> diagnostics = [];
 
         FeatureCodeBehind(context, diagnostics);
@@ -21,8 +29,9 @@ internal static class ProjectDiagnostics
         DotnetTestRunner(context, diagnostics);
         SettingsReachOutput(context, diagnostics);
         RunSettings(context, diagnostics);
-        EnvironmentOverlay(context, diagnostics);
-        ReportingCiGate(context, diagnostics);
+        EnvironmentOverlay(context, diagnostics, variable);
+        ReportingCiGate(context, diagnostics, variable);
+        VersionSkew(context, diagnostics);
 
         return diagnostics;
     }
@@ -259,9 +268,12 @@ internal static class ProjectDiagnostics
     /// PMCP006 — an environment with no overlay. Usually a typo in the name, and the symptom is a
     /// suite running happily against the defaults from precept.json.
     /// </summary>
-    private static void EnvironmentOverlay(ProjectContext context, List<Diagnostic> diagnostics)
+    private static void EnvironmentOverlay(
+        ProjectContext context,
+        List<Diagnostic> diagnostics,
+        Func<string, string?> variable)
     {
-        var winner = EnvironmentResolution.Resolve(context);
+        var winner = EnvironmentResolution.Resolve(context, requested: null, variable);
         var environment = winner.Value!;
         var overlay = $"precept.{environment}.json";
 
@@ -300,7 +312,10 @@ internal static class ProjectDiagnostics
     /// is the designed behaviour, and it is the first thing someone asks about when a local run
     /// posts nothing.
     /// </summary>
-    private static void ReportingCiGate(ProjectContext context, List<Diagnostic> diagnostics)
+    private static void ReportingCiGate(
+        ProjectContext context,
+        List<Diagnostic> diagnostics,
+        Func<string, string?> variable)
     {
         using var document = context.ReadSettings(PreceptSettings.BaseFileName);
 
@@ -322,7 +337,7 @@ internal static class ProjectDiagnostics
             return;
         }
 
-        if (PreceptSettings.DetectContinuousIntegration(System.Environment.GetEnvironmentVariable))
+        if (PreceptSettings.DetectContinuousIntegration(variable))
         {
             return;
         }
@@ -340,6 +355,39 @@ internal static class ProjectDiagnostics
             "To exercise a reporter locally, set PRECEPT_ISCONTINUOUSINTEGRATION=true for the run, or " +
             "set \"CiOnly\": false in that reporter's section.",
             Path.Combine(context.Directory.FullName, PreceptSettings.BaseFileName)));
+    }
+
+    /// <summary>
+    /// PMCP008 — a server answering about a project built against a different Precept. This one is
+    /// about the tool rather than about the project, and it is here because every other finding is
+    /// only as good as the rules behind it: a diagnostic tool that cannot tell you it may be out of
+    /// date is the one that misleads you.
+    /// </summary>
+    private static void VersionSkew(ProjectContext context, List<Diagnostic> diagnostics)
+    {
+        var project = PreceptVersions.ForProject(context);
+
+        if (project is null || !PreceptVersions.Diverge(PreceptVersions.Server, project.Version))
+        {
+            return;
+        }
+
+        diagnostics.Add(new Diagnostic(
+            Severity.Warning,
+            "PMCP008",
+            $"This server answers out of Precept {PreceptVersions.Server}; the project is built against {project.Version}",
+            "A tool package bundles its dependencies, so this server carries a copy of Precept.Core and " +
+            "answers out of it. precept_validate_filter parses with that copy's parser, and the " +
+            "environment order, settings names and defaults reported here are that copy's too — none of " +
+            "which is necessarily what the project's own version does.\n\n" +
+            "The checks that read the project's files are unaffected; it is the explanations that can be " +
+            "confidently wrong. A globally installed tool is one version for the whole machine, which is " +
+            "how a second repository on a second Precept version ends up being answered for by the first.",
+            $"Run the server at the project's version rather than installing it once for the machine: in " +
+            $".mcp.json use \"command\": \"dnx\" with \"args\": [\"Precept.Mcp@{project.Version}\", \"--yes\"], " +
+            $"which fetches and runs that version per invocation. A global install pins with " +
+            $"`dotnet tool update --global Precept.Mcp --version {project.Version}`.",
+            Path.Combine(context.Directory.FullName, project.Origin)));
     }
 
     private static string Relative(ProjectContext context, string path) =>
