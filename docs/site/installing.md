@@ -47,9 +47,9 @@ A complete test project:
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Precept.TestPlatform" Version="0.4.0" />
-    <PackageReference Include="Precept.Reqnroll" Version="0.4.0" />
-    <PackageReference Include="Precept.Api" Version="0.4.0" />
+    <PackageReference Include="Precept.TestPlatform" Version="0.4.1" />
+    <PackageReference Include="Precept.Reqnroll" Version="0.4.1" />
+    <PackageReference Include="Precept.Api" Version="0.4.1" />
   </ItemGroup>
 
 </Project>
