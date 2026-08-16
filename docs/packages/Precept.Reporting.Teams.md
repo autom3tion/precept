@@ -53,7 +53,7 @@ ReportPortal*, *Open Azure DevOps* — because each of those reporters posts wha
 the run is running. One button per service, so the detected build steps aside for an Azure DevOps
 test run rather than sitting next to it. `"LinkToOtherReports": false` turns them off, and a reporter
 of your own can post to the same board and be linked the same way. See
-[linking a run's reports to each other](https://github.com/autom3tion/precept#linking-a-runs-reports-to-each-other).
+[linking a run's reports to each other](https://autom3tion.github.io/precept-docs/reporting.html#linking-a-runs-reports-to-each-other).
 
 `ImageUrl` puts a picture on the card — a pipeline status badge, a team logo. It must be an `https`
 address every reader's Teams client can fetch without signing in, because the card renders in their
@@ -70,7 +70,7 @@ about every run somebody starts while writing a scenario. A developer's run post
 for nothing — the reporter is never started, so a missing webhook is not an error there. Add
 `{ "Reporting": { "CiOnly": false } }` to `precept.local.json` to post from your own machine while
 working on the card, and see
-[CI and local runs](https://github.com/autom3tion/precept#ci-and-local-runs) for how a run is
+[CI and local runs](https://autom3tion.github.io/precept-docs/reporting.html#ci-and-local-runs) for how a run is
 recognised as CI.
 
 One HTTP call, after the last test, built from the summary Precept already keeps. Nothing is sent
@@ -82,7 +82,7 @@ run still gets noticed.
 
 ---
 
-Part of **[Precept](https://github.com/autom3tion/precept#readme)**, a .NET 10 test automation framework.
-Full documentation: [reporting](https://github.com/autom3tion/precept#reporting) ·
-[configuration](https://github.com/autom3tion/precept#configuration) ·
-[writing your own reporter](https://github.com/autom3tion/precept#writing-a-reporter)
+Part of **[Precept](https://autom3tion.github.io/precept-docs/)**, a .NET 10 test automation framework.
+Full documentation: [reporting](https://autom3tion.github.io/precept-docs/azure-devops.html#reporting) ·
+[configuration](https://autom3tion.github.io/precept-docs/configuration.html#configuration) ·
+[writing your own reporter](https://autom3tion.github.io/precept-docs/reporting.html#writing-a-reporter)

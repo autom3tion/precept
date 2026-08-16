@@ -30,8 +30,8 @@ assertion rather than in a sleep in front of it.
 
 ---
 
-Part of **[Precept](https://github.com/autom3tion/precept#readme)**, a .NET 10 test automation framework.
-Full documentation: [assertions](https://github.com/autom3tion/precept#assertions) ·
-[writing your own](https://github.com/autom3tion/precept#writing-your-own) ·
-[configuration](https://github.com/autom3tion/precept#configuration) ·
-[dependency injection](https://github.com/autom3tion/precept#dependency-injection)
+Part of **[Precept](https://autom3tion.github.io/precept-docs/)**, a .NET 10 test automation framework.
+Full documentation: [assertions](https://autom3tion.github.io/precept-docs/assertions.html#assertions) ·
+[writing your own](https://autom3tion.github.io/precept-docs/assertions.html#writing-your-own) ·
+[configuration](https://autom3tion.github.io/precept-docs/configuration.html#configuration) ·
+[dependency injection](https://autom3tion.github.io/precept-docs/dependency-injection.html#dependency-injection)

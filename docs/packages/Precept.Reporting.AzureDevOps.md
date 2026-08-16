@@ -41,12 +41,12 @@ then resolves the test point each scenario's work item occupies in that plan, wh
 DevOps requires of a planned result; a test that fills no point in the plan is left out of the run
 and counted in its comment. It needs no scope beyond `Test Management`, though `Work Items (read)`
 lets each planned result carry its test case's real revision. See
-[running against a test plan](https://github.com/autom3tion/precept#running-against-a-test-plan).
+[running against a test plan](https://autom3tion.github.io/precept-docs/reporting.html#running-against-a-test-plan).
 
 The title is read with `TestCaseTitlePattern`, a regular expression with a group named `id`
 (`^\s*(?:\[(?<id>\d+)\]\s*)+` by default), so `41207: A customer checks out` or `TC-41207 …` is a
 pattern away. See
-[linking scenarios to test cases](https://github.com/autom3tion/precept#linking-scenarios-to-azure-devops-test-cases).
+[linking scenarios to test cases](https://autom3tion.github.io/precept-docs/reporting.html#linking-scenarios-to-azure-devops-test-cases).
 
 This is the Test Results API rather than a `.trx` published by the `PublishTestResults` task; the
 difference is that link to the work item. Results are batched, so a thousand-scenario suite costs
@@ -68,16 +68,16 @@ management rights on the project.
 and not whatever a developer last ran while writing the scenario. A local run files nothing and asks
 for nothing — the reporter is never started, so a missing token is not an error there. Add
 `{ "Reporting": { "CiOnly": false } }` to `precept.local.json` to file from your own machine, and
-see [CI and local runs](https://github.com/autom3tion/precept#ci-and-local-runs) for how a run is
+see [CI and local runs](https://autom3tion.github.io/precept-docs/reporting.html#ci-and-local-runs) for how a run is
 recognised as CI.
 
 The test run's page is posted to the run's `PreceptRunLinks` as soon as Azure DevOps creates it, so a
 run that also reports to Teams gets an **Open Azure DevOps** button on its card — see
-[linking a run's reports to each other](https://github.com/autom3tion/precept#linking-a-runs-reports-to-each-other).
+[linking a run's reports to each other](https://autom3tion.github.io/precept-docs/reporting.html#linking-a-runs-reports-to-each-other).
 
 ---
 
-Part of **[Precept](https://github.com/autom3tion/precept#readme)**, a .NET 10 test automation framework.
-Full documentation: [reporting](https://github.com/autom3tion/precept#reporting) ·
-[configuration](https://github.com/autom3tion/precept#configuration) ·
-[artifacts](https://github.com/autom3tion/precept#artifacts-and-logging)
+Part of **[Precept](https://autom3tion.github.io/precept-docs/)**, a .NET 10 test automation framework.
+Full documentation: [reporting](https://autom3tion.github.io/precept-docs/azure-devops.html#reporting) ·
+[configuration](https://autom3tion.github.io/precept-docs/configuration.html#configuration) ·
+[artifacts](https://autom3tion.github.io/precept-docs/artifacts-and-logging.html#artifacts-and-logging)

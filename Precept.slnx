@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/eng/">
+    <Project Path="eng/DocsBuilder/DocsBuilder.csproj" />
+  </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Precept.Sample.Tests/Precept.Sample.Tests.csproj" />
   </Folder>

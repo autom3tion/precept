@@ -44,6 +44,12 @@ jobs:
       - name: Test the framework
         run: dotnet test --project tests/Precept.Tests/Precept.Tests.csproj --configuration Release --no-build
 
+      # Not a rendering check so much as a link check: the builder resolves every internal link
+      # against the pages and their headings and exits non-zero on one that does not land. A split
+      # document rots by exactly that route, and nothing else in the build would notice.
+      - name: Build the documentation site
+        run: dotnet run --project eng/DocsBuilder --configuration Release --no-build
+
       # The sample is built above but not run here. It is a demonstration of the runner's outcome
       # surface — it deliberately contains skipped, pending and retried tests — so a non-zero exit
       # is expected behaviour rather than a regression, and its web scenarios need Playwright

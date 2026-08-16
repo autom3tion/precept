@@ -23,7 +23,7 @@ no `if` in the tests.
 
 ---
 
-Part of **[Precept](https://github.com/autom3tion/precept#readme)**, a .NET 10 test automation framework.
-Full documentation: [containers](https://github.com/autom3tion/precept#containers) ·
-[environments](https://github.com/autom3tion/precept#environments) ·
-[startup](https://github.com/autom3tion/precept#startup)
+Part of **[Precept](https://autom3tion.github.io/precept-docs/)**, a .NET 10 test automation framework.
+Full documentation: [containers](https://autom3tion.github.io/precept-docs/containers.html#containers) ·
+[environments](https://autom3tion.github.io/precept-docs/azure-devops.html#environments) ·
+[startup](https://autom3tion.github.io/precept-docs/startup.html#startup)

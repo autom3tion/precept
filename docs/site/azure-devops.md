@@ -71,7 +71,7 @@ Without it the run fails with *"Testing with VSTest target is no longer supporte
 ### The startup
 
 Reporters are registered in code, once. Nothing in the pipeline turns them on — they are
-[CI-only](../../README.md#ci-and-local-runs) by default, so they wake up on the agent because it
+[CI-only](reporting.md#ci-and-local-runs) by default, so they wake up on the agent because it
 sets `TF_BUILD`, and stay asleep on a developer's machine without asking for the credentials that
 machine has no business holding.
 
@@ -218,10 +218,10 @@ The variable name is the configuration key with `:` written as `__`:
 | `Reporting:Teams:Facts:Branch` | `PRECEPT_REPORTING__TEAMS__FACTS__BRANCH` |
 | `Reporting:AzureDevOps:TestPlanId` | `PRECEPT_REPORTING__AZUREDEVOPS__TESTPLANID` |
 
-That table is a selection. [`docs/environment-variables.md`](../environment-variables.md) is the
+That table is a selection. [Environment variables](environment-variables.md) is the
 complete list — every setting Precept has, with its default and what it does.
 
-The rule holds for [settings of your own](../../README.md#your-own-settings) too — an `AuthSettings`
+The rule holds for [settings of your own](configuration.md#your-own-settings) too — an `AuthSettings`
 class bound to the `Auth` section reads `PRECEPT_AUTH__CLIENTSECRET`, which is how a client secret
 reaches the suite from a variable group without ever being in the repository. A dictionary's last
 segment is the key, which is what makes `ATTRIBUTES__BUILD` add an attribute named `build`.
@@ -275,7 +275,7 @@ mode it exists to catch.
 
 **The environment is not the same axis as CI.** A pipeline against `stage` and a developer against
 `stage` want the same overlay and different reporting, which is why
-[`IsContinuousIntegration`](../../README.md#ci-and-local-runs) is a separate switch that the agent
+[`IsContinuousIntegration`](reporting.md#ci-and-local-runs) is a separate switch that the agent
 sets by itself.
 
 ## The two filters
@@ -316,7 +316,7 @@ and the run is as slow as its longest feature. Precept says so at the start of a
 is large enough to matter. Setting the scope to `Test` schedules every scenario individually; what
 you give up is ordering within a feature, and the classes that genuinely need it take
 `[NonParallelizable]`. The full trade-off is in
-[README.md](../../README.md#why-a-high-maxparallelism-can-look-ignored).
+[README.md](execution-model.md#why-a-high-maxparallelism-can-look-ignored).
 
 Retries count **reruns**: `0` reruns nothing, `2` means a test may run three times in all. Only hard
 failures are rerun — a skip or an inconclusive verdict will not change. A test that was actually
@@ -505,4 +505,4 @@ queue permission can select from a dropdown.
 | Attachments missing from the TRX, artifact present on disk | The path went past 260 characters on a Windows agent. Keep `ArtifactDirectory` short — the template puts it under the agent temp directory. |
 | Every scenario discovered twice | A `.feature` file under `bin` was globbed. Precept's targets drop those; check nothing re-added them. |
 
-The full framework reference is [`README.md`](../../README.md).
+The full framework reference is [`README.md`](index.md).

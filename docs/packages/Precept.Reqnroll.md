@@ -26,8 +26,8 @@ high `MaxParallelism` is. Set `"ParallelScope": "Test"` to schedule scenarios in
 
 ---
 
-Part of **[Precept](https://github.com/autom3tion/precept#readme)**, a .NET 10 test automation framework.
-Full documentation: [writing tests in Gherkin](https://github.com/autom3tion/precept#gherkin) ·
-[test explorer navigation](https://github.com/autom3tion/precept#test-explorer-navigation) ·
-[execution model](https://github.com/autom3tion/precept#execution-model) ·
-[test data from Gherkin](https://github.com/autom3tion/precept#from-gherkin)
+Part of **[Precept](https://autom3tion.github.io/precept-docs/)**, a .NET 10 test automation framework.
+Full documentation: [writing tests in Gherkin](https://autom3tion.github.io/precept-docs/writing-tests.html#gherkin) ·
+[test explorer navigation](https://autom3tion.github.io/precept-docs/writing-tests.html#test-explorer-navigation) ·
+[execution model](https://autom3tion.github.io/precept-docs/execution-model.html#execution-model) ·
+[test data from Gherkin](https://autom3tion.github.io/precept-docs/test-data.html#from-gherkin)

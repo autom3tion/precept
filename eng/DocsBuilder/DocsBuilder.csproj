@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Precept.DocsBuilder</RootNamespace>
+    <AssemblyName>DocsBuilder</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Markdig" />
+  </ItemGroup>
+
+  <!--
+    The template, stylesheet and search script are read at run time rather than embedded, so a
+    change to one of them is visible on the next build of the site without rebuilding this tool.
+  -->
+  <ItemGroup>
+    <None Include="theme\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

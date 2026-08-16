@@ -34,8 +34,8 @@ pwsh bin/Debug/net10.0/playwright.ps1 install chromium
 
 ---
 
-Part of **[Precept](https://github.com/autom3tion/precept#readme)**, a .NET 10 test automation framework.
-Full documentation: [assertions on a page](https://github.com/autom3tion/precept#on-a-page) ·
-[page objects](https://github.com/autom3tion/precept#page-objects) ·
-[installing browsers](https://github.com/autom3tion/precept#browsers) ·
-[artifacts and logging](https://github.com/autom3tion/precept#artifacts-and-logging)
+Part of **[Precept](https://autom3tion.github.io/precept-docs/)**, a .NET 10 test automation framework.
+Full documentation: [assertions on a page](https://autom3tion.github.io/precept-docs/assertions.html#on-a-page) ·
+[page objects](https://autom3tion.github.io/precept-docs/dependency-injection.html#page-objects) ·
+[installing browsers](https://autom3tion.github.io/precept-docs/browsers.html#browsers) ·
+[artifacts and logging](https://autom3tion.github.io/precept-docs/artifacts-and-logging.html#artifacts-and-logging)

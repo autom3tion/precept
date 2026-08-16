@@ -9,6 +9,10 @@
     <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="8.0.0" />
   </ItemGroup>
 
+  <ItemGroup Label="Docs">
+    <PackageVersion Include="Markdig" Version="1.3.2" />
+  </ItemGroup>
+
   <ItemGroup Label="Test platform">
     <PackageVersion Include="Microsoft.Testing.Platform" Version="2.3.3" />
     <PackageVersion Include="Microsoft.Testing.Platform.MSBuild" Version="2.3.3" />
