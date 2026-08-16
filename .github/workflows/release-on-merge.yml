@@ -92,6 +92,39 @@ jobs:
           git push origin HEAD:main
           git push origin "v$VERSION"
 
+  # The site carries the version — the badge is read out of Directory.Build.props — so a release has
+  # to republish it. It cannot be left to the Documentation workflow: that one triggers on a push to
+  # main, and the bump commit above is pushed with GITHUB_TOKEN, which GitHub deliberately does not
+  # let start a workflow. The same rule is why `publish` checks out the tag instead of waiting for
+  # the tag push to do it. Release 0.4.0 is what this is here for: the packages shipped and the
+  # published site went on saying 0.3.0.
+  #
+  # Only this workflow does it. A hand-tagged prerelease goes through Release, which runs no
+  # set-version.sh and so changes no version the site would show.
+  docs:
+    needs: version
+    if: needs.version.outputs.version != ''
+    runs-on: ubuntu-latest
+
+    # The group Documentation uses — two jobs rsyncing over the same repository at once is one of
+    # them pushing onto a ref the other moved. A Documentation run started by a later merge cancels
+    # this one instead of queueing, which is the right way round: that merge is at or after the bump
+    # commit, so the site it builds carries the new version anyway.
+    concurrency:
+      group: docs
+      cancel-in-progress: false
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The tag, not the commit that triggered the run: the stamped version is in that commit.
+          ref: ${{ needs.version.outputs.tag }}
+
+      - uses: ./.github/actions/publish-docs
+        with:
+          deploy-key: ${{ secrets.DOCS_DEPLOY_KEY }}
+          message: "docs: ${{ github.repository }}@${{ needs.version.outputs.tag }}"
+
   # The publishing steps are shared with Release as a composite action rather than a reusable
   # workflow. A composite action runs inside this job, so the OIDC token nuget.org validates names
   # this workflow — see the note in .github/actions/publish-packages/action.yml.

@@ -4,6 +4,10 @@ name: Documentation
 # Pages on a private repository needs a paid plan, and because the packages on nuget.org link into
 # this documentation: those links have to resolve for people who have no access to the source.
 # Nothing is authored in that repository. It holds the built output and nothing else.
+#
+# This is the everyday path: a merge that touches the documentation republishes it. The release path
+# is the other one — `Release on merge` calls the same composite action after it stamps the version,
+# because its own bump commit cannot trigger this workflow. See .github/actions/publish-docs.
 
 on:
   push:
@@ -14,6 +18,7 @@ on:
       - 'eng/DocsBuilder/**'
       - 'Directory.Build.props'
       - '.github/workflows/docs.yml'
+      - '.github/actions/publish-docs/**'
   workflow_dispatch:
 
 concurrency:
@@ -30,40 +35,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-dotnet@v4
+      - uses: ./.github/actions/publish-docs
         with:
-          dotnet-version: '10.0.x'
-
-      # Exits non-zero on a broken internal link, so a bad link never reaches the published site.
-      - name: Build the site
-        run: dotnet run --project eng/DocsBuilder --configuration Release
-
-      - name: Check out the docs repository
-        uses: actions/checkout@v4
-        with:
-          repository: autom3tion/precept-docs
-          path: published
-          ssh-key: ${{ secrets.DOCS_DEPLOY_KEY }}
-
-      # --delete so a page that was removed here disappears there, with the repository's own git
-      # directory and its CNAME excluded — the domain is configured in that repository, not this one.
-      - name: Update the published site
-        run: |
-          rsync --archive --delete \
-            --exclude '.git' --exclude 'CNAME' --exclude 'README.md' \
-            artifacts/site/ published/
-
-      - name: Commit and push
-        working-directory: published
-        run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email 'github-actions[bot]@users.noreply.github.com'
-          git add --all
-
-          if git diff --staged --quiet; then
-            echo 'The site is unchanged.'
-            exit 0
-          fi
-
-          git commit -m "docs: ${{ github.repository }}@${GITHUB_SHA:0:7}"
-          git push
+          deploy-key: ${{ secrets.DOCS_DEPLOY_KEY }}
+          message: "docs: ${{ github.repository }}@${{ github.sha }}"

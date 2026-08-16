@@ -1,0 +1,64 @@
+name: Publish the documentation
+description: Builds docs/site and rsyncs the output over the autom3tion/precept-docs repository.
+
+# Shared by `Documentation` and `Release on merge` for the same reason `publish-packages` is shared
+# by the two release workflows: a composite action runs inside the calling job, so the release can
+# publish the site itself instead of hoping a push event fires. It has to publish it itself — the
+# release commit is pushed with GITHUB_TOKEN, and GitHub does not start workflows for those pushes,
+# so the `push` trigger on Documentation never sees the commit that stamps the new version. That is
+# how the site sat at 0.3.0 after v0.4.0 shipped.
+
+inputs:
+  deploy-key:
+    description: SSH key with write access to autom3tion/precept-docs.
+    required: true
+  message:
+    description: Subject line for the commit made in the documentation repository.
+    required: true
+
+runs:
+  using: composite
+
+  steps:
+    - uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '10.0.x'
+
+    # Exits non-zero on a broken internal link, so a bad link never reaches the published site.
+    - name: Build the site
+      shell: bash
+      run: dotnet run --project eng/DocsBuilder --configuration Release
+
+    - name: Check out the docs repository
+      uses: actions/checkout@v4
+      with:
+        repository: autom3tion/precept-docs
+        path: published
+        ssh-key: ${{ inputs.deploy-key }}
+
+    # --delete so a page that was removed here disappears there, with the repository's own git
+    # directory and its CNAME excluded — the domain is configured in that repository, not this one.
+    - name: Update the published site
+      shell: bash
+      run: |
+        rsync --archive --delete \
+          --exclude '.git' --exclude 'CNAME' --exclude 'README.md' \
+          artifacts/site/ published/
+
+    - name: Commit and push
+      shell: bash
+      working-directory: published
+      env:
+        MESSAGE: ${{ inputs.message }}
+      run: |
+        git config user.name 'github-actions[bot]'
+        git config user.email 'github-actions[bot]@users.noreply.github.com'
+        git add --all
+
+        if git diff --staged --quiet; then
+          echo 'The site is unchanged.'
+          exit 0
+        fi
+
+        git commit -m "$MESSAGE"
+        git push
