@@ -43,6 +43,11 @@ public sealed class BrowserFactory : IAsyncDisposable
                 Headless = _settings.Headless,
                 Timeout = _settings.TimeoutMilliseconds > 0 ? _settings.TimeoutMilliseconds : 30_000,
                 SlowMo = _settings.SlowMoMilliseconds > 0 ? _settings.SlowMoMilliseconds : null,
+
+                // Left null rather than empty when nothing was configured: Playwright only appends
+                // to its own default switches when Args is set, and null is the shape that says
+                // "nothing to add" without depending on how it treats an empty sequence.
+                Args = _settings.ParseArgs() is { Count: > 0 } args ? args : null,
             };
 
             // Qualified: unqualified "Assertions" now resolves to Precept's own namespace. This

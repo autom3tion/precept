@@ -126,6 +126,7 @@ takes.
 | --- | --- | --- |
 | `PRECEPT_WEB__BASEURL` | unset | Base address relative navigations resolve against. |
 | `PRECEPT_WEB__BROWSER` | `chromium` | `chromium`, `firefox` or `webkit`. |
+| `PRECEPT_WEB__ARGS` | unset | Extra command-line arguments for the browser executable, as one command line: `--no-sandbox --disable-dev-shm-usage`. Split on whitespace outside quotes, and either quote character groups — `--user-agent='Mozilla/5.0 (X11)'` is one argument. Passed to the browser *process*, so it applies to the whole run and not to one test; the flags are the engine's own and an unrecognised one is ignored rather than reported. |
 | `PRECEPT_WEB__HEADLESS` | `true` | Run without a visible browser window. |
 | `PRECEPT_WEB__TIMEOUTMILLISECONDS` | `30000` | Default timeout for element and navigation waits. |
 | `PRECEPT_WEB__ASSERTIONTIMEOUTMILLISECONDS` | `5000` | How long a web-first assertion retries. Separate from the above on purpose: an action waiting half a minute is patience, an assertion doing it is a suite that takes half a minute to say what broke. |
