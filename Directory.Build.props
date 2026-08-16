@@ -20,7 +20,13 @@
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>precept-icon.png</PackageIcon>
-    <PackageProjectUrl>https://github.com/autom3tion/precept</PackageProjectUrl>
+    <!--
+      PackageProjectUrl is the "Project website" link on nuget.org, and it has to resolve for a
+      reader who cannot see the source: this repository is private, so pointing it at GitHub gave
+      every package page a 404. RepositoryUrl stays on the git remote — Source Link and package
+      provenance are about where the code came from, not where a reader should be sent.
+    -->
+    <PackageProjectUrl>https://autom3tion.github.io/precept-docs/</PackageProjectUrl>
     <RepositoryUrl>https://github.com/autom3tion/precept</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageTags>testing;test-framework;bdd;gherkin;reqnroll;microsoft-testing-platform;automation</PackageTags>
