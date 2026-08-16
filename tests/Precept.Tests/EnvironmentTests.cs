@@ -154,14 +154,15 @@ public class EnvironmentTests
             directory =>
             {
                 var settings = PreceptSettings.Load(directory);
+                var service = settings.GetSection<ServiceSettings>();
 
                 Check.Equal("staging", settings.Environment, "declared in precept.json");
-                Check.Equal("https://staging.example.com", settings.Web.BaseUrl, "from the staging overlay");
-                Check.Equal(45_000, settings.Api.TimeoutMilliseconds, "left alone by the overlay");
+                Check.Equal("https://staging.example.com", service.BaseUrl, "from the staging overlay");
+                Check.Equal(45_000, service.TimeoutMilliseconds, "left alone by the overlay");
             },
-            ("precept.json", """{ "Environment": "staging", "Web": { "BaseUrl": "https://base.example.com" }, "Api": { "TimeoutMilliseconds": 45000 } }"""),
-            ("precept.staging.json", """{ "Web": { "BaseUrl": "https://staging.example.com" } }"""),
-            ("precept.local.json", """{ "Web": { "BaseUrl": "https://never.example.com" } }"""));
+            ("precept.json", """{ "Environment": "staging", "Service": { "BaseUrl": "https://base.example.com", "TimeoutMilliseconds": 45000 } }"""),
+            ("precept.staging.json", """{ "Service": { "BaseUrl": "https://staging.example.com" } }"""),
+            ("precept.local.json", """{ "Service": { "BaseUrl": "https://never.example.com" } }"""));
 
     [Test("An Environment key cannot contradict the overlay that was actually loaded")]
     public void EnvironmentIsNotOverwrittenByBinding() =>
@@ -172,11 +173,14 @@ public class EnvironmentTests
 
                 // precept.json says 'qa', but 'staging' is what was asked for and what was loaded.
                 Check.Equal("staging", settings.Environment, "reported environment matches the loaded overlay");
-                Check.Equal("https://staging.example.com", settings.Web.BaseUrl, "and the staging overlay really was read");
+                Check.Equal(
+                    "https://staging.example.com",
+                    settings.GetSection<ServiceSettings>().BaseUrl,
+                    "and the staging overlay really was read");
             },
             ("precept.json", """{ "Environment": "qa" }"""),
-            ("precept.staging.json", """{ "Web": { "BaseUrl": "https://staging.example.com" } }"""),
-            ("precept.qa.json", """{ "Web": { "BaseUrl": "https://qa.example.com" } }"""));
+            ("precept.staging.json", """{ "Service": { "BaseUrl": "https://staging.example.com" } }"""),
+            ("precept.qa.json", """{ "Service": { "BaseUrl": "https://qa.example.com" } }"""));
 
     [Test("The overlay path is reported whether or not the file exists")]
     public void ReportsTheOverlayPath() =>
@@ -201,4 +205,20 @@ public class EnvironmentTests
             ("precept.json", """{ "Filter": { "Exclude": "wip or name:*PayPal*" } }"""),
             ("precept.prod.json", """{ "Filter": { "Exclude": "wip" } }"""),
             ("precept.sandbox.json", """{ "Filter": { "Exclude": "" } }"""));
+
+    /// <summary>
+    /// A section of a suite's own, read back through <see cref="PreceptSettings.GetSection{T}"/> and
+    /// bound to <c>"Service"</c> by the naming convention.
+    /// </summary>
+    /// <remarks>
+    /// Declared here rather than borrowing a module's settings class, so that what the overlay chain
+    /// does is asserted without this suite depending on whichever package happens to own a section
+    /// today — the arrangement these tests exist to describe applies to every section equally.
+    /// </remarks>
+    private sealed class ServiceSettings
+    {
+        public string? BaseUrl { get; set; }
+
+        public int TimeoutMilliseconds { get; set; }
+    }
 }

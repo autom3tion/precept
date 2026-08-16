@@ -44,10 +44,10 @@ public static class Rest
 /// </summary>
 public sealed class ApiClientFactory : IDisposable
 {
-    public ApiClientFactory(PreceptSettings settings)
+    public ApiClientFactory(PreceptApiSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        Settings = settings.Api;
+        Settings = settings;
 
         var handler = new SocketsHttpHandler
         {
@@ -77,7 +77,7 @@ public sealed class ApiClientFactory : IDisposable
     /// <summary>The shared client.</summary>
     public HttpClient Client { get; }
 
-    /// <summary>The API section of the run's settings.</summary>
+    /// <summary>The settings this client was built with.</summary>
     public PreceptApiSettings Settings { get; }
 
     /// <inheritdoc />
@@ -88,11 +88,27 @@ public sealed class ApiClientFactory : IDisposable
 public static class PreceptApiServiceCollectionExtensions
 {
     /// <summary>
-    /// Adds HTTP API testing. Call this from your <see cref="IPreceptStartup"/>.
+    /// Adds HTTP API testing, binding <see cref="PreceptApiSettings"/> from the <c>Api</c> section.
+    /// Call this from your <see cref="IPreceptStartup"/>.
     /// </summary>
-    public static IServiceCollection AddPreceptApi(this IServiceCollection services)
+    /// <param name="services">The service collection.</param>
+    /// <param name="configure">
+    /// Optional overrides applied after the section is bound — a base address a startup only learns
+    /// at run time, or a token read from a vault rather than committed to <c>precept.json</c>.
+    /// </param>
+    /// <example>
+    /// <code>
+    /// public void ConfigureServices(IServiceCollection services, PreceptSettings settings) =>
+    ///     services.AddPreceptApi(api => api.DefaultHeaders["Authorization"] = Vault.Read("token"));
+    /// </code>
+    /// </example>
+    public static IServiceCollection AddPreceptApi(
+        this IServiceCollection services,
+        Action<PreceptApiSettings>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(services);
+
+        services.AddPreceptSettings<PreceptApiSettings>(configure: configure);
         services.AddSingleton<ApiClientFactory>();
         return services;
     }

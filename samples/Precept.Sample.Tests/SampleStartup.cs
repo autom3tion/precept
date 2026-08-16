@@ -20,13 +20,15 @@ public sealed class SampleStartup : IPreceptStartup
     {
         // Started here rather than in BeforeRunAsync because the API client reads BaseUrl from
         // settings when it is first resolved, which can happen as soon as the first test runs.
-        _stub = StubApi.Start();
-        settings.Api.BaseUrl = _stub.BaseUrl;
-        settings.Web.BaseUrl = _stub.BaseUrl;
+        var stub = _stub = StubApi.Start();
 
-        services.AddPreceptApi();
-        services.AddPreceptWeb();
-        services.AddSingleton(_stub);
+        // Each module binds its own section and takes overrides at registration. The callbacks run
+        // when the settings are first resolved, not now, which is what lets them close over a port
+        // this startup has only just learned. Captured through a local because the field is nullable
+        // and a lambda carries none of the flow analysis that makes the field safe to read here.
+        services.AddPreceptApi(api => api.BaseUrl = stub.BaseUrl);
+        services.AddPreceptWeb(web => web.BaseUrl = stub.BaseUrl);
+        services.AddSingleton(stub);
 
         // Test data: sets come from testdata.json, overlaid by testdata.{environment}.json. The
         // factory is what turns a template in that file into a record the service actually has —

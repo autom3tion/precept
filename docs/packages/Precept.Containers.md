@@ -13,7 +13,7 @@ services.AddPreceptContainers(host => host.Register(
     "my/greeter:latest",
     c => c.WithPortBinding(5000, true)
           .WithWaitStrategy(Wait.ForUnixContainer().UntilPortIsAvailable(5000)),
-    addressOverride: settings.Api.BaseUrl));
+    addressOverride: settings.Configuration["Greeter:Address"]));
 ```
 
 `addressOverride` is the point of the module: when it is set, no container starts and the tests are

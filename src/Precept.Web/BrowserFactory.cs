@@ -9,13 +9,16 @@ namespace Precept.Web;
 /// </summary>
 public sealed class BrowserFactory : IAsyncDisposable
 {
-    private readonly PreceptSettings _settings;
+    private readonly PreceptWebSettings _settings;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     private IPlaywright? _playwright;
     private IBrowser? _browser;
 
-    public BrowserFactory(PreceptSettings settings) => _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+    public BrowserFactory(PreceptWebSettings settings) => _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+
+    /// <summary>The settings this factory was built with.</summary>
+    public PreceptWebSettings Settings => _settings;
 
     /// <summary>Launches the browser on first use and reuses it afterwards.</summary>
     public async Task<IBrowser> GetBrowserAsync()
@@ -37,19 +40,24 @@ public sealed class BrowserFactory : IAsyncDisposable
 
             var options = new BrowserTypeLaunchOptions
             {
-                Headless = _settings.Web.Headless,
-                Timeout = _settings.Web.TimeoutMilliseconds > 0 ? _settings.Web.TimeoutMilliseconds : 30_000,   
-                SlowMo = _settings.Web.SlowMoMilliseconds > 0 ? _settings.Web.SlowMoMilliseconds : null,
+                Headless = _settings.Headless,
+                Timeout = _settings.TimeoutMilliseconds > 0 ? _settings.TimeoutMilliseconds : 30_000,
+                SlowMo = _settings.SlowMoMilliseconds > 0 ? _settings.SlowMoMilliseconds : null,
+
+                // Left null rather than empty when nothing was configured: Playwright only appends
+                // to its own default switches when Args is set, and null is the shape that says
+                // "nothing to add" without depending on how it treats an empty sequence.
+                Args = _settings.ParseArgs() is { Count: > 0 } args ? args : null,
             };
 
             // Qualified: unqualified "Assertions" now resolves to Precept's own namespace. This
             // only matters for tests that call Playwright's Expect() directly — the assertions in
             // WebAssertions pass their timeout explicitly.
-            Microsoft.Playwright.Assertions.SetDefaultExpectTimeout(_settings.Web.AssertionTimeoutMilliseconds > 0
-                ? _settings.Web.AssertionTimeoutMilliseconds 
+            Microsoft.Playwright.Assertions.SetDefaultExpectTimeout(_settings.AssertionTimeoutMilliseconds > 0
+                ? _settings.AssertionTimeoutMilliseconds
                 : 5_000);
 
-            _browser = await SelectBrowserType(_playwright, _settings.Web.Browser)
+            _browser = await SelectBrowserType(_playwright, _settings.Browser)
                 .LaunchAsync(options)
                 .ConfigureAwait(false);
 
