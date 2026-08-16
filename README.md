@@ -69,9 +69,9 @@ Each package also ships its own page, [`docs/packages`](docs/packages), which is
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Precept.TestPlatform" Version="0.3.0" />
-    <PackageReference Include="Precept.Reqnroll" Version="0.3.0" />
-    <PackageReference Include="Precept.Api" Version="0.3.0" />
+    <PackageReference Include="Precept.TestPlatform" Version="0.4.0" />
+    <PackageReference Include="Precept.Reqnroll" Version="0.4.0" />
+    <PackageReference Include="Precept.Api" Version="0.4.0" />
   </ItemGroup>
 
 </Project>
