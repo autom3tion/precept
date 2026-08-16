@@ -276,7 +276,7 @@ public static class WebAssertions
         (float)(context.Timeout?.TotalMilliseconds ?? Settings.AssertionTimeoutMilliseconds);
 
     private static PreceptWebSettings Settings =>
-        (PreceptTestContext.Current?.Services.GetService(typeof(PreceptSettings)) as PreceptSettings)?.Web ?? Fallback;
+        PreceptTestContext.Current?.Services.GetService(typeof(PreceptWebSettings)) as PreceptWebSettings ?? Fallback;
 
     /// <summary>
     /// Turns Playwright's failure text into Precept's shape: the actual value on the message line,

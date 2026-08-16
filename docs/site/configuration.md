@@ -30,6 +30,34 @@ You do not have to write the first one. A project that builds with no `precept*.
 </PropertyGroup>
 ```
 
+## Where a section comes from
+
+One file, but not one owner. The runner owns the top level — `MaxParallelism`, `ParallelScope`,
+`DefaultTimeoutMilliseconds`, `DefaultRetries`, `ArtifactDirectory`, `Environment`,
+`IsContinuousIntegration` — plus `Filter`, `Assertions`, `Reporting` and `ConnectionStrings`. Those
+are on `PreceptSettings`, the object [startup](startup.md#startup) is handed.
+
+Every other section belongs to the package that reads it, and is registered by that package's
+`AddPrecept…` call: `Web` by `Precept.Web`, `Api` by `Precept.Api`, `Grpc` by `Precept.Grpc`,
+`TestData` by `Precept.TestData`, and each `Reporting:<Name>` subsection by its reporter. A browser
+setting is then versioned with the browser module, and a project that never installed one is never
+offered its settings.
+
+This shows up in two places, and nowhere else:
+
+- **The section is read only if the module is registered.** A `Web` block in a project that never
+  calls `AddPreceptWeb()` is read by nothing. Given a project, `precept_explain_module` says so for
+  each module, since configuration that does nothing looks identical to configuration that works.
+- **Overriding one in code is an argument to the registration**, not an assignment on
+  `PreceptSettings` — see [startup](startup.md#startup):
+
+  ```csharp
+  services.AddPreceptWeb(web => web.BaseUrl = stub.BaseUrl);
+  ```
+
+The file itself is unaffected: sections sit at the top level of `precept.json` whoever owns them,
+and are overlaid and overridden by environment variables all the same way.
+
 ## Your own settings
 
 Precept does not try to model everything a suite might need to configure — auth, tenants, feature flags, a service address. Put those in the same file under a section of your own, and bind them onto a class you write:

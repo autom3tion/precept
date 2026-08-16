@@ -64,17 +64,27 @@ public static class Browser
 public static class PreceptWebServiceCollectionExtensions
 {
     /// <summary>
-    /// Adds Playwright-backed browser automation. Call this from your <see cref="IPreceptStartup"/>.
+    /// Adds Playwright-backed browser automation, binding <see cref="PreceptWebSettings"/> from the
+    /// <c>Web</c> section. Call this from your <see cref="IPreceptStartup"/>.
     /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configure">
+    /// Optional overrides applied after the section is bound — typically a base address the startup
+    /// only learns at run time, such as the port a stub or a container came up on.
+    /// </param>
     /// <example>
     /// <code>
     /// public void ConfigureServices(IServiceCollection services, PreceptSettings settings) =>
     ///     services.AddPreceptWeb();
     /// </code>
     /// </example>
-    public static IServiceCollection AddPreceptWeb(this IServiceCollection services)
+    public static IServiceCollection AddPreceptWeb(
+        this IServiceCollection services,
+        Action<PreceptWebSettings>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(services);
+
+        services.AddPreceptSettings<PreceptWebSettings>(configure: configure);
         services.AddSingleton<BrowserFactory>();
 
         // Scoped, so a page object injected with it follows the test it was built for and is

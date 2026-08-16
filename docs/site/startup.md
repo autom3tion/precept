@@ -18,6 +18,19 @@ public sealed class Startup : IPreceptStartup
 
 `ConfigureServices` is required — write it with an empty body if the suite registers nothing, since an explicit declaration is what stops a mistyped signature from compiling. `BeforeRunAsync` and `AfterRunAsync` are optional.
 
+Each `AddPrecept…` binds that module's own section of `precept.json` and takes a callback for
+anything the file cannot say — a base address the startup only learns at run time, a secret read
+from a vault rather than committed:
+
+```csharp
+services.AddPreceptApi(api => api.BaseUrl = stub.BaseUrl);
+services.AddPreceptWeb(web => web.Headless = false);
+```
+
+The callback runs when the settings are first resolved rather than here, so it may close over
+something this method has only just created. The `settings` parameter carries the run's own settings
+— parallelism, retries, the environment, the filter — and [not a module's](configuration.md#where-a-section-comes-from); read one of those with `settings.GetSection<T>()` if a decision here depends on it.
+
 Anything registered here is resolvable from `PreceptTestContext.Current.Services`.
 
 The run's container is disposed once `AfterRunAsync` has returned, so a singleton that implements

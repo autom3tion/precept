@@ -8,5 +8,5 @@ services.AddPreceptContainers(host => host.Register(
     "my/greeter:latest",
     c => c.WithPortBinding(5000, true)
           .WithWaitStrategy(Wait.ForUnixContainer().UntilPortIsAvailable(5000)),
-    addressOverride: settings.Api.BaseUrl));
+    addressOverride: settings.Configuration["Greeter:Address"]));
 ```

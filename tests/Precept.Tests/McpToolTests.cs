@@ -1,5 +1,6 @@
 using Precept.Mcp.Projects;
 using Precept.Mcp.Tools;
+using Precept.Web;
 
 namespace Precept.Tests;
 

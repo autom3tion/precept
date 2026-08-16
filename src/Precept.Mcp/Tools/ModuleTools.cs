@@ -614,7 +614,7 @@ internal static class ModuleTools
                 "my/greeter:latest",
                 c => c.WithPortBinding(5000, true)
                       .WithWaitStrategy(Wait.ForUnixContainer().UntilPortIsAvailable(5000)),
-                addressOverride: settings.Api.BaseUrl));
+                addressOverride: settings.Configuration["Greeter:Address"]));
             ```
             """,
             "addressOverride is what keeps the suite honest in CI: when it is set the container is " +

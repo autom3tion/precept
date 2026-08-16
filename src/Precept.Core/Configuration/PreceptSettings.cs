@@ -6,6 +6,14 @@ namespace Precept;
 /// Run-wide settings, bound from <c>precept.json</c>, <c>precept.{environment}.json</c> and
 /// <c>PRECEPT_*</c> environment variables, in that order of increasing precedence.
 /// </summary>
+/// <remarks>
+/// Only what the runner itself reads lives here. A module's own section is declared by the module's
+/// package and registered by its <c>AddPrecept…</c> extension — <c>PreceptWebSettings</c> comes with
+/// <c>Precept.Web</c>, <c>PreceptApiSettings</c> with <c>Precept.Api</c> — so a browser knob is
+/// versioned with the browser module and a project that never installed it is never offered one.
+/// The settings <em>file</em> is unaffected: those sections are still <c>"Web"</c> and <c>"Api"</c>
+/// at the top level of <c>precept.json</c>, and are still overlaid and overridden like these.
+/// </remarks>
 public sealed class PreceptSettings
 {
     /// <summary>The environment assumed when nothing selects one.</summary>
@@ -62,12 +70,6 @@ public sealed class PreceptSettings
 
     /// <summary>Tests that this run pretends do not exist. See <see cref="PreceptFilterSettings"/>.</summary>
     public PreceptFilterSettings Filter { get; set; } = new();
-
-    /// <summary>Settings for the web module.</summary>
-    public PreceptWebSettings Web { get; set; } = new();
-
-    /// <summary>Settings for the API module.</summary>
-    public PreceptApiSettings Api { get; set; } = new();
 
     /// <summary>Settings for the assertion engine.</summary>
     public PreceptAssertionSettings Assertions { get; set; } = new();
@@ -413,48 +415,6 @@ public sealed class PreceptFilterSettings
     }
 }
 
-/// <summary>Browser automation settings.</summary>
-public sealed class PreceptWebSettings
-{
-    /// <summary>Base address that relative navigations are resolved against.</summary>
-    public string? BaseUrl { get; set; }
-
-    /// <summary>Browser engine: <c>chromium</c>, <c>firefox</c> or <c>webkit</c>.</summary>
-    public string Browser { get; set; } = "chromium";
-
-    /// <summary>Run without a visible browser window.</summary>
-    public bool Headless { get; set; } = true;
-
-    /// <summary>
-    /// How long a web-first assertion — <c>Assert.That(locator).ToBeVisibleAsync()</c> — retries
-    /// before failing, in milliseconds. Separate from <see cref="TimeoutMilliseconds"/> on purpose:
-    /// an action waiting half a minute for an element is patience, an assertion doing the same is a
-    /// suite that takes half a minute to tell you what is broken.
-    /// </summary>
-    public int AssertionTimeoutMilliseconds { get; set; } = 5_000;
-
-    /// <summary>Slow each Playwright operation down by this many milliseconds, for debugging.</summary>
-    public int SlowMoMilliseconds { get; set; }
-
-    /// <summary>Default timeout for element and navigation waits, in milliseconds.</summary>
-    public int TimeoutMilliseconds { get; set; } = 30_000;
-
-    /// <summary>Viewport width in pixels.</summary>
-    public int ViewportWidth { get; set; } = 1280;
-
-    /// <summary>Viewport height in pixels.</summary>
-    public int ViewportHeight { get; set; } = 800;
-
-    /// <summary>Capture a screenshot when a test fails.</summary>
-    public bool ScreenshotOnFailure { get; set; } = true;
-
-    /// <summary>Record a Playwright trace; attached to the test when it fails.</summary>
-    public bool TraceOnFailure { get; set; } = true;
-
-    /// <summary>Record a video of each test; attached when it fails.</summary>
-    public bool VideoOnFailure { get; set; }
-}
-
 /// <summary>
 /// Settings for assertions that wait — those built with <c>Assert.Eventually</c>. An assertion over
 /// a value already in hand is decided immediately and reads none of this.
@@ -466,20 +426,4 @@ public sealed class PreceptAssertionSettings
 
     /// <summary>How long to wait between attempts, in milliseconds.</summary>
     public int PollIntervalMilliseconds { get; set; } = 100;
-}
-
-/// <summary>HTTP API settings.</summary>
-public sealed class PreceptApiSettings
-{
-    /// <summary>Base address that relative request paths are resolved against.</summary>
-    public string? BaseUrl { get; set; }
-
-    /// <summary>Request timeout in milliseconds.</summary>
-    public int TimeoutMilliseconds { get; set; } = 30_000;
-
-    /// <summary>Headers sent with every request.</summary>
-    public Dictionary<string, string> DefaultHeaders { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>Attach full request and response bodies to the test log.</summary>
-    public bool LogPayloads { get; set; } = true;
 }

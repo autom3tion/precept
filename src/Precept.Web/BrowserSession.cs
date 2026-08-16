@@ -14,14 +14,14 @@ public sealed class BrowserSession : IAsyncDisposable
 {
     private const string ContextKey = "precept.web.session";
 
-    private readonly PreceptSettings _settings;
+    private readonly PreceptWebSettings _settings;
     private readonly PreceptTestContext _test;
     private readonly IBrowserContext _context;
     private readonly string? _tracePath;
 
     private bool _disposed;
 
-    private BrowserSession(PreceptSettings settings, PreceptTestContext test, IBrowserContext context, IPage page, string? tracePath)
+    private BrowserSession(PreceptWebSettings settings, PreceptTestContext test, IBrowserContext context, IPage page, string? tracePath)
     {
         _settings = settings;
         _test = test;
@@ -36,32 +36,33 @@ public sealed class BrowserSession : IAsyncDisposable
     /// <summary>The isolated browser context backing <see cref="Page"/>.</summary>
     public IBrowserContext Context => _context;
 
-    internal static async Task<BrowserSession> CreateAsync(BrowserFactory factory, PreceptSettings settings, PreceptTestContext test)
+    internal static async Task<BrowserSession> CreateAsync(BrowserFactory factory, PreceptTestContext test)
     {
         var browser = await factory.GetBrowserAsync().ConfigureAwait(false);
+        var settings = factory.Settings;
 
         var options = new BrowserNewContextOptions
         {
             ViewportSize = new ViewportSize
             {
-                Width = settings.Web.ViewportWidth,
-                Height = settings.Web.ViewportHeight,
+                Width = settings.ViewportWidth,
+                Height = settings.ViewportHeight,
             },
-            BaseURL = string.IsNullOrWhiteSpace(settings.Web.BaseUrl) ? null : settings.Web.BaseUrl,
+            BaseURL = string.IsNullOrWhiteSpace(settings.BaseUrl) ? null : settings.BaseUrl,
         };
 
-        if (settings.Web.VideoOnFailure)
+        if (settings.VideoOnFailure)
         {
             options.RecordVideoDir = Path.Combine(test.ArtifactDirectory, "video");
         }
 
         var context = await browser.NewContextAsync(options).ConfigureAwait(false);
-        
-        context.SetDefaultTimeout(settings.Web.TimeoutMilliseconds);
-        context.SetDefaultNavigationTimeout(settings.Web.TimeoutMilliseconds);
+
+        context.SetDefaultTimeout(settings.TimeoutMilliseconds);
+        context.SetDefaultNavigationTimeout(settings.TimeoutMilliseconds);
 
         string? tracePath = null;
-        if (settings.Web.TraceOnFailure)
+        if (settings.TraceOnFailure)
         {
             tracePath = test.ArtifactPath("trace.zip");
             await context.Tracing.StartAsync(new TracingStartOptions
@@ -102,12 +103,9 @@ public sealed class BrowserSession : IAsyncDisposable
 
         var factory = test.Services.GetService(typeof(BrowserFactory)) as BrowserFactory
             ?? throw new InvalidOperationException(
-                "Precept.Web is not registered. Call services.AddPreceptWeb(settings) from your IPreceptStartup.");
+                "Precept.Web is not registered. Call services.AddPreceptWeb() from your IPreceptStartup.");
 
-        var settings = test.Services.GetService(typeof(PreceptSettings)) as PreceptSettings
-            ?? throw new InvalidOperationException("PreceptSettings is not registered.");
-
-        var session = await CreateAsync(factory, settings, test).ConfigureAwait(false);
+        var session = await CreateAsync(factory, test).ConfigureAwait(false);
 
         test.Set(ContextKey, session);
         test.RegisterForDisposal(session);
@@ -139,7 +137,7 @@ public sealed class BrowserSession : IAsyncDisposable
 
         try
         {
-            if (failed && _settings.Web.ScreenshotOnFailure)
+            if (failed && _settings.ScreenshotOnFailure)
             {
                 await CaptureScreenshotAsync("failure.png").ConfigureAwait(false);
             }
@@ -171,7 +169,7 @@ public sealed class BrowserSession : IAsyncDisposable
             _test.Log($"Stopping the Playwright trace failed: {ex.Message}");
         }
 
-        var video = failed && _settings.Web.VideoOnFailure ? Page.Video : null;
+        var video = failed && _settings.VideoOnFailure ? Page.Video : null;
 
         await _context.CloseAsync().ConfigureAwait(false);
 
