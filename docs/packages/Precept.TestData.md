@@ -46,8 +46,8 @@ type reads and whether the data files reach the output directory — from `prece
 
 ---
 
-Part of **[Precept](https://github.com/autom3tion/precept#readme)**, a .NET 10 test automation framework.
-Full documentation: [test data](https://github.com/autom3tion/precept#test-data) ·
-[dynamic values](https://github.com/autom3tion/precept#dynamic-values) ·
-[factories](https://github.com/autom3tion/precept#data-the-tests-have-to-create) ·
-[pooled data](https://github.com/autom3tion/precept#pooled-data)
+Part of **[Precept](https://autom3tion.github.io/precept-docs/)**, a .NET 10 test automation framework.
+Full documentation: [test data](https://autom3tion.github.io/precept-docs/test-data.html#test-data) ·
+[dynamic values](https://autom3tion.github.io/precept-docs/test-data.html#dynamic-values) ·
+[factories](https://autom3tion.github.io/precept-docs/test-data.html#data-the-tests-have-to-create) ·
+[pooled data](https://autom3tion.github.io/precept-docs/test-data.html#pooled-data)

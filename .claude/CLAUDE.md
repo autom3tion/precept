@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Precept is a .NET 10 test automation framework that implements `ITestFramework` on Microsoft.Testing.Platform (MTP), with Gherkin authoring through a custom Reqnroll generator plugin. `README.md` is the user-facing documentation and is unusually complete — read the relevant section there before changing behaviour it describes, and update it when behaviour changes.
+Precept is a .NET 10 test automation framework that implements `ITestFramework` on Microsoft.Testing.Platform (MTP), with Gherkin authoring through a custom Reqnroll generator plugin. `docs/site` is the user-facing documentation and is unusually complete — read the relevant page there before changing behaviour it describes, and update it when behaviour changes. `README.md` is a landing page for this repository and holds only the contributor-facing sections.
 
 ## Commands
 
@@ -13,6 +13,8 @@ tests/Precept.Tests/bin/Debug/net10.0/Precept.Tests                # same suite,
 eng/pack.sh                                                        # packages into artifacts/packages
 eng/verify-packages.sh                                             # pack + install into an external consumer
 eng/render-logo.sh                                                 # re-renders assets/*.png from the SVG sources
+dotnet run --project eng/DocsBuilder                               # docs/site -> artifacts/site
+python3 -m http.server -d artifacts/site 8099                      # preview it; search needs http, not file://
 ```
 
 Running a subset — Precept's own expression filter, or the platform's tree filter:
@@ -60,7 +62,8 @@ Load-bearing details that are not obvious from a single file:
 
 - Consumer-facing types live in the root `Precept` namespace (Core's attributes and context, and all of `Precept.TestData`), so a step definition needs no extra `using`. Runner internals live under `Precept.TestPlatform.*`; module internals under `Precept.Web`, `Precept.Api`, etc.
 - Central package management: versions go in `Directory.Packages.props`, never in a `.csproj`. `TreatWarningsAsErrors`, `Nullable`, `EnforceCodeStyleInBuild` and `GenerateDocumentationFile` are on repo-wide; packable projects opt in with `<IsPackable>true</IsPackable>` plus a `PackageId` and `Description`.
-- **Each package ships its own README**, `docs/packages/<PackageId>.md`, packed as `README.md` — a package page gets what that package is, how to install it, one real example, and links into the full docs. `README.md` at the root stays the complete reference and is *not* packed (it is 50 KB, larger than most of the assemblies, and its "Releasing" and Reqnroll-internals sections are for contributors). Keep behaviour out of the stubs so they cannot drift: document it in `README.md` and link to the anchor. A package with no stub falls back to the root README, so a new packable project still ships something.
+- **The documentation is `docs/site`, and the root `README.md` is not.** One page per topic, listed in `docs/site/nav.json`, rendered by `eng/DocsBuilder` and published to the public `autom3tion.github.io/precept-docs`. Document behaviour on the page that owns it and link to it; the root README carries the quick start and the contributor sections ("Working in this repository", "Releasing", the Reqnroll notes) and links to the site for everything else. A page missing from `nav.json`, or a link that lands on no page or no heading, fails the build — which is the check that stops a split document rotting.
+- **Each package ships its own README**, `docs/packages/<PackageId>.md`, packed as `README.md` — a package page gets what that package is, how to install it, one real example, and links into the full docs. Those stubs are rendered into the site as well as packed, so they link to it by its **full address**: nuget.org cannot resolve a relative link, and the builder folds an absolute one back into a relative link and validates it like any other. Keep behaviour out of the stubs so they cannot drift: document it on a site page and link to the anchor. A package with no stub falls back to the root README, so a new packable project still ships something.
 - Comments in this repo explain *why* a thing is the way it is, usually a platform or Reqnroll constraint that cost debugging time. Match that: a comment that restates the code is noise here.
 - **Assertions are `await Assert.That(x).ToBeSomethingAsync(y)`** — never a `.Should()` extension on the value, and never a synchronous overload "for convenience": the awaited shape is what lets a waiting assertion and an immediate one read the same. Module assertions are extension methods on `Subject<T>` in that module's namespace.
 - **The framework's own tests do not use Precept's assertions.** They use the small `Check` helper in `tests/Precept.Tests/Assert.cs`, so a broken assertion engine cannot report itself as green.
@@ -85,4 +88,13 @@ Load-bearing details that are not obvious from a single file:
 - The version is written in more places than `Directory.Build.props` — the two `dotnet new` templates under `src/Precept.Templates/templates` carry literal `PackageReference` versions, and a stale one there scaffolds consumers against an old Precept with no visible error. `eng/set-version.sh --check` runs in CI for exactly that.
 - Hand-tagging `vX.Y.Z-rc.1` still works and is the only way to ship a prerelease.
 
-The banner at the top of `README.md` uses a repository-relative path, which is what GitHub resolves. It can stay that way: the root README is not packed, so nuget.org never has to resolve it. Should a package page ever want the logo, the stub would need an absolute `https://raw.githubusercontent.com/autom3tion/precept/main/assets/…` URL *and* a public repository — `raw.githubusercontent.com` serves private content only to a token, never to a browser session.
+The banner at the top of `README.md` uses a repository-relative path, which is what GitHub resolves. It can stay that way: the root README is not packed, so nuget.org never has to resolve it. A package page wanting the logo should point at the documentation site's copy — `eng/DocsBuilder` copies `assets/` into the output — rather than at `raw.githubusercontent.com`, which serves private content only to a token and never to a browser session.
+
+## The documentation site
+
+`eng/DocsBuilder` is a small Markdig-based generator; `eng/DocsBuilder/theme` is the whole of the design, one template and one stylesheet and one script, with no framework and no CDN.
+
+- **Publishing goes to a second repository**, `autom3tion/precept-docs`, by `.github/workflows/docs.yml`. GitHub Pages on a private repository needs a paid plan, and the package pages on nuget.org link into these docs — the links have to resolve for readers who cannot see the source. Nothing is authored in that repository; it holds built output, and the workflow rsyncs over it with `--delete`.
+- **Fenced blocks are coloured while the site is generated**, by `Highlighter`, so a page needs no highlighting library at all. An unrecognised language is left plain rather than guessed at.
+- **`eng/set-version.sh` stamps every `.md` under `docs/`**, not a listed few, because the install snippets moved onto site pages. `--check` runs in CI.
+- Files a page links to rather than renders — the Azure Pipelines YAML — are declared in `nav.json` under `files`, which is what puts a link to one under the same validation as a link to a page.

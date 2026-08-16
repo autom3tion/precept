@@ -4,7 +4,7 @@
 # `testProject` at your .csproj, and the "Run pipeline" dialog becomes the run configuration:
 # environment, filter, parallelism, retries and which dashboards hear about the run.
 #
-# Everything here is documented in docs/ci/azure-devops.md — read that before changing the
+# Everything here is documented in azure-devops.md — read that before changing the
 # environment-variable names, which are Precept's configuration keys spelled the way
 # Microsoft.Extensions.Configuration reads them and not free-form.
 
@@ -17,7 +17,7 @@ pr: none
 schedules:
   # A scheduled run cannot override parameters — it gets the defaults below and nothing else. A
   # nightly that needs different ones is a second pipeline file extending the same job template;
-  # see "Scheduling a different configuration" in docs/ci/azure-devops.md.
+  # see "Scheduling a different configuration" in azure-devops.md.
   - cron: '0 2 * * *'
     displayName: Nightly regression
     branches:
@@ -86,7 +86,7 @@ parameters:
     # Reqnroll emits one class per .feature file, so with the default scope a suite of four
     # features never puts more than four units in flight however high the limit. Switch to Test
     # when few-but-long features are what is holding the run back, and read the trade-off in
-    # README.md#why-a-high-maxparallelism-can-look-ignored first.
+    # execution-model.md#why-a-high-maxparallelism-can-look-ignored first.
 
   - name: defaultRetries
     displayName: 'Default retries — reruns of a failing test, not runs. 0 reruns nothing'

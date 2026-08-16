@@ -33,7 +33,7 @@ await Assert.Eventually(() => Db.ScalarAsync<long>("select count(*) from outbox 
 
 ---
 
-Part of **[Precept](https://github.com/autom3tion/precept#readme)**, a .NET 10 test automation framework.
-Full documentation: [assertions](https://github.com/autom3tion/precept#assertions) ·
-[waiting](https://github.com/autom3tion/precept#waiting-for-something-to-become-true) ·
-[configuration](https://github.com/autom3tion/precept#configuration)
+Part of **[Precept](https://autom3tion.github.io/precept-docs/)**, a .NET 10 test automation framework.
+Full documentation: [assertions](https://autom3tion.github.io/precept-docs/assertions.html#assertions) ·
+[waiting](https://autom3tion.github.io/precept-docs/assertions.html#waiting-for-something-to-become-true) ·
+[configuration](https://autom3tion.github.io/precept-docs/configuration.html#configuration)

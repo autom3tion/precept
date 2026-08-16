@@ -43,9 +43,9 @@ test binary directly — `dotnet run -- --list-tests` — works either way.
 
 ---
 
-Part of **[Precept](https://github.com/autom3tion/precept#readme)**, a .NET 10 test automation framework.
-Full documentation: [running a suite](https://github.com/autom3tion/precept#running) ·
-[execution model](https://github.com/autom3tion/precept#execution-model) ·
-[filtering](https://github.com/autom3tion/precept#filtering) ·
-[configuration](https://github.com/autom3tion/precept#configuration) ·
-[environment variables](https://github.com/autom3tion/precept/blob/main/docs/environment-variables.md)
+Part of **[Precept](https://autom3tion.github.io/precept-docs/)**, a .NET 10 test automation framework.
+Full documentation: [running a suite](https://autom3tion.github.io/precept-docs/running.html#running) ·
+[execution model](https://autom3tion.github.io/precept-docs/execution-model.html#execution-model) ·
+[filtering](https://autom3tion.github.io/precept-docs/filtering.html#filtering) ·
+[configuration](https://autom3tion.github.io/precept-docs/configuration.html#configuration) ·
+[environment variables](https://autom3tion.github.io/precept-docs/environment-variables.html)

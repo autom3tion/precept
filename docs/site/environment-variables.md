@@ -117,7 +117,7 @@ applied in discovery — `--precept-filter` cannot select a test it has removed.
 | `PRECEPT_FILTER__EXCLUDE` | unset | Remove tests matching it, whatever `Include` says. |
 
 Both are single expressions rather than lists, precisely so a later source can replace one outright.
-The [expression language](../README.md#the-expression-language) is the same one `--precept-filter`
+The [expression language](filtering.md#the-expression-language) is the same one `--precept-filter`
 takes.
 
 ## Web
@@ -378,5 +378,5 @@ for `local` — which has no overlay by design.
 
 On CI, keep endpoints and project names in `precept.json` where they can be reviewed, and pass only
 the credentials — the four marked **Credential** above, plus `ConnectionStrings` — from the build's
-secret store. [`docs/ci/azure-devops.md`](ci/azure-devops.md) is a worked Azure Pipelines example
+secret store. [Running a suite on CI](azure-devops.md) is a worked Azure Pipelines example
 doing exactly that.

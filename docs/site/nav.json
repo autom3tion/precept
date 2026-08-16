@@ -1,0 +1,81 @@
+{
+  "title": "Precept",
+  "tagline": "A .NET 10 test automation framework with its own test runner and Gherkin authoring.",
+  "baseUrl": "https://autom3tion.github.io/precept-docs",
+  "files": {
+    "azure-pipelines.yml": "azure-pipelines.yml",
+    "templates/precept-test-job.yml": "templates/precept-test-job.yml"
+  },
+  "groups": [
+    {
+      "name": "Getting started",
+      "pages": [
+        "index.md",
+        "layout.md",
+        "installing.md",
+        "project-templates.md",
+        "running.md"
+      ]
+    },
+    {
+      "name": "Writing tests",
+      "pages": [
+        "writing-tests.md",
+        "assertions.md"
+      ]
+    },
+    {
+      "name": "Configuring a suite",
+      "pages": [
+        "configuration.md",
+        "environment-variables.md",
+        "environments.md",
+        "startup.md",
+        "dependency-injection.md"
+      ]
+    },
+    {
+      "name": "Test data and modules",
+      "pages": [
+        "test-data.md",
+        "browsers.md",
+        "containers.md"
+      ]
+    },
+    {
+      "name": "Execution and results",
+      "pages": [
+        "execution-model.md",
+        "filtering.md",
+        "artifacts-and-logging.md",
+        "reporting.md",
+        "azure-devops.md"
+      ]
+    },
+    {
+      "name": "Packages",
+      "pages": [
+        "../packages/Precept.TestPlatform.md",
+        "../packages/Precept.Core.md",
+        "../packages/Precept.Reqnroll.md",
+        "../packages/Precept.Api.md",
+        "../packages/Precept.Web.md",
+        "../packages/Precept.Data.md",
+        "../packages/Precept.TestData.md",
+        "../packages/Precept.Grpc.md",
+        "../packages/Precept.Containers.md",
+        "../packages/Precept.Reporting.ReportPortal.md",
+        "../packages/Precept.Reporting.Teams.md",
+        "../packages/Precept.Reporting.AzureDevOps.md",
+        "../packages/Precept.Templates.md",
+        "../packages/Precept.Mcp.md"
+      ]
+    },
+    {
+      "name": "The project",
+      "pages": [
+        "roadmap.md"
+      ]
+    }
+  ]
+}

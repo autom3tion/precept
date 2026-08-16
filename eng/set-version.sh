@@ -45,11 +45,10 @@ current="$(sed -n 's:.*<VersionPrefix>\(.*\)</VersionPrefix>.*:\1:p' "$props" | 
 # repository so that a stray version in a sample or a test fixture cannot be rewritten by accident.
 files=(
 	"$repo_root/README.md"
-	"$repo_root/docs/ci/azure-devops.md"
 	"$repo_root/src/Precept.Templates/templates/precept-web/Precept.Web.Tests.csproj"
 	"$repo_root/src/Precept.Templates/templates/precept-web-reqnroll/Precept.Web.Reqnroll.Tests.csproj"
 )
-while IFS= read -r doc; do files+=("$doc"); done < <(find "$repo_root/docs/packages" -name '*.md' | sort)
+while IFS= read -r doc; do files+=("$doc"); done < <(find "$repo_root/docs" -name '*.md' | sort)
 
 # Only PackageReference lines naming a Precept package: third-party versions in the same files, and
 # Precept's own ProjectReferences, must survive untouched.

@@ -36,7 +36,7 @@ Note: gRPC assertions are still the older helpers that throw on their own, rathe
 
 ---
 
-Part of **[Precept](https://github.com/autom3tion/precept#readme)**, a .NET 10 test automation framework.
-Full documentation: [assertions](https://github.com/autom3tion/precept#assertions) ·
-[configuration](https://github.com/autom3tion/precept#configuration) ·
-[what is not built yet](https://github.com/autom3tion/precept#not-yet-built)
+Part of **[Precept](https://autom3tion.github.io/precept-docs/)**, a .NET 10 test automation framework.
+Full documentation: [assertions](https://autom3tion.github.io/precept-docs/assertions.html#assertions) ·
+[configuration](https://autom3tion.github.io/precept-docs/configuration.html#configuration) ·
+[what is not built yet](https://autom3tion.github.io/precept-docs/roadmap.html#not-yet-built)

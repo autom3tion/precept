@@ -35,7 +35,7 @@ Supply the API key from CI as `PRECEPT_REPORTING__REPORTPORTAL__APIKEY`; a key i
 nothing — the reporter is never started, so the API key that machine does not have is not an error
 there. Add `{ "Reporting": { "CiOnly": false } }` to `precept.local.json` to report from your own
 machine, and see
-[CI and local runs](https://github.com/autom3tion/precept#ci-and-local-runs) for how a run is
+[CI and local runs](https://autom3tion.github.io/precept-docs/reporting.html#ci-and-local-runs) for how a run is
 recognised as CI.
 
 Each `.feature` becomes a suite, named by its feature title rather than by the class Reqnroll
@@ -61,14 +61,14 @@ machine, another CI — has nothing appended.
 The link goes the other way too: the launch's own page is posted to the run's `PreceptRunLinks` as
 soon as it is opened, so a run that also reports to Teams gets an **Open ReportPortal** button on its
 card. Nothing to configure — a launch id is assigned by the server, so it could not have been. See
-[linking a run's reports to each other](https://github.com/autom3tion/precept#linking-a-runs-reports-to-each-other).
+[linking a run's reports to each other](https://autom3tion.github.io/precept-docs/reporting.html#linking-a-runs-reports-to-each-other).
 
 Reporting runs on a queue of its own, so a slow ReportPortal deployment costs the run nothing until
 the very end, where it gets `Reporting:ShutdownTimeoutSeconds` to finish sending.
 
 ---
 
-Part of **[Precept](https://github.com/autom3tion/precept#readme)**, a .NET 10 test automation framework.
-Full documentation: [reporting](https://github.com/autom3tion/precept#reporting) ·
-[configuration](https://github.com/autom3tion/precept#configuration) ·
-[artifacts](https://github.com/autom3tion/precept#artifacts-and-logging)
+Part of **[Precept](https://autom3tion.github.io/precept-docs/)**, a .NET 10 test automation framework.
+Full documentation: [reporting](https://autom3tion.github.io/precept-docs/azure-devops.html#reporting) ·
+[configuration](https://autom3tion.github.io/precept-docs/configuration.html#configuration) ·
+[artifacts](https://autom3tion.github.io/precept-docs/artifacts-and-logging.html#artifacts-and-logging)

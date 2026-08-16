@@ -75,9 +75,9 @@ pin the server to a project instead, run it per invocation:
 
 ---
 
-Part of **[Precept](https://github.com/autom3tion/precept#readme)**, a .NET 10 test automation framework.
-Full documentation: [configuration](https://github.com/autom3tion/precept#configuration) ·
-[environments](https://github.com/autom3tion/precept#environments) ·
-[execution model](https://github.com/autom3tion/precept#execution-model) ·
-[filtering](https://github.com/autom3tion/precept#filtering) ·
-[reporting](https://github.com/autom3tion/precept#reporting)
+Part of **[Precept](https://autom3tion.github.io/precept-docs/)**, a .NET 10 test automation framework.
+Full documentation: [configuration](https://autom3tion.github.io/precept-docs/configuration.html#configuration) ·
+[environments](https://autom3tion.github.io/precept-docs/azure-devops.html#environments) ·
+[execution model](https://autom3tion.github.io/precept-docs/execution-model.html#execution-model) ·
+[filtering](https://autom3tion.github.io/precept-docs/filtering.html#filtering) ·
+[reporting](https://autom3tion.github.io/precept-docs/azure-devops.html#reporting)

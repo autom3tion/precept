@@ -37,7 +37,7 @@ await Assert.Eventually(() => Rest.Get($"/jobs/{id}").SendAsync())
 
 ---
 
-Part of **[Precept](https://github.com/autom3tion/precept#readme)**, a .NET 10 test automation framework.
-Full documentation: [assertions on a response](https://github.com/autom3tion/precept#on-a-response) ·
-[waiting](https://github.com/autom3tion/precept#waiting-for-something-to-become-true) ·
-[configuration](https://github.com/autom3tion/precept#configuration)
+Part of **[Precept](https://autom3tion.github.io/precept-docs/)**, a .NET 10 test automation framework.
+Full documentation: [assertions on a response](https://autom3tion.github.io/precept-docs/assertions.html#on-a-response) ·
+[waiting](https://autom3tion.github.io/precept-docs/assertions.html#waiting-for-something-to-become-true) ·
+[configuration](https://autom3tion.github.io/precept-docs/configuration.html#configuration)
