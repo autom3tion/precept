@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace Precept.Web;
@@ -77,10 +78,37 @@ public sealed class PreceptWebSettings
     /// <summary>Default timeout for element and navigation waits, in milliseconds.</summary>
     public int TimeoutMilliseconds { get; set; } = 30_000;
 
-    /// <summary>Viewport width in pixels.</summary>
+    /// <summary>
+    /// The viewport as one value: a named resolution — <c>720p</c>, <c>900p</c>, <c>1080p</c>,
+    /// <c>1440p</c>, <c>2160p</c>, or the aliases <c>hd</c>, <c>fhd</c>, <c>qhd</c>, <c>uhd</c> and
+    /// <c>4k</c> — or an explicit <c>WIDTHxHEIGHT</c> such as <c>1366x768</c>. Case-insensitive.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Unset by default, and when it is set it decides the viewport outright: <see cref="ViewportWidth"/>
+    /// and <see cref="ViewportHeight"/> are what a run uses when no resolution is named. That way an
+    /// overlay or a pipeline variable naming a resolution need not also clear two numbers it cannot
+    /// see, and no run ends up a width from one file tall by a height from another.
+    /// </para>
+    /// <para>
+    /// This is the browser <em>context's</em> viewport, not an operating-system window — the size the
+    /// page believes it has, which is what a media query and a screenshot go by. It therefore means
+    /// the same headless as headed, where the window around it is larger.
+    /// </para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// {
+    ///   "Web": { "Resolution": "1080p" }
+    /// }
+    /// </code>
+    /// </example>
+    public string? Resolution { get; set; }
+
+    /// <summary>Viewport width in pixels. Ignored when <see cref="Resolution"/> names one.</summary>
     public int ViewportWidth { get; set; } = 1280;
 
-    /// <summary>Viewport height in pixels.</summary>
+    /// <summary>Viewport height in pixels. Ignored when <see cref="Resolution"/> names one.</summary>
     public int ViewportHeight { get; set; } = 800;
 
     /// <summary>Capture a screenshot when a test fails.</summary>
@@ -182,4 +210,62 @@ public sealed class PreceptWebSettings
 
         return parsed;
     }
+
+    /// <summary>
+    /// The viewport a browser context is opened with: <see cref="Resolution"/> when one is named,
+    /// otherwise <see cref="ViewportWidth"/> by <see cref="ViewportHeight"/>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// <see cref="Resolution"/> is neither a name nor a <c>WIDTHxHEIGHT</c> pair. Reported against
+    /// the configuration key and listing the names, because the alternative to failing is a run that
+    /// quietly used a size nobody asked for — and a viewport is the kind of setting whose effect is
+    /// only visible in a screenshot taken after the run.
+    /// </exception>
+    public (int Width, int Height) ResolveViewport()
+    {
+        if (string.IsNullOrWhiteSpace(Resolution))
+        {
+            return (ViewportWidth, ViewportHeight);
+        }
+
+        var value = Resolution.Trim();
+
+        if (Preset(value) is { } preset)
+        {
+            return preset;
+        }
+
+        // Both cases of the separator, and the multiplication sign a copied-from-a-spec-sheet value
+        // arrives with. Not '*', which no one writes a screen size in.
+        var separator = value.IndexOfAny(['x', 'X', '\u00d7']);
+        if (separator > 0
+            && int.TryParse(value[..separator].Trim(), CultureInfo.InvariantCulture, out var width)
+            && int.TryParse(value[(separator + 1)..].Trim(), CultureInfo.InvariantCulture, out var height)
+            && width > 0
+            && height > 0)
+        {
+            return (width, height);
+        }
+
+        throw new InvalidOperationException(
+            $"'Web:Resolution' in {PreceptSettings.BaseFileName} is not a resolution: '{Resolution}'. " +
+            $"Use one of {ResolutionNames}, or a WIDTHxHEIGHT pair such as '1366x768'.");
+    }
+
+    private const string ResolutionNames =
+        "720p (hd), 900p, 1080p (fhd), 1440p (qhd), 2160p (4k, uhd)";
+
+    /// <remarks>
+    /// No <c>2k</c>: it means 2048x1080 to a cinema and 2560x1440 to everyone else, and a viewport
+    /// setting is not the place to pick a side. That resolution is <c>1440p</c> here.
+    /// </remarks>
+    private static (int Width, int Height)? Preset(string name) => name.ToLowerInvariant() switch
+    {
+        "720p" or "hd" => (1280, 720),
+        "900p" => (1600, 900),
+        "1080p" or "fhd" => (1920, 1080),
+        "1440p" or "qhd" => (2560, 1440),
+        "2160p" or "4k" or "uhd" => (3840, 2160),
+        _ => null,
+    };
 }

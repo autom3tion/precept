@@ -54,10 +54,6 @@ public static class Browser
         PreceptTestContext.Current?.Log($"Navigated to {page.Url}");
         return page;
     }
-
-    /// <summary>Takes a screenshot and attaches it to the current test.</summary>
-    public static async Task<string> ScreenshotAsync(string fileName = "screenshot.png") =>
-        await (await StartAsync().ConfigureAwait(false)).CaptureScreenshotAsync(fileName).ConfigureAwait(false);
 }
 
 /// <summary>Registers the web module.</summary>

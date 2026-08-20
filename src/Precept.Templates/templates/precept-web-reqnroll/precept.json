@@ -4,7 +4,8 @@
 
   "Web": {
     "Headless": true,
-    "Browser": "chromium"
+    "Browser": "chromium",
+    "Resolution": "1080p"
   },
 
   "Filter": {

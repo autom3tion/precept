@@ -40,13 +40,14 @@ public sealed class BrowserSession : IAsyncDisposable
     {
         var browser = await factory.GetBrowserAsync().ConfigureAwait(false);
         var settings = factory.Settings;
+        var (width, height) = settings.ResolveViewport();
 
         var options = new BrowserNewContextOptions
         {
             ViewportSize = new ViewportSize
             {
-                Width = settings.ViewportWidth,
-                Height = settings.ViewportHeight,
+                Width = width,
+                Height = height,
             },
             BaseURL = string.IsNullOrWhiteSpace(settings.BaseUrl) ? null : settings.BaseUrl,
         };

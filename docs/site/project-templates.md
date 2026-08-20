@@ -22,7 +22,8 @@ dotnet new precept-web-reqnroll -n Checkout.Web.Reqnroll.Tests
 Each template includes:
 
 - `global.json` set to `Microsoft.Testing.Platform` for `dotnet test` on .NET 10.
-- `precept.json` with `Environment: local` and web defaults.
+- `precept.json` with `Environment: local` and web defaults: headless Chromium at a
+  [1080p viewport](browsers.md#viewport-size).
 - `precept.staging.json` as an overlay for `staging`, reached with `--precept-environment staging`.
 - A starter test (plain or `.feature` + steps).
 
