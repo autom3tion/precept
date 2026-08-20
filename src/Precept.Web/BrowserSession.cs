@@ -40,17 +40,12 @@ public sealed class BrowserSession : IAsyncDisposable
     {
         var browser = await factory.GetBrowserAsync().ConfigureAwait(false);
         var settings = factory.Settings;
-        var (width, height) = settings.ResolveViewport();
 
-        var options = new BrowserNewContextOptions
-        {
-            ViewportSize = new ViewportSize
-            {
-                Width = width,
-                Height = height,
-            },
-            BaseURL = string.IsNullOrWhiteSpace(settings.BaseUrl) ? null : settings.BaseUrl,
-        };
+        // The device's emulation profile first, then the settings over the top of it — a viewport,
+        // a locale, credentials the environment needs. Both end up in one options object because
+        // Playwright takes the context's whole description at once.
+        var options = factory.NewContextOptions();
+        settings.ApplyTo(options);
 
         if (settings.VideoOnFailure)
         {

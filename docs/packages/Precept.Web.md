@@ -26,7 +26,8 @@ Playwright's — Precept never polls on top of it — so these need no wait in f
 keeps Playwright's call log, which is the part that says what the page actually looked like on each
 attempt.
 
-The module needs Playwright's browsers on the machine. After the first build:
+The module needs Playwright's browsers on the machine, and installs the one it is configured for the
+first time a launch finds nothing to drive. To install by hand instead, after the first build:
 
 ```bash
 pwsh bin/Debug/net10.0/playwright.ps1 install chromium

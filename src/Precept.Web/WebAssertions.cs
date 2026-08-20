@@ -104,6 +104,34 @@ public static class WebAssertions
             $"contain text matching {expected}",
             (expect, timeout) => expect.ToContainTextAsync(expected, new() { Timeout = timeout }));
 
+    /// <summary>
+    /// Expects the locator to resolve to one element per entry of <paramref name="expected"/>, with
+    /// those texts in that order.
+    /// </summary>
+    /// <remarks>
+    /// The count is part of the assertion: a list that grew an item fails here rather than passing
+    /// on the items that still match.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// await Assert.That(page.GetByRole(AriaRole.Listitem)).ToHaveTextAsync("Espresso", "Cortado");
+    /// </code>
+    /// </example>
+    public static Task ToHaveTextAsync(this Subject<ILocator> subject, params string[] expected) =>
+        subject.Expect(
+            $"have the texts {Quote(expected)}",
+            (expect, timeout) => expect.ToHaveTextAsync(expected, new() { Timeout = timeout }));
+
+    /// <summary>
+    /// Expects the locator to resolve to one element per entry of <paramref name="expected"/>, each
+    /// containing its entry.
+    /// </summary>
+    /// <inheritdoc cref="ToHaveTextAsync(Subject{ILocator},string[])" path="/remarks"/>
+    public static Task ToContainTextAsync(this Subject<ILocator> subject, params string[] expected) =>
+        subject.Expect(
+            $"contain the texts {Quote(expected)}",
+            (expect, timeout) => expect.ToContainTextAsync(expected, new() { Timeout = timeout }));
+
     /// <summary>Expects the input's value to equal <paramref name="expected"/>.</summary>
     public static Task ToHaveValueAsync(this Subject<ILocator> subject, string expected) =>
         subject.Expect(
@@ -158,6 +186,95 @@ public static class WebAssertions
             $"have the accessible name \"{expected}\"",
             (expect, timeout) => expect.ToHaveAccessibleNameAsync(expected, new() { Timeout = timeout }));
 
+    /// <summary>
+    /// Expects the multi-select to have exactly the options <paramref name="expected"/> selected, in
+    /// that order.
+    /// </summary>
+    public static Task ToHaveValuesAsync(this Subject<ILocator> subject, params string[] expected) =>
+        subject.Expect(
+            $"have the values {Quote(expected)}",
+            (expect, timeout) => expect.ToHaveValuesAsync(expected, new() { Timeout = timeout }));
+
+    /// <summary>
+    /// Expects the element's JavaScript property <paramref name="name"/> to equal
+    /// <paramref name="expected"/>.
+    /// </summary>
+    /// <remarks>
+    /// The live property rather than the attribute it was rendered from — <c>checked</c> after a
+    /// click, <c>validity.valid</c>, a value a component wrote back onto the element. The two part
+    /// company as soon as anything on the page touches the DOM.
+    /// </remarks>
+    public static Task ToHaveJsPropertyAsync(this Subject<ILocator> subject, string name, object expected) =>
+        subject.Expect(
+            $"have the JavaScript property {name} equal to {expected}",
+            (expect, timeout) => expect.ToHaveJSPropertyAsync(name, expected, new() { Timeout = timeout }));
+
+    /// <summary>Expects the element's ARIA role to be <paramref name="expected"/>.</summary>
+    /// <remarks>
+    /// The role the browser computes, implicit or explicit, which is what a screen reader announces
+    /// and what <c>GetByRole</c> queries by.
+    /// </remarks>
+    public static Task ToHaveRoleAsync(this Subject<ILocator> subject, AriaRole expected) =>
+        subject.Expect(
+            $"have the role {expected.ToString().ToLowerInvariant()}",
+            (expect, timeout) => expect.ToHaveRoleAsync(expected, new() { Timeout = timeout }));
+
+    /// <summary>Expects the element's accessible name to match <paramref name="expected"/>.</summary>
+    public static Task ToHaveAccessibleNameAsync(this Subject<ILocator> subject, Regex expected) =>
+        subject.Expect(
+            $"have an accessible name matching {expected}",
+            (expect, timeout) => expect.ToHaveAccessibleNameAsync(expected, new() { Timeout = timeout }));
+
+    /// <summary>Expects the element's accessible description to be <paramref name="expected"/>.</summary>
+    public static Task ToHaveAccessibleDescriptionAsync(this Subject<ILocator> subject, string expected) =>
+        subject.Expect(
+            $"have the accessible description \"{expected}\"",
+            (expect, timeout) => expect.ToHaveAccessibleDescriptionAsync(expected, new() { Timeout = timeout }));
+
+    /// <summary>Expects the element's accessible description to match <paramref name="expected"/>.</summary>
+    public static Task ToHaveAccessibleDescriptionAsync(this Subject<ILocator> subject, Regex expected) =>
+        subject.Expect(
+            $"have an accessible description matching {expected}",
+            (expect, timeout) => expect.ToHaveAccessibleDescriptionAsync(expected, new() { Timeout = timeout }));
+
+    /// <summary>
+    /// Expects the element's accessible error message — what a screen reader reads out when the
+    /// field is invalid — to be <paramref name="expected"/>.
+    /// </summary>
+    public static Task ToHaveAccessibleErrorMessageAsync(this Subject<ILocator> subject, string expected) =>
+        subject.Expect(
+            $"have the accessible error message \"{expected}\"",
+            (expect, timeout) => expect.ToHaveAccessibleErrorMessageAsync(expected, new() { Timeout = timeout }));
+
+    /// <inheritdoc cref="ToHaveAccessibleErrorMessageAsync(Subject{ILocator},string)"/>
+    public static Task ToHaveAccessibleErrorMessageAsync(this Subject<ILocator> subject, Regex expected) =>
+        subject.Expect(
+            $"have an accessible error message matching {expected}",
+            (expect, timeout) => expect.ToHaveAccessibleErrorMessageAsync(expected, new() { Timeout = timeout }));
+
+    /// <summary>
+    /// Expects the element's accessibility tree to match <paramref name="expected"/>, Playwright's
+    /// YAML aria snapshot.
+    /// </summary>
+    /// <remarks>
+    /// One assertion over a whole region's roles and names, rather than a locator per element. It
+    /// describes what the page means rather than how it is built, so a markup change that keeps the
+    /// structure keeps the snapshot — and a change that does not is exactly what this is for.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// await Assert.That(page.GetByRole(AriaRole.Navigation)).ToMatchAriaSnapshotAsync("""
+    ///     - list:
+    ///       - listitem:
+    ///         - link "Orders"
+    ///     """);
+    /// </code>
+    /// </example>
+    public static Task ToMatchAriaSnapshotAsync(this Subject<ILocator> subject, string expected) =>
+        subject.Expect(
+            "match the aria snapshot",
+            (expect, timeout) => expect.ToMatchAriaSnapshotAsync(expected, new() { Timeout = timeout }));
+
     /// <summary>Expects the page's URL to equal <paramref name="expected"/>.</summary>
     public static Task ToHaveUrlAsync(this Subject<IPage> subject, string expected) =>
         subject.Expect(
@@ -181,6 +298,12 @@ public static class WebAssertions
         subject.Expect(
             $"have a title matching {expected}",
             (expect, timeout) => expect.ToHaveTitleAsync(expected, new() { Timeout = timeout }));
+
+    /// <inheritdoc cref="ToMatchAriaSnapshotAsync(Subject{ILocator},string)"/>
+    public static Task ToMatchAriaSnapshotAsync(this Subject<IPage> subject, string expected) =>
+        subject.Expect(
+            "match the aria snapshot",
+            (expect, timeout) => expect.ToMatchAriaSnapshotAsync(expected, new() { Timeout = timeout }));
 
     /// <summary>
     /// Runs any Playwright locator assertion under Precept's, for the ones not mirrored here and
@@ -220,6 +343,10 @@ public static class WebAssertions
 
         return subject.Expect(description, (expect, _) => assert(expect));
     }
+
+    /// <summary>Renders a set of expected strings the way the failure message quotes a single one.</summary>
+    private static string Quote(IEnumerable<string> values) =>
+        string.Join(", ", values.Select(value => $"\"{value}\""));
 
     private static Task Expect(
         this Subject<ILocator> subject,

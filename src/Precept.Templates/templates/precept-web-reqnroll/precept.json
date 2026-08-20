@@ -5,7 +5,14 @@
   "Web": {
     "Headless": true,
     "Browser": "chromium",
-    "Resolution": "1080p"
+    "Channel": "",
+    "InstallBrowsers": "Auto",
+    "Device": "",
+    "Resolution": "1080p",
+    "Locale": "en-GB",
+    "TimezoneId": "Europe/London",
+    "ColorScheme": "",
+    "IgnoreHttpsErrors": false
   },
 
   "Filter": {

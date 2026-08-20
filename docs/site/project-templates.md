@@ -39,7 +39,8 @@ with the local package source:
 dotnet build --source artifacts/packages --source https://api.nuget.org/v3/index.json
 ```
 
-`Precept.Web` uses Playwright; install the browser once in a new project:
+`Precept.Web` uses Playwright, and installs the browser it is configured for the first time a launch
+finds nothing to drive — see [Browsers](browsers.md#browsers). To install it up front instead:
 
 ```bash
 pwsh bin/Debug/net10.0/playwright.ps1 install chromium

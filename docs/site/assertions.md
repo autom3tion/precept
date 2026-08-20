@@ -81,12 +81,30 @@ await Assert.That(page.GetByTestId("total"), "the basket total")
             .ToHaveTextAsync("£42.00");
 ```
 
-`ToBeVisibleAsync`, `ToBeHiddenAsync`, `ToBeAttachedAsync`, `ToBeEnabledAsync`, `ToBeDisabledAsync`, `ToBeEditableAsync`, `ToBeCheckedAsync`, `ToBeFocusedAsync`, `ToBeEmptyAsync`, `ToBeInViewportAsync`, `ToHaveTextAsync`, `ToContainTextAsync`, `ToHaveValueAsync`, `ToHaveAttributeAsync`, `ToHaveClassAsync`, `ToContainClassAsync`, `ToHaveIdAsync`, `ToHaveCssAsync`, `ToHaveCountAsync` and `ToHaveAccessibleNameAsync` cover locators; `ToHaveUrlAsync` and `ToHaveTitleAsync` cover the page. Anything not mirrored — and anything Playwright adds later — goes through `ToSatisfyAsync`:
+`ToBeVisibleAsync`, `ToBeHiddenAsync`, `ToBeAttachedAsync`, `ToBeEnabledAsync`, `ToBeDisabledAsync`, `ToBeEditableAsync`, `ToBeCheckedAsync`, `ToBeFocusedAsync`, `ToBeEmptyAsync`, `ToBeInViewportAsync`, `ToHaveTextAsync`, `ToContainTextAsync`, `ToHaveValueAsync`, `ToHaveValuesAsync`, `ToHaveAttributeAsync`, `ToHaveClassAsync`, `ToContainClassAsync`, `ToHaveIdAsync`, `ToHaveCssAsync`, `ToHaveJsPropertyAsync`, `ToHaveCountAsync`, `ToHaveRoleAsync`, `ToHaveAccessibleNameAsync`, `ToHaveAccessibleDescriptionAsync`, `ToHaveAccessibleErrorMessageAsync` and `ToMatchAriaSnapshotAsync` cover locators; `ToHaveUrlAsync`, `ToHaveTitleAsync` and `ToMatchAriaSnapshotAsync` cover the page.
+
+`ToHaveTextAsync`, `ToContainTextAsync` and `ToHaveValuesAsync` take several values, in which case the locator has to resolve to one element per value, in that order — a list that grew an item fails rather than passing on the items that still match:
+
+```csharp
+await Assert.That(page.GetByRole(AriaRole.Listitem)).ToHaveTextAsync("Espresso", "Cortado");
+```
+
+`ToMatchAriaSnapshotAsync` asserts a whole region's roles and names at once, in Playwright's YAML, which describes what the page means rather than how it is built:
+
+```csharp
+await Assert.That(page.GetByRole(AriaRole.Navigation)).ToMatchAriaSnapshotAsync("""
+    - list:
+      - listitem:
+        - link "Orders"
+    """);
+```
+
+Anything not mirrored — an option Precept does not surface, and anything Playwright adds later — goes through `ToSatisfyAsync`:
 
 ```csharp
 await Assert.That(page.Locator("main")).ToSatisfyAsync(
-    "match the aria snapshot",
-    expect => expect.ToMatchAriaSnapshotAsync(snapshot));
+    "be half in the viewport",
+    expect => expect.ToBeInViewportAsync(new() { Ratio = 0.5f }));
 ```
 
 A failed web assertion keeps Playwright's call log, which is the part that says what the page actually looked like on each retry:

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Microsoft.Playwright;
 
 namespace Precept.Web;
 
@@ -23,8 +24,80 @@ public sealed class PreceptWebSettings
     /// <summary>Base address that relative navigations are resolved against.</summary>
     public string? BaseUrl { get; set; }
 
-    /// <summary>Browser engine: <c>chromium</c>, <c>firefox</c> or <c>webkit</c>.</summary>
+    /// <summary>
+    /// Browser engine — <c>chromium</c>, <c>firefox</c> or <c>webkit</c> — or a Chromium channel the
+    /// machine has installed: <c>chrome</c> or <c>edge</c>, and their <c>-beta</c>, <c>-dev</c> and
+    /// <c>-canary</c> variants.
+    /// </summary>
+    /// <remarks>
+    /// A channel named here resolves to Chromium launched against that installation, which is what
+    /// "does it work in real Edge" actually asks. It used to fold onto Playwright's own Chromium
+    /// silently, so a suite that asked for Edge was tested in something else and had no way to know.
+    /// </remarks>
     public string Browser { get; set; } = "chromium";
+
+    /// <summary>
+    /// The release channel to launch instead of Playwright's own build — <c>chrome</c>,
+    /// <c>msedge</c>, or one of their <c>-beta</c>, <c>-dev</c> and <c>-canary</c> variants.
+    /// </summary>
+    /// <remarks>
+    /// Naming a channel in <see cref="Browser"/> sets this for you; setting both wins here, which is
+    /// how a pipeline switches an otherwise unchanged suite onto the machine's Edge. A channel is a
+    /// browser that was installed by something other than Playwright, so it is the one part of the
+    /// browser configuration <see cref="InstallBrowsers"/> cannot always supply — <c>msedge</c> it
+    /// can install, a corporate-managed Chrome it cannot.
+    /// </remarks>
+    public string? Channel { get; set; }
+
+    /// <summary>
+    /// A device from Playwright's registry to emulate — <c>iPhone 15</c>, <c>Pixel 7</c>,
+    /// <c>iPad Mini landscape</c>. Sets the viewport, user agent, device scale factor and the touch
+    /// and mobile flags together, which is what makes a page serve its mobile layout.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Emulation is what the page is told about itself, not which engine renders it: a device
+    /// Playwright associates with WebKit is still driven by <see cref="Browser"/>. One setting
+    /// quietly deciding another is how a run ends up in an engine nobody chose, and the mobile
+    /// layout — the reason to emulate a phone at all — does not depend on the engine.
+    /// </para>
+    /// <para>
+    /// <see cref="Resolution"/> outranks the device's viewport when both are named, on the same
+    /// grounds it outranks <see cref="ViewportWidth"/>: the more specific statement of a size wins,
+    /// and an overlay naming one must not have to clear a device it cannot see.
+    /// </para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// {
+    ///   "Web": { "Device": "iPhone 15" }
+    /// }
+    /// </code>
+    /// </example>
+    public string? Device { get; set; }
+
+    /// <summary>
+    /// Whether a browser Playwright has not downloaded is installed rather than failing the run.
+    /// <see cref="PreceptBrowserInstall.Auto"/> by default.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The package carries the driver, never the browsers, so the first run on a new machine or a
+    /// fresh agent image has nothing to drive. <see cref="PreceptBrowserInstall.Auto"/> turns that
+    /// into a download the first launch does for itself — once per run, under the same lock that
+    /// launches the browser — instead of a failure whose fix is a <c>playwright.ps1</c> path under
+    /// <c>bin</c>. Set it to <see cref="PreceptBrowserInstall.Never"/> where an unattended download
+    /// is worse than a failure: an air-gapped agent, or an image that is supposed to have baked the
+    /// browsers in and should say so when it did not.
+    /// </para>
+    /// <para>
+    /// <see cref="PreceptBrowserInstall.Auto"/> covers the engines. A <see cref="Channel"/> is the
+    /// machine's own Chrome or Edge, and installing one runs the vendor's installer rather than
+    /// filling Playwright's cache — more than an unattended recovery from a failed launch should do
+    /// by itself, so it takes <see cref="PreceptBrowserInstall.Always"/> to ask for it.
+    /// </para>
+    /// </remarks>
+    public PreceptBrowserInstall InstallBrowsers { get; set; } = PreceptBrowserInstall.Auto;
 
     /// <summary>
     /// Extra command-line arguments for the browser executable, written as one command line — a
@@ -119,6 +192,133 @@ public sealed class PreceptWebSettings
 
     /// <summary>Record a video of each test; attached when it fails.</summary>
     public bool VideoOnFailure { get; set; }
+
+    /// <summary>
+    /// Continue to a site whose certificate does not validate. Off by default, and worth leaving off
+    /// where the certificate is real.
+    /// </summary>
+    /// <remarks>
+    /// A test environment behind a self-signed or internally-issued certificate is otherwise
+    /// unreachable — the browser refuses before the suite gets a page to assert on — and no amount
+    /// of test code can talk its way past that, because the context is opened for the test rather
+    /// than by it.
+    /// </remarks>
+    public bool IgnoreHttpsErrors { get; set; }
+
+    /// <summary>
+    /// Credentials for HTTP basic authentication, sent to every request the context makes.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// {
+    ///   "Web": { "HttpCredentials": { "Username": "qa", "Password": "…", "Origin": "https://staging.example.com" } }
+    /// }
+    /// </code>
+    /// </example>
+    /// <remarks>
+    /// The password belongs in an environment variable — <c>PRECEPT_WEB__HTTPCREDENTIALS__PASSWORD</c>
+    /// — rather than in a file the repository carries. <see cref="PreceptWebHttpCredentials.Origin"/>
+    /// is what keeps it from being offered to a third-party host the page happens to load from.
+    /// </remarks>
+    public PreceptWebHttpCredentials? HttpCredentials { get; set; }
+
+    /// <summary>
+    /// Headers added to every request the context makes — an API gateway key, a feature-flag
+    /// override, the header a test environment identifies its callers by.
+    /// </summary>
+    /// <remarks>
+    /// A dictionary rather than the one-string treatment <see cref="Args"/> gets: configuration keys
+    /// an object by name, so an overlay adding a header keeps the ones underneath and replaces only
+    /// the header it names. That is the merge an array cannot give, and the reason the argument
+    /// against arrays does not reach here.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// {
+    ///   "Web": { "Headers": { "X-Test-Run": "nightly" } }
+    /// }
+    /// </code>
+    /// </example>
+    public IDictionary<string, string> Headers { get; } =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The user agent every page reports. Unset leaves the browser's own — and a
+    /// <see cref="Device"/>'s, which is part of what makes the emulation convincing.
+    /// </summary>
+    public string? UserAgent { get; set; }
+
+    /// <summary>
+    /// The locale the browser reports, as a BCP 47 tag — <c>en-GB</c>, <c>de-DE</c>. Decides the
+    /// <c>Accept-Language</c> header and the formatting of dates and numbers the page renders.
+    /// </summary>
+    /// <remarks>
+    /// Worth setting even where the application is single-language: unset, the locale is the
+    /// machine's, so a date assertion that passes on a developer's laptop can fail on an agent in
+    /// another region — with a failure that reads like a bug in the page.
+    /// </remarks>
+    public string? Locale { get; set; }
+
+    /// <summary>
+    /// The time zone the browser reports, as an IANA name — <c>Europe/London</c>,
+    /// <c>America/New_York</c>. Unset leaves the machine's, with the same drift
+    /// <see cref="Locale"/> describes and rather more of it around midnight.
+    /// </summary>
+    public string? TimezoneId { get; set; }
+
+    /// <summary>
+    /// The colour scheme the page's media queries see: <c>light</c>, <c>dark</c> or
+    /// <c>no-preference</c>. Unset leaves Playwright's default, which is light.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// {
+    ///   "Web": { "ColorScheme": "dark" }
+    /// }
+    /// </code>
+    /// </example>
+    public string? ColorScheme { get; set; }
+
+    /// <summary>
+    /// Browser permissions granted to every context up front, separated by spaces or commas —
+    /// <c>geolocation</c>, <c>clipboard-read</c>, <c>notifications</c>.
+    /// </summary>
+    /// <remarks>
+    /// Granting in advance is what stops a permission prompt no test can click. The names are the
+    /// browser's own and are passed through untouched, so one Playwright does not recognise fails
+    /// the context rather than being ignored. <c>geolocation</c> is added for you when
+    /// <see cref="Geolocation"/> is set.
+    /// </remarks>
+    public string? Permissions { get; set; }
+
+    /// <summary>
+    /// The position the browser reports, as <c>LATITUDE,LONGITUDE</c> — <c>51.5074,-0.1278</c>.
+    /// </summary>
+    /// <remarks>
+    /// One value rather than two numbers, for the reason <see cref="Resolution"/> is one: a
+    /// coordinate is a pair or it is nothing, and a pipeline variable that could set only the
+    /// latitude would put a run somewhere neither file meant. Setting it also grants the
+    /// <c>geolocation</c> permission, without which the page is refused the position rather than
+    /// given it, and the setting looks ignored.
+    /// </remarks>
+    public string? Geolocation { get; set; }
+
+    /// <summary>
+    /// The proxy every browser connection goes through — the corporate proxy an agent sits behind,
+    /// or a recording proxy a suite runs against.
+    /// </summary>
+    /// <remarks>
+    /// Applied when the browser is launched rather than per context, because the browser is launched
+    /// once for the run and a process-wide connection setting cannot be varied per test.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// {
+    ///   "Web": { "Proxy": { "Server": "http://proxy.internal:8080", "Bypass": "localhost,*.internal" } }
+    /// }
+    /// </code>
+    /// </example>
+    public PreceptWebProxySettings? Proxy { get; set; }
 
     /// <summary>
     /// Splits <see cref="Args"/> into the arguments handed to the browser, on whitespace outside
@@ -252,6 +452,243 @@ public sealed class PreceptWebSettings
             $"Use one of {ResolutionNames}, or a WIDTHxHEIGHT pair such as '1366x768'.");
     }
 
+    /// <summary>
+    /// The engine to launch and the channel to launch it as: <see cref="Browser"/> resolved to one of
+    /// <c>chromium</c>, <c>firefox</c> or <c>webkit</c>, paired with <see cref="Channel"/> or the
+    /// channel the browser name implied.
+    /// </summary>
+    /// <remarks>
+    /// <c>edge</c> is spelled <c>msedge</c> to Playwright and is translated here, because the
+    /// browser is called Edge everywhere else a consumer reads about it.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// <see cref="Browser"/> is neither an engine nor a channel. Reported against the configuration
+    /// key: the alternative is a launch failure worded in Playwright's terms, about a browser name
+    /// the consumer will not find in their settings file.
+    /// </exception>
+    public (string Engine, string? Channel) ResolveEngine()
+    {
+        var channel = string.IsNullOrWhiteSpace(Channel) ? null : Channel.Trim();
+        var name = Browser?.Trim().ToLowerInvariant();
+
+        if (name is "edge" or "edge-beta" or "edge-dev" or "edge-canary")
+        {
+            name = "ms" + name;
+        }
+
+        return name switch
+        {
+            null or "" or "chromium" => ("chromium", channel),
+            "firefox" => ("firefox", channel),
+            "webkit" or "safari" => ("webkit", channel),
+            "chrome" or "chrome-beta" or "chrome-dev" or "chrome-canary"
+                or "msedge" or "msedge-beta" or "msedge-dev" or "msedge-canary" => ("chromium", channel ?? name),
+            _ => throw new InvalidOperationException(
+                $"'Web:Browser' in {PreceptSettings.BaseFileName} is not a browser: '{Browser}'. " +
+                "Use 'chromium', 'firefox' or 'webkit', or a channel installed on the machine — " +
+                "'chrome' or 'edge'."),
+        };
+    }
+
+    /// <summary>
+    /// What <c>playwright install</c> is asked for when the browser turns out to be missing: the
+    /// channel when one is in play, otherwise the engine.
+    /// </summary>
+    /// <remarks>
+    /// The two install different things — an engine is Playwright's own build, downloaded into its
+    /// cache; a channel is the vendor's browser, installed on the machine — which is why the target
+    /// follows whichever one is actually being launched.
+    /// </remarks>
+    public string InstallTarget()
+    {
+        var (engine, channel) = ResolveEngine();
+        return channel ?? engine;
+    }
+
+    /// <summary>
+    /// <see cref="Permissions"/> split into the permissions a context is granted. Empty when nothing
+    /// is configured.
+    /// </summary>
+    public IReadOnlyList<string> ParsePermissions() =>
+        string.IsNullOrWhiteSpace(Permissions)
+            ? []
+            : Permissions.Split(
+                [' ', ',', ';', '\t'],
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>
+    /// <see cref="ColorScheme"/> as Playwright's own value, or <see langword="null"/> when nothing is
+    /// configured.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The value is not a colour scheme. Reported against the configuration key, because a scheme
+    /// that was quietly ignored shows up as a suite asserting the light theme's colours against the
+    /// dark one and calling the page broken.
+    /// </exception>
+    public ColorScheme? ResolveColorScheme()
+    {
+        if (string.IsNullOrWhiteSpace(ColorScheme))
+        {
+            return null;
+        }
+
+        return ColorScheme.Trim().ToLowerInvariant() switch
+        {
+            "light" => Microsoft.Playwright.ColorScheme.Light,
+            "dark" => Microsoft.Playwright.ColorScheme.Dark,
+
+            // The CSS spelling and the enum's, because a consumer copies whichever they last read.
+            "no-preference" or "nopreference" => Microsoft.Playwright.ColorScheme.NoPreference,
+            _ => throw new InvalidOperationException(
+                $"'Web:ColorScheme' in {PreceptSettings.BaseFileName} is not a colour scheme: " +
+                $"'{ColorScheme}'. Use 'light', 'dark' or 'no-preference'."),
+        };
+    }
+
+    /// <summary>
+    /// <see cref="Geolocation"/> as a position, or <see langword="null"/> when nothing is configured.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// The value is not a coordinate pair. Reported against the configuration key and with the
+    /// separator spelled out, since a decimal comma is the way this is most often written and splits
+    /// into three numbers rather than two.
+    /// </exception>
+    public Geolocation? ResolveGeolocation()
+    {
+        if (string.IsNullOrWhiteSpace(Geolocation))
+        {
+            return null;
+        }
+
+        var parts = Geolocation.Split(',');
+
+        if (parts.Length == 2
+            && float.TryParse(parts[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var latitude)
+            && float.TryParse(parts[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var longitude)
+            && latitude is >= -90 and <= 90
+            && longitude is >= -180 and <= 180)
+        {
+            return new Geolocation { Latitude = latitude, Longitude = longitude };
+        }
+
+        throw new InvalidOperationException(
+            $"'Web:Geolocation' in {PreceptSettings.BaseFileName} is not a position: '{Geolocation}'. " +
+            "Write it as 'LATITUDE,LONGITUDE' with a decimal point, such as '51.5074,-0.1278'.");
+    }
+
+    /// <summary>
+    /// <see cref="Proxy"/> as Playwright's own option, or <see langword="null"/> when no server is
+    /// configured — a section carrying only a bypass list is nothing to launch behind.
+    /// </summary>
+    public Proxy? ResolveProxy() =>
+        Proxy is { Server: { } server } && !string.IsNullOrWhiteSpace(server)
+            ? new Proxy
+            {
+                Server = server.Trim(),
+                Bypass = string.IsNullOrWhiteSpace(Proxy.Bypass) ? null : Proxy.Bypass.Trim(),
+                Username = string.IsNullOrWhiteSpace(Proxy.Username) ? null : Proxy.Username,
+                Password = string.IsNullOrWhiteSpace(Proxy.Password) ? null : Proxy.Password,
+            }
+            : null;
+
+    /// <summary>
+    /// Applies these settings to the options a browser context is opened with, over whatever a
+    /// <see cref="Device"/> already put there.
+    /// </summary>
+    /// <param name="options">
+    /// Options to fill in — a fresh instance, or the emulation profile of the configured device.
+    /// </param>
+    /// <remarks>
+    /// Public because a suite that opens a context of its own — a second user, a tab under a
+    /// different identity — should be able to open it the way the run's own contexts are opened,
+    /// rather than rebuilding the settings by hand and drifting from them one release later.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// var options = new BrowserNewContextOptions();
+    /// settings.ApplyTo(options);
+    /// var context = await browser.NewContextAsync(options);
+    /// </code>
+    /// </example>
+    public void ApplyTo(BrowserNewContextOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        // A device carries a viewport of its own and is the more specific description of the two, so
+        // the numbers only speak when no device did — they have defaults, and a default cannot be
+        // told apart from a deliberate 1280x800. A named resolution outranks both: it is the one of
+        // the three that an overlay or a pipeline variable can set without seeing what it overrides.
+        if (options.ViewportSize is null || !string.IsNullOrWhiteSpace(Resolution))
+        {
+            var (width, height) = ResolveViewport();
+            options.ViewportSize = new ViewportSize { Width = width, Height = height };
+        }
+
+        if (!string.IsNullOrWhiteSpace(BaseUrl))
+        {
+            options.BaseURL = BaseUrl;
+        }
+
+        if (!string.IsNullOrWhiteSpace(UserAgent))
+        {
+            options.UserAgent = UserAgent;
+        }
+
+        if (!string.IsNullOrWhiteSpace(Locale))
+        {
+            options.Locale = Locale.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(TimezoneId))
+        {
+            options.TimezoneId = TimezoneId.Trim();
+        }
+
+        if (ResolveColorScheme() is { } colorScheme)
+        {
+            options.ColorScheme = colorScheme;
+        }
+
+        if (IgnoreHttpsErrors)
+        {
+            options.IgnoreHTTPSErrors = true;
+        }
+
+        if (HttpCredentials is { Username: { } username } credentials && !string.IsNullOrWhiteSpace(username))
+        {
+            options.HttpCredentials = new HttpCredentials
+            {
+                Username = username,
+                Password = credentials.Password ?? string.Empty,
+                Origin = string.IsNullOrWhiteSpace(credentials.Origin) ? null : credentials.Origin.Trim(),
+            };
+        }
+
+        if (Headers.Count > 0)
+        {
+            options.ExtraHTTPHeaders = Headers;
+        }
+
+        var permissions = ParsePermissions();
+
+        if (ResolveGeolocation() is { } geolocation)
+        {
+            options.Geolocation = geolocation;
+
+            // A page is refused the position until it is allowed to ask for it, so a suite that set
+            // only the coordinates sees a setting that looks ignored rather than one it half-applied.
+            if (!permissions.Contains("geolocation", StringComparer.OrdinalIgnoreCase))
+            {
+                permissions = [.. permissions, "geolocation"];
+            }
+        }
+
+        if (permissions.Count > 0)
+        {
+            options.Permissions = permissions;
+        }
+    }
+
     private const string ResolutionNames =
         "720p (hd), 900p, 1080p (fhd), 1440p (qhd), 2160p (4k, uhd)";
 
@@ -268,4 +705,74 @@ public sealed class PreceptWebSettings
         "2160p" or "4k" or "uhd" => (3840, 2160),
         _ => null,
     };
+}
+
+/// <summary>
+/// When a browser Playwright has not downloaded is installed rather than failing the run. Set as
+/// <c>Web:InstallBrowsers</c>.
+/// </summary>
+public enum PreceptBrowserInstall
+{
+    /// <summary>
+    /// Install when the launch finds nothing to drive, then launch again. The default: a new machine
+    /// and a fresh agent image both work without a separate step, and a machine that already has the
+    /// browser pays nothing, because the install only happens off a failed launch.
+    /// </summary>
+    Auto,
+
+    /// <summary>
+    /// Never install. The launch fails as Playwright words it, which is what an air-gapped agent —
+    /// or an image that was supposed to bake the browsers in — wants to hear about.
+    /// </summary>
+    Never,
+
+    /// <summary>
+    /// Install before launching, every run. Costs a driver round trip per run to confirm what is
+    /// already there; worth it where the browser is expected to be missing or out of date more often
+    /// than not.
+    /// </summary>
+    Always,
+}
+
+/// <summary>
+/// Credentials for HTTP basic authentication, bound from <c>Web:HttpCredentials</c>.
+/// </summary>
+public sealed class PreceptWebHttpCredentials
+{
+    /// <summary>The user name.</summary>
+    public string? Username { get; set; }
+
+    /// <summary>The password. Belongs in an environment variable rather than in a settings file.</summary>
+    public string? Password { get; set; }
+
+    /// <summary>
+    /// Restrict the credentials to this origin, scheme and port included —
+    /// <c>https://staging.example.com</c>. Unset sends them wherever the page goes, including to a
+    /// third-party host it happens to load an asset from.
+    /// </summary>
+    public string? Origin { get; set; }
+}
+
+/// <summary>
+/// The proxy the browser is launched behind, bound from <c>Web:Proxy</c>.
+/// </summary>
+public sealed class PreceptWebProxySettings
+{
+    /// <summary>
+    /// The proxy, as <c>http://host:port</c> or <c>socks5://host:port</c>. Nothing else here means
+    /// anything without it.
+    /// </summary>
+    public string? Server { get; set; }
+
+    /// <summary>
+    /// Hosts to reach directly, comma-separated — <c>localhost,*.internal</c>. Normally where a
+    /// container or a local stub goes, since a proxy cannot route to the agent's own loopback.
+    /// </summary>
+    public string? Bypass { get; set; }
+
+    /// <summary>User name, where the proxy authenticates.</summary>
+    public string? Username { get; set; }
+
+    /// <summary>Password, where the proxy authenticates.</summary>
+    public string? Password { get; set; }
 }

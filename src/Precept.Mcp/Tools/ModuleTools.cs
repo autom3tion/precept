@@ -545,10 +545,12 @@ internal static class ModuleTools
             await Assert.That(page.GetByRole(AriaRole.Button, new() { Name = "Pay" })).ToBeEnabledAsync();
             ```
             """,
-            "The browsers are not in the package: after the first build run " +
-            "`pwsh <output>/playwright.ps1 install chromium`, or the first test fails on a driver that " +
-            "has nothing to drive. A test that reaches context.Page without having started a session " +
-            "fails saying so — [BeforeTest] Browser.StartAsync(), or call Browser.PageAsync().",
+            "The browsers are not in the package, so the first launch installs the one Web:Browser " +
+            "names and launches again; Web:InstallBrowsers set to Never fails instead, in Playwright's " +
+            "own words. Web:Browser takes a channel as well as an engine — 'edge' and 'chrome' drive " +
+            "the machine's own installation rather than Playwright's Chromium. A test that reaches " +
+            "context.Page without having started a session fails saying so — [BeforeTest] " +
+            "Browser.StartAsync(), or call Browser.PageAsync().",
             $"{Home}#on-a-page"),
 
         new(

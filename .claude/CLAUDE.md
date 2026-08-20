@@ -30,7 +30,7 @@ Things that bite:
 - `dotnet test` takes `--project <csproj>`, not a positional path — MTP's `dotnet test` is not VSTest's.
 - Root `global.json` sets `"test": { "runner": "Microsoft.Testing.Platform" }`. Without it `dotnet test` fails outright on the .NET 10 SDK. `dotnet run` works either way.
 - A `--precept-filter` value must not *start* with `@` — MTP reads a leading `@` as a response file.
-- `samples/Precept.Sample.Tests` is a demonstration of the outcome surface: it deliberately contains skipped, pending and retried tests, so **a non-zero exit is expected**. CI builds it but never runs it. Its web scenarios also need Playwright browsers (`pwsh samples/Precept.Sample.Tests/bin/Debug/net10.0/playwright.ps1 install chromium`).
+- `samples/Precept.Sample.Tests` is a demonstration of the outcome surface: it deliberately contains skipped, pending and retried tests, so **a non-zero exit is expected**. CI builds it but never runs it. Its web scenarios need a Playwright browser, which the first launch installs for itself unless `Web:InstallBrowsers` says `Never` (`pwsh samples/Precept.Sample.Tests/bin/Debug/net10.0/playwright.ps1 install chromium` does it up front).
 - `*.feature.cs` is gitignored. Reqnroll's code-behind cache keys on the feature file, so changing the generator plugin does not regenerate anything — delete `**/*.feature.cs` to force it.
 
 ## Architecture
