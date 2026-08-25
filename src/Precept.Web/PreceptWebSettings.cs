@@ -246,6 +246,8 @@ public sealed class PreceptWebSettings
     /// <remarks>
     /// Playwright deletes a download when its context closes, which is the end of the test — so
     /// without this the export a test just triggered is gone by the time anyone reads the report.
+    /// The copy is waited for at teardown, bounded by <see cref="TimeoutMilliseconds"/>: a download
+    /// the server never finishes sending is reported as missing rather than holding the test open.
     /// </remarks>
     public bool SaveDownloads { get; set; } = true;
 

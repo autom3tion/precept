@@ -198,6 +198,8 @@ await Assert.That(Browser.Current!.ConsoleErrors).ToBeEmptyAsync();
 
 A file the page downloads is saved into the test's artifacts and reported with it. Playwright deletes a download when its context closes — which is the end of the test — so without this the export a test just triggered is gone by the time anyone reads the report. Turn it off with `"SaveDownloads": false`.
 
+The copy is waited for as the test tears down, for no longer than `TimeoutMilliseconds`. A download the server never finishes sending is logged as missing from the artifacts instead of holding the test open — by then the test's last line has run, and nothing is left to time it out.
+
 `HarOnFailure` records the session's network traffic and attaches it to a failing test, deleting it after one that passed:
 
 ```json

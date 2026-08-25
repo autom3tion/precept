@@ -350,6 +350,10 @@ public sealed class BrowserSession : IAsyncDisposable
     private static string ContextKey(string name) =>
         name.Length == 0 ? ContextKeyPrefix : $"{ContextKeyPrefix}:{name}";
 
+    /// <summary>How long teardown waits on work the page started, as the settings' own timeout.</summary>
+    private TimeSpan Timeout => TimeSpan.FromMilliseconds(
+        _settings.TimeoutMilliseconds > 0 ? _settings.TimeoutMilliseconds : 30_000);
+
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
@@ -375,10 +379,28 @@ public sealed class BrowserSession : IAsyncDisposable
 
         try
         {
+            var downloads = new List<Task>();
+
             while (_downloads.TryDequeue(out var download))
             {
-                await download.ConfigureAwait(false);
+                downloads.Add(download);
             }
+
+            // Bounded, and by the timeout everything else in the module waits on rather than a knob
+            // of its own: a download the server never finishes sending would otherwise hold the test
+            // open for as long as it stayed unfinished, and this runs at teardown where nothing is
+            // left to time the test out.
+            if (downloads.Count > 0)
+            {
+                await Task.WhenAll(downloads).WaitAsync(Timeout).ConfigureAwait(false);
+            }
+        }
+        catch (TimeoutException)
+        {
+            // The copy is abandoned rather than cancelled — the context closes a moment later and
+            // takes Playwright's own copy with it, which is what the attempt then fails on.
+            _test?.Log(
+                $"A download had not finished after {Timeout.TotalSeconds:0.##}s and is missing from the artifacts.");
         }
         catch (Exception ex)
         {
