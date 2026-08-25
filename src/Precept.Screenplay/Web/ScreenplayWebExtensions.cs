@@ -1,6 +1,7 @@
 using Microsoft.Playwright;
+using Precept.Web;
 
-namespace Precept.Web.Screenplay;
+namespace Precept.Screenplay.Web;
 
 /// <summary>Reaching a browser from an actor, and an actor's view of an element.</summary>
 public static class ScreenplayWebExtensions

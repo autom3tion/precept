@@ -1,5 +1,6 @@
 using Precept.Mcp.Projects;
 using Precept.Mcp.Tools;
+using Precept.Screenplay;
 using Precept.Web;
 
 namespace Precept.Tests;
@@ -368,7 +369,8 @@ public class McpToolTests
         var answer = ModuleTools.Render(module: null, context: null);
 
         foreach (var package in (string[])["Precept.Api", "Precept.Web", "Precept.Data", "Precept.Grpc",
-                     "Precept.Containers", "Precept.TestData", "Precept.Reporting.Teams", "Precept.Reqnroll"])
+                     "Precept.Containers", "Precept.TestData", "Precept.Screenplay", "Precept.Reporting.Teams",
+                     "Precept.Reqnroll"])
         {
             Check.Contains(package, answer, "a module the server cannot name is one an agent will not use");
         }
@@ -397,7 +399,7 @@ public class McpToolTests
     [Test("A module's screenplay surface is found by its shape, not listed by hand")]
     public void ModuleScreenplayIsReflected()
     {
-        var answer = ModuleTools.Render("Web", context: null);
+        var answer = ModuleTools.Render("Screenplay", context: null);
 
         Check.Contains("Abilities   : BrowseTheWeb.In/InTheirOwnSession", answer, "what an actor is granted, and how");
         Check.Contains("Click.On", answer, "an interaction and the factory it is built through");

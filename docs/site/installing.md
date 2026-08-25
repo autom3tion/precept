@@ -9,6 +9,7 @@ Precept ships as a set of NuGet packages. Pick the one for what you are testing;
 | `Precept.Reqnroll` | Write scenarios in `.feature` files. Carries both Reqnroll plugins, so nothing else is needed for Gherkin. |
 | `Precept.Api` | Call HTTP APIs. |
 | `Precept.Web` | Drive a browser through Playwright. |
+| `Precept.Screenplay` | Write the suite as actors performing interactions. Brings `Precept.Web` with it. |
 | `Precept.Data` | Talk to a database over ADO.NET. |
 | `Precept.TestData` | Manage the users, clients, vehicles and other records the tests need. |
 | `Precept.Grpc` | Call gRPC services. |

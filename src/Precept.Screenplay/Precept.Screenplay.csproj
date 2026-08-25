@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <PackageId>Precept.Screenplay</PackageId>
+    <RootNamespace>Precept.Screenplay</RootNamespace>
+    <Description>The screenplay pattern for Precept: actors, abilities, interactions and questions, with the browser bindings that carry them out through Playwright.</Description>
+  </PropertyGroup>
+
+  <!--
+    The abstractions need nothing but Core; the bindings under Web/ are what pull Playwright in. They
+    are packed together deliberately: a screenplay suite is written against both at once, and the
+    module a task is carried out through is the one thing the task itself is not supposed to mention.
+    Api, Data and the rest join them here as they grow bindings — this package is where a screenplay
+    suite's dependencies go, so that Precept.Web stays a page-object module for the suites that want
+    nothing else.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="../Precept.Core/Precept.Core.csproj" />
+    <ProjectReference Include="../Precept.Web/Precept.Web.csproj" />
+  </ItemGroup>
+
+</Project>

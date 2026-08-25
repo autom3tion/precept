@@ -12,8 +12,9 @@ using Precept.Mcp.Projects;
 using Precept.Reporting.AzureDevOps;
 using Precept.Reporting.ReportPortal;
 using Precept.Reporting.Teams;
+using Precept.Screenplay;
+using Precept.Screenplay.Web;
 using Precept.Web;
-using Precept.Web.Screenplay;
 
 namespace Precept.Mcp.Tools;
 
@@ -96,9 +97,10 @@ internal static class ModuleTools
             ? "# Precept modules"
             : $"# Precept modules in {context.ProjectFile.Name}");
         text.AppendLine();
-        text.AppendLine("Each module depends only on Precept.Core and is taken up by one line in " +
-                        "IPreceptStartup.ConfigureServices. Ask about any of them by name for the settings, " +
-                        "the entry point and the assertions it adds.");
+        text.AppendLine("A module is taken up by one line in IPreceptStartup.ConfigureServices — bar " +
+                        "Precept.Screenplay, which is a way of writing tests rather than something to " +
+                        "register. Ask about any of them by name for the settings, the entry point and " +
+                        "the assertions it adds.");
         text.AppendLine();
 
         foreach (var entry in Catalogue)
@@ -639,19 +641,51 @@ internal static class ModuleTools
             "context.Page without having started a session fails saying so — [BeforeTest] " +
             "Browser.StartAsync(), or call Browser.PageAsync(). Signing in once for the whole run is " +
             "BrowserFactory.NewSessionAsync() plus SaveStorageStateAsync() from IPreceptStartup." +
-            "BeforeRunAsync — Browser itself needs a test, which a run-level hook has not got. The " +
-            "screenplay types are opt-in and live in Precept.Web.Screenplay, which a page-object " +
-            "suite never imports; an element there is a Target, resolved against whichever actor is " +
-            "looking, and actor.Sees(target) hands back the locator so the assertions above still apply. " +
+            "BeforeRunAsync — Browser itself needs a test, which a run-level hook has not got. This " +
+            "package is page objects only: driving the browser as an actor is Precept.Screenplay, a " +
+            "separate package a page-object suite never installs — ask about that one for it.",
+            $"{Home}#on-a-page"),
+
+        new(
+            "Precept.Screenplay",
+            "The screenplay pattern: actors who hold abilities, interactions that read as intent " +
+            "rather than as clicks, and questions an actor is asked about what they can see. It " +
+            "brings Precept.Web with it, which is what the browser interactions are carried out " +
+            "through.",
+            null,
+            null,
+            typeof(Actor),
+            null,
+            null,
+            null,
+            """
+            ```csharp
+            var alice = await Actor.Named("alice").WhoCanBrowseTheWebAsync();
+
+            await alice.AttemptsToAsync(
+                Navigate.To("/login"),
+                Enter.The("ada@example.com").Into(SignInPage.Email),
+                Click.On(SignInPage.Submit));
+
+            await Assert.That(alice.Sees(Dashboard.Greeting)).ToHaveTextAsync("Hello, Ada");
+            ```
+            """,
+            "There is nothing to register: an actor is created by Actor.Named inside a test, and " +
+            "outside one — a run-level hook — it throws, because an actor's lifetime is a test's. A " +
+            "retry is a new test context and therefore a new cast, deliberately. The browser types " +
+            "live in Precept.Screenplay.Web and the actor types in Precept.Screenplay — neither in " +
+            "the root Precept namespace the rest of the framework uses; an " +
+            "element there is a Target, resolved against whichever actor is looking, and " +
+            "actor.Sees(target) hands back the locator so Precept.Web's page assertions still apply. " +
             "A step that says 'the user' rather than a name uses Actor.Current — whoever Actor.Named " +
             "last brought on, which is how a scenario that names its subject once in the Given is " +
             "bound without every later step taking a name it has not got. " +
-            "Every screenplay interaction takes Playwright's own options through .With(...) — " +
-            "Click.On(x).With(new() { Button = MouseButton.Right }) — and anything the module has " +
+            "Every browser interaction takes Playwright's own options through .With(...) — " +
+            "Click.On(x).With(new() { Button = MouseButton.Right }) — and anything the package has " +
             "not named is Do.OnThePage(description, page => ...), Do.On(target, description, el => ...) " +
             "or, for a value, Ask.OnThePage/Ask.About; there is one interaction per Playwright method " +
             "and no wait for a fixed length of time.",
-            $"{Home}#on-a-page",
+            $"{Home}#screenplay",
             Screenplay: typeof(BrowseTheWeb)),
 
         new(

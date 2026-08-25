@@ -1,4 +1,4 @@
-using Precept.Web.Screenplay;
+using Precept.Screenplay.Web;
 
 namespace Precept.Sample.Tests.Screenplay;
 

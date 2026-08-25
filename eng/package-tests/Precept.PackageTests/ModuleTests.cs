@@ -19,6 +19,7 @@ public class ModuleTests
     [Test("Every module package loads at run time")]
     [TestCase(typeof(Api.Rest))]
     [TestCase(typeof(Web.Browser))]
+    [TestCase(typeof(Screenplay.Web.Target))]
     [TestCase(typeof(Data.Db))]
     [TestCase(typeof(TestDataStore))]
     [TestCase(typeof(Grpc.Rpc))]

@@ -1,6 +1,7 @@
 using Microsoft.Playwright;
+using Precept.Web;
 
-namespace Precept.Web.Screenplay;
+namespace Precept.Screenplay.Web;
 
 /// <summary>
 /// The ability to drive a browser. Backed by a <see cref="BrowserSession"/>, which is what gives

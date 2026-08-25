@@ -1,6 +1,7 @@
 using Microsoft.Playwright;
+using Precept.Web;
 
-namespace Precept.Web.Screenplay;
+namespace Precept.Screenplay.Web;
 
 /// <summary>
 /// A named element, described once and resolved against whichever actor is looking. The screenplay

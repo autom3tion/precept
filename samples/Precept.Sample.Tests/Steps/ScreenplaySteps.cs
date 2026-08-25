@@ -1,6 +1,7 @@
 using Precept.Sample.Tests.Screenplay;
+using Precept.Screenplay;
+using Precept.Screenplay.Web;
 using Precept.Web;
-using Precept.Web.Screenplay;
 using Reqnroll;
 
 namespace Precept.Sample.Tests.Steps;

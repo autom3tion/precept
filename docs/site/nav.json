@@ -61,6 +61,7 @@
         "../packages/Precept.Reqnroll.md",
         "../packages/Precept.Api.md",
         "../packages/Precept.Web.md",
+        "../packages/Precept.Screenplay.md",
         "../packages/Precept.Data.md",
         "../packages/Precept.TestData.md",
         "../packages/Precept.Grpc.md",

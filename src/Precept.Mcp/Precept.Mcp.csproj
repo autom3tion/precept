@@ -50,6 +50,7 @@
     <ProjectReference Include="../Precept.TestPlatform/Precept.TestPlatform.csproj" />
     <ProjectReference Include="../Precept.Api/Precept.Api.csproj" />
     <ProjectReference Include="../Precept.Web/Precept.Web.csproj" />
+    <ProjectReference Include="../Precept.Screenplay/Precept.Screenplay.csproj" />
     <ProjectReference Include="../Precept.Data/Precept.Data.csproj" />
     <ProjectReference Include="../Precept.Grpc/Precept.Grpc.csproj" />
     <ProjectReference Include="../Precept.Containers/Precept.Containers.csproj" />

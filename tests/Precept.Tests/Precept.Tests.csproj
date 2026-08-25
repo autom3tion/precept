@@ -22,6 +22,7 @@
     <ProjectReference Include="../../src/Precept.Reporting.AzureDevOps/Precept.Reporting.AzureDevOps.csproj" />
     <ProjectReference Include="../../src/Precept.Reporting.ReportPortal/Precept.Reporting.ReportPortal.csproj" />
     <ProjectReference Include="../../src/Precept.Reporting.Teams/Precept.Reporting.Teams.csproj" />
+    <ProjectReference Include="../../src/Precept.Screenplay/Precept.Screenplay.csproj" />
     <ProjectReference Include="../../src/Precept.TestData/Precept.TestData.csproj" />
     <ProjectReference Include="../../src/Precept.TestPlatform/Precept.TestPlatform.csproj" />
     <ProjectReference Include="../../src/Precept.Web/Precept.Web.csproj" />

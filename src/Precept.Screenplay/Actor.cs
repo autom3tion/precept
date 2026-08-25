@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 
-namespace Precept;
+namespace Precept.Screenplay;
 
 /// <summary>
 /// Someone the test acts as. An actor holds the abilities they were granted, performs tasks with

@@ -5,9 +5,9 @@ holds the **abilities** they were granted, performs **interactions** against **t
 asked **questions** about what they can see:
 
 ```csharp
-using Precept;
+using Precept.Screenplay;
+using Precept.Screenplay.Web;
 using Precept.Web;
-using Precept.Web.Screenplay;
 
 var alice = await Actor.Named("alice").WhoCanBrowseTheWebAsync();
 
@@ -38,8 +38,16 @@ Two people in one scenario is a *consequence* of that — an ability belongs to 
 are two of everything — rather than the reason for it. A suite with exactly one user gets the whole
 of the structure above and none of the multi-user machinery it never asks for.
 
-The actor types live in the root `Precept` namespace; the browser ones in `Precept.Web.Screenplay`,
-which a suite that does not write screenplay never imports.
+It ships as a package of its own, `Precept.Screenplay`, which brings `Precept.Web` with it — a suite
+that drives a browser through page objects installs `Precept.Web` alone and is offered none of this:
+
+```bash
+dotnet add package Precept.Screenplay
+```
+
+The actor types live in `Precept.Screenplay` and the browser ones in `Precept.Screenplay.Web` —
+neither in the root `Precept` namespace the rest of the framework uses, so a suite that does not
+write screenplay is never offered any of it by an editor's completion list.
 
 ## An actor
 

@@ -1,4 +1,4 @@
-namespace Precept;
+namespace Precept.Screenplay;
 
 /// <summary>
 /// Something an actor can do, granted once and used by every task they attempt afterwards — a

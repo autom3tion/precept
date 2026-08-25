@@ -1,6 +1,7 @@
 using Microsoft.Playwright;
+using Precept.Web;
 
-namespace Precept.Web.Screenplay;
+namespace Precept.Screenplay.Web;
 
 /// <summary>The text of an element.</summary>
 /// <remarks>
