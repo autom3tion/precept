@@ -13,6 +13,7 @@ using Precept.Reporting.AzureDevOps;
 using Precept.Reporting.ReportPortal;
 using Precept.Reporting.Teams;
 using Precept.Web;
+using Precept.Web.Screenplay;
 
 namespace Precept.Mcp.Tools;
 
@@ -157,6 +158,7 @@ internal static class ModuleTools
 
         AppendSettings(text, entry);
         AppendAssertions(text, entry);
+        AppendScreenplay(text, entry);
 
         text.AppendLine();
         text.AppendLine("Example:");
@@ -289,6 +291,85 @@ internal static class ModuleTools
         }
     }
 
+    /// <summary>
+    /// The screenplay surface a module adds, found by shape: what an actor can be granted, what they
+    /// can be asked to do, what they can be asked about, and what the module hangs off
+    /// <see cref="Actor"/> itself.
+    /// </summary>
+    /// <remarks>
+    /// Read out of the assembly for the same reason the assertions are. A module's interactions are
+    /// exactly the kind of list that grows a release at a time, and an agent writing a step against
+    /// a remembered one gets a compile error at best.
+    /// </remarks>
+    private static void AppendScreenplay(StringBuilder text, Module entry)
+    {
+        if (entry.Screenplay is not { } marker)
+        {
+            return;
+        }
+
+        var types = Types(marker.Assembly).Where(type => type.IsPublic).ToArray();
+
+        AppendScreenplayTypes(text, "Abilities   ", types.Where(type => Implements(type, typeof(IAbility))));
+        AppendScreenplayTypes(text, "Interactions", types.Where(type => Implements(type, typeof(IInteraction))));
+        AppendScreenplayTypes(text, "Questions   ", types.Where(Asks));
+
+        var onActor = types
+            .Where(type => type is { IsAbstract: true, IsSealed: true })
+            .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Static))
+            .Where(method => method.IsDefined(typeof(ExtensionAttribute), inherit: false))
+            .Where(method => method.GetParameters().FirstOrDefault()?.ParameterType == typeof(Actor))
+            .Select(method => method.Name)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+        if (onActor.Length > 0)
+        {
+            text.AppendLine($"On an actor : {string.Join(", ", onActor)}");
+        }
+    }
+
+    /// <summary>One line of screenplay types, each with the members it is reached through.</summary>
+    private static void AppendScreenplayTypes(StringBuilder text, string label, IEnumerable<Type> types)
+    {
+        var rendered = types
+            .OrderBy(type => type.Name, StringComparer.Ordinal)
+            .Select(type => StaticSurface(type) switch
+            {
+                { Length: 0 } => type.Name,
+                var members => $"{type.Name}.{string.Join("/", members)}",
+            })
+            .ToArray();
+
+        if (rendered.Length > 0)
+        {
+            text.AppendLine($"{label}: {string.Join(", ", rendered)}");
+        }
+    }
+
+    private static bool Implements(Type type, Type contract) =>
+        type is { IsAbstract: false, IsInterface: false } && contract.IsAssignableFrom(type);
+
+    /// <summary>Whether the type answers a question, whatever it answers with.</summary>
+    private static bool Asks(Type type) =>
+        type is { IsAbstract: false, IsInterface: false } &&
+        type.GetInterfaces().Any(contract =>
+            contract.IsGenericType && contract.GetGenericTypeDefinition() == typeof(IQuestion<>));
+
+    /// <summary>
+    /// What a screenplay type is reached through — its static factories, and the single instance a
+    /// parameterless interaction exposes instead of one.
+    /// </summary>
+    private static string[] StaticSurface(Type type) =>
+        [
+            .. type.GetMembers(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+                .Where(member => member is MethodInfo { IsSpecialName: false } or PropertyInfo or FieldInfo)
+                .Select(member => member.Name)
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal),
+        ];
+
     /// <summary>The <c>T</c> of a <c>Subject&lt;T&gt;</c> first parameter, or <see langword="null"/>.</summary>
     private static Type? SubjectOf(MethodInfo method) =>
         method.GetParameters().FirstOrDefault()?.ParameterType is { IsGenericType: true } parameter &&
@@ -420,6 +501,10 @@ internal static class ModuleTools
     /// <param name="Gotcha">The thing about this module that costs someone an afternoon.</param>
     /// <param name="Docs">The README anchor with the full story.</param>
     /// <param name="Installable">False for the packages a project does not add by hand.</param>
+    /// <param name="Screenplay">
+    /// Any type from the assembly whose screenplay surface should be listed, or
+    /// <see langword="null"/> for a module that has none.
+    /// </param>
     private sealed record Module(
         string Package,
         string Summary,
@@ -432,7 +517,8 @@ internal static class ModuleTools
         string Example,
         string Gotcha,
         string Docs,
-        bool Installable = true)
+        bool Installable = true,
+        Type? Screenplay = null)
     {
         /// <summary>Whether a name the caller typed means this module.</summary>
         public bool Matches(string name)
@@ -553,8 +639,12 @@ internal static class ModuleTools
             "context.Page without having started a session fails saying so — [BeforeTest] " +
             "Browser.StartAsync(), or call Browser.PageAsync(). Signing in once for the whole run is " +
             "BrowserFactory.NewSessionAsync() plus SaveStorageStateAsync() from IPreceptStartup." +
-            "BeforeRunAsync — Browser itself needs a test, which a run-level hook has not got.",
-            $"{Home}#on-a-page"),
+            "BeforeRunAsync — Browser itself needs a test, which a run-level hook has not got. The " +
+            "screenplay types are opt-in and live in Precept.Web.Screenplay, which a page-object " +
+            "suite never imports; an element there is a Target, resolved against whichever actor is " +
+            "looking, and actor.Sees(target) hands back the locator so the assertions above still apply.",
+            $"{Home}#on-a-page",
+            Screenplay: typeof(BrowseTheWeb)),
 
         new(
             "Precept.Data",

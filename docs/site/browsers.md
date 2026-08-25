@@ -115,6 +115,8 @@ There is one context per test and every page object follows it together, which i
 - **A page object holding state** holds it for the test, not for a user. Two users sharing one instance share whatever it remembers.
 - **Restoring after a failure.** An assertion that throws between the two assignments leaves the context on the wrong user for the rest of the scenario, including its `[AfterTest]` hook. Put the restore in a `finally`, or a Reqnroll `[AfterScenario]`, where it matters.
 
+A suite where that first cost bites often — two users acting at once, rather than a scenario handing control between them — can give each user an actor instead of sharing one context. See [Screenplay](screenplay.md), which drives these same named sessions.
+
 A test that starts only named sessions has no default session for the injected context to fall back to, and is told so by name rather than being told it never opened a browser:
 
 ```

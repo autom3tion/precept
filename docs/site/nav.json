@@ -21,7 +21,8 @@
       "name": "Writing tests",
       "pages": [
         "writing-tests.md",
-        "assertions.md"
+        "assertions.md",
+        "screenplay.md"
       ]
     },
     {
