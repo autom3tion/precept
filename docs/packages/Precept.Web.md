@@ -26,6 +26,10 @@ Playwright's — Precept never polls on top of it — so these need no wait in f
 keeps Playwright's call log, which is the part that says what the page actually looked like on each
 attempt.
 
+A test can hold more than one session — `Browser.StartAsync("alice")` alongside
+`Browser.StartAsync("bob")`, two signed-in users in one scenario sharing a browser and nothing else —
+and a suite can sign in once for the whole run rather than once per test.
+
 The module needs Playwright's browsers on the machine, and installs the one it is configured for the
 first time a launch finds nothing to drive. To install by hand instead, after the first build:
 
@@ -39,4 +43,5 @@ Part of **[Precept](https://autom3tion.github.io/precept-docs/)**, a .NET 10 tes
 Full documentation: [assertions on a page](https://autom3tion.github.io/precept-docs/assertions.html#on-a-page) ·
 [page objects](https://autom3tion.github.io/precept-docs/dependency-injection.html#page-objects) ·
 [installing browsers](https://autom3tion.github.io/precept-docs/browsers.html#browsers) ·
+[signing in once](https://autom3tion.github.io/precept-docs/browsers.html#signing-in-once) ·
 [artifacts and logging](https://autom3tion.github.io/precept-docs/artifacts-and-logging.html#artifacts-and-logging)

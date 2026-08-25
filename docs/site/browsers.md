@@ -84,6 +84,142 @@ a phone at all — does not depend on the engine. Name `webkit` as well when the
 
 A device that is not in the registry fails the run against `Web:Device`.
 
+## More than one user in a scenario
+
+`Browser.StartAsync()` is the test's own session. A name opens another one beside it, in the same browser and sharing nothing else — its own context, its own cookies, its own storage:
+
+```csharp
+var alice = await Browser.StartAsync("alice");
+var bob = await Browser.StartAsync("bob");
+
+await alice.Page.GetByRole(AriaRole.Button, new() { Name = "Share" }).ClickAsync();
+await Assert.That(bob.Page.GetByText("Alice shared a document")).ToBeVisibleAsync();
+```
+
+Every member of `Browser` takes the name, so `Browser.PageAsync("bob")` and `Browser.GoToAsync("/inbox", "bob")` reach the same session; asking for a name twice in one test hands back the session that name already has. Each is disposed with the test, and each files its artifacts under its own name — `failure-alice.png`, `trace-bob.zip` — so two users failing in one scenario do not overwrite each other's evidence.
+
+### Page objects for two users
+
+Page objects read `IPageContext.Page` on every use, and that property is assignable — so acting as another user is pointing the context at their page:
+
+```csharp
+context.Page = (await Browser.StartAsync("bob")).Page;
+await signIn.SignInAsync("bob", password);              // every page object is now Bob's
+
+context.Page = alice.Page;                              // and back again
+```
+
+There is one context per test and every page object follows it together, which is what keeps this to an assignment rather than a second set of objects to keep track of. The cost is that the context points at one page at a time, so three things are the suite's own to handle:
+
+- **Two users acting at the same moment** — a wait armed on Bob's page while Alice clicks — needs Bob's `IPage` directly, since one property cannot be two pages.
+- **A page object holding state** holds it for the test, not for a user. Two users sharing one instance share whatever it remembers.
+- **Restoring after a failure.** An assertion that throws between the two assignments leaves the context on the wrong user for the rest of the scenario, including its `[AfterTest]` hook. Put the restore in a `finally`, or a Reqnroll `[AfterScenario]`, where it matters.
+
+A test that starts only named sessions has no default session for the injected context to fall back to, and is told so by name rather than being told it never opened a browser:
+
+```
+No browser session has been started for this test. … This test has started 'alice' and 'bob',
+which the injected context does not follow until it is pointed at one:
+context.Page = (await Browser.StartAsync("bob")).Page.
+```
+
+## Signing in once
+
+A suite that signs in per test spends most of its run signing in. Playwright's storage state — the cookies and local storage of a signed-in context — is how that becomes one sign-in for the whole run, and `IPreceptStartup.BeforeRunAsync` is where it happens:
+
+```csharp
+public async Task BeforeRunAsync(IServiceProvider services)
+{
+    await using var session = await services.GetRequiredService<BrowserFactory>().NewSessionAsync();
+
+    await session.Page.GotoAsync("/sign-in");
+    await session.Page.GetByLabel("Email").FillAsync("qa@example.com");
+    await session.Page.GetByLabel("Password").FillAsync(Environment.GetEnvironmentVariable("QA_PASSWORD"));
+    await session.Page.GetByRole(AriaRole.Button, new() { Name = "Sign in" }).ClickAsync();
+
+    await session.SaveStorageStateAsync();
+}
+```
+
+Every session started from then on begins signed in. `BeforeRunAsync` has no test to belong to, which is why the session comes from `BrowserFactory.NewSessionAsync()` rather than from `Browser`: it records nothing — no trace, no video, no screenshot — because there is no test to attach any of it to.
+
+The state is filed under the session's name, and a session starts from the state filed under *its* name. That is what gives a suite two identities:
+
+```csharp
+await using var admin = await factory.NewSessionAsync("admin");
+// sign in as an administrator, then:
+await admin.SaveStorageStateAsync();
+```
+
+```csharp
+var admin = await Browser.StartAsync("admin");   // already signed in as one
+```
+
+A state produced somewhere else — by a previous run, or by a tool outside the suite — is named as a file instead, and seeds the default identity:
+
+```json
+{
+  "Web": { "StorageState": "auth.json" }
+}
+```
+
+The path is resolved against the working directory, which is normally the test project's output. A file that is not there fails the run: seeding silently from nothing would leave every test signed out and every failure worded as though the application had rejected the credentials.
+
+A saved state is never attached to the test as an artifact, whatever else the module attaches. It is a session cookie or a bearer token in a file — the credential itself, not a record of one — and an artifact goes wherever the report goes.
+
+## What the page says about itself
+
+Console errors and uncaught exceptions go into the test's own log, where they reach the TRX, a test explorer and every [reporter](reporting.md#reporting) — rather than to a process console that belongs to no test:
+
+```
+[console:error] Failed to load resource: the server responded with a status of 500
+[page error] TypeError: order is undefined
+```
+
+`LogConsole` adds everything else the page writes to its console. It is off by default because an application's own logging is normally noise, and occasionally the only account of what the page thought it was doing.
+
+Either can also decide the verdict:
+
+```json
+{
+  "Web": { "FailOnConsoleErrors": true, "FailOnPageErrors": true }
+}
+```
+
+Both are off by default, because an application with an error in its steady state would fail every test at once and teach the suite to be ignored. `FailOnPageErrors` is the narrower net and the stronger signal — an uncaught exception is a bug on the page rather than something the application chose to log. The check runs [after the test's last line](artifacts-and-logging.md#failing-a-test-after-its-last-line), so a test that passed every assertion and left a broken page still fails, and still gets its failure screenshot and trace.
+
+The errors are on the session as well, for a test that would rather assert on them than be failed by them:
+
+```csharp
+await Assert.That(Browser.Current!.ConsoleErrors).ToBeEmptyAsync();
+```
+
+## Files the page produced
+
+A file the page downloads is saved into the test's artifacts and reported with it. Playwright deletes a download when its context closes — which is the end of the test — so without this the export a test just triggered is gone by the time anyone reads the report. Turn it off with `"SaveDownloads": false`.
+
+`HarOnFailure` records the session's network traffic and attaches it to a failing test, deleting it after one that passed:
+
+```json
+{
+  "Web": { "HarOnFailure": true }
+}
+```
+
+Off by default, because the Playwright trace already carries the requests for a failure being investigated in the trace viewer. A HAR is for the failure being investigated somewhere else — by an API team, in a browser's own network panel, or by a tool that reads HARs.
+
+## A browser somewhere else
+
+```json
+{
+  "Web": { "WsEndpoint": "ws://grid.internal:3000/" }
+}
+```
+
+A browser grid, or a vendor's cloud, is connected to rather than launched. `CdpEndpoint` connects to a running Chromium over the DevTools protocol instead — `http://localhost:9222`, for driving a browser that is already open — and is second choice where both would work, since that protocol is the browser's own rather than Playwright's and supports less of it. `WsEndpoint` wins when both are set.
+
+Connecting replaces launching, so everything about starting a process stops applying: `Headless`, `Args`, `Channel`, `Proxy` and `InstallBrowsers` all describe a browser this machine is no longer starting. What a context is opened with still applies, because the context is still the suite's to describe.
+
 ## Viewport size
 
 Every test gets its own browser context, and each one is opened at a fixed viewport — the size the

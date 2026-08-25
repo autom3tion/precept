@@ -58,6 +58,15 @@ context.Page = popup;                      // or: await context.NewPageAsync();
 
 Read `context.Page` per use rather than copying it into a field in the constructor — a stored page keeps pointing at the tab it was, which is the staleness this type exists to avoid.
 
+The same assignment is how a scenario with two signed-in users works. Each user is a [session](browsers.md#more-than-one-user-in-a-scenario) of its own, and pointing the context at one of them points every page object at that user:
+
+```csharp
+context.Page = (await Browser.StartAsync("bob")).Page;
+await signIn.SignInAsync("bob", password);
+```
+
+One context per test means the page objects move together, and that they point at one user at a time — so two users acting at the same moment, rather than in turn, is a case for their `IPage`s directly.
+
 Precept never opens a browser on its own. A session belongs to the test that started it, so the suite decides which tests pay for one — normally a tagged hook:
 
 ```csharp

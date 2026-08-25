@@ -194,6 +194,105 @@ public sealed class PreceptWebSettings
     public bool VideoOnFailure { get; set; }
 
     /// <summary>
+    /// Connect to a browser already running somewhere else, over Playwright's own protocol —
+    /// <c>ws://grid.internal:3000/</c>. A browser grid, or a vendor's cloud, addresses the suite
+    /// this way.
+    /// </summary>
+    /// <remarks>
+    /// The connection replaces the launch, so everything about launching a browser stops applying:
+    /// <see cref="Headless"/>, <see cref="Args"/>, <see cref="Channel"/>, <see cref="Proxy"/> and
+    /// <see cref="InstallBrowsers"/> all describe a process this machine is no longer starting. What
+    /// a context is opened with still applies, because the context is still this suite's to
+    /// describe.
+    /// </remarks>
+    public string? WsEndpoint { get; set; }
+
+    /// <summary>
+    /// Connect to a running Chromium over the DevTools protocol — <c>http://localhost:9222</c>. For
+    /// driving a browser that is already open, which is what a debugging session or a desktop
+    /// application embedding Chromium offers.
+    /// </summary>
+    /// <remarks>
+    /// Chromium only, and second choice to <see cref="WsEndpoint"/> where both would work: the
+    /// DevTools protocol is the browser's own rather than Playwright's, and supports less of it.
+    /// <see cref="WsEndpoint"/> wins when both are set.
+    /// </remarks>
+    public string? CdpEndpoint { get; set; }
+
+    /// <summary>
+    /// A file of cookies and local storage — Playwright's <c>storageState</c> — that every context
+    /// starts from, so a suite does not sign in once per test.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// For a state produced by an earlier run or by a tool outside the suite. A suite that signs in
+    /// for itself does not need this: it signs in once from
+    /// <see cref="IPreceptStartup.BeforeRunAsync"/> and calls
+    /// <c>BrowserSession.SaveStorageStateAsync()</c>, which every later session is seeded from
+    /// without a file in between.
+    /// </para>
+    /// <para>
+    /// A path that does not exist fails the run. Seeding silently from nothing would leave every
+    /// test signed out and every failure worded as though the application had rejected the
+    /// credentials.
+    /// </para>
+    /// </remarks>
+    public string? StorageState { get; set; }
+
+    /// <summary>
+    /// Save a file the page downloads into the test's artifacts. On by default, and free for a test
+    /// that never downloads anything.
+    /// </summary>
+    /// <remarks>
+    /// Playwright deletes a download when its context closes, which is the end of the test — so
+    /// without this the export a test just triggered is gone by the time anyone reads the report.
+    /// </remarks>
+    public bool SaveDownloads { get; set; } = true;
+
+    /// <summary>
+    /// Record the session's network traffic as a HAR file; attached to the test when it fails.
+    /// </summary>
+    /// <remarks>
+    /// The Playwright trace already carries the requests for a failure being investigated in the
+    /// trace viewer. A HAR is for the failure being investigated somewhere else — by an API team, in
+    /// a browser's own network panel, or by a tool that reads HARs.
+    /// </remarks>
+    public bool HarOnFailure { get; set; }
+
+    /// <summary>
+    /// Copy every message the page writes to the browser console into the test's log. Off by
+    /// default; console <em>errors</em> and uncaught page exceptions are logged either way.
+    /// </summary>
+    /// <remarks>
+    /// The application's own logging, which is normally noise and occasionally the only account of
+    /// what the page thought it was doing. It goes into the test's log rather than the console for
+    /// the reason Reqnroll's step trace does: output that belongs to no test is invisible under
+    /// <c>dotnet test</c>, interleaved between parallel scenarios, and absent from every report.
+    /// </remarks>
+    public bool LogConsole { get; set; }
+
+    /// <summary>
+    /// Fail a test whose page wrote an error to the browser console, however well the assertions
+    /// went.
+    /// </summary>
+    /// <remarks>
+    /// Off by default, because an application with a console error in its steady state would fail
+    /// every test at once and teach the suite to be ignored. Worth turning on for an application
+    /// that keeps its console clean, where an error is a regression nothing else in the suite would
+    /// notice.
+    /// </remarks>
+    public bool FailOnConsoleErrors { get; set; }
+
+    /// <summary>
+    /// Fail a test whose page threw an exception nothing caught, however well the assertions went.
+    /// </summary>
+    /// <remarks>
+    /// A narrower net than <see cref="FailOnConsoleErrors"/> and a stronger signal: an uncaught
+    /// exception is a bug on the page rather than something the application chose to log.
+    /// </remarks>
+    public bool FailOnPageErrors { get; set; }
+
+    /// <summary>
     /// Continue to a site whose certificate does not validate. Off by default, and worth leaving off
     /// where the certificate is real.
     /// </summary>

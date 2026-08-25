@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Playwright;
 
 namespace Precept.Web;
@@ -11,6 +12,7 @@ public sealed class BrowserFactory : IAsyncDisposable
 {
     private readonly PreceptWebSettings _settings;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly ConcurrentDictionary<string, string> _storageStates = new(StringComparer.Ordinal);
 
     private IPlaywright? _playwright;
     private IBrowser? _browser;
@@ -62,6 +64,36 @@ public sealed class BrowserFactory : IAsyncDisposable
                 : 5_000);
 
             var browserType = SelectBrowserType(_playwright, engine);
+
+            SeedStorageState();
+
+            // A browser somewhere else is connected to rather than launched, so nothing about
+            // starting a process applies — including installing one this machine will never run.
+            if (!string.IsNullOrWhiteSpace(_settings.WsEndpoint))
+            {
+                _browser = await browserType.ConnectAsync(
+                    _settings.WsEndpoint.Trim(),
+                    new BrowserTypeConnectOptions
+                    {
+                        Timeout = options.Timeout,
+                        SlowMo = options.SlowMo,
+                    }).ConfigureAwait(false);
+
+                return _browser;
+            }
+
+            if (!string.IsNullOrWhiteSpace(_settings.CdpEndpoint))
+            {
+                _browser = await _playwright.Chromium.ConnectOverCDPAsync(
+                    _settings.CdpEndpoint.Trim(),
+                    new BrowserTypeConnectOverCDPOptions
+                    {
+                        Timeout = options.Timeout,
+                        SlowMo = options.SlowMo,
+                    }).ConfigureAwait(false);
+
+                return _browser;
+            }
 
             if (_settings.InstallBrowsers is PreceptBrowserInstall.Always)
             {
@@ -123,6 +155,71 @@ public sealed class BrowserFactory : IAsyncDisposable
         }
 
         return new BrowserNewContextOptions(device);
+    }
+
+    /// <summary>
+    /// Opens a browser session that belongs to no test — for a run-level hook, which has no test to
+    /// belong to. The caller owns it and must dispose it.
+    /// </summary>
+    /// <param name="name">
+    /// The identity to sign in as, and the name a state saved from this session is filed under.
+    /// Omitted, it is the run's default identity, which every unnamed session then starts from.
+    /// </param>
+    /// <remarks>
+    /// Nothing about the session is recorded: no trace, no video, no screenshot on failure. Those
+    /// are attached to a test, and this one has none — what it leaves behind is the storage state,
+    /// which is the reason to open it.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// public async Task BeforeRunAsync(IServiceProvider services)
+    /// {
+    ///     await using var session = await services.GetRequiredService&lt;BrowserFactory&gt;().NewSessionAsync();
+    ///     // sign in, then:
+    ///     await session.SaveStorageStateAsync();
+    /// }
+    /// </code>
+    /// </example>
+    public Task<BrowserSession> NewSessionAsync(string? name = null) =>
+        BrowserSession.CreateAsync(this, test: null, name?.Trim() ?? string.Empty);
+
+    /// <summary>The state new sessions under <paramref name="name"/> start from, if one was saved.</summary>
+    internal string? StorageStateFor(string name) =>
+        _storageStates.TryGetValue(name, out var state) ? state : null;
+
+    /// <summary>Files a signed-in state under an identity, for every later session of that name.</summary>
+    internal void SaveStorageState(string name, string state) => _storageStates[name] = state;
+
+    /// <summary>
+    /// Loads the configured storage state file into the default identity, before the first context
+    /// is opened.
+    /// </summary>
+    /// <remarks>
+    /// Read once, at launch, rather than per context: it is a file on disk that nothing in the run
+    /// changes, and re-reading it per test would only add a way for a run to disagree with itself
+    /// halfway through.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// The file is not there. Seeding silently from nothing would leave every test signed out, and
+    /// every failure worded as though the application had rejected the credentials.
+    /// </exception>
+    internal void SeedStorageState()
+    {
+        if (string.IsNullOrWhiteSpace(_settings.StorageState))
+        {
+            return;
+        }
+
+        var path = _settings.StorageState.Trim();
+
+        if (!File.Exists(path))
+        {
+            throw new InvalidOperationException(
+                $"'Web:StorageState' in {PreceptSettings.BaseFileName} names a file that does not exist: '{path}'. " +
+                "It is resolved against the working directory, which is normally the test project's output.");
+        }
+
+        _storageStates[string.Empty] = File.ReadAllText(path);
     }
 
     /// <summary>

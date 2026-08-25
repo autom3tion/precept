@@ -211,6 +211,62 @@ public class DisposalFixture
     }
 }
 
+[TestSuite("Verification")]
+public class VerificationFixture
+{
+    [Test("A verification fails a test whose body passed")]
+    public void FailsAPassingTest() =>
+        PreceptTestContext.Current!.RegisterVerification(() =>
+            throw new PreceptAssertionException("the page logged an error"));
+
+    [Test("A verification runs after the after-test hook")]
+    public void RunsAfterTheHook() =>
+        PreceptTestContext.Current!.RegisterVerification(() =>
+        {
+            Journal.Add("verified");
+            return Task.CompletedTask;
+        });
+
+    [AfterTest]
+    public void AfterScenario() => Journal.Add("hook");
+
+    [Test("A verification does not overwrite the test's own failure")]
+    public void KeepsTheFirstFailure()
+    {
+        PreceptTestContext.Current!.RegisterVerification(() => throw new InvalidOperationException("the console was noisy too"));
+        throw new PreceptAssertionException("what actually went wrong");
+    }
+
+    [Test("Every verification runs, even after one has failed")]
+    public void RunsAllOfThem()
+    {
+        var context = PreceptTestContext.Current!;
+        context.RegisterVerification(() => throw new PreceptAssertionException("first"));
+        context.RegisterVerification(() =>
+        {
+            Journal.Add("second ran");
+            return Task.CompletedTask;
+        });
+    }
+
+    [Test("A verification sees the resources it is checking")]
+    public void RunsBeforeDisposal()
+    {
+        var context = PreceptTestContext.Current!;
+        context.RegisterForDisposal(new Tracked());
+        context.RegisterVerification(() =>
+        {
+            Journal.Add("verification");
+            return Task.CompletedTask;
+        });
+    }
+
+    private sealed class Tracked : IDisposable
+    {
+        public void Dispose() => Journal.Add("disposal");
+    }
+}
+
 /// <summary>A scoped registration: one instance per test, disposed when the test's scope closes.</summary>
 public sealed class ScopedThing : IDisposable
 {

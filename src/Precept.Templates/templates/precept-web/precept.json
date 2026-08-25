@@ -12,7 +12,12 @@
     "Locale": "en-GB",
     "TimezoneId": "Europe/London",
     "ColorScheme": "",
-    "IgnoreHttpsErrors": false
+    "IgnoreHttpsErrors": false,
+    "SaveDownloads": true,
+    "LogConsole": false,
+    "FailOnConsoleErrors": false,
+    "FailOnPageErrors": false,
+    "HarOnFailure": false
   },
 
   "Filter": {

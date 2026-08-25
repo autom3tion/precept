@@ -529,8 +529,9 @@ internal static class ModuleTools
 
         new(
             "Precept.Web",
-            "Playwright for tests: one browser session per test, page objects by injection, and " +
-            "assertions that push waiting down into Playwright rather than retrying on top of it.",
+            "Playwright for tests: one browser session per test — or several, one per signed-in user " +
+            "— page objects by injection, and assertions that push waiting down into Playwright " +
+            "rather than retrying on top of it.",
             "services.AddPreceptWeb();",
             "AddPreceptWeb",
             typeof(Browser),
@@ -550,7 +551,9 @@ internal static class ModuleTools
             "own words. Web:Browser takes a channel as well as an engine — 'edge' and 'chrome' drive " +
             "the machine's own installation rather than Playwright's Chromium. A test that reaches " +
             "context.Page without having started a session fails saying so — [BeforeTest] " +
-            "Browser.StartAsync(), or call Browser.PageAsync().",
+            "Browser.StartAsync(), or call Browser.PageAsync(). Signing in once for the whole run is " +
+            "BrowserFactory.NewSessionAsync() plus SaveStorageStateAsync() from IPreceptStartup." +
+            "BeforeRunAsync — Browser itself needs a test, which a run-level hook has not got.",
             $"{Home}#on-a-page"),
 
         new(

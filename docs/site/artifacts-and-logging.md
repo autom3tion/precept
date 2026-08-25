@@ -2,6 +2,18 @@
 
 `PreceptTestContext.Current` is ambient for the running test and flows across `await`. `Log(...)` lines become that test's standard output; `AttachAsync(...)` records files. `RegisterForDisposal(...)` ties a resource to the test — disposed after the after-scenario hook, so hooks can still capture diagnostics from it.
 
+## Failing a test after its last line
+
+`RegisterVerification(...)` registers a check that runs after the test body *and* its after-scenario hook, and whose failure fails a test that would otherwise have passed:
+
+```csharp
+PreceptTestContext.Current?.RegisterVerification(() => session.VerifyNoErrorsAsync());
+```
+
+For a verdict a module reaches on the test's behalf rather than one the test asked for — a console error the page logged while nobody was looking, a request that failed after the last assertion passed. The test cannot check those itself, because the moment they matter is after the last line it wrote. `Precept.Web` uses it for [`FailOnConsoleErrors` and `FailOnPageErrors`](browsers.md#what-the-page-says-about-itself).
+
+Checks run in the order they were registered, before anything registered for disposal is disposed — so a check still has the page or the connection it is checking — and the outcome is settled before disposal, so a failure decided here still gets that module's failure screenshot and trace captured on the way out. A test that already failed keeps its own failure and the check's is logged instead: the first thing to go wrong is the one worth reporting, and a console error is usually a symptom of it.
+
 What a test logged is reported as the platform's `StandardOutputProperty`, so it reaches a TRX as `<StdOut>`, a test explorer's output pane, and every [reporter](reporting.md#reporting) — whether the test passed or failed. A failure additionally repeats the log under its message, so a failed test explains itself even where output is suppressed.
 
 ## Seeing the Gherkin steps a scenario ran

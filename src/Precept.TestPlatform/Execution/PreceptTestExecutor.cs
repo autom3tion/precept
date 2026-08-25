@@ -195,6 +195,26 @@ internal sealed class PreceptTestExecutor
             }
         }
 
+        // Verdicts a module reaches on the test's behalf — a console error the page logged, a
+        // request that failed after the last assertion — settle here, after the hook and before
+        // anything is disposed: the check still has the resource it is checking, and the outcome is
+        // in place before disposal, so a failure decided here still gets the module's failure
+        // diagnostics captured on the way out.
+        if (await context.VerifyAsync().ConfigureAwait(false) is { } verification)
+        {
+            if (outcome is PreceptOutcome.Passed)
+            {
+                outcome = PreceptOutcome.Failed;
+                failure = verification;
+                context.Outcome = outcome;
+                context.Failure = failure;
+            }
+            else
+            {
+                context.Log($"A verification also failed: {verification.Message}");
+            }
+        }
+
         // Module resources (browser pages, connections, clients) go after the hook, so the hook can
         // still use them to capture failure diagnostics.
         await context.DisposeResourcesAsync().ConfigureAwait(false);

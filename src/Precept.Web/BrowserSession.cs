@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Playwright;
 
 namespace Precept.Web;
@@ -7,28 +8,60 @@ namespace Precept.Web;
 /// whatever diagnostics the settings ask for, then tears the context down.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Obtain one with <see cref="Browser.StartAsync"/> rather than constructing it; that keeps a
-/// single session per test and registers it for automatic cleanup.
+/// single session per name per test and registers it for automatic cleanup.
+/// </para>
+/// <para>
+/// A test may hold more than one, each under a <see cref="Name"/> of its own — two signed-in users
+/// in one scenario, an administrator alongside a customer. They share a browser and nothing else:
+/// separate contexts, separate cookies, separate storage. Page objects are pointed at whichever of
+/// them the scenario is currently acting as, by assigning <see cref="IPageContext.Page"/>.
+/// </para>
 /// </remarks>
 public sealed class BrowserSession : IAsyncDisposable
 {
-    private const string ContextKey = "precept.web.session";
+    private const string ContextKeyPrefix = "precept.web.session";
+    private const string NamesKey = "precept.web.sessions";
 
+    private readonly BrowserFactory _factory;
     private readonly PreceptWebSettings _settings;
-    private readonly PreceptTestContext _test;
+    private readonly PreceptTestContext? _test;
     private readonly IBrowserContext _context;
     private readonly string? _tracePath;
+    private readonly string? _harPath;
+
+    private readonly ConcurrentQueue<string> _consoleErrors = new();
+    private readonly ConcurrentQueue<string> _pageErrors = new();
+    private readonly ConcurrentQueue<Task> _downloads = new();
 
     private bool _disposed;
 
-    private BrowserSession(PreceptWebSettings settings, PreceptTestContext test, IBrowserContext context, IPage page, string? tracePath)
+    private BrowserSession(
+        BrowserFactory factory,
+        PreceptTestContext? test,
+        string name,
+        IBrowserContext context,
+        IPage page,
+        string? tracePath,
+        string? harPath)
     {
-        _settings = settings;
+        _factory = factory;
+        _settings = factory.Settings;
         _test = test;
         _context = context;
         _tracePath = tracePath;
+        _harPath = harPath;
+        Name = name;
         Page = page;
     }
+
+    /// <summary>
+    /// What this session is called, and empty for the test's default session. It is also the
+    /// identity a saved storage state is filed under, so a session named <c>admin</c> starts from
+    /// the state an earlier <see cref="SaveStorageStateAsync"/> saved under that name.
+    /// </summary>
+    public string Name { get; }
 
     /// <summary>The page this test drives.</summary>
     public IPage Page { get; }
@@ -36,7 +69,20 @@ public sealed class BrowserSession : IAsyncDisposable
     /// <summary>The isolated browser context backing <see cref="Page"/>.</summary>
     public IBrowserContext Context => _context;
 
-    internal static async Task<BrowserSession> CreateAsync(BrowserFactory factory, PreceptTestContext test)
+    /// <summary>The names of the sessions this test has started, for a message that has to explain why.</summary>
+    internal static IReadOnlyList<string> Names() =>
+        PreceptTestContext.Current?.Get<List<string>>(NamesKey) is { } names ? [.. names] : [];
+
+    /// <summary>
+    /// Console errors the page has written so far, oldest first. Uncaught exceptions are in
+    /// <see cref="PageErrors"/> rather than here, even though a browser prints both in red.
+    /// </summary>
+    public IReadOnlyList<string> ConsoleErrors => [.. _consoleErrors];
+
+    /// <summary>Exceptions the page threw and nothing caught, oldest first.</summary>
+    public IReadOnlyList<string> PageErrors => [.. _pageErrors];
+
+    internal static async Task<BrowserSession> CreateAsync(BrowserFactory factory, PreceptTestContext? test, string name)
     {
         var browser = await factory.GetBrowserAsync().ConfigureAwait(false);
         var settings = factory.Settings;
@@ -47,9 +93,33 @@ public sealed class BrowserSession : IAsyncDisposable
         var options = factory.NewContextOptions();
         settings.ApplyTo(options);
 
-        if (settings.VideoOnFailure)
+        // Whatever this identity was last signed in as. Seeded before the context exists, because
+        // cookies and local storage are part of a context's description rather than something that
+        // can be handed to it afterwards.
+        if (factory.StorageStateFor(name) is { } storageState)
         {
-            options.RecordVideoDir = Path.Combine(test.ArtifactDirectory, "video");
+            options.StorageState = storageState;
+        }
+
+        string? harPath = null;
+
+        // Recordings need somewhere to be written, which a session outside a test has not got. One
+        // is only ever started deliberately — from a run-level hook — and its interest is the state
+        // it leaves behind rather than a report of how it went.
+        if (test is not null)
+        {
+            if (settings.VideoOnFailure)
+            {
+                options.RecordVideoDir = name.Length == 0
+                    ? Path.Combine(test.ArtifactDirectory, "video")
+                    : Path.Combine(test.ArtifactDirectory, "video", name);
+            }
+
+            if (settings.HarOnFailure)
+            {
+                harPath = test.ArtifactPath(Decorate("network.har", name));
+                options.RecordHarPath = harPath;
+            }
         }
 
         var context = await browser.NewContextAsync(options).ConfigureAwait(false);
@@ -58,9 +128,9 @@ public sealed class BrowserSession : IAsyncDisposable
         context.SetDefaultNavigationTimeout(settings.TimeoutMilliseconds);
 
         string? tracePath = null;
-        if (settings.TraceOnFailure)
+        if (settings.TraceOnFailure && test is not null)
         {
-            tracePath = test.ArtifactPath("trace.zip");
+            tracePath = test.ArtifactPath(Decorate("trace.zip", name));
             await context.Tracing.StartAsync(new TracingStartOptions
             {
                 Screenshots = true,
@@ -72,7 +142,9 @@ public sealed class BrowserSession : IAsyncDisposable
 
         var page = await context.NewPageAsync().ConfigureAwait(false);
 
-        return new BrowserSession(settings, test, context, page, tracePath);
+        var session = new BrowserSession(factory, test, name, context, page, tracePath, harPath);
+        session.Watch();
+        return session;
     }
 
     /// <summary>
@@ -80,19 +152,23 @@ public sealed class BrowserSession : IAsyncDisposable
     /// one. Reading it never launches a browser, which is what lets a page object resolve the page
     /// synchronously — see <see cref="PageContext"/>.
     /// </summary>
-    internal static BrowserSession? Current => PreceptTestContext.Current?.Get<BrowserSession>(ContextKey);
+    internal static BrowserSession? Current(string name = "") =>
+        PreceptTestContext.Current?.Get<BrowserSession>(ContextKey(name));
 
     /// <summary>
-    /// Returns the session for the current test, creating it on first use. Every call within one
-    /// test hands back the same session.
+    /// Returns the named session for the current test, creating it on first use. Every call under
+    /// one name within one test hands back the same session.
     /// </summary>
-    internal static async Task<BrowserSession> CurrentAsync()
+    internal static async Task<BrowserSession> CurrentAsync(string name = "")
     {
         var test = PreceptTestContext.Current
             ?? throw new InvalidOperationException(
-                "No test is running. Precept.Web can only be used from inside a test, step or scenario hook.");
+                "No test is running. Precept.Web can only be used from inside a test, step or scenario hook — " +
+                "outside one, BrowserFactory.NewSessionAsync() opens a session of its own.");
 
-        if (test.Get<BrowserSession>(ContextKey) is { } existing)
+        var key = ContextKey(name);
+
+        if (test.Get<BrowserSession>(key) is { } existing)
         {
             return existing;
         }
@@ -101,24 +177,178 @@ public sealed class BrowserSession : IAsyncDisposable
             ?? throw new InvalidOperationException(
                 "Precept.Web is not registered. Call services.AddPreceptWeb() from your IPreceptStartup.");
 
-        var session = await CreateAsync(factory, test).ConfigureAwait(false);
+        var session = await CreateAsync(factory, test, name).ConfigureAwait(false);
 
-        test.Set(ContextKey, session);
+        test.Set(key, session);
         test.RegisterForDisposal(session);
+
+        if (name.Length > 0)
+        {
+            // Only the named ones are tracked, and only so that "no session has been started" can
+            // tell a test that has started two of them what it did instead.
+            var names = test.Get<List<string>>(NamesKey);
+            if (names is null)
+            {
+                names = [];
+                test.Set(NamesKey, names);
+            }
+
+            lock (names)
+            {
+                names.Add(name);
+            }
+        }
+
+        // Registered even where nothing is configured to fail on, so that a project turning the
+        // setting on in an overlay does not also have to have registered something in advance.
+        test.RegisterVerification(session.VerifyNoErrorsAsync);
+
         return session;
     }
 
     /// <summary>Takes a screenshot and attaches it to the current test.</summary>
+    /// <param name="fileName">
+    /// What to call it. A named session's screenshots carry the name, so two users in one scenario
+    /// do not overwrite each other's.
+    /// </param>
     public async Task<string> CaptureScreenshotAsync(string fileName = "screenshot.png")
     {
+        if (_test is null)
+        {
+            throw new InvalidOperationException(
+                "This session belongs to no test, so a screenshot has nowhere to be attached. Take one with Page.ScreenshotAsync.");
+        }
+
         // Callers name screenshots after the step or the scenario that took them, which is how a
         // colon or a quote ends up in a file name. AttachAsync already sanitizes; this went
         // straight to Playwright, which wrote the file under whatever name the platform made of it.
-        var path = _test.ArtifactPath(fileName);
+        var path = _test.ArtifactPath(Decorate(fileName, Name));
         await Page.ScreenshotAsync(new PageScreenshotOptions { Path = path, FullPage = true }).ConfigureAwait(false);
         _test.AddArtifact(path, "Screenshot");
         return path;
     }
+
+    /// <summary>
+    /// Saves this session's cookies and local storage as the identity behind <see cref="Name"/>, so
+    /// that every session started under that name from now on begins signed in.
+    /// </summary>
+    /// <param name="path">
+    /// Also write the state to this file, for a later run — or another suite — to start from through
+    /// <see cref="PreceptWebSettings.StorageState"/>. Omitted, the state lives only in this run.
+    /// </param>
+    /// <returns>The state, as the JSON Playwright writes.</returns>
+    /// <remarks>
+    /// Normally called once from <see cref="IPreceptStartup.BeforeRunAsync"/>, against a session
+    /// from <see cref="BrowserFactory.NewSessionAsync"/>: sign in there and the whole run is signed
+    /// in, at the cost of one sign-in rather than one per test.
+    /// <para>
+    /// The state is never attached to the test as an artifact, whatever else the module attaches. It
+    /// is a session cookie or a bearer token in a file — the credential itself, not a record of one —
+    /// and an artifact goes wherever the report goes.
+    /// </para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// public async Task BeforeRunAsync(IServiceProvider services)
+    /// {
+    ///     var factory = services.GetRequiredService&lt;BrowserFactory&gt;();
+    ///     await using var session = await factory.NewSessionAsync();
+    ///
+    ///     await session.Page.GotoAsync("/sign-in");
+    ///     await session.Page.GetByLabel("Email").FillAsync("qa@example.com");
+    ///     await session.Page.GetByRole(AriaRole.Button, new() { Name = "Sign in" }).ClickAsync();
+    ///     await session.SaveStorageStateAsync();
+    /// }
+    /// </code>
+    /// </example>
+    public async Task<string> SaveStorageStateAsync(string? path = null)
+    {
+        var state = await _context.StorageStateAsync(
+            path is null ? null : new BrowserContextStorageStateOptions { Path = path }).ConfigureAwait(false);
+
+        _factory.SaveStorageState(Name, state);
+        _test?.Log(Name.Length == 0
+            ? "Saved the storage state; sessions started from here on begin signed in."
+            : $"Saved the storage state for '{Name}'.");
+
+        return state;
+    }
+
+    /// <summary>
+    /// Fails the test when the page logged what the settings said not to tolerate. Registered as a
+    /// verification, so it runs after the test's last line and can fail a test that passed.
+    /// </summary>
+    internal Task VerifyNoErrorsAsync()
+    {
+        if (_settings.FailOnPageErrors && !_pageErrors.IsEmpty)
+        {
+            throw new PreceptWebErrorException("threw", "exception", "nothing caught", _pageErrors);
+        }
+
+        if (_settings.FailOnConsoleErrors && !_consoleErrors.IsEmpty)
+        {
+            throw new PreceptWebErrorException("logged", "error", "to the browser console", _consoleErrors);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Subscribes to what the page says about itself. On the context rather than the page, so a
+    /// popup or a second tab is watched on the same terms as the tab the session opened.
+    /// </summary>
+    private void Watch()
+    {
+        _context.Console += (_, message) =>
+        {
+            if (string.Equals(message.Type, "error", StringComparison.Ordinal))
+            {
+                _consoleErrors.Enqueue(message.Text);
+                _test?.Log($"[console:error] {message.Text}");
+            }
+            else if (_settings.LogConsole)
+            {
+                _test?.Log($"[console:{message.Type}] {message.Text}");
+            }
+        };
+
+        _context.WebError += (_, error) =>
+        {
+            _pageErrors.Enqueue(error.Error);
+            _test?.Log($"[page error] {error.Error}");
+        };
+
+        if (_settings.SaveDownloads && _test is not null)
+        {
+            // Started here and awaited at disposal: the handler cannot be asynchronous, and the file
+            // Playwright is holding is deleted with the context, so the copy has to finish before
+            // the context closes.
+            _context.Download += (_, download) => _downloads.Enqueue(SaveDownloadAsync(download));
+        }
+    }
+
+    private async Task SaveDownloadAsync(IDownload download)
+    {
+        try
+        {
+            var path = _test!.ArtifactPath(Decorate(download.SuggestedFilename, Name));
+            await download.SaveAsAsync(path).ConfigureAwait(false);
+            _test.AddArtifact(path, "Download");
+        }
+        catch (Exception ex)
+        {
+            _test?.Log($"Saving the download '{download.SuggestedFilename}' failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>Names a file after the session that produced it, so two sessions do not collide.</summary>
+    internal static string Decorate(string fileName, string name) =>
+        name.Length == 0
+            ? fileName
+            : $"{Path.GetFileNameWithoutExtension(fileName)}-{name}{Path.GetExtension(fileName)}";
+
+    private static string ContextKey(string name) =>
+        name.Length == 0 ? ContextKeyPrefix : $"{ContextKeyPrefix}:{name}";
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
@@ -129,7 +359,7 @@ public sealed class BrowserSession : IAsyncDisposable
         }
 
         _disposed = true;
-        var failed = _test.Outcome is PreceptOutcome.Failed;
+        var failed = _test?.Outcome is PreceptOutcome.Failed;
 
         try
         {
@@ -140,7 +370,19 @@ public sealed class BrowserSession : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            _test.Log($"Capturing the failure screenshot failed: {ex.Message}");
+            _test?.Log($"Capturing the failure screenshot failed: {ex.Message}");
+        }
+
+        try
+        {
+            while (_downloads.TryDequeue(out var download))
+            {
+                await download.ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            _test?.Log($"Waiting for a download to finish failed: {ex.Message}");
         }
 
         try
@@ -156,13 +398,13 @@ public sealed class BrowserSession : IAsyncDisposable
 
                 if (failed)
                 {
-                    _test.AddArtifact(_tracePath, "Playwright trace");
+                    _test?.AddArtifact(_tracePath, "Playwright trace");
                 }
             }
         }
         catch (Exception ex)
         {
-            _test.Log($"Stopping the Playwright trace failed: {ex.Message}");
+            _test?.Log($"Stopping the Playwright trace failed: {ex.Message}");
         }
 
         var video = failed && _settings.VideoOnFailure ? Page.Video : null;
@@ -174,12 +416,33 @@ public sealed class BrowserSession : IAsyncDisposable
             if (video is not null)
             {
                 // The video file only exists once the context has closed.
-                _test.AddArtifact(await video.PathAsync().ConfigureAwait(false), "Video");
+                _test?.AddArtifact(await video.PathAsync().ConfigureAwait(false), "Video");
             }
         }
         catch (Exception ex)
         {
-            _test.Log($"Attaching the video failed: {ex.Message}");
+            _test?.Log($"Attaching the video failed: {ex.Message}");
+        }
+
+        try
+        {
+            if (_harPath is not null)
+            {
+                // Playwright writes the HAR as the context closes whatever happened, so a passing
+                // test's copy is deleted rather than never written.
+                if (failed)
+                {
+                    _test?.AddArtifact(_harPath, "Network log (HAR)");
+                }
+                else
+                {
+                    File.Delete(_harPath);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _test?.Log($"Handling the network log failed: {ex.Message}");
         }
     }
 }

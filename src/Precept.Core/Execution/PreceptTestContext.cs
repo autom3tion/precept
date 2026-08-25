@@ -22,6 +22,7 @@ public sealed class PreceptTestContext
     private readonly ConcurrentQueue<string> _messages = new();
     private readonly ConcurrentDictionary<string, object?> _properties = new(StringComparer.Ordinal);
     private readonly ConcurrentStack<object> _disposables = new();
+    private readonly ConcurrentQueue<Func<Task>> _verifications = new();
 
     private string? _directoryName;
 
@@ -153,6 +154,77 @@ public sealed class PreceptTestContext
         }
 
         _disposables.Push(resource);
+    }
+
+    /// <summary>
+    /// Registers a check that runs after the test body and its <c>[AfterTest]</c> hook, and whose
+    /// failure fails a test that would otherwise have passed.
+    /// </summary>
+    /// <param name="verification">
+    /// The check. Throwing is how it fails the test; the exception becomes the test's failure, in
+    /// the same shape an assertion inside the test would have produced.
+    /// </param>
+    /// <remarks>
+    /// <para>
+    /// For a verdict a module reaches on the test's behalf rather than one the test asked for: a
+    /// console error the page logged while nobody was looking, a request that failed after the last
+    /// assertion passed. The test cannot check those itself, because the moment they matter is after
+    /// the last line it wrote.
+    /// </para>
+    /// <para>
+    /// Registered checks run in the order they were registered, before anything given to
+    /// <see cref="RegisterForDisposal"/> is disposed — so a check still has the page, the connection
+    /// or the client it is checking — and the outcome is settled before they are, so a failure here
+    /// still gets the module's failure diagnostics captured on the way out. A test that already
+    /// failed keeps its own failure and the check's is logged instead: the first thing to go wrong is
+    /// the one worth reporting, and a console error is usually a symptom of it.
+    /// </para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// PreceptTestContext.Current?.RegisterVerification(() =&gt; session.VerifyNoErrorsAsync());
+    /// </code>
+    /// </example>
+    public void RegisterVerification(Func<Task> verification)
+    {
+        ArgumentNullException.ThrowIfNull(verification);
+
+        _verifications.Enqueue(verification);
+    }
+
+    /// <summary>
+    /// Runs everything registered with <see cref="RegisterVerification"/> and returns the first
+    /// failure, or <see langword="null"/> when they all passed.
+    /// </summary>
+    /// <remarks>
+    /// Every check runs even after one has failed, because they belong to different modules and one
+    /// module's verdict is not a reason to leave another's page unexamined. The later failures are
+    /// logged rather than returned, since a test has one failure.
+    /// </remarks>
+    internal async Task<Exception?> VerifyAsync()
+    {
+        Exception? failure = null;
+
+        while (_verifications.TryDequeue(out var verification))
+        {
+            try
+            {
+                await verification().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                if (failure is null)
+                {
+                    failure = ex;
+                }
+                else
+                {
+                    Log($"A further verification failed: {ex.Message}");
+                }
+            }
+        }
+
+        return failure;
     }
 
     /// <summary>Disposes everything registered with <see cref="RegisterForDisposal"/>.</summary>
