@@ -45,8 +45,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Testing.Platform.MSBuild" />
-    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" />
     <PackageReference Include="Reqnroll" />
     <PackageReference Include="Reqnroll.Tools.MsBuild.Generation" />
   </ItemGroup>

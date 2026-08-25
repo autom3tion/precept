@@ -41,11 +41,6 @@ files over one job template.
     <PackageReference Include="Precept.Web" Version="0.4.1" />
     <PackageReference Include="Precept.Api" Version="0.4.1" />
 
-    <!-- The TRX is what Azure DevOps' Tests tab is built from, and it is an extension rather
-         than part of the platform: without this package --report-trx is not an option and the
-         pipeline's publish step finds nothing. -->
-    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" Version="2.3.3" />
-
     <!-- Only for the reporters the suite actually uses. -->
     <PackageReference Include="Precept.Reporting.ReportPortal" Version="0.4.1" />
     <PackageReference Include="Precept.Reporting.Teams" Version="0.4.1" />
@@ -390,7 +385,8 @@ it did.
 
 ## Results, attachments and exit codes
 
-`--report-trx` needs the `Microsoft.Testing.Extensions.TrxReport` package. Precept implements the
+`--report-trx` is available in every Precept suite: the TRX writer is a dependency of
+`Precept.TestPlatform`, so there is nothing to install for it. Precept implements the
 platform's TRX capability, so the file carries the declaring class, each test's categories, the
 lines it logged — the Gherkin step trace included — and its failure split into message and stack
 trace.
@@ -493,7 +489,7 @@ queue permission can select from a dropdown.
 | Symptom | Cause |
 | --- | --- |
 | *"Testing with VSTest target is no longer supported"* | No `global.json` with `"test": { "runner": "Microsoft.Testing.Platform" }`. |
-| `--report-trx` is not a known option | The `Microsoft.Testing.Extensions.TrxReport` package is not referenced. |
+| `--report-trx` is not a known option | A Precept.TestPlatform older than the release that made the TRX writer one of its dependencies. Upgrade, or reference `Microsoft.Testing.Extensions.TrxReport` in the test project. |
 | The run fails opening a response file named after your tags | The filter starts with `@`. Drop the leading one or wrap the expression in parentheses. |
 | Exit code 8, no tests ran | The filter matched nothing, or the overlay's `Filter` removed everything. |
 | `[Precept] … reporting is CI-only and this run is not on a build agent` | Expected on a laptop. On an agent it means no CI variable was set — a container job without `TF_BUILD`; set `PRECEPT_ISCONTINUOUSINTEGRATION=true`. |
