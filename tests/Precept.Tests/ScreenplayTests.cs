@@ -73,6 +73,74 @@ public class ScreenplayTests
         }
     }
 
+    [Test("The actor a step means by \"the user\" is whoever was last brought on")]
+    public void TheCurrentActorIsWhoeverWasNamedLast()
+    {
+        var (_, scope) = EnterTest();
+
+        using (scope)
+        {
+            // This is what a Gherkin scenario does: it names the person once, in the Given, and
+            // every step after it says "the user". Naming is what puts them on.
+            var alice = Actor.Named("alice");
+
+            Check.True(ReferenceEquals(alice, Actor.Current), "the one the scenario just introduced");
+
+            var bob = Actor.Named("bob");
+
+            Check.True(ReferenceEquals(bob, Actor.Current), "and a scenario that changes subject changes who that is");
+            Check.True(ReferenceEquals(alice, Actor.Named("alice")), "naming them again brings the first one back");
+            Check.True(ReferenceEquals(alice, Actor.Current), "without making a second alice to be current");
+        }
+    }
+
+    [Test("A step that says \"the user\" before anyone is on is told to name one")]
+    public void TheCurrentActorHasToHaveBeenNamed()
+    {
+        var (_, scope) = EnterTest();
+
+        using (scope)
+        {
+            var error = Check.Throws<InvalidOperationException>(
+                () => _ = Actor.Current,
+                "a step acting as nobody should not quietly invent somebody");
+
+            Check.Contains("Actor.Named", error.Message, "what to do about it");
+            Check.Contains("BeforeScenario", error.Message, "and where a scenario usually does it");
+            Check.False(
+                error.Message.Contains("no test running", StringComparison.Ordinal),
+                "there is a test here — that half of the message is for a run-level hook");
+        }
+
+        var outside = Check.Throws<InvalidOperationException>(
+            () => _ = Actor.Current,
+            "and outside a test there was never a cast to be current in");
+
+        Check.Contains("no test running", outside.Message, "which is a different mistake and says so");
+    }
+
+    [Test("The current actor does not outlive the test either")]
+    public void TheCurrentActorDoesNotLeakBetweenTests()
+    {
+        var (_, scope) = EnterTest("test-1");
+
+        using (scope)
+        {
+            Actor.Named("alice");
+        }
+
+        var (_, next) = EnterTest("test-2");
+
+        using (next)
+        {
+            // The cast is filed on the test context, and so is this — a retry that inherited the
+            // previous attempt's subject would act as somebody the scenario had not introduced yet.
+            Check.Throws<InvalidOperationException>(
+                () => _ = Actor.Current,
+                "the next test starts with nobody on");
+        }
+    }
+
     [Test("Asking for an actor outside a test says so rather than inventing one")]
     public void ActorsNeedATest()
     {

@@ -20,5 +20,11 @@ public static class SignInScreen
 
     public static readonly Target Submit = Target.The("the sign-in button", "#submit");
 
+    public static readonly Target Role = Target.The("the role list", "#role");
+
+    public static readonly Target Remember = Target.The("the remember-me box", "#remember");
+
     public static readonly Target Result = Target.The("the result", "#result");
+
+    public static readonly Target Preferences = Target.The("the preferences", "#preferences");
 }

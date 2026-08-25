@@ -642,7 +642,15 @@ internal static class ModuleTools
             "BeforeRunAsync — Browser itself needs a test, which a run-level hook has not got. The " +
             "screenplay types are opt-in and live in Precept.Web.Screenplay, which a page-object " +
             "suite never imports; an element there is a Target, resolved against whichever actor is " +
-            "looking, and actor.Sees(target) hands back the locator so the assertions above still apply.",
+            "looking, and actor.Sees(target) hands back the locator so the assertions above still apply. " +
+            "A step that says 'the user' rather than a name uses Actor.Current — whoever Actor.Named " +
+            "last brought on, which is how a scenario that names its subject once in the Given is " +
+            "bound without every later step taking a name it has not got. " +
+            "Every screenplay interaction takes Playwright's own options through .With(...) — " +
+            "Click.On(x).With(new() { Button = MouseButton.Right }) — and anything the module has " +
+            "not named is Do.OnThePage(description, page => ...), Do.On(target, description, el => ...) " +
+            "or, for a value, Ask.OnThePage/Ask.About; there is one interaction per Playwright method " +
+            "and no wait for a fixed length of time.",
             $"{Home}#on-a-page",
             Screenplay: typeof(BrowseTheWeb)),
 

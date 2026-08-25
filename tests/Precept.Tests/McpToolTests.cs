@@ -403,7 +403,9 @@ public class McpToolTests
         Check.Contains("Click.On", answer, "an interaction and the factory it is built through");
         Check.Contains("Reload.ThePage", answer, "including the single instance a parameterless one exposes");
         Check.Contains("Enter.The/TheSecret", answer, "both ways of typing, so the masking one is discoverable");
-        Check.Contains("Questions   : Text.Of, Value.Of", answer, "and what an actor can be asked");
+        Check.Contains("Do.On/OnThePage", answer, "and the escape hatch, which is what the list not being exhaustive rests on");
+        Check.Contains("Questions   : Count.Of", answer, "and what an actor can be asked");
+        Check.Contains("Text.Of, Texts.Of", answer, "one element or all of them");
         Check.Contains("On an actor : PageAsync, Sees", answer, "plus what the module hangs off Actor itself");
     }
 

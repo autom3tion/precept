@@ -34,6 +34,8 @@ public sealed class Actor
 {
     private const string CastKey = "precept.screenplay.cast";
 
+    private const string CurrentKey = "precept.screenplay.current";
+
     private readonly ConcurrentDictionary<Type, IAbility> _abilities = [];
 
     private int _depth;
@@ -72,8 +74,45 @@ public sealed class Actor
             test.Set(CastKey, cast);
         }
 
-        return cast.GetOrAdd(name.Trim(), static key => new Actor(key));
+        var actor = cast.GetOrAdd(name.Trim(), static key => new Actor(key));
+
+        // Bringing an actor on is also what makes them the one a later step means by "the user".
+        test.Set(CurrentKey, actor);
+
+        return actor;
     }
+
+    /// <summary>
+    /// The actor the test is currently acting as: whoever was last brought on by
+    /// <see cref="Named"/>. This is what a step that says "the user" rather than a name is asking
+    /// for.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No actor has been brought on in this test.</exception>
+    /// <remarks>
+    /// <para>
+    /// A Gherkin scenario normally names the person once and then stops mentioning them —
+    /// <c>Given the "ada" user is signed in</c>, then <c>When the user opens the catalogue</c>. The
+    /// step that names them puts them here, and the steps after it read them back, so a binding for
+    /// "the user" needs no state of its own and no parameter it would have nothing to fill from.
+    /// </para>
+    /// <para>
+    /// It is whoever was named <em>last</em>, which is the same thing the scenario's reader
+    /// assumes. Where two actors act at the same moment — <c>Task.WhenAll</c> over two of them —
+    /// there is no last one to speak of, so name them in those steps and keep this for the
+    /// single-subject scenarios it is for.
+    /// </para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// [Given("the {string} user is signed in")]
+    /// public Task SignedIn(string who) =>
+    ///     Actor.Named(who).WhoCanBrowseTheWeb().AttemptsToAsync(new SignIn(Users.For(who)));
+    ///
+    /// [When("the user opens the catalogue")]
+    /// public Task OpensTheCatalogue() => Actor.Current.AttemptsToAsync(new OpenTheCatalogue());
+    /// </code>
+    /// </example>
+    public static Actor Current => PreceptTestContext.Current?.Get<Actor>(CurrentKey) ?? throw Nobody();
 
     /// <summary>The actors this test has brought on, in no particular order.</summary>
     public static IReadOnlyCollection<Actor> Cast =>
@@ -159,6 +198,18 @@ public sealed class Actor
         ArgumentNullException.ThrowIfNull(question);
         return question.AnsweredByAsync(this);
     }
+
+    /// <remarks>
+    /// The two cases read differently on purpose: a step that runs outside a test is a run-level
+    /// hook, where naming an actor would not have helped either.
+    /// </remarks>
+    private static InvalidOperationException Nobody() => new(
+        "No actor has been brought on in this test, so a step that says 'the user' has nobody to " +
+        "be. Name one first — Actor.Named(\"ada\") — in the step that introduces them, in a " +
+        "Reqnroll [BeforeScenario] hook, or in a [BeforeTest] hook." +
+        (PreceptTestContext.Current is null
+            ? " There is no test running here at all, which is usually a run-level hook: those have no cast."
+            : string.Empty));
 
     /// <remarks>
     /// The abilities the actor does have are listed, because the usual cause is a hook that equipped
