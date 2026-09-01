@@ -10,15 +10,19 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Testing.Platform.MSBuild" />
+    <!-- A real ADO.NET provider for the Precept.Data tests; see Directory.Packages.props. -->
+    <PackageReference Include="Microsoft.Data.Sqlite" />
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../src/Precept.Api/Precept.Api.csproj" />
     <ProjectReference Include="../../src/Precept.Core/Precept.Core.csproj" />
+    <ProjectReference Include="../../src/Precept.Data/Precept.Data.csproj" />
     <ProjectReference Include="../../src/Precept.Mcp/Precept.Mcp.csproj" />
     <ProjectReference Include="../../src/Precept.Reporting.AzureDevOps/Precept.Reporting.AzureDevOps.csproj" />
     <ProjectReference Include="../../src/Precept.Reporting.ReportPortal/Precept.Reporting.ReportPortal.csproj" />
     <ProjectReference Include="../../src/Precept.Reporting.Teams/Precept.Reporting.Teams.csproj" />
+    <ProjectReference Include="../../src/Precept.Screenplay/Precept.Screenplay.csproj" />
     <ProjectReference Include="../../src/Precept.TestData/Precept.TestData.csproj" />
     <ProjectReference Include="../../src/Precept.TestPlatform/Precept.TestPlatform.csproj" />
     <ProjectReference Include="../../src/Precept.Web/Precept.Web.csproj" />

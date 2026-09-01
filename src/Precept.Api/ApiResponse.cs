@@ -62,11 +62,16 @@ public sealed class ApiResponse
         }
     }
 
-    /// <summary>Reads a single value out of the body by JSON path-like property navigation.</summary>
+    /// <summary>
+    /// Reads a single value out of the body by JSON path-like property navigation. A path that
+    /// leads nowhere is <see langword="null"/>; a body that is not JSON at all is a failure, since
+    /// that is a different mistake and one the path cannot be blamed for.
+    /// </summary>
     /// <param name="path">Dotted property path, for example <c>data.customer.id</c>.</param>
+    /// <exception cref="PreceptAssertionException">The body is not valid JSON.</exception>
     public JsonElement? JsonAt(string path)
     {
-        using var document = JsonDocument.Parse(Body);
+        using var document = Parse();
         var current = document.RootElement.Clone();
 
         foreach (var segment in path.Split('.', StringSplitOptions.RemoveEmptyEntries))
@@ -91,6 +96,25 @@ public sealed class ApiResponse
         }
 
         return current;
+    }
+
+    /// <summary>
+    /// Parsing, with the exchange attached to the failure. The same wrapping <see cref="Json{T}"/>
+    /// does: a gateway's HTML error page or an empty 204 is the commonest reason a JSON read fails,
+    /// and a raw <see cref="JsonException"/> says only that the input was not JSON — never which
+    /// call produced it or what it actually said.
+    /// </summary>
+    private JsonDocument Parse()
+    {
+        try
+        {
+            return JsonDocument.Parse(Body);
+        }
+        catch (JsonException ex)
+        {
+            throw new PreceptAssertionException(
+                $"{Describe()} did not return valid JSON: {ex.Message}{Environment.NewLine}Body: {Body}", ex);
+        }
     }
 
     private string Describe() => $"{RequestMethod} {RequestUri}";

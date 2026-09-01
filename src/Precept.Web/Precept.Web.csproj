@@ -5,7 +5,7 @@
     <IsPackable>true</IsPackable>
     <PackageId>Precept.Web</PackageId>
     <RootNamespace>Precept.Web</RootNamespace>
-    <Description>Browser automation for Precept, built on Playwright: per-scenario isolation and automatic screenshot, trace and video capture on failure.</Description>
+    <Description>Browser automation for Precept, built on Playwright: per-test isolation and automatic screenshot, trace and video capture on failure.</Description>
   </PropertyGroup>
 
   <ItemGroup>

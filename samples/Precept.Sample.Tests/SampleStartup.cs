@@ -196,17 +196,38 @@ public sealed class StubApi : IDisposable
           <form id="login">
             <input id="username" name="username" placeholder="Username" />
             <input id="password" name="password" type="password" placeholder="Password" />
+            <label for="role">Role</label>
+            <select id="role" name="role">
+              <option value="viewer">Viewer</option>
+              <option value="editor">Editor</option>
+            </select>
+            <label for="remember"><input id="remember" name="remember" type="checkbox" /> Remember me</label>
             <button id="submit" type="button">Sign in</button>
           </form>
           <p id="result"></p>
+          <p id="preferences"></p>
           <script>
-            document.getElementById('submit').addEventListener('click', function () {
+            function signIn() {
               var user = document.getElementById('username').value;
               var pass = document.getElementById('password').value;
               var result = document.getElementById('result');
               result.textContent = (user === 'ada' && pass === 'analytical')
                 ? 'Welcome, ada!'
                 : 'Invalid credentials';
+
+              var role = document.getElementById('role').value;
+              var remembered = document.getElementById('remember').checked;
+              document.getElementById('preferences').textContent = remembered ? role + ', remembered' : role;
+            }
+
+            document.getElementById('submit').addEventListener('click', signIn);
+
+            // Enter anywhere in the form submits it, which is what a keyboard-only sign-in relies on.
+            document.getElementById('login').addEventListener('keydown', function (event) {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                signIn();
+              }
             });
           </script>
         </body>

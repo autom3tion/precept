@@ -4,7 +4,23 @@
 
   "Web": {
     "Headless": true,
-    "Browser": "chromium"
+    "Browser": "chromium",
+    "Channel": "",
+    "InstallBrowsers": "Auto",
+    "WsEndpoint": "",
+    "CdpEndpoint": "",
+    "Device": "",
+    "Resolution": "1080p",
+    "Locale": "en-GB",
+    "TimezoneId": "Europe/London",
+    "ColorScheme": "",
+    "IgnoreHttpsErrors": false,
+    "StorageState": "",
+    "SaveDownloads": true,
+    "LogConsole": false,
+    "FailOnConsoleErrors": false,
+    "FailOnPageErrors": false,
+    "HarOnFailure": false
   },
 
   "Filter": {

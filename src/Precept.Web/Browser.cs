@@ -8,9 +8,16 @@ namespace Precept.Web;
 /// test, so parallel scenarios never share a page.
 /// </summary>
 /// <remarks>
+/// <para>
 /// A session is never started for you. The suite decides which tests pay for a browser, normally
 /// with a tagged hook that calls <see cref="StartAsync"/>; any of the members here that need a page
 /// start one on first use, so a test that only navigates need not say so twice.
+/// </para>
+/// <para>
+/// Every member takes an optional session name. Unnamed is the test's own session and is what a
+/// suite with one user ever needs; a name opens a second, isolated session in the same browser —
+/// its own cookies and its own storage — which is how one scenario drives two signed-in users.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>
@@ -29,35 +36,75 @@ public static class Browser
     /// once in a test is harmless, which is what lets a hook start the session and a step keep
     /// working when no hook did.
     /// </summary>
-    public static Task<BrowserSession> StartAsync() => BrowserSession.CurrentAsync();
+    /// <param name="session">
+    /// The session's name, and the identity it starts as — a session named <c>admin</c> begins from
+    /// whatever <see cref="BrowserSession.SaveStorageStateAsync"/> last saved under that name.
+    /// Omitted, it is the test's default session.
+    /// </param>
+    /// <example>
+    /// <code>
+    /// var alice = await Browser.StartAsync("alice");
+    /// var bob = await Browser.StartAsync("bob");
+    ///
+    /// await alice.Page.GetByRole(AriaRole.Button, new() { Name = "Share" }).ClickAsync();
+    /// await Assert.That(bob.Page.GetByText("Alice shared a document")).ToBeVisibleAsync();
+    /// </code>
+    /// </example>
+    public static Task<BrowserSession> StartAsync(string? session = null) =>
+        BrowserSession.CurrentAsync(Name(session));
 
     /// <summary>
     /// The session this test started, or <see langword="null"/> if it has not started one. Unlike
     /// <see cref="StartAsync"/> this never launches a browser.
     /// </summary>
-    public static BrowserSession? Current => BrowserSession.Current;
+    public static BrowserSession? Current => BrowserSession.Current();
+
+    /// <inheritdoc cref="Current"/>
+    /// <param name="session">The session's name.</param>
+    public static BrowserSession? Session(string session) => BrowserSession.Current(Name(session));
 
     /// <summary>
     /// The page this test's session opened, created on first use. This is the session's own page and
     /// not <see cref="PageContext.Page"/>, which a test may have pointed at another tab.
     /// </summary>
-    public static async Task<IPage> PageAsync() => (await BrowserSession.CurrentAsync().ConfigureAwait(false)).Page;
+    /// <param name="session">The session's name. Omitted, the test's default session.</param>
+    public static async Task<IPage> PageAsync(string? session = null) =>
+        (await BrowserSession.CurrentAsync(Name(session)).ConfigureAwait(false)).Page;
 
     /// <summary>
     /// Navigates to <paramref name="url"/>. A relative path is resolved against
     /// <see cref="PreceptWebSettings.BaseUrl"/>.
     /// </summary>
-    public static async Task<IPage> GoToAsync(string url)
+    /// <param name="url">Where to go.</param>
+    /// <param name="session">The session's name. Omitted, the test's default session.</param>
+    public static async Task<IPage> GoToAsync(string url, string? session = null)
     {
-        var page = await PageAsync().ConfigureAwait(false);
+        var page = await PageAsync(session).ConfigureAwait(false);
         await page.GotoAsync(url).ConfigureAwait(false);
         PreceptTestContext.Current?.Log($"Navigated to {page.Url}");
         return page;
     }
 
-    /// <summary>Takes a screenshot and attaches it to the current test.</summary>
-    public static async Task<string> ScreenshotAsync(string fileName = "screenshot.png") =>
-        await (await StartAsync().ConfigureAwait(false)).CaptureScreenshotAsync(fileName).ConfigureAwait(false);
+    /// <summary>
+    /// Saves the session's cookies and local storage as the identity it is named after, so later
+    /// sessions of that name begin signed in.
+    /// </summary>
+    /// <param name="session">The session's name. Omitted, the test's default session.</param>
+    /// <remarks>
+    /// Signing in once for the whole run belongs in <see cref="IPreceptStartup.BeforeRunAsync"/>,
+    /// which has no test and so cannot use this — see
+    /// <see cref="BrowserFactory.NewSessionAsync"/>. This is for a suite that establishes an identity
+    /// from inside a test and wants the rest of the run to have it.
+    /// </remarks>
+    public static async Task<string> SaveStorageStateAsync(string? session = null) =>
+        await (await BrowserSession.CurrentAsync(Name(session)).ConfigureAwait(false))
+            .SaveStorageStateAsync().ConfigureAwait(false);
+
+    /// <summary>
+    /// A session name, trimmed, with unset and blank both meaning the default session — so that a
+    /// name read out of a Gherkin table cannot open a second session by carrying a space.
+    /// </summary>
+    private static string Name(string? session) => session?.Trim() ?? string.Empty;
 }
 
 /// <summary>Registers the web module.</summary>

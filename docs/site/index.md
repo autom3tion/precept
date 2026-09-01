@@ -55,6 +55,7 @@ The same suite written in Gherkin compiles to the same thing, and lands in the t
 | --- | --- |
 | [`Precept.Api`](Precept.Api.md) | A fluent HTTP client and response assertions, logged into the test's report. |
 | [`Precept.Web`](Precept.Web.md) | Playwright, isolated per scenario, capturing screenshots, traces and video on failure. |
+| [`Precept.Screenplay`](Precept.Screenplay.md) | The [screenplay pattern](screenplay.md) over those modules: actors, abilities, interactions and questions. |
 | [`Precept.Data`](Precept.Data.md) | Provider-agnostic ADO.NET for seeding and asserting against a database. |
 | [`Precept.TestData`](Precept.TestData.md) | Environment-specific data sets, generated values, factories, and pooled records. |
 | [`Precept.Grpc`](Precept.Grpc.md) | Pooled channels, typed clients, and assertions over status codes and streaming. |
@@ -62,7 +63,9 @@ The same suite written in Gherkin compiles to the same thing, and lands in the t
 | [Reporting](reporting.md) | ReportPortal, Teams and Azure DevOps test cases, off the test's thread. |
 
 Every module depends only on `Precept.Core` and is registered from one
-[startup class](startup.md); nothing is on unless a suite asks for it.
+[startup class](startup.md); nothing is on unless a suite asks for it. `Precept.Screenplay` is the
+one that sits on top of the others rather than beside them, and is a way of writing tests rather
+than something to register.
 
 ## How a run is put together
 

@@ -12,6 +12,8 @@ using Precept.Mcp.Projects;
 using Precept.Reporting.AzureDevOps;
 using Precept.Reporting.ReportPortal;
 using Precept.Reporting.Teams;
+using Precept.Screenplay;
+using Precept.Screenplay.Web;
 using Precept.Web;
 
 namespace Precept.Mcp.Tools;
@@ -95,9 +97,10 @@ internal static class ModuleTools
             ? "# Precept modules"
             : $"# Precept modules in {context.ProjectFile.Name}");
         text.AppendLine();
-        text.AppendLine("Each module depends only on Precept.Core and is taken up by one line in " +
-                        "IPreceptStartup.ConfigureServices. Ask about any of them by name for the settings, " +
-                        "the entry point and the assertions it adds.");
+        text.AppendLine("A module is taken up by one line in IPreceptStartup.ConfigureServices — bar " +
+                        "Precept.Screenplay, which is a way of writing tests rather than something to " +
+                        "register. Ask about any of them by name for the settings, the entry point and " +
+                        "the assertions it adds.");
         text.AppendLine();
 
         foreach (var entry in Catalogue)
@@ -157,6 +160,7 @@ internal static class ModuleTools
 
         AppendSettings(text, entry);
         AppendAssertions(text, entry);
+        AppendScreenplay(text, entry);
 
         text.AppendLine();
         text.AppendLine("Example:");
@@ -289,6 +293,85 @@ internal static class ModuleTools
         }
     }
 
+    /// <summary>
+    /// The screenplay surface a module adds, found by shape: what an actor can be granted, what they
+    /// can be asked to do, what they can be asked about, and what the module hangs off
+    /// <see cref="Actor"/> itself.
+    /// </summary>
+    /// <remarks>
+    /// Read out of the assembly for the same reason the assertions are. A module's interactions are
+    /// exactly the kind of list that grows a release at a time, and an agent writing a step against
+    /// a remembered one gets a compile error at best.
+    /// </remarks>
+    private static void AppendScreenplay(StringBuilder text, Module entry)
+    {
+        if (entry.Screenplay is not { } marker)
+        {
+            return;
+        }
+
+        var types = Types(marker.Assembly).Where(type => type.IsPublic).ToArray();
+
+        AppendScreenplayTypes(text, "Abilities   ", types.Where(type => Implements(type, typeof(IAbility))));
+        AppendScreenplayTypes(text, "Interactions", types.Where(type => Implements(type, typeof(IInteraction))));
+        AppendScreenplayTypes(text, "Questions   ", types.Where(Asks));
+
+        var onActor = types
+            .Where(type => type is { IsAbstract: true, IsSealed: true })
+            .SelectMany(type => type.GetMethods(BindingFlags.Public | BindingFlags.Static))
+            .Where(method => method.IsDefined(typeof(ExtensionAttribute), inherit: false))
+            .Where(method => method.GetParameters().FirstOrDefault()?.ParameterType == typeof(Actor))
+            .Select(method => method.Name)
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+        if (onActor.Length > 0)
+        {
+            text.AppendLine($"On an actor : {string.Join(", ", onActor)}");
+        }
+    }
+
+    /// <summary>One line of screenplay types, each with the members it is reached through.</summary>
+    private static void AppendScreenplayTypes(StringBuilder text, string label, IEnumerable<Type> types)
+    {
+        var rendered = types
+            .OrderBy(type => type.Name, StringComparer.Ordinal)
+            .Select(type => StaticSurface(type) switch
+            {
+                { Length: 0 } => type.Name,
+                var members => $"{type.Name}.{string.Join("/", members)}",
+            })
+            .ToArray();
+
+        if (rendered.Length > 0)
+        {
+            text.AppendLine($"{label}: {string.Join(", ", rendered)}");
+        }
+    }
+
+    private static bool Implements(Type type, Type contract) =>
+        type is { IsAbstract: false, IsInterface: false } && contract.IsAssignableFrom(type);
+
+    /// <summary>Whether the type answers a question, whatever it answers with.</summary>
+    private static bool Asks(Type type) =>
+        type is { IsAbstract: false, IsInterface: false } &&
+        type.GetInterfaces().Any(contract =>
+            contract.IsGenericType && contract.GetGenericTypeDefinition() == typeof(IQuestion<>));
+
+    /// <summary>
+    /// What a screenplay type is reached through — its static factories, and the single instance a
+    /// parameterless interaction exposes instead of one.
+    /// </summary>
+    private static string[] StaticSurface(Type type) =>
+        [
+            .. type.GetMembers(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
+                .Where(member => member is MethodInfo { IsSpecialName: false } or PropertyInfo or FieldInfo)
+                .Select(member => member.Name)
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal),
+        ];
+
     /// <summary>The <c>T</c> of a <c>Subject&lt;T&gt;</c> first parameter, or <see langword="null"/>.</summary>
     private static Type? SubjectOf(MethodInfo method) =>
         method.GetParameters().FirstOrDefault()?.ParameterType is { IsGenericType: true } parameter &&
@@ -420,6 +503,10 @@ internal static class ModuleTools
     /// <param name="Gotcha">The thing about this module that costs someone an afternoon.</param>
     /// <param name="Docs">The README anchor with the full story.</param>
     /// <param name="Installable">False for the packages a project does not add by hand.</param>
+    /// <param name="Screenplay">
+    /// Any type from the assembly whose screenplay surface should be listed, or
+    /// <see langword="null"/> for a module that has none.
+    /// </param>
     private sealed record Module(
         string Package,
         string Summary,
@@ -432,7 +519,8 @@ internal static class ModuleTools
         string Example,
         string Gotcha,
         string Docs,
-        bool Installable = true)
+        bool Installable = true,
+        Type? Screenplay = null)
     {
         /// <summary>Whether a name the caller typed means this module.</summary>
         public bool Matches(string name)
@@ -529,8 +617,9 @@ internal static class ModuleTools
 
         new(
             "Precept.Web",
-            "Playwright for tests: one browser session per test, page objects by injection, and " +
-            "assertions that push waiting down into Playwright rather than retrying on top of it.",
+            "Playwright for tests: one browser session per test — or several, one per signed-in user " +
+            "— page objects by injection, and assertions that push waiting down into Playwright " +
+            "rather than retrying on top of it.",
             "services.AddPreceptWeb();",
             "AddPreceptWeb",
             typeof(Browser),
@@ -545,11 +634,59 @@ internal static class ModuleTools
             await Assert.That(page.GetByRole(AriaRole.Button, new() { Name = "Pay" })).ToBeEnabledAsync();
             ```
             """,
-            "The browsers are not in the package: after the first build run " +
-            "`pwsh <output>/playwright.ps1 install chromium`, or the first test fails on a driver that " +
-            "has nothing to drive. A test that reaches context.Page without having started a session " +
-            "fails saying so — [BeforeTest] Browser.StartAsync(), or call Browser.PageAsync().",
+            "The browsers are not in the package, so the first launch installs the one Web:Browser " +
+            "names and launches again; Web:InstallBrowsers set to Never fails instead, in Playwright's " +
+            "own words. Web:Browser takes a channel as well as an engine — 'edge' and 'chrome' drive " +
+            "the machine's own installation rather than Playwright's Chromium. A test that reaches " +
+            "context.Page without having started a session fails saying so — [BeforeTest] " +
+            "Browser.StartAsync(), or call Browser.PageAsync(). Signing in once for the whole run is " +
+            "BrowserFactory.NewSessionAsync() plus SaveStorageStateAsync() from IPreceptStartup." +
+            "BeforeRunAsync — Browser itself needs a test, which a run-level hook has not got. This " +
+            "package is page objects only: driving the browser as an actor is Precept.Screenplay, a " +
+            "separate package a page-object suite never installs — ask about that one for it.",
             $"{Home}#on-a-page"),
+
+        new(
+            "Precept.Screenplay",
+            "The screenplay pattern: actors who hold abilities, interactions that read as intent " +
+            "rather than as clicks, and questions an actor is asked about what they can see. It " +
+            "brings Precept.Web with it, which is what the browser interactions are carried out " +
+            "through.",
+            null,
+            null,
+            typeof(Actor),
+            null,
+            null,
+            null,
+            """
+            ```csharp
+            var alice = await Actor.Named("alice").WhoCanBrowseTheWebAsync();
+
+            await alice.AttemptsToAsync(
+                Navigate.To("/login"),
+                Enter.The("ada@example.com").Into(SignInPage.Email),
+                Click.On(SignInPage.Submit));
+
+            await Assert.That(alice.Sees(Dashboard.Greeting)).ToHaveTextAsync("Hello, Ada");
+            ```
+            """,
+            "There is nothing to register: an actor is created by Actor.Named inside a test, and " +
+            "outside one — a run-level hook — it throws, because an actor's lifetime is a test's. A " +
+            "retry is a new test context and therefore a new cast, deliberately. The browser types " +
+            "live in Precept.Screenplay.Web and the actor types in Precept.Screenplay — neither in " +
+            "the root Precept namespace the rest of the framework uses; an " +
+            "element there is a Target, resolved against whichever actor is looking, and " +
+            "actor.Sees(target) hands back the locator so Precept.Web's page assertions still apply. " +
+            "A step that says 'the user' rather than a name uses Actor.Current — whoever Actor.Named " +
+            "last brought on, which is how a scenario that names its subject once in the Given is " +
+            "bound without every later step taking a name it has not got. " +
+            "Every browser interaction takes Playwright's own options through .With(...) — " +
+            "Click.On(x).With(new() { Button = MouseButton.Right }) — and anything the package has " +
+            "not named is Do.OnThePage(description, page => ...), Do.On(target, description, el => ...) " +
+            "or, for a value, Ask.OnThePage/Ask.About; there is one interaction per Playwright method " +
+            "and no wait for a fixed length of time.",
+            $"{Home}#screenplay",
+            Screenplay: typeof(BrowseTheWeb)),
 
         new(
             "Precept.Data",

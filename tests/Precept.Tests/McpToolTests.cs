@@ -1,5 +1,6 @@
 using Precept.Mcp.Projects;
 using Precept.Mcp.Tools;
+using Precept.Screenplay;
 using Precept.Web;
 
 namespace Precept.Tests;
@@ -368,7 +369,8 @@ public class McpToolTests
         var answer = ModuleTools.Render(module: null, context: null);
 
         foreach (var package in (string[])["Precept.Api", "Precept.Web", "Precept.Data", "Precept.Grpc",
-                     "Precept.Containers", "Precept.TestData", "Precept.Reporting.Teams", "Precept.Reqnroll"])
+                     "Precept.Containers", "Precept.TestData", "Precept.Screenplay", "Precept.Reporting.Teams",
+                     "Precept.Reqnroll"])
         {
             Check.Contains(package, answer, "a module the server cannot name is one an agent will not use");
         }
@@ -392,6 +394,30 @@ public class McpToolTests
 
         Check.Contains("Subject<ApiResponse>", answer, "the subject an assertion extends is the grouping");
         Check.Contains("ToHaveStatusAsync", answer, "and the real method names are what an agent will call");
+    }
+
+    [Test("A module's screenplay surface is found by its shape, not listed by hand")]
+    public void ModuleScreenplayIsReflected()
+    {
+        var answer = ModuleTools.Render("Screenplay", context: null);
+
+        Check.Contains("Abilities   : BrowseTheWeb.In/InTheirOwnSession", answer, "what an actor is granted, and how");
+        Check.Contains("Click.On", answer, "an interaction and the factory it is built through");
+        Check.Contains("Reload.ThePage", answer, "including the single instance a parameterless one exposes");
+        Check.Contains("Enter.The/TheSecret", answer, "both ways of typing, so the masking one is discoverable");
+        Check.Contains("Do.On/OnThePage", answer, "and the escape hatch, which is what the list not being exhaustive rests on");
+        Check.Contains("Questions   : Count.Of", answer, "and what an actor can be asked");
+        Check.Contains("Text.Of, Texts.Of", answer, "one element or all of them");
+        Check.Contains("On an actor : PageAsync, Sees", answer, "plus what the module hangs off Actor itself");
+    }
+
+    [Test("A module with no screenplay surface reports none")]
+    public void ModulesWithoutScreenplaySaySoByOmission()
+    {
+        var answer = ModuleTools.Render("Api", context: null);
+
+        Check.False(answer.Contains("Abilities", StringComparison.Ordinal), "the API module has no ability yet");
+        Check.False(answer.Contains("On an actor", StringComparison.Ordinal), "and nothing on an actor");
     }
 
     [Test("Values the run computes are not reported as settings")]

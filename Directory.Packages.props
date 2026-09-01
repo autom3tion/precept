@@ -46,6 +46,16 @@
     <PackageVersion Include="ModelContextProtocol" Version="2.2.0" />
   </ItemGroup>
 
+  <!--
+    Test-only. Precept.Data is provider-agnostic, so its tests need *a* real ADO.NET provider to
+    prove the behaviour that only a provider has: a rolled-back transaction actually rolling back,
+    DBNull arriving as null, a provider's own integer type converting to the one the test asked for.
+    SQLite in-memory is the one provider that needs no service, no file and no cleanup.
+  -->
+  <ItemGroup Label="Tests">
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.0" />
+  </ItemGroup>
+
   <ItemGroup Label="Modules">
     <PackageVersion Include="Microsoft.Playwright" Version="1.61.0" />
     <PackageVersion Include="Grpc.Net.Client" Version="2.83.0" />
@@ -63,6 +73,13 @@
   -->
   <ItemGroup Label="Transitive">
     <PackageVersion Include="SSH.NET" Version="2026.0.0" />
+    <!--
+      Microsoft.Data.Sqlite 10.0.0 floors SQLitePCLRaw at 2.1.11, which carries
+      GHSA-2m69-gcr7-jv3q. 2.1.13 is the patched build in the same major line, so this is a floor
+      lift inside the dependency's own range rather than an override. Drop it once
+      Microsoft.Data.Sqlite ships against a patched floor.
+    -->
+    <PackageVersion Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.13" />
   </ItemGroup>
 
 </Project>

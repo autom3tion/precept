@@ -4,14 +4,16 @@
 
 ```gherkin
 @smoke
-Scenario Outline: Adding many pairs of numbers
+Scenario Outline: Adding two numbers
 	Given I have entered <left> into the calculator
+	And I have entered <right> into the calculator
 	When I press add
 	Then the result should be <total> on the screen
 
 	Examples:
 		| left | right | total |
 		| 1    | 2     | 3     |
+		| -5   | 5     | 0     |
 ```
 
 Step definitions are ordinary Reqnroll `[Binding]` classes. Everything Reqnroll supports — data tables, `ScenarioContext`, constructor injection, hooks — works unchanged.

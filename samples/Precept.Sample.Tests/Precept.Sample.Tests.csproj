@@ -45,8 +45,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Testing.Platform.MSBuild" />
-    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" />
     <PackageReference Include="Reqnroll" />
     <PackageReference Include="Reqnroll.Tools.MsBuild.Generation" />
   </ItemGroup>
@@ -57,6 +55,7 @@
     <ProjectReference Include="../../src/Precept.Api/Precept.Api.csproj" />
     <ProjectReference Include="../../src/Precept.TestData/Precept.TestData.csproj" />
     <ProjectReference Include="../../src/Precept.Web/Precept.Web.csproj" />
+    <ProjectReference Include="../../src/Precept.Screenplay/Precept.Screenplay.csproj" />
     <ProjectReference Include="../../src/Precept.Reqnroll.ReqnrollPlugin/Precept.Reqnroll.ReqnrollPlugin.csproj" />
   </ItemGroup>
 

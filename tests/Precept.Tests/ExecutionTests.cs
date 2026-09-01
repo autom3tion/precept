@@ -43,6 +43,61 @@ public class ExecutionTests
     private static Task<PreceptTestResult> RunAsync(PreceptTestCase test) =>
         new PreceptTestExecutor(Services).RunAsync(test, CancellationToken.None);
 
+    [Test("A verification fails a test whose body passed")]
+    public async Task VerificationFailsAPassingTest()
+    {
+        // The verdict a module reaches on the test's behalf: nothing in the body went wrong, and the
+        // test still has to fail — a console error the page logged, a request that failed after the
+        // last assertion.
+        var result = await RunAsync(Case<VerificationFixture>(nameof(VerificationFixture.FailsAPassingTest)));
+
+        Check.Equal(PreceptOutcome.Failed, result.Outcome, "the check decides the verdict");
+        Check.Equal("the page logged an error", result.Failure!.Message, "and its exception is the test's failure");
+    }
+
+    [Test("A verification does not overwrite the failure the test already had")]
+    public async Task VerificationKeepsTheFirstFailure()
+    {
+        // A console error is usually a symptom of whatever the test was already failing on, so the
+        // first thing to go wrong stays the reported one.
+        var result = await RunAsync(Case<VerificationFixture>(nameof(VerificationFixture.KeepsTheFirstFailure)));
+
+        Check.Equal("what actually went wrong", result.Failure!.Message, "the body's failure survives");
+        Check.True(
+            result.Messages.Any(message => message.Contains("the console was noisy too", StringComparison.Ordinal)),
+            "and the check's is logged rather than lost");
+    }
+
+    [Test("Verifications run after the after-test hook and before disposal")]
+    public async Task VerificationOrder()
+    {
+        Journal.Clear();
+
+        await RunAsync(Case<VerificationFixture>(nameof(VerificationFixture.RunsAfterTheHook)));
+        await RunAsync(Case<VerificationFixture>(nameof(VerificationFixture.RunsBeforeDisposal)));
+
+        var entries = Journal.Read().ToList();
+
+        Check.True(
+            entries.IndexOf("hook") < entries.IndexOf("verified"),
+            "the hook runs first, so a check sees whatever cleanup the suite did");
+        Check.True(
+            entries.IndexOf("verification") < entries.IndexOf("disposal"),
+            "and the check runs before the page it is checking is closed");
+    }
+
+    [Test("Every verification runs, even after one has failed")]
+    public async Task VerificationsAllRun()
+    {
+        // They belong to different modules, and one module's verdict is no reason to leave another's
+        // page unexamined.
+        Journal.Clear();
+
+        await RunAsync(Case<VerificationFixture>(nameof(VerificationFixture.RunsAllOfThem)));
+
+        Check.True(Journal.Read().Contains("second ran"), "the check after the failed one still ran");
+    }
+
     [Test("A passing test reports Passed")]
     public async Task Passing() =>
         Check.Equal(PreceptOutcome.Passed, (await RunAsync(Case<BasicFixture>(nameof(BasicFixture.Passes)))).Outcome, "a clean run passes");

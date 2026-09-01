@@ -7,6 +7,7 @@
 | `Precept.Reqnroll.Generator` | Reqnroll **generator** plugin (netstandard2.0, loaded by MSBuild). Turns `.feature` files into Precept test classes. Not a package of its own — it ships inside `Precept.Reqnroll`. |
 | `Precept.Reqnroll.ReqnrollPlugin` | Reqnroll **runtime** plugin. Maps pending/ignored steps onto Precept outcomes. Packaged as `Precept.Reqnroll`. |
 | `Precept.Web` | Playwright browser automation, isolated per scenario, with screenshot/trace/video capture on failure. |
+| `Precept.Screenplay` | The screenplay pattern: actors, abilities, interactions and questions, with the browser bindings under `Precept.Screenplay.Web`. The one project that references another module rather than only `Precept.Core`. |
 | `Precept.Api` | Fluent HTTP client and response assertions, with request/response logging into the test report. |
 | `Precept.Data` | Provider-agnostic ADO.NET access for seeding and asserting against a database. |
 | `Precept.TestData` | Environment-specific data sets, dynamic value generation, factories that create and clean up data, and pooled records leased to one test at a time. |

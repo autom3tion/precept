@@ -15,11 +15,23 @@
     <PackageReference Include="Microsoft.Testing.Platform" />
 
     <!--
-      The properties a TRX report wants on every node — class name, categories, exception. Only the
-      abstractions: whether the run actually writes a TRX is the test project's choice, made by
-      referencing Microsoft.Testing.Extensions.TrxReport itself.
+      The properties a TRX report wants on every node — class name, categories, exception. Compiled
+      against directly by PreceptTrxReportCapability, so it stays referenced in its own right rather
+      than arriving through the writer below.
     -->
     <PackageReference Include="Microsoft.Testing.Extensions.TrxReport.Abstractions" />
+
+    <!--
+      The TRX writer itself, so that the report-trx option is on every Precept suite with nothing
+      to install. It is a platform extension rather than part of the platform, and leaving it to the
+      test project meant a run whose results nothing downstream could read: a TRX is what Azure
+      DevOps' Tests tab is built from and what the VS Code extension reads a run's outcomes out of,
+      and the failure mode is an unrecognised option, not a missing file. Registration flows to the
+      consumer through the package's own buildTransitive props, which add its builder hook to the
+      generated entry point beside Precept's. Nothing is written unless the run asks for it, so the
+      cost of having it here is a dependency, not a file per run.
+    -->
+    <PackageReference Include="Microsoft.Testing.Extensions.TrxReport" />
 
     <!--
       Flows to consumers as a package dependency. It generates the entry point that the builder

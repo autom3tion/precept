@@ -61,8 +61,12 @@ public static class Db
         return await command.ExecuteNonQueryAsync(Token()).ConfigureAwait(false);
     }
 
-    /// <summary>Runs a query and returns the first column of the first row.</summary>
-    /// <exception cref="PreceptAssertionException">The query returned no rows.</exception>
+    /// <summary>
+    /// Runs a query and returns the first column of the first row, converted to
+    /// <typeparamref name="T"/> — which absorbs the provider's own types, so a <c>count(*)</c> that
+    /// SQLite hands back as a <see cref="long"/> still reads as the <see cref="int"/> a step asked
+    /// for. A query that matched nothing, or whose value was NULL, yields the type's default.
+    /// </summary>
     public static async Task<T> ScalarAsync<T>(string sql, params (string Name, object? Value)[] parameters)
     {
         await using var command = await CreateCommandAsync(sql, "Default", parameters).ConfigureAwait(false);

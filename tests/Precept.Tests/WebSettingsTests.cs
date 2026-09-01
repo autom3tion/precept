@@ -3,8 +3,10 @@ using Precept.Web;
 namespace Precept.Tests;
 
 /// <summary>
-/// Covers <see cref="PreceptWebSettings.ParseArgs"/>, the split that turns one configured command
-/// line into the arguments Playwright launches the browser with.
+/// Covers the two settings a browser context is built from that are not read straight off the type:
+/// <see cref="PreceptWebSettings.ParseArgs"/>, the split that turns one configured command line into
+/// the arguments Playwright launches the browser with, and
+/// <see cref="PreceptWebSettings.ResolveViewport"/>, which turns a named resolution into a size.
 /// </summary>
 /// <remarks>
 /// The setting is a string rather than a JSON array because <c>IConfiguration</c> keys an array by
@@ -105,6 +107,82 @@ public class WebSettingsTests
         Check.Contains("precept.json", error.Message, "and the file it is in");
     }
 
+    [Test("With no resolution named the viewport is the configured width and height")]
+    public void ViewportFallsBackToTheNumbers()
+    {
+        Check.Equal((1280, 800), Viewport(null), "the defaults, which is what a suite that never touched this gets");
+        Check.Equal((1024, 768), Viewport(null, 1024, 768), "and the numbers when they are set");
+        Check.Equal((1024, 768), Viewport("  ", 1024, 768), "a blank string is not a resolution, it is nothing set");
+    }
+
+    [Test("A named resolution decides the viewport outright")]
+    public void NamedResolutionWins()
+    {
+        // The case the precedence rule exists for: a pipeline variable naming a resolution cannot
+        // see the width and height a file set, and must not have to clear them to be obeyed.
+        Check.Equal((1920, 1080), Viewport("1080p", 1024, 768), "the name wins over the numbers");
+    }
+
+    [Test("The names cover the resolutions a screen is sold by")]
+    public void KnownNames()
+    {
+        Check.Equal((1280, 720), Viewport("720p"), "720p");
+        Check.Equal((1600, 900), Viewport("900p"), "900p");
+        Check.Equal((1920, 1080), Viewport("1080p"), "1080p");
+        Check.Equal((2560, 1440), Viewport("1440p"), "1440p");
+        Check.Equal((3840, 2160), Viewport("2160p"), "2160p");
+    }
+
+    [Test("The aliases a machine is described by resolve to the same sizes")]
+    public void Aliases()
+    {
+        Check.Equal(Viewport("720p"), Viewport("hd"), "hd");
+        Check.Equal(Viewport("1080p"), Viewport("fhd"), "fhd");
+        Check.Equal(Viewport("1440p"), Viewport("qhd"), "qhd");
+        Check.Equal(Viewport("2160p"), Viewport("4k"), "4k");
+        Check.Equal(Viewport("2160p"), Viewport("uhd"), "uhd");
+    }
+
+    [Test("A name is matched however it was typed")]
+    public void NamesAreCaseInsensitiveAndTrimmed()
+    {
+        Check.Equal((3840, 2160), Viewport("4K"), "the case a spec sheet writes it in");
+        Check.Equal((1920, 1080), Viewport(" 1080P "), "and the whitespace a hand-edited file leaves");
+    }
+
+    [Test("An explicit pair covers what the names do not")]
+    public void ExplicitPair()
+    {
+        Check.Equal((1366, 768), Viewport("1366x768"), "the size most laptops actually are");
+        Check.Equal((390, 844), Viewport("390X844"), "either case of the separator");
+        Check.Equal((1366, 768), Viewport("1366 \u00d7 768"), "and the multiplication sign, spaced, as a spec sheet writes it");
+    }
+
+    [Test("A resolution that is neither is reported against the settings key")]
+    public void UnknownResolutionThrows()
+    {
+        var error = Check.Throws<InvalidOperationException>(
+            () => Viewport("1080"),
+            "silently using some other size would only show up in a screenshot after the run");
+
+        Check.Contains("Web:Resolution", error.Message, "the key names where the fix goes");
+        Check.Contains("precept.json", error.Message, "and the file it is in");
+        Check.Contains("1080p", error.Message, "and the names it could have meant");
+    }
+
+    [Test("A pair no browser can open is rejected rather than passed on")]
+    public void ImpossiblePairThrows()
+    {
+        Check.Throws<InvalidOperationException>(() => Viewport("0x768"), "zero wide");
+        Check.Throws<InvalidOperationException>(() => Viewport("-1x768"), "negative");
+        Check.Throws<InvalidOperationException>(() => Viewport("x768"), "no width at all");
+        Check.Throws<InvalidOperationException>(() => Viewport("wide x tall"), "words");
+    }
+
     private static IReadOnlyList<string> Parse(string? args) =>
         new PreceptWebSettings { Args = args }.ParseArgs();
+
+    private static (int Width, int Height) Viewport(string? resolution, int width = 1280, int height = 800) =>
+        new PreceptWebSettings { Resolution = resolution, ViewportWidth = width, ViewportHeight = height }
+            .ResolveViewport();
 }

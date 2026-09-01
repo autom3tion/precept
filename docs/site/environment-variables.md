@@ -131,8 +131,9 @@ takes.
 | `PRECEPT_WEB__TIMEOUTMILLISECONDS` | `30000` | Default timeout for element and navigation waits. |
 | `PRECEPT_WEB__ASSERTIONTIMEOUTMILLISECONDS` | `5000` | How long a web-first assertion retries. Separate from the above on purpose: an action waiting half a minute is patience, an assertion doing it is a suite that takes half a minute to say what broke. |
 | `PRECEPT_WEB__SLOWMOMILLISECONDS` | `0` | Slow each Playwright operation down, for debugging. |
-| `PRECEPT_WEB__VIEWPORTWIDTH` | `1280` | Viewport width in pixels. |
-| `PRECEPT_WEB__VIEWPORTHEIGHT` | `800` | Viewport height in pixels. |
+| `PRECEPT_WEB__RESOLUTION` | unset | The [viewport as one value](browsers.md#viewport-size): `720p`, `900p`, `1080p`, `1440p`, `2160p`, the aliases `hd`, `fhd`, `qhd`, `uhd`, `4k`, or a pair such as `1366x768`. Decides the viewport outright when set, so a pipeline naming one need not also clear the two numbers below. An unrecognised value fails the run rather than picking a size for you. |
+| `PRECEPT_WEB__VIEWPORTWIDTH` | `1280` | Viewport width in pixels. Used when no resolution is named. |
+| `PRECEPT_WEB__VIEWPORTHEIGHT` | `800` | Viewport height in pixels. Used when no resolution is named. |
 | `PRECEPT_WEB__SCREENSHOTONFAILURE` | `true` | Capture a screenshot when a test fails. |
 | `PRECEPT_WEB__TRACEONFAILURE` | `true` | Record a Playwright trace, attached on failure. |
 | `PRECEPT_WEB__VIDEOONFAILURE` | `false` | Record a video of each test, attached on failure. |
