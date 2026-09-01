@@ -36,15 +36,15 @@ files over one job template.
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Precept.TestPlatform" Version="0.4.1" />
-    <PackageReference Include="Precept.Reqnroll" Version="0.4.1" />
-    <PackageReference Include="Precept.Web" Version="0.4.1" />
-    <PackageReference Include="Precept.Api" Version="0.4.1" />
+    <PackageReference Include="Precept.TestPlatform" Version="0.5.0" />
+    <PackageReference Include="Precept.Reqnroll" Version="0.5.0" />
+    <PackageReference Include="Precept.Web" Version="0.5.0" />
+    <PackageReference Include="Precept.Api" Version="0.5.0" />
 
     <!-- Only for the reporters the suite actually uses. -->
-    <PackageReference Include="Precept.Reporting.ReportPortal" Version="0.4.1" />
-    <PackageReference Include="Precept.Reporting.Teams" Version="0.4.1" />
-    <PackageReference Include="Precept.Reporting.AzureDevOps" Version="0.4.1" />
+    <PackageReference Include="Precept.Reporting.ReportPortal" Version="0.5.0" />
+    <PackageReference Include="Precept.Reporting.Teams" Version="0.5.0" />
+    <PackageReference Include="Precept.Reporting.AzureDevOps" Version="0.5.0" />
   </ItemGroup>
 
 </Project>

@@ -4,6 +4,12 @@ Every release of Precept. Generated from the commits by [`eng/changelog.sh`](eng
 a version is tagged, so nothing here is written by hand — the entry a release gets is decided by the
 titles of the pull requests that went into it. See [Releasing](README.md#releasing).
 
+## [0.5.0](https://github.com/autom3tion/precept/compare/v0.4.1...v0.5.0) — 2026-09-01
+
+### Features
+
+- add Precept.Screenplay, broaden the browser module, and build TRX reporting in (#18) ([`98e9458`](https://github.com/autom3tion/precept/commit/98e9458))
+
 ## [0.4.1](https://github.com/autom3tion/precept/compare/v0.4.0...v0.4.1) — 2026-08-16
 
 ### Fixes
