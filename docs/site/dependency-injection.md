@@ -79,5 +79,3 @@ public class BrowserHooks
 ```
 
 `[BeforeTest]` does the same for a plain C# suite, and a step that calls `Browser.PageAsync()` or `Browser.GoToAsync(...)` starts one implicitly. A test that reaches `context.Page` having started nothing fails saying so. `Browser.Current` answers whether this test has a session without starting one.
-
-`samples/Precept.Sample.Tests` wires exactly this up.

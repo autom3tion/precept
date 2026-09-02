@@ -179,4 +179,4 @@ public class ClientSteps(SignInPage signIn)
 
 `TestData.Resolve("buyer-{{unique}}@acme.test")` expands tokens in a string that came from the
 feature file itself, for the cases where the value belongs in the scenario rather than in a data
-file. `samples/Precept.Sample.Tests` runs all of this against its in-process stub.
+file.

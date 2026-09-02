@@ -23,13 +23,13 @@ there.
 To install by hand — under `Never`, or to warm an image before the suite runs:
 
 ```bash
-pwsh samples/Precept.Sample.Tests/bin/Debug/net10.0/playwright.ps1 install chromium
+pwsh Checkout.Web.Tests/bin/Debug/net10.0/playwright.ps1 install chromium
 ```
 
 Without PowerShell, invoke the bundled driver directly:
 
 ```bash
-samples/Precept.Sample.Tests/bin/Debug/net10.0/.playwright/node/darwin-arm64/node samples/Precept.Sample.Tests/bin/Debug/net10.0/.playwright/package/cli.js install chromium
+Checkout.Web.Tests/bin/Debug/net10.0/.playwright/node/darwin-arm64/node Checkout.Web.Tests/bin/Debug/net10.0/.playwright/package/cli.js install chromium
 ```
 
 ## Which browser
