@@ -262,16 +262,25 @@ public sealed class PreceptWebSettings
     public bool HarOnFailure { get; set; }
 
     /// <summary>
-    /// Copy every message the page writes to the browser console into the test's log. Off by
-    /// default; console <em>errors</em> and uncaught page exceptions are logged either way.
+    /// How much of what the page writes to the browser console is copied into the test's log.
+    /// <see cref="PreceptConsoleLogging.Errors"/> by default.
     /// </summary>
     /// <remarks>
-    /// The application's own logging, which is normally noise and occasionally the only account of
-    /// what the page thought it was doing. It goes into the test's log rather than the console for
-    /// the reason Reqnroll's step trace does: output that belongs to no test is invisible under
-    /// <c>dotnet test</c>, interleaved between parallel scenarios, and absent from every report.
+    /// <para>
+    /// It goes into the test's log rather than the process console for the reason Reqnroll's step
+    /// trace does: output that belongs to no test is invisible under <c>dotnet test</c>, interleaved
+    /// between parallel scenarios, and absent from every report.
+    /// </para>
+    /// <para>
+    /// This decides what is written down, not what is watched. Console errors are collected whatever
+    /// it says, so <see cref="BrowserSession.ConsoleErrors"/> and the failure
+    /// <see cref="FailOnConsoleErrors"/> raises are the same under
+    /// <see cref="PreceptConsoleLogging.None"/> as under <see cref="PreceptConsoleLogging.All"/> —
+    /// silencing the running commentary costs nothing a failure needs to say. Uncaught page
+    /// exceptions are logged at every level: there is no steady state that throws them.
+    /// </para>
     /// </remarks>
-    public bool LogConsole { get; set; }
+    public PreceptConsoleLogging ConsoleLogging { get; set; } = PreceptConsoleLogging.Errors;
 
     /// <summary>
     /// Fail a test whose page wrote an error to the browser console, however well the assertions
@@ -833,6 +842,31 @@ public enum PreceptBrowserInstall
     /// than not.
     /// </summary>
     Always,
+}
+
+/// <summary>
+/// How much of the browser console reaches the test's log. Set as <c>Web:ConsoleLogging</c>.
+/// </summary>
+public enum PreceptConsoleLogging
+{
+    /// <summary>
+    /// Nothing from the console is logged. For an application whose steady state is noisy, where the
+    /// errors make every test's report bulky rather than one test's report useful. They are still
+    /// collected, so a run can be failed by them or assert on them.
+    /// </summary>
+    None,
+
+    /// <summary>
+    /// The error lines only. The default: an error a test was not failed by is still an account of
+    /// what went wrong, and the rest of a page's logging is normally noise.
+    /// </summary>
+    Errors,
+
+    /// <summary>
+    /// Every message the page writes, whatever its level. The application's own logging is
+    /// occasionally the only account of what the page thought it was doing.
+    /// </summary>
+    All,
 }
 
 /// <summary>
