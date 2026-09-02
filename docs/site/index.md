@@ -1,18 +1,19 @@
 # Precept
 
-A .NET 10 test automation framework with its own test runner and Gherkin authoring.
+A .NET 10 test automation framework with its own test runner and the modules an end-to-end suite needs.
 
-Precept implements `ITestFramework` on [Microsoft.Testing.Platform](https://learn.microsoft.com/dotnet/core/testing/microsoft-testing-platform-intro), so it owns discovery, scheduling, lifecycle and reporting — while still working with `dotnet test`, `dotnet run`, IDE test explorers and TRX reporting. Feature files are compiled by [Reqnroll](https://reqnroll.net) through a custom generator plugin that emits Precept-attributed classes.
+Precept implements `ITestFramework` on [Microsoft.Testing.Platform](https://learn.microsoft.com/dotnet/core/testing/microsoft-testing-platform-intro), so it owns discovery, scheduling, retries, lifecycle and reporting — while still working with `dotnet test`, `dotnet run`, IDE test explorers and TRX reporting. On that runner it ships what an end-to-end suite otherwise assembles by hand: HTTP, browsers, databases, gRPC, containers, test data, per-environment configuration, and reporting to ReportPortal, Teams and Azure DevOps.
+
+A test is a C# class with attributes. Gherkin is one way to write one rather than the price of entry: add [`Precept.Reqnroll`](Precept.Reqnroll.md) and feature files are compiled by [Reqnroll](https://reqnroll.net) through a custom generator plugin into the same attributed classes.
 
 ```
-.feature file
-    │  Reqnroll parser + generator
-    │  Precept.Reqnroll.Generator  (IUnitTestGeneratorProvider)
-    ▼
-[TestSuite] class with [Test] methods
-    │  Precept.TestPlatform  (ITestFramework)
-    ▼
-Microsoft.Testing.Platform → dotnet test / IDE / TRX
+C# classes with [TestSuite] / [Test]      .feature files  ── optional, via Precept.Reqnroll
+                    │                            │  Reqnroll parser + Precept.Reqnroll.Generator
+                    │                            │  emit the same attributed classes
+                    └──────────────┬─────────────┘
+                                   │  Precept.TestPlatform  (ITestFramework)
+                                   ▼
+          Microsoft.Testing.Platform → dotnet test / IDE / TRX
 ```
 
 ## Start here
@@ -45,14 +46,16 @@ public class CheckoutTests
 }
 ```
 
-The same suite written in Gherkin compiles to the same thing, and lands in the test explorer at the
-`Scenario:` line of the `.feature` file rather than in generated code — see
+With `Precept.Reqnroll` referenced, the same suite written in Gherkin compiles to the same thing, and
+lands in the test explorer at the `Scenario:` line of the `.feature` file rather than in generated
+code — see
 [writing tests](writing-tests.md) and [test explorer navigation](writing-tests.md#test-explorer-navigation).
 
 ## What comes with it
 
 | Module | What it adds |
 | --- | --- |
+| [`Precept.Reqnroll`](Precept.Reqnroll.md) | Gherkin: `.feature` files compiled into Precept test classes. |
 | [`Precept.Api`](Precept.Api.md) | A fluent HTTP client and response assertions, logged into the test's report. |
 | [`Precept.Web`](Precept.Web.md) | Playwright, isolated per scenario, capturing screenshots, traces and video on failure. |
 | [`Precept.Screenplay`](Precept.Screenplay.md) | The [screenplay pattern](screenplay.md) over those modules: actors, abilities, interactions and questions. |
@@ -63,9 +66,10 @@ The same suite written in Gherkin compiles to the same thing, and lands in the t
 | [Reporting](reporting.md) | ReportPortal, Teams and Azure DevOps test cases, off the test's thread. |
 
 Every module depends only on `Precept.Core` and is registered from one
-[startup class](startup.md); nothing is on unless a suite asks for it. `Precept.Screenplay` is the
-one that sits on top of the others rather than beside them, and is a way of writing tests rather
-than something to register.
+[startup class](startup.md); nothing is on unless a suite asks for it. Two are shaped differently:
+`Precept.Reqnroll` adds MSBuild targets rather than services, and `Precept.Screenplay` sits on top of
+the other modules rather than beside them — both are ways of writing a suite rather than things to
+register.
 
 ## How a run is put together
 

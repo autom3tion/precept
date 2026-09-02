@@ -13,7 +13,7 @@
     <NoDefaultExcludes>true</NoDefaultExcludes>
     <NoWarn>$(NoWarn);NU5128</NoWarn>
     <Description>dotnet new templates for Precept Web test projects with and without Reqnroll.</Description>
-    <PackageTags>testing;test-framework;template;dotnet-new;precept;reqnroll;playwright</PackageTags>
+    <PackageTags>$(PackageTags);template;dotnet-new;precept;bdd;gherkin;reqnroll;playwright</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>

@@ -4,7 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <IsPackable>true</IsPackable>
     <PackageId>Precept.Core</PackageId>
-    <Description>Core abstractions for the Precept test automation framework: test attributes, scenario context, configuration and artifacts.</Description>
+    <Description>Core abstractions for the Precept test automation framework: test attributes, the ambient test context, settings, outcome exceptions and the assertion engine.</Description>
   </PropertyGroup>
 
   <ItemGroup>

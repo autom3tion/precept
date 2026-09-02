@@ -1,6 +1,6 @@
 {
   "title": "Precept",
-  "tagline": "A .NET 10 test automation framework with its own test runner and Gherkin authoring.",
+  "tagline": "A .NET 10 test automation framework with its own test runner and the modules an end-to-end suite needs.",
   "baseUrl": "https://autom3tion.github.io/precept-docs",
   "files": {
     "azure-pipelines.yml": "azure-pipelines.yml",
