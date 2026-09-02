@@ -301,12 +301,17 @@ public sealed class BrowserSession : IAsyncDisposable
     {
         _context.Console += (_, message) =>
         {
-            if (string.Equals(message.Type, "error", StringComparison.Ordinal))
+            var isError = string.Equals(message.Type, "error", StringComparison.Ordinal);
+
+            if (isError)
             {
+                // Collected whatever ConsoleLogging says: the verdict and the session's own
+                // ConsoleErrors are what the errors are for, and the log is only one of their readers.
                 _consoleErrors.Enqueue(message.Text);
-                _test?.Log($"[console:error] {message.Text}");
             }
-            else if (_settings.LogConsole)
+
+            if (_settings.ConsoleLogging == PreceptConsoleLogging.All ||
+                (isError && _settings.ConsoleLogging == PreceptConsoleLogging.Errors))
             {
                 _test?.Log($"[console:{message.Type}] {message.Text}");
             }

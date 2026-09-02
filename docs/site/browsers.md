@@ -178,7 +178,23 @@ Console errors and uncaught exceptions go into the test's own log, where they re
 [page error] TypeError: order is undefined
 ```
 
-`LogConsole` adds everything else the page writes to its console. It is off by default because an application's own logging is normally noise, and occasionally the only account of what the page thought it was doing.
+`ConsoleLogging` decides how much of the console gets there:
+
+| | |
+|---|---|
+| `None` | Nothing from the console is logged. |
+| `Errors` | The error lines only. The default. |
+| `All` | Every message the page writes, whatever its level. |
+
+`Errors` is the default because an error a test was not failed by is still an account of what went wrong, while the rest of an application's logging is normally noise — and occasionally the only account of what the page thought it was doing, which is what `All` is for. `None` is for the application whose steady state is noisy, where the errors make every test's report bulky rather than one test's report useful:
+
+```json
+{
+  "Web": { "ConsoleLogging": "None" }
+}
+```
+
+The setting decides what is written down, not what is watched. Console errors are collected at every level, so the session still carries them and `FailOnConsoleErrors` still fails on them and lists them. Uncaught page exceptions are logged at every level too, because no application has a steady state that throws them.
 
 Either can also decide the verdict:
 

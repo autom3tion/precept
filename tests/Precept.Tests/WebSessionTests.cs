@@ -122,7 +122,7 @@ public class WebSessionTests
         var settings = new PreceptWebSettings();
 
         Check.True(settings.SaveDownloads, "a download is kept, since Playwright deletes it with the context");
-        Check.False(settings.LogConsole, "the page's own logging stays out of the log unless asked for");
+        Check.Equal(PreceptConsoleLogging.Errors, settings.ConsoleLogging, "an error is an account of what went wrong; the page's own logging is noise");
         Check.False(settings.FailOnConsoleErrors, "an application with a noisy console is not failed by default");
         Check.False(settings.FailOnPageErrors, "nor one that throws where nobody looks");
         Check.False(settings.HarOnFailure, "and the trace already carries the requests");

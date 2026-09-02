@@ -17,7 +17,7 @@
     "IgnoreHttpsErrors": false,
     "StorageState": "",
     "SaveDownloads": true,
-    "LogConsole": false,
+    "ConsoleLogging": "Errors",
     "FailOnConsoleErrors": false,
     "FailOnPageErrors": false,
     "HarOnFailure": false
