@@ -14,8 +14,8 @@ The environment names the overlay: `staging` loads `precept.staging.json`, and `
 An `"Environment"` key in an overlay does nothing: the overlay is chosen before it is read.
 
 ```bash
-dotnet run --project samples/Precept.Sample.Tests -- --precept-environment staging
-dotnet test --project samples/Precept.Sample.Tests/Precept.Sample.Tests.csproj -- --precept-environment staging
+dotnet run --project Checkout.Tests -- --precept-environment staging
+dotnet test --project Checkout.Tests/Checkout.Tests.csproj -- --precept-environment staging
 ```
 
 Every run says which environment it used, and complains when the overlay for it is not there — the case where a typo quietly runs the suite against the defaults:
@@ -62,6 +62,6 @@ An environment variable or `--precept-environment` still overrides the build, wh
 To run against two environments at once — a smoke pack against staging while a regression pack runs locally — use two shells rather than one IDE:
 
 ```bash
-dotnet run --project samples/Precept.Sample.Tests -- --precept-environment staging --precept-filter "smoke" &
-dotnet run --project samples/Precept.Sample.Tests -- --precept-environment local --precept-filter "not smoke"
+dotnet run --project Checkout.Tests -- --precept-environment staging --precept-filter "smoke" &
+dotnet run --project Checkout.Tests -- --precept-environment local --precept-filter "not smoke"
 ```

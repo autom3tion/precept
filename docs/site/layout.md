@@ -1,6 +1,9 @@
 # Layout
 
-| Project | What it is |
+What each Precept package holds. [Installing](installing.md#installing) is the shorter version of
+this table — which one to add for what you are testing.
+
+| Package | What it is |
 | --- | --- |
 | `Precept.Core` | Attributes, ambient test context, settings, outcome exceptions, and the assertion engine. Referenced by test projects. |
 | `Precept.TestPlatform` | The runner: discovery, parallel scheduling, retry, timeouts, result reporting. |
@@ -17,6 +20,3 @@
 | `Precept.Reporting.Teams` | Posts a summary Adaptive Card to a Teams channel at the end of a run, in one of four layouts. |
 | `Precept.Reporting.AzureDevOps` | Files the results as an Azure DevOps test run, linked to the Test Case work items scenarios name. |
 | `Precept.Mcp` | An MCP server that lets a coding agent diagnose a Precept project — the silent failure modes, environment resolution, effective parallelism, filter expressions, test data, and what every module offers. Packaged as a `dotnet tool`, not a library. |
-| `Precept.Sample.Tests` | Working sample: plain C# tests plus Gherkin scenarios driving the API and web modules. |
-| `Precept.Tests` | The framework's own test suite — 361 tests covering discovery, execution, source location, tag parsing, assertions, test data and reporting, run on Precept itself. |
-| `Precept.PackageTests` | Consumes the built packages the way an outside project would, to prove they install and work. Lives in `eng/package-tests`, outside the solution. |

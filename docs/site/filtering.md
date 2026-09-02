@@ -5,9 +5,9 @@ Two filters, one expression language. `--precept-filter` **selects** among the t
 ## Selecting from the command line
 
 ```bash
-dotnet run --project samples/Precept.Sample.Tests -- --precept-filter "smoke and not slow"
-dotnet run --project samples/Precept.Sample.Tests -- --precept-filter "(@api or @web) and not @wip"
-dotnet run --project samples/Precept.Sample.Tests -- --precept-filter "name:*checkout*"
+dotnet run --project Checkout.Tests -- --precept-filter "smoke and not slow"
+dotnet run --project Checkout.Tests -- --precept-filter "(@api or @web) and not @wip"
+dotnet run --project Checkout.Tests -- --precept-filter "name:*checkout*"
 ```
 
 > The value must not **start** with `@`: Microsoft.Testing.Platform reads a leading `@` as a response-file reference and will look for a file by that name. Write `"smoke and not @slow"` or wrap the whole thing in parentheses.

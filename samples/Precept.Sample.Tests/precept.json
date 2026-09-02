@@ -1,4 +1,6 @@
 {
+  "$schema": "https://autom3tion.github.io/precept-docs/precept.schema.json",
+
   // The environment this suite runs against unless PRECEPT_ENVIRONMENT or --precept-environment
   // says otherwise. It picks the precept.{environment}.json overlay.
   "Environment": "local",

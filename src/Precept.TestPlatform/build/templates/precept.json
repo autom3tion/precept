@@ -4,6 +4,10 @@
   // better off without it, delete it and set <EnablePreceptSettingsScaffold>false</...> so that it
   // stays deleted. Comments and trailing commas are allowed here.
 
+  // The schema an editor completes and describes these settings from. Precept reads nothing from
+  // this key -- it is for the editor. Put it in the precept.{environment}.json overlays too.
+  "$schema": "https://autom3tion.github.io/precept-docs/precept.schema.json",
+
   // The environment this suite runs against unless --precept-environment, PRECEPT_ENVIRONMENT or a
   // <PreceptEnvironment> build property says otherwise. It picks the precept.{environment}.json
   // overlay beside this file, which is where addresses and credentials that differ per environment

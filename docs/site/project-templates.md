@@ -3,11 +3,14 @@
 Precept also ships `dotnet new` templates so a suite starts with environment switching, `precept.json`
 overlays and a first test already wired.
 
-Install locally from this repository:
+Install them from NuGet:
 
 ```bash
-dotnet new install src/Precept.Templates/templates
+dotnet new install Precept.Templates
 ```
+
+The same command installs a later version over an earlier one, so run it again to pick up templates
+from a new release.
 
 Create a project:
 
@@ -31,13 +34,6 @@ The templates leave build configurations alone — `Debug` and `Release` as the 
 nothing bound to `PreceptEnvironment`. How an environment is chosen is yours to decide; see
 [Environments](environments.md#environments) for the ways, including [a configuration per
 environment](environments.md#switching-environments-from-an-ide).
-
-When working from this repository before packages are published, restore/build generated projects
-with the local package source:
-
-```bash
-dotnet build --source artifacts/packages --source https://api.nuget.org/v3/index.json
-```
 
 `Precept.Web` uses Playwright, and installs the browser it is configured for the first time a launch
 finds nothing to drive — see [Browsers](browsers.md#browsers). To install it up front instead:

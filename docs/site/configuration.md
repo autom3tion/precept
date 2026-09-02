@@ -30,6 +30,44 @@ You do not have to write the first one. A project that builds with no `precept*.
 </PropertyGroup>
 ```
 
+## Completion in an editor
+
+Precept publishes a JSON schema for these files, generated from the settings classes themselves, so
+every key, its type, its default and its documentation are the ones this version of Precept actually
+reads. Name it at the top of the file and an editor completes the sections, offers the values an enum
+accepts, and shows each setting's description as you type:
+
+```json
+{
+  "$schema": "https://autom3tion.github.io/precept-docs/precept.schema.json",
+  "Web": { "Browser": "chromium" }
+}
+```
+
+The templates and the scaffolded `precept.json` already carry that line, and it belongs in the
+`precept.{environment}.json` overlays too — they bind the same shape. Precept itself reads nothing
+from it; `$schema` is a key like any other that nothing is bound to.
+
+Sections and keys the schema does not name are **allowed everywhere**, at the top level and inside
+any block. A suite's [own settings](#your-own-settings) are as legitimate as Precept's, so they
+complete nothing and warn about nothing. Two things follow from that, both worth knowing:
+
+- **Completion is case-sensitive, and binding is not.** `"headless"` binds exactly as `"Headless"`
+  does, but the schema will not have suggested it and will not describe it. Nothing is underlined —
+  it is simply a key the editor has nothing to say about.
+- **Comments come from the editor, not from the schema.** Precept allows `//` comments and trailing
+  commas in these files, and so does .NET's JSON configuration provider, but an editor that reads
+  `precept.json` as strict JSON flags them anyway. Tell it otherwise once:
+
+  ```json
+  { "files.associations": { "precept*.json": "jsonc" } }
+  ```
+
+The schema is [precept.schema.json](precept.schema.json), and it is regenerated on every release, so
+a settings key added by a new version is offered as soon as the project is on it.
+[Every setting](settings-reference.md#every-setting) is the same information as a file you can read
+top to bottom: one `precept.json` with every key at its default, generated from the same place.
+
 ## Where a section comes from
 
 One file, but not one owner. The runner owns the top level — `MaxParallelism`, `ParallelScope`,

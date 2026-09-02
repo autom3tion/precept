@@ -1,13 +1,13 @@
 # Running
 
 ```bash
-dotnet test --project samples/Precept.Sample.Tests/Precept.Sample.Tests.csproj
+dotnet test --project Checkout.Tests/Checkout.Tests.csproj
 ```
 
 Or run the test binary directly for the platform's own CLI:
 
 ```bash
-dotnet run --project samples/Precept.Sample.Tests -- --list-tests
+dotnet run --project Checkout.Tests -- --list-tests
 ```
 
 `global.json` opts `dotnet test` into the Microsoft.Testing.Platform runner, which the .NET 10 SDK requires for MTP-based projects.

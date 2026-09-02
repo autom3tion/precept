@@ -44,6 +44,12 @@ jobs:
       - name: Test the framework
         run: dotnet test --project tests/Precept.Tests/Precept.Tests.csproj --configuration Release --no-build
 
+      # The schema published for precept.json is generated from the settings classes themselves, so
+      # a setting added without regenerating it would ship a schema that does not describe the
+      # version it is published beside. --no-build reuses the build above.
+      - name: Check the settings schema matches the settings classes
+        run: ./eng/schema.sh --check --configuration Release --no-build
+
       # Not a rendering check so much as a link check: the builder resolves every internal link
       # against the pages and their headings and exits non-zero on one that does not land. A split
       # document rots by exactly that route, and nothing else in the build would notice.

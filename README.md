@@ -117,10 +117,30 @@ dotnet build Precept.slnx                                       # whole solution
 dotnet test --project tests/Precept.Tests/Precept.Tests.csproj  # the framework's own suite
 eng/pack.sh                                                     # packages into artifacts/packages
 eng/verify-packages.sh                                          # pack + install into an external consumer
+eng/schema.sh                                                   # regenerates the precept.json schema + reference
 ```
 
 `samples/Precept.Sample.Tests` demonstrates the outcome surface and deliberately contains skipped,
 pending and retried tests, so a non-zero exit from it is expected.
+
+### Working on the `dotnet new` templates
+
+Consumers install `Precept.Templates` from NuGet, which is what
+[the documentation](docs/site/project-templates.md) tells them to do. Testing a change to one means
+installing the templates from the working tree instead, and building what they scaffold against
+packages that are not published yet:
+
+```bash
+dotnet new install src/Precept.Templates/templates
+dotnet new precept-web -n Scratch.Tests
+eng/pack.sh
+dotnet build Scratch.Tests --source artifacts/packages --source https://api.nuget.org/v3/index.json
+```
+
+`dotnet new uninstall src/Precept.Templates/templates` puts the released ones back. The templates
+carry literal package versions, which [`eng/set-version.sh`](eng/set-version.sh) stamps and CI
+checks — a stale one there scaffolds against an old Precept with nothing about the build looking
+wrong.
 
 ### The documentation site
 
@@ -134,6 +154,17 @@ python3 -m http.server -d artifacts/site 8099   # then open http://localhost:809
 ```
 
 Serve it rather than opening the files directly: search fetches its index, which `file://` blocks.
+
+Two documents about `precept.json` are generated rather than written:
+[`docs/site/precept.schema.json`](docs/site/precept.schema.json), which the `"$schema"` key in a
+suite's settings file points at, and the block in
+[`docs/site/settings-reference.md`](docs/site/settings-reference.md) showing every setting at its
+default. [`eng/schema.sh`](eng/schema.sh) asks `Precept.Mcp` for both, because the MCP server is the
+only project here that references every module and can therefore see every section of the file. The
+reference page is spliced between two markers, so the prose around the block stays authored. Both are
+committed, so a settings change shows up as a documentation change in the same pull request, and CI
+runs `eng/schema.sh --check` to keep them in step. Adding a setting means running the script and
+committing the result.
 
 [`docs/site/nav.json`](docs/site/nav.json) is the sidebar, and a page missing from it fails the build
 rather than going unreachable. The package pages under [`docs/packages`](docs/packages) are rendered
