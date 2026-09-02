@@ -65,6 +65,8 @@ complete nothing and warn about nothing. Two things follow from that, both worth
 
 The schema is [precept.schema.json](precept.schema.json), and it is regenerated on every release, so
 a settings key added by a new version is offered as soon as the project is on it.
+[Every setting](settings-reference.md#every-setting) is the same information as a file you can read
+top to bottom: one `precept.json` with every key at its default, generated from the same place.
 
 ## Where a section comes from
 

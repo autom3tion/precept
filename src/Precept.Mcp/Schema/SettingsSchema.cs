@@ -345,6 +345,11 @@ internal static class SettingsSchema
     /// </remarks>
     private static JsonNode? Default(PropertyInfo property, object? defaults)
     {
+        if (Detected.Contains((property.DeclaringType!, property.Name)))
+        {
+            return null;
+        }
+
         object? value;
 
         try
@@ -442,6 +447,19 @@ internal static class SettingsSchema
     {
         public NullabilityInfoContext Nullability { get; } = new();
     }
+
+    /// <summary>
+    /// Defaults the machine decides rather than the settings class, which must not reach the
+    /// generated documents. <c>PreceptSettings.IsContinuousIntegration</c> is detected from the
+    /// build agent's own variables, so a schema generated on an agent would state <c>true</c> and
+    /// one generated on a laptop <c>false</c> — and the committed copy would then fail its check on
+    /// nothing but where it was produced. The property documents its own detection; a stated default
+    /// would be a claim about the reader's machine that this generator is in no position to make.
+    /// </summary>
+    private static readonly HashSet<(Type Declaring, string Property)> Detected =
+    [
+        (typeof(PreceptSettings), nameof(PreceptSettings.IsContinuousIntegration)),
+    ];
 
     private static readonly HashSet<Type> Integers =
     [

@@ -7,15 +7,17 @@ using Precept.Web;
 namespace Precept.Tests;
 
 /// <summary>
-/// Covers the JSON schema published for <c>precept.json</c>: that it describes every section
-/// Precept ships, that it describes them out of the real types, and — the part that would be felt
-/// daily if it broke — that it never calls a key it does not know a mistake.
+/// Covers the two documents generated for <c>precept.json</c> — the JSON schema an editor completes
+/// it from, and the reference file on the settings page showing every key at its default: that they
+/// describe every section Precept ships, that they describe it out of the real types, and — the part
+/// that would be felt daily if it broke — that the schema never calls a key it does not know a
+/// mistake.
 /// </summary>
 /// <remarks>
-/// The schema is generated rather than written, so what is worth asserting is not its text but the
-/// properties a reader depends on. A section missing from it is a setting with no completion; an
-/// <c>additionalProperties: false</c> anywhere in it is a red underline under every project's own
-/// settings, in a file they were invited to put them in.
+/// Both are generated rather than written, so what is worth asserting is not their text but the
+/// properties a reader depends on. A section missing from either is a setting nobody is offered; an
+/// <c>additionalProperties: false</c> anywhere in the schema is a red underline under every
+/// project's own settings, in a file they were invited to put them in.
 /// </remarks>
 [TestSuite("Settings schema")]
 [TestCategory("unit")]
@@ -164,6 +166,66 @@ public class SettingsSchemaTests
         Check.Equal("string", (string?)connections["additionalProperties"]!["type"],
             "whose keys are names the project chooses and whose values are connection strings");
     }
+
+    [Test("A default the machine decides is not stated, so the schema is the same everywhere")]
+    public void MachineDetectedDefaultsAreNotStated() =>
+        Check.True(
+            Key(null, "IsContinuousIntegration")["default"] is null,
+            "it is detected from the agent's own variables, so stating it would make the committed " +
+            "schema depend on where it was generated");
+
+    // The reference page. It is rendered from the schema above rather than from the settings types a
+    // second time, so what is asserted here is the rendering: that every section reaches the file,
+    // that a key with no stated default falls back to the right zero, and that the block can be put
+    // back into a page.
+
+    [Test("The reference file carries every section, as a block of its own")]
+    public void ReferenceCarriesEverySection()
+    {
+        var reference = SettingsReference.Generate();
+
+        foreach (var (section, _) in ModuleTools.SettingsSections.Where(entry => entry.Section is not null))
+        {
+            var name = section!.Split(':').Last();
+
+            Check.Contains($"\"{name}\": {{", reference, $"'{section}' is a block of the settings file");
+        }
+
+        Check.Contains("\"$schema\":", reference, "and the file names the schema an editor reads it with");
+    }
+
+    [Test("A key with no stated default is written as the zero its type binds to")]
+    public void ReferenceFillsInTheZeroes()
+    {
+        var reference = SettingsReference.Generate();
+
+        Check.Contains("\"MaxParallelism\": 0", reference, "an int with no default is 0, as the class has it");
+        Check.Contains("\"BaseUrl\": null", reference, "a nullable string is null rather than empty");
+        Check.Contains("\"Headless\": true", reference, "and a stated default is stated");
+    }
+
+    [Test("An enum lists the values it accepts, since a name is only obvious once you have seen them")]
+    public void ReferenceSpellsOutEnums() =>
+        Check.Contains("One of: Auto, Never, Always.", SettingsReference.Generate(),
+            "InstallBrowsers is one of three names and the file says which");
+
+    [Test("The block is spliced into a page, leaving the prose around it alone")]
+    public void ReferenceSplicesIntoAPage()
+    {
+        var page = $"# Settings\n\nBefore.\n\n{SettingsReference.Begin}\n{SettingsReference.End}\n\nAfter.\n";
+        var spliced = SettingsReference.Splice(page);
+
+        Check.Contains("Before.", spliced, "what comes before the markers is authored, not generated");
+        Check.Contains("After.", spliced, "and so is what comes after");
+        Check.Contains("```jsonc", spliced, "the block is a fenced jsonc file, because the keys carry comments");
+        Check.Equal(spliced, SettingsReference.Splice(spliced), "and splicing an already generated page is a no-op");
+    }
+
+    [Test("A page with nowhere to put the block says so rather than writing one")]
+    public void ReferenceRefusesAPageWithoutMarkers() =>
+        Check.Throws<InvalidOperationException>(
+            () => SettingsReference.Splice("# Settings\n\nNo markers here.\n"),
+            "silently leaving the page unchanged would look like a page with no settings in it");
 
     [Test("Generating twice gives the same file, so the committed copy only moves when a setting does")]
     public void GenerationIsDeterministic() =>

@@ -30,6 +30,7 @@
       "name": "Configuring a suite",
       "pages": [
         "configuration.md",
+        "settings-reference.md",
         "environment-variables.md",
         "environments.md",
         "startup.md",
