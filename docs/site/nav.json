@@ -4,7 +4,8 @@
   "baseUrl": "https://autom3tion.github.io/precept-docs",
   "files": {
     "azure-pipelines.yml": "azure-pipelines.yml",
-    "templates/precept-test-job.yml": "templates/precept-test-job.yml"
+    "templates/precept-test-job.yml": "templates/precept-test-job.yml",
+    "precept.schema.json": "precept.schema.json"
   },
   "groups": [
     {

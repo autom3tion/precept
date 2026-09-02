@@ -534,6 +534,25 @@ internal static class ModuleTools
     /// <summary>Stands in for a section name where the settings are the file's top level.</summary>
     private const string Root = "(root)";
 
+    /// <summary>
+    /// Every settings section Precept ships: the configuration path it binds to —
+    /// <see langword="null"/> for the file's top level — and the type that declares its keys.
+    /// </summary>
+    /// <remarks>
+    /// The catalogue below is the repository's one list of "every section of precept.json", and it
+    /// is kept honest by the module descriptions being read out of the same entries. The JSON schema
+    /// published for precept.json is generated from this, rather than from a list of its own, so the
+    /// release that adds a setting cannot ship a schema that warns about it.
+    /// </remarks>
+    internal static IEnumerable<(string? Section, Type Settings)> SettingsSections =>
+        Catalogue
+            .Where(entry => entry.Settings is not null)
+            .Select(entry => (
+                Section: entry.Section == Root
+                    ? null
+                    : entry.Section ?? PreceptSettings.SectionNameFor(entry.Settings!),
+                Settings: entry.Settings!));
+
     private const string Home = "https://github.com/autom3tion/precept";
 
     private static readonly Module[] Catalogue =
