@@ -123,6 +123,25 @@ eng/schema.sh                                                   # regenerates th
 `samples/Precept.Sample.Tests` demonstrates the outcome surface and deliberately contains skipped,
 pending and retried tests, so a non-zero exit from it is expected.
 
+### Working on the `dotnet new` templates
+
+Consumers install `Precept.Templates` from NuGet, which is what
+[the documentation](docs/site/project-templates.md) tells them to do. Testing a change to one means
+installing the templates from the working tree instead, and building what they scaffold against
+packages that are not published yet:
+
+```bash
+dotnet new install src/Precept.Templates/templates
+dotnet new precept-web -n Scratch.Tests
+eng/pack.sh
+dotnet build Scratch.Tests --source artifacts/packages --source https://api.nuget.org/v3/index.json
+```
+
+`dotnet new uninstall src/Precept.Templates/templates` puts the released ones back. The templates
+carry literal package versions, which [`eng/set-version.sh`](eng/set-version.sh) stamps and CI
+checks — a stale one there scaffolds against an old Precept with nothing about the build looking
+wrong.
+
 ### The documentation site
 
 [`eng/DocsBuilder`](eng/DocsBuilder) renders [`docs/site`](docs/site) into a static site. It resolves
