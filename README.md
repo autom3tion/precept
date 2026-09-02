@@ -2,19 +2,20 @@
 
 # Precept
 
-A .NET 10 test automation framework with its own test runner and Gherkin authoring.
+A .NET 10 test automation framework with its own test runner and the modules an end-to-end suite needs.
 
-Precept implements `ITestFramework` on [Microsoft.Testing.Platform](https://learn.microsoft.com/dotnet/core/testing/microsoft-testing-platform-intro), so it owns discovery, scheduling, lifecycle and reporting — while still working with `dotnet test`, `dotnet run`, IDE test explorers and TRX reporting. Feature files are compiled by [Reqnroll](https://reqnroll.net) through a custom generator plugin that emits Precept-attributed classes.
+Precept implements `ITestFramework` on [Microsoft.Testing.Platform](https://learn.microsoft.com/dotnet/core/testing/microsoft-testing-platform-intro), so it owns discovery, scheduling, retries, lifecycle and reporting — while still working with `dotnet test`, `dotnet run`, IDE test explorers and TRX reporting. On that runner it ships what an end-to-end suite otherwise assembles by hand: HTTP, browsers, databases, gRPC, containers, test data, per-environment configuration, and reporting to ReportPortal, Teams and Azure DevOps.
+
+A test is a C# class with attributes. Gherkin is one way to write one rather than the price of entry: add [`Precept.Reqnroll`](docs/packages/Precept.Reqnroll.md) and feature files are compiled by [Reqnroll](https://reqnroll.net) through a custom generator plugin into the same attributed classes.
 
 ```
-.feature file
-    │  Reqnroll parser + generator
-    │  Precept.Reqnroll.Generator  (IUnitTestGeneratorProvider)
-    ▼
-[TestSuite] class with [Test] methods
-    │  Precept.TestPlatform  (ITestFramework)
-    ▼
-Microsoft.Testing.Platform → dotnet test / IDE / TRX
+C# classes with [TestSuite] / [Test]      .feature files  ── optional, via Precept.Reqnroll
+                    │                            │  Reqnroll parser + Precept.Reqnroll.Generator
+                    │                            │  emit the same attributed classes
+                    └──────────────┬─────────────┘
+                                   │  Precept.TestPlatform  (ITestFramework)
+                                   ▼
+          Microsoft.Testing.Platform → dotnet test / IDE / TRX
 ```
 
 ## Documentation

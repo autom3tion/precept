@@ -29,7 +29,7 @@
     <PackageProjectUrl>https://autom3tion.github.io/precept-docs/</PackageProjectUrl>
     <RepositoryUrl>https://github.com/autom3tion/precept</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
-    <PackageTags>testing;test-framework;bdd;gherkin;reqnroll;microsoft-testing-platform;automation</PackageTags>
+    <PackageTags>testing;test-framework;test-automation;e2e;integration-testing;microsoft-testing-platform;dotnet-test;automation</PackageTags>
     <IsPackable>false</IsPackable>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>

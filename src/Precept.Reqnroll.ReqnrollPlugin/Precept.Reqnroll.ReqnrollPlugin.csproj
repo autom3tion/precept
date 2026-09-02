@@ -10,7 +10,8 @@
     <RootNamespace>Precept.Reqnroll</RootNamespace>
     <IsPackable>true</IsPackable>
     <PackageId>Precept.Reqnroll</PackageId>
-    <Description>Runs Reqnroll feature files on the Precept test runner.</Description>
+    <Description>Optional Gherkin authoring for Precept: compiles Reqnroll feature files into Precept test classes and runs them on the Precept test runner.</Description>
+    <PackageTags>$(PackageTags);bdd;gherkin;reqnroll;specflow</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
