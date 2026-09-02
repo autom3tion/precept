@@ -4,6 +4,12 @@ Every release of Precept. Generated from the commits by [`eng/changelog.sh`](eng
 a version is tagged, so nothing here is written by hand — the entry a release gets is decided by the
 titles of the pull requests that went into it. See [Releasing](README.md#releasing).
 
+## [0.6.0](https://github.com/autom3tion/precept/compare/v0.5.1...v0.6.0) — 2026-09-02
+
+### Features
+
+- publish a JSON schema and a full settings reference for precept.json (#20) ([`fd5ca6c`](https://github.com/autom3tion/precept/commit/fd5ca6c))
+
 ## [0.5.1](https://github.com/autom3tion/precept/compare/v0.5.0...v0.5.1) — 2026-09-02
 
 ### Fixes
