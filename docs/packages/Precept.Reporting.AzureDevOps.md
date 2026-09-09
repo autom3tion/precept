@@ -50,7 +50,10 @@ pattern away. See
 
 This is the Test Results API rather than a `.trx` published by the `PublishTestResults` task; the
 difference is that link to the work item. Results are batched, so a thousand-scenario suite costs
-about ten requests, and a failing test's screenshots are uploaded as attachments of its result.
+about ten requests, and a failing test's screenshots are uploaded as attachments of its result —
+files up to `MaxAttachmentBytes`, 8 MB by default, so a large Playwright trace is skipped unless the
+cap is raised. See
+[what gets attached](https://autom3tion.github.io/precept-docs/reporting.html#what-gets-attached-and-what-does-not).
 
 From a pipeline, pass the build's own token:
 

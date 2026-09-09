@@ -40,7 +40,7 @@ Anything a step logs itself lands in the right place in that sequence. Under `do
 
 Each test writes into its own directory under `ArtifactDirectory`. The directory is named after the test but deliberately kept short — Windows caps a full path at 260 characters, and past that an artifact is still written while the TRX writer's copy of it fails with "attachment not found".
 
-Recorded files are reported to the platform as file artifacts of the test that produced them. With `--report-trx` they are copied next to the `.trx` and listed as `<ResultFile>` entries of that test's result, which is what Azure DevOps' `PublishTestResults` task uploads as attachments:
+Recorded files are reported to the platform as file artifacts of the test that produced them. With `--report-trx` they are copied next to the `.trx` and listed as `<ResultFile>` entries of that test's result, which is what Azure DevOps' `PublishTestResults` task uploads as attachments. The TRX copies every file whatever its size; the reporters that upload files apply a size cap of their own, see [what gets attached](reporting.md#what-gets-attached-and-what-does-not):
 
 ```yaml
 - task: PublishTestResults@2

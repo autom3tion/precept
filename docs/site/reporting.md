@@ -38,6 +38,25 @@ Endpoints belong in `precept.json`; keys and webhook URLs do not. They are crede
 
 Each package's page documents its own settings: [ReportPortal](Precept.Reporting.ReportPortal.md), [Teams](Precept.Reporting.Teams.md), [Azure DevOps](Precept.Reporting.AzureDevOps.md). What a pipeline has to pass them, and where the credentials come from, is [Running a suite on CI](azure-devops.md).
 
+## What gets attached, and what does not
+
+ReportPortal and Azure DevOps upload the files a test captured — screenshots, Playwright traces, request logs — as attachments of its item or result. Two settings decide which files go, and both live in the reporter's own section:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `AttachOnSuccess` | `false` | Attach a passing test's files too. By default only a failure's files are uploaded. |
+| `MaxAttachmentBytes` | `8388608` (8 MB) | Largest single file uploaded. Anything larger is **skipped, silently** — no error, no log line, the other files still go. |
+
+The cap is what turns a failure that has a screenshot and a trace on disk into a dashboard item with only the screenshot on it. A Playwright trace of a scenario with more than a handful of steps is routinely over 8 MB, so this is the case to expect rather than the exception. The TRX has no such cap: the same trace is still copied next to the `.trx` and reaches the pipeline's published attachments, which is the quickest way to tell a skipped upload from a trace that was never recorded.
+
+Raise the cap where traces are worth opening from the dashboard:
+
+```json
+{ "Reporting": { "ReportPortal": { "MaxAttachmentBytes": 52428800 } } }
+```
+
+or per agent as `PRECEPT_REPORTING__REPORTPORTAL__MAXATTACHMENTBYTES`; the Azure DevOps reporter has the same setting under its own section. The server has a limit of its own past that — a ReportPortal deployment's upload size is set on its reverse proxy, and Azure DevOps refuses an attachment over 100 MB — and a file that clears Precept's cap but not the server's fails with the server's error, which the reporter does report. Details of where files are written and how they reach the TRX are on [Artifacts and logging](artifacts-and-logging.md#artifacts-and-logging).
+
 ## What the Teams card looks like
 
 A channel is where a run is *noticed*. It is not where it is diagnosed — a stack trace pasted into one buries the next suite's card and is unreadable where it lands. So the card answers the questions a channel actually asks, and links to the place that answers the rest:
