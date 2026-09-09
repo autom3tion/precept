@@ -43,6 +43,54 @@ public class ExecutionTests
     private static Task<PreceptTestResult> RunAsync(PreceptTestCase test) =>
         new PreceptTestExecutor(Services).RunAsync(test, CancellationToken.None);
 
+    [Test("A directory asked for and left empty is removed after the test")]
+    public async Task EmptyArtifactDirectoryIsRemoved()
+    {
+        // The Web module asks for the paths of its video, network log and trace before the test
+        // runs, and a passing test then writes none of them — without this, every passing browser
+        // test left an empty folder for the pipeline to publish.
+        var test = Case<ArtifactFixture>(nameof(ArtifactFixture.AsksForTheDirectory));
+        var directory = DirectoryOf(test);
+        Directory.CreateDirectory(Path.Combine(directory, "video"));
+
+        var result = await RunAsync(test);
+
+        Check.Equal(PreceptOutcome.Passed, result.Outcome, "the test passed");
+        Check.False(Directory.Exists(directory), $"the empty directory is gone: '{directory}' is still there");
+    }
+
+    [Test("A directory holding an artifact is kept")]
+    public async Task ArtifactDirectoryWithAFileIsKept()
+    {
+        var test = Case<ArtifactFixture>(nameof(ArtifactFixture.WritesAFile));
+        var directory = DirectoryOf(test);
+
+        var result = await RunAsync(test);
+
+        Check.Equal(1, result.Artifacts.Count, "the file is an artifact of the test");
+        Check.True(File.Exists(Path.Combine(directory, "note.txt")), "and it is still on disk");
+    }
+
+    [Test("A directory that was never asked for is not created by the cleanup")]
+    public async Task UntouchedArtifactDirectoryStaysAbsent()
+    {
+        var test = Case<ArtifactFixture>(nameof(ArtifactFixture.NeverAsks));
+        var directory = DirectoryOf(test);
+        if (Directory.Exists(directory))
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+
+        await RunAsync(test);
+
+        Check.False(Directory.Exists(directory), "asking whether it is empty must not bring it into being");
+    }
+
+    /// <summary>Where the test's artifacts land, read off a context built the way the executor builds one.</summary>
+    private static string DirectoryOf(PreceptTestCase test) =>
+        new PreceptTestContext(test.Uid, test.DisplayName, test.DeclaringClass.Type.FullName!, test.Method.Name, [], Services, CancellationToken.None)
+            .ArtifactDirectory;
+
     [Test("A verification fails a test whose body passed")]
     public async Task VerificationFailsAPassingTest()
     {

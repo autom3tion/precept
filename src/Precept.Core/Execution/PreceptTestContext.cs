@@ -252,6 +252,46 @@ public sealed class PreceptTestContext
         }
     }
 
+    /// <summary>
+    /// Removes the test's artifact directory if it ended the test with no file in it, so a run's
+    /// artifact root holds only the directories that have something to show.
+    /// </summary>
+    /// <remarks>
+    /// The directory is created the moment a module asks for a path inside it, and a module that
+    /// records on failure has to ask before the test runs — Playwright takes the paths for its
+    /// video, network log and trace when the browser context is opened. A passing test therefore
+    /// leaves the directory behind with nothing in it, and a pipeline publishing the root ships an
+    /// empty folder per test. Emptiness is judged by files, not entries: Playwright creates the
+    /// video directory itself, so a discarded recording leaves an empty subdirectory rather than
+    /// nothing. A directory that was never asked for is not looked for, and a failure to remove one
+    /// — a file still open on Windows — is not worth a test's verdict.
+    /// </remarks>
+    internal void DiscardEmptyArtifactDirectory()
+    {
+        if (_directoryName is null)
+        {
+            return;
+        }
+
+        var directory = ArtifactDirectory;
+
+        try
+        {
+            if (!Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).Any())
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+        catch (IOException ex)
+        {
+            Log($"Removing the empty artifact directory '{directory}' failed: {ex.Message}");
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            Log($"Removing the empty artifact directory '{directory}' failed: {ex.Message}");
+        }
+    }
+
     /// <summary>Stores an arbitrary value for the duration of the test.</summary>
     public void Set(string key, object? value) => _properties[key] = value;
 

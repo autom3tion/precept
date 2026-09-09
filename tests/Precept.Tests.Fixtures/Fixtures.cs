@@ -354,3 +354,18 @@ public class SourceFixture
     {
     }
 }
+
+[TestSuite("Artifacts")]
+public class ArtifactFixture
+{
+    [Test("A test that asks for its directory and writes nothing")]
+    public void AsksForTheDirectory() => _ = PreceptTestContext.Current!.ArtifactDirectory;
+
+    [Test("A test that writes a file into its directory")]
+    public Task WritesAFile() => PreceptTestContext.Current!.AttachTextAsync("note.txt", "kept");
+
+    [Test("A test that never touches its directory")]
+    public void NeverAsks()
+    {
+    }
+}

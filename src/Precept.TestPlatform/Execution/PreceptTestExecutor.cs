@@ -220,6 +220,10 @@ internal sealed class PreceptTestExecutor
         await context.DisposeResourcesAsync().ConfigureAwait(false);
         await DisposeInstanceAsync(instance, context).ConfigureAwait(false);
 
+        // Last, once every module has written what it is going to write: a directory that was
+        // asked for and never used is removed, so a passing test leaves no empty folder behind.
+        context.DiscardEmptyArtifactDirectory();
+
         return new PreceptTestResult
         {
             Outcome = outcome,
