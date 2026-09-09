@@ -296,6 +296,106 @@ public class ExecutionTests
         Check.True(result.Failure is TimeoutException, $"expected TimeoutException, got {result.Failure?.GetType().Name}");
     }
 
+    [Test("A test that ignores its cancellation token is abandoned at the timeout")]
+    public async Task TimesOutWithoutCooperation()
+    {
+        var started = DateTimeOffset.UtcNow;
+        var result = await RunAsync(Case<TimeoutFixture>(nameof(TimeoutFixture.IgnoresTheToken)));
+
+        Check.Equal(PreceptOutcome.Failed, result.Outcome, "overrunning is a failure whether or not the body noticed");
+        Check.True(result.Failure is TimeoutException, $"expected TimeoutException, got {result.Failure?.GetType().Name}");
+        Check.True(DateTimeOffset.UtcNow - started < TimeSpan.FromSeconds(3), "the verdict arrived at the timeout, not when the body finished");
+    }
+
+    [Test("A test that blocks its thread is abandoned at the timeout")]
+    public async Task TimesOutWhenBlocking()
+    {
+        var started = DateTimeOffset.UtcNow;
+        var result = await RunAsync(Case<TimeoutFixture>(nameof(TimeoutFixture.BlocksTheThread)));
+
+        Check.Equal(PreceptOutcome.Failed, result.Outcome, "a blocked thread is an overrun too");
+        Check.True(result.Failure is TimeoutException, $"expected TimeoutException, got {result.Failure?.GetType().Name}");
+        Check.True(DateTimeOffset.UtcNow - started < TimeSpan.FromSeconds(3), "the verdict arrived at the timeout, not when the thread woke");
+    }
+
+    [Test("A run cancelled during a test is not reported as a timeout")]
+    public async Task CancellationIsNotATimeout()
+    {
+        using var run = new CancellationTokenSource();
+        run.CancelAfter(50);
+
+        // A 9 s timeout, so the only thing that can end this attempt early is the run's own token.
+        var result = await new PreceptTestExecutor(Services).RunAsync(
+            Case<TimeoutFixture>(nameof(TimeoutFixture.WaitsOnTheToken)), run.Token);
+
+        Check.Equal(PreceptOutcome.Failed, result.Outcome, "an interrupted test did not pass");
+        Check.False(result.Failure is TimeoutException, "and it did not time out: the run was cancelled");
+    }
+
+    [Test("The run's before hook runs once however many times it is asked for")]
+    public async Task RunHooksStartOnce()
+    {
+        Journal.Clear();
+        var hooks = new PreceptRunHooks(new RecordingStartup(), Services);
+
+        await hooks.StartAsync();
+        await hooks.StartAsync();
+
+        Check.Equal(1, Journal.Read().Count(e => e == "before-run"), "BeforeRunAsync ran exactly once");
+        Check.True(hooks.HasStarted, "and the hooks know it");
+    }
+
+    [Test("The run's after hook does not run when the before hook never did")]
+    public async Task RunHooksFinishOnlyIfStarted()
+    {
+        // A session that only discovered tests — a --list-tests, a test explorer refresh — ends
+        // without ever having asked for the before hook, and owes no teardown.
+        Journal.Clear();
+        var hooks = new PreceptRunHooks(new RecordingStartup(), Services);
+
+        await hooks.FinishAsync();
+
+        Check.Equal(0, Journal.Read().Count, "neither hook ran");
+    }
+
+    [Test("The run's hooks run as a pair")]
+    public async Task RunHooksPair()
+    {
+        Journal.Clear();
+        var hooks = new PreceptRunHooks(new RecordingStartup(), Services);
+
+        await hooks.StartAsync();
+        await hooks.FinishAsync();
+
+        Check.Equal("before-run", Journal.Read()[0], "setup first");
+        Check.Equal("after-run", Journal.Read()[1], "teardown after");
+    }
+
+    [Test("A before hook that fails is reported as such, and still gets its teardown")]
+    public async Task RunHooksFailureStillFinishes()
+    {
+        Journal.Clear();
+        var hooks = new PreceptRunHooks(new RecordingStartup { FailBeforeRun = true }, Services);
+
+        var failure = await Check.ThrowsAsync<InvalidOperationException>(() => hooks.StartAsync(), "the hook's failure is the caller's to report");
+        await hooks.FinishAsync();
+
+        Check.Contains("BeforeRunAsync", failure.Message, "the message names the hook");
+        Check.Contains("seeding failed", failure.Message, "and carries what it said");
+        Check.True(Journal.Read().Contains("after-run"), "a setup that failed halfway is the one most in need of its teardown");
+    }
+
+    [Test("A project without a startup has no hooks to run")]
+    public async Task RunHooksWithoutStartup()
+    {
+        var hooks = new PreceptRunHooks(startup: null, Services);
+
+        await hooks.StartAsync();
+        await hooks.FinishAsync();
+
+        Check.False(hooks.HasStarted, "nothing started because there was nothing to start");
+    }
+
     [Test("Hooks run around the body in order")]
     public async Task LifecycleOrder()
     {

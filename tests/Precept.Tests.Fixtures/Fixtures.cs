@@ -192,6 +192,48 @@ public class TimeoutFixture
     [Test("Overruns")]
     [Timeout(50)]
     public async Task Overruns() => await Task.Delay(TimeSpan.FromSeconds(30), PreceptTestContext.Current!.CancellationToken);
+
+    // Never looks at the token — the shape of every Reqnroll step, and of most tests. The delay is
+    // short so that the abandoned body does not outlive the suite by much.
+    [Test("Ignores the token")]
+    [Timeout(50)]
+    public Task IgnoresTheToken() => Task.Delay(TimeSpan.FromSeconds(5));
+
+    // Blocks the thread it was called on: nothing to race until the body is put on a thread of its own.
+    [Test("Blocks the thread")]
+    [Timeout(50)]
+    public void BlocksTheThread() => Thread.Sleep(TimeSpan.FromSeconds(5));
+
+    // A timeout long enough that only the run's own cancellation can end the attempt early.
+    [Test("Waits on the token")]
+    [Timeout(9000)]
+    public async Task WaitsOnTheToken() => await Task.Delay(TimeSpan.FromSeconds(5), PreceptTestContext.Current!.CancellationToken);
+}
+
+/// <summary>
+/// A project startup whose hooks write to the <see cref="Journal"/>. Lives here rather than in the
+/// test project because the runner takes the one <c>IPreceptStartup</c> it finds in the test
+/// assembly as the project's own, and this one is a subject, not the suite's startup.
+/// </summary>
+public sealed class RecordingStartup : IPreceptStartup
+{
+    public bool FailBeforeRun { get; init; }
+
+    public void ConfigureServices(Microsoft.Extensions.DependencyInjection.IServiceCollection services, PreceptSettings settings)
+    {
+    }
+
+    public Task BeforeRunAsync(IServiceProvider services)
+    {
+        Journal.Add("before-run");
+        return FailBeforeRun ? throw new InvalidOperationException("seeding failed") : Task.CompletedTask;
+    }
+
+    public Task AfterRunAsync(IServiceProvider services)
+    {
+        Journal.Add("after-run");
+        return Task.CompletedTask;
+    }
 }
 
 [TestSuite("Disposal")]

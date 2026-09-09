@@ -156,18 +156,28 @@ internal sealed class PreceptTestExecutor
 
         try
         {
-            instance = CreateInstance(test.DeclaringClass.Type);
+            var target = instance = CreateInstance(test.DeclaringClass.Type);
 
-            if (test.DeclaringClass.BeforeScenario is not null)
-            {
-                await InvokeAsync(test.DeclaringClass.BeforeScenario, instance, arguments: null).ConfigureAwait(false);
-            }
+            await WithinTimeoutAsync(
+                async () =>
+                {
+                    if (test.DeclaringClass.BeforeScenario is not null)
+                    {
+                        await InvokeAsync(test.DeclaringClass.BeforeScenario, target, arguments: null).ConfigureAwait(false);
+                    }
 
-            await InvokeAsync(test.Method, test.Method.IsStatic ? null : instance, test.Arguments).ConfigureAwait(false);
+                    await InvokeAsync(test.Method, test.Method.IsStatic ? null : target, test.Arguments).ConfigureAwait(false);
+                },
+                test,
+                context,
+                token).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            (outcome, failure, skipReason) = Classify(ex, test, token);
+            // The linked source is cancelled by either parent, so the run's own token is checked
+            // first: a test interrupted by Ctrl+C did not time out, whatever its timeout was.
+            var timedOut = timeoutSource is { IsCancellationRequested: true } && !cancellationToken.IsCancellationRequested;
+            (outcome, failure, skipReason) = Classify(ex, test, timedOut);
         }
 
         context.Outcome = outcome;
@@ -239,13 +249,65 @@ internal sealed class PreceptTestExecutor
     }
 
     /// <summary>
+    /// Runs the test body under its timeout. The token is cancelled when the time is up, and a body
+    /// that stops on it fails as it always did; a body that ignores the token is abandoned instead,
+    /// so the verdict arrives on time whatever the test is doing.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Cancelling the token was the whole enforcement once, and a <c>[Timeout]</c> was then only as
+    /// good as the test's co-operation: a Reqnroll step never sees the token, and a step waiting on
+    /// a socket that will not answer held the run open until the build agent killed it. Racing the
+    /// body against the token is what makes the attribute mean what the documentation says.
+    /// </para>
+    /// <para>
+    /// The abandoned body goes on running in the background — there is no stopping a thread in .NET
+    /// — until what it holds is disposed under it, which the caller does next; whatever it throws
+    /// then is observed and logged rather than left to the finalizer as an unobserved exception. It
+    /// runs on the thread pool for the same reason: a synchronous body that blocks has no task to
+    /// race until it is put on a thread of its own.
+    /// </para>
+    /// </remarks>
+    private static async Task WithinTimeoutAsync(
+        Func<Task> body,
+        PreceptTestCase test,
+        PreceptTestContext context,
+        CancellationToken token)
+    {
+        if (test.TimeoutMilliseconds <= 0)
+        {
+            await body().ConfigureAwait(false);
+            return;
+        }
+
+        var work = Task.Run(body, CancellationToken.None);
+
+        try
+        {
+            await work.WaitAsync(token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!work.IsCompleted)
+        {
+            _ = work.ContinueWith(
+                abandoned => context.Log(
+                    $"The test body was abandoned after its {test.TimeoutMilliseconds} ms timeout and later failed: " +
+                    $"{abandoned.Exception!.GetBaseException().Message}"),
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+
+            throw;
+        }
+    }
+
+    /// <summary>
     /// Maps an exception onto a verdict. Reflection wraps whatever the test threw in a
     /// <see cref="TargetInvocationException"/>, so unwrap before deciding.
     /// </summary>
     private static (PreceptOutcome Outcome, Exception? Failure, string? SkipReason) Classify(
         Exception exception,
         PreceptTestCase test,
-        CancellationToken token)
+        bool timedOut)
     {
         var actual = Unwrap(exception);
 
@@ -254,7 +316,7 @@ internal sealed class PreceptTestExecutor
             PreceptIgnoreException ignore => (PreceptOutcome.Skipped, null, ignore.Message),
             PreceptPendingException pending => (PreceptOutcome.Inconclusive, pending, null),
             PreceptInconclusiveException inconclusive => (PreceptOutcome.Inconclusive, inconclusive, null),
-            OperationCanceledException when token.IsCancellationRequested && test.TimeoutMilliseconds > 0 =>
+            OperationCanceledException when timedOut =>
                 (PreceptOutcome.Failed, new TimeoutException($"Test exceeded its {test.TimeoutMilliseconds} ms timeout."), null),
             _ => (PreceptOutcome.Failed, actual, null),
         };

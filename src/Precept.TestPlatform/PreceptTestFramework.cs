@@ -22,7 +22,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
     private readonly Assembly _testAssembly;
     private readonly PreceptSettings _settings;
     private readonly IServiceProvider _services;
-    private readonly IPreceptStartup? _startup;
+    private readonly PreceptRunHooks _hooks;
     private readonly TestFilterExpression? _commandLineFilter;
     private readonly PreceptTrxReportCapability? _trxReport;
     private readonly IOutputDevice? _output;
@@ -53,7 +53,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         _testAssembly = testAssembly ?? throw new ArgumentNullException(nameof(testAssembly));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _services = services ?? throw new ArgumentNullException(nameof(services));
-        _startup = startup;
+        _hooks = new PreceptRunHooks(startup, _services);
         _commandLineFilter = commandLineFilter;
         _trxReport = trxReport;
         _output = output;
@@ -81,17 +81,19 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
     public Task<bool> IsEnabledAsync() => Task.FromResult(true);
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The project's <see cref="IPreceptStartup.BeforeRunAsync"/> is deliberately not called here.
+    /// The platform opens a session for a discovery request too — <c>--list-tests</c>, and a test
+    /// explorer refreshing its tree after every build — and a hook that seeds data or signs a
+    /// browser in must not run on those. It waits for the first request that runs tests, in
+    /// <see cref="RunAsync"/>, the same place the reporting pipeline is brought up for the same reason.
+    /// </remarks>
     public async Task<CreateTestSessionResult> CreateTestSessionAsync(CreateTestSessionContext context)
     {
         try
         {
             Discover();
             await ReportRunConfigurationAsync(context.CancellationToken).ConfigureAwait(false);
-
-            if (_startup is not null)
-            {
-                await _startup.BeforeRunAsync(_services).ConfigureAwait(false);
-            }
 
             return new CreateTestSessionResult { IsSuccess = true };
         }
@@ -134,10 +136,8 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
     {
         try
         {
-            if (_startup is not null)
-            {
-                await _startup.AfterRunAsync(_services).ConfigureAwait(false);
-            }
+            // Only when BeforeRunAsync ran: a session that only discovered tests owes no teardown.
+            await _hooks.FinishAsync().ConfigureAwait(false);
 
             return new CloseTestSessionResult { IsSuccess = true };
         }
@@ -365,7 +365,27 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         // filter chain enumerated twice would discover them twice.
         var selected = Filter(classes, request.Filter).ToArray();
 
+        // The project's run-level setup, here and not at session creation: this is the first point
+        // that knows tests are about to run rather than be listed.
+        var startupFailure = await StartRunAsync(context.CancellationToken).ConfigureAwait(false);
+
         await StartReportingAsync(selected.Length, context.CancellationToken).ConfigureAwait(false);
+
+        // A setup that failed is reported the way a broken [BeforeSuite] is, only for every test:
+        // each one fails with the hook's exception and nothing runs, not even a class's own hooks,
+        // against an environment the project could not prepare. Thrown instead, it takes the
+        // process down (exit 134) before the session closes — no TRX, nothing to the reporters,
+        // and no AfterRunAsync for whatever the hook managed to start.
+        if (startupFailure is not null)
+        {
+            foreach (var test in selected)
+            {
+                _reports?.TestStarting(Starting(test));
+                await PublishResultAsync(context, sessionUid, test, NotRunOutcome(startupFailure)).ConfigureAwait(false);
+            }
+
+            return;
+        }
 
         await new PreceptTestSchedule(_settings).RunAsync(
             selected,
@@ -376,16 +396,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
                 node.Properties.Add(InProgressTestNodeStateProperty.CachedInstance);
                 await context.MessageBus.PublishAsync(this, new TestNodeUpdateMessage(sessionUid, node)).ConfigureAwait(false);
 
-                _reports?.TestStarting(new PreceptTestStarting
-                {
-                    TestId = test.Uid,
-                    DisplayName = test.DisplayName,
-                    ClassName = test.DeclaringClass.Type.FullName ?? test.DeclaringClass.Type.Name,
-                    SuiteName = test.DeclaringClass.SuiteName,
-                    SuiteDescription = test.DeclaringClass.SuiteDescription,
-                    StartTime = DateTimeOffset.UtcNow,
-                    Categories = test.Categories,
-                });
+                _reports?.TestStarting(Starting(test));
 
                 // A broken [BeforeSuite] hook fails every test in the class rather than
                 // silently letting them run against half-built state. A hook that abandons the feature
@@ -448,6 +459,52 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         // After the platform has the verdict, and never awaited: handing a result to the reporters
         // is a record and a non-blocking write per reporter, whatever the destination costs.
         _reports?.TestFinished(BuildReport(test, result));
+    }
+
+    /// <summary>
+    /// Runs the project's <see cref="IPreceptStartup.BeforeRunAsync"/> and returns what it threw,
+    /// if anything, after saying so on the platform's output. The caller decides what a run without
+    /// its setup looks like; this only makes sure the cause is on the console before it does.
+    /// </summary>
+    private async Task<Exception?> StartRunAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _hooks.StartAsync().ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            await ReportAsync($"[Precept] {ex.Message} — no test will run.", PreceptReportSeverity.Error, cancellationToken)
+                .ConfigureAwait(false);
+            return ex;
+        }
+    }
+
+    private static PreceptTestStarting Starting(PreceptTestCase test) => new()
+    {
+        TestId = test.Uid,
+        DisplayName = test.DisplayName,
+        ClassName = test.DeclaringClass.Type.FullName ?? test.DeclaringClass.Type.Name,
+        SuiteName = test.DeclaringClass.SuiteName,
+        SuiteDescription = test.DeclaringClass.SuiteDescription,
+        StartTime = DateTimeOffset.UtcNow,
+        Categories = test.Categories,
+    };
+
+    /// <summary>The verdict of a test the run could not get as far as running.</summary>
+    internal static PreceptTestResult NotRunOutcome(Exception failure)
+    {
+        var now = DateTimeOffset.UtcNow;
+
+        return new PreceptTestResult
+        {
+            Outcome = PreceptOutcome.Failed,
+            Failure = failure,
+            StartTime = now,
+            EndTime = now,
+            Duration = TimeSpan.Zero,
+        };
     }
 
     /// <summary>
