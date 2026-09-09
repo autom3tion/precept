@@ -28,7 +28,8 @@ There is no `Main` and no `OutputType` to write. The first build leaves a commen
 in the project.
 
 One thing a NuGet package cannot do for you: on the .NET 10 SDK, `dotnet test` has to be told to use
-Microsoft.Testing.Platform, in a `global.json` beside the project or anywhere above it.
+Microsoft.Testing.Platform, in a `global.json` at the repository root — the SDK reads it from the
+directory `dotnet test` is run in and upward, not from the project's.
 
 ```json
 {

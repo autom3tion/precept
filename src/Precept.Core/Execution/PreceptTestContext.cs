@@ -95,6 +95,16 @@ public sealed class PreceptTestContext
                 : Path.Combine(Environment.CurrentDirectory, "PreceptArtifacts");
 
             var directory = Path.Combine(root, _directoryName ??= BuildDirectoryName());
+
+            // A rerun writes beside the first attempt, not over it. Every module names its files the
+            // same way each time — failure.png, trace.zip — and the failed attempt's are the ones a
+            // flaky test exists to show. Only a rerun pays for the extra level, so a test that
+            // passes first time keeps the layout it always had.
+            if (Attempt > 1)
+            {
+                directory = Path.Combine(directory, $"attempt-{Attempt}");
+            }
+
             Directory.CreateDirectory(directory);
             return directory;
         }
@@ -249,6 +259,57 @@ public sealed class PreceptTestContext
                 // A cleanup failure must not overwrite the test's real verdict.
                 Log($"Disposing '{resource.GetType().Name}' failed: {ex.Message}");
             }
+        }
+    }
+
+    /// <summary>
+    /// Removes the test's artifact directory if it ended the test with no file in it, so a run's
+    /// artifact root holds only the directories that have something to show.
+    /// </summary>
+    /// <remarks>
+    /// The directory is created the moment a module asks for a path inside it, and a module that
+    /// records on failure has to ask before the test runs — Playwright takes the paths for its
+    /// video, network log and trace when the browser context is opened. A passing test therefore
+    /// leaves the directory behind with nothing in it, and a pipeline publishing the root ships an
+    /// empty folder per test. Emptiness is judged by files, not entries: Playwright creates the
+    /// video directory itself, so a discarded recording leaves an empty subdirectory rather than
+    /// nothing. A directory that was never asked for is not looked for, and a failure to remove one
+    /// — a file still open on Windows — is not worth a test's verdict.
+    /// </remarks>
+    internal void DiscardEmptyArtifactDirectory()
+    {
+        if (_directoryName is null)
+        {
+            return;
+        }
+
+        var directory = ArtifactDirectory;
+
+        try
+        {
+            if (!Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).Any())
+            {
+                Directory.Delete(directory, recursive: true);
+
+                // A rerun's directory sits under the test's own, which the rerun created on the way
+                // in; if nothing else left a file there either, it goes too. Never on the first
+                // attempt, whose parent is the run's root.
+                var parent = Path.GetDirectoryName(directory)!;
+                if (Attempt > 1 &&
+                    Directory.Exists(parent) &&
+                    !Directory.EnumerateFiles(parent, "*", SearchOption.AllDirectories).Any())
+                {
+                    Directory.Delete(parent, recursive: true);
+                }
+            }
+        }
+        catch (IOException ex)
+        {
+            Log($"Removing the empty artifact directory '{directory}' failed: {ex.Message}");
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            Log($"Removing the empty artifact directory '{directory}' failed: {ex.Message}");
         }
     }
 

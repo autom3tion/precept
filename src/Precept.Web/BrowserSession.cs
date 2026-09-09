@@ -434,7 +434,7 @@ public sealed class BrowserSession : IAsyncDisposable
             _test?.Log($"Stopping the Playwright trace failed: {ex.Message}");
         }
 
-        var video = failed && _settings.VideoOnFailure ? Page.Video : null;
+        var video = _settings.VideoOnFailure && _test is not null ? Page.Video : null;
 
         await _context.CloseAsync().ConfigureAwait(false);
 
@@ -442,13 +442,21 @@ public sealed class BrowserSession : IAsyncDisposable
         {
             if (video is not null)
             {
-                // The video file only exists once the context has closed.
-                _test?.AddArtifact(await video.PathAsync().ConfigureAwait(false), "Video");
+                // The video file only exists once the context has closed. Playwright writes it
+                // whatever happened, so a passing test's recording is deleted rather than never made.
+                if (failed)
+                {
+                    _test?.AddArtifact(await video.PathAsync().ConfigureAwait(false), "Video");
+                }
+                else
+                {
+                    await video.DeleteAsync().ConfigureAwait(false);
+                }
             }
         }
         catch (Exception ex)
         {
-            _test?.Log($"Attaching the video failed: {ex.Message}");
+            _test?.Log($"Handling the video failed: {ex.Message}");
         }
 
         try

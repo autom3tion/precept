@@ -177,6 +177,23 @@ public class RetryFixture
     [Retry(1)]
     public void NeverPasses() => throw new PreceptAssertionException("always fails");
 
+    public static int ArtifactAttempts;
+
+    // Writes the same file name on every attempt, the way a module's failure.png is written, and
+    // fails the first time — so the rerun is where one attempt would overwrite the other.
+    [Test("Writes a file on every attempt")]
+    [Retry(1)]
+    public async Task WritesOnEveryAttempt()
+    {
+        ArtifactAttempts++;
+        await PreceptTestContext.Current!.AttachTextAsync("note.txt", $"attempt {ArtifactAttempts}");
+
+        if (ArtifactAttempts < 2)
+        {
+            throw new PreceptAssertionException("first attempt fails");
+        }
+    }
+
     [Test("A skip is not retried")]
     [Retry(2)]
     public void SkipIsNotRetried()
@@ -192,6 +209,48 @@ public class TimeoutFixture
     [Test("Overruns")]
     [Timeout(50)]
     public async Task Overruns() => await Task.Delay(TimeSpan.FromSeconds(30), PreceptTestContext.Current!.CancellationToken);
+
+    // Never looks at the token — the shape of every Reqnroll step, and of most tests. The delay is
+    // short so that the abandoned body does not outlive the suite by much.
+    [Test("Ignores the token")]
+    [Timeout(50)]
+    public Task IgnoresTheToken() => Task.Delay(TimeSpan.FromSeconds(5));
+
+    // Blocks the thread it was called on: nothing to race until the body is put on a thread of its own.
+    [Test("Blocks the thread")]
+    [Timeout(50)]
+    public void BlocksTheThread() => Thread.Sleep(TimeSpan.FromSeconds(5));
+
+    // A timeout long enough that only the run's own cancellation can end the attempt early.
+    [Test("Waits on the token")]
+    [Timeout(9000)]
+    public async Task WaitsOnTheToken() => await Task.Delay(TimeSpan.FromSeconds(5), PreceptTestContext.Current!.CancellationToken);
+}
+
+/// <summary>
+/// A project startup whose hooks write to the <see cref="Journal"/>. Lives here rather than in the
+/// test project because the runner takes the one <c>IPreceptStartup</c> it finds in the test
+/// assembly as the project's own, and this one is a subject, not the suite's startup.
+/// </summary>
+public sealed class RecordingStartup : IPreceptStartup
+{
+    public bool FailBeforeRun { get; init; }
+
+    public void ConfigureServices(Microsoft.Extensions.DependencyInjection.IServiceCollection services, PreceptSettings settings)
+    {
+    }
+
+    public Task BeforeRunAsync(IServiceProvider services)
+    {
+        Journal.Add("before-run");
+        return FailBeforeRun ? throw new InvalidOperationException("seeding failed") : Task.CompletedTask;
+    }
+
+    public Task AfterRunAsync(IServiceProvider services)
+    {
+        Journal.Add("after-run");
+        return Task.CompletedTask;
+    }
 }
 
 [TestSuite("Disposal")]
@@ -351,6 +410,21 @@ public class SourceFixture
     [Test("Borrows the directory from debug symbols")]
     [TestSource("Fixtures.cs", 0)]
     public void ResolvesAgainstSymbols()
+    {
+    }
+}
+
+[TestSuite("Artifacts")]
+public class ArtifactFixture
+{
+    [Test("A test that asks for its directory and writes nothing")]
+    public void AsksForTheDirectory() => _ = PreceptTestContext.Current!.ArtifactDirectory;
+
+    [Test("A test that writes a file into its directory")]
+    public Task WritesAFile() => PreceptTestContext.Current!.AttachTextAsync("note.txt", "kept");
+
+    [Test("A test that never touches its directory")]
+    public void NeverAsks()
     {
     }
 }

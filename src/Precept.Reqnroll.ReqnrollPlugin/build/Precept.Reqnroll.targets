@@ -21,4 +21,24 @@
     </ItemGroup>
   </Target>
 
+  <!--
+    The generator reads the build-time keys of the Reqnroll section — AllowRowTests, the
+    non-parallelizable tags, the feature language — out of precept.json, so a change to that file
+    has to regenerate the code-behind. Reqnroll's generating target is incremental on the feature
+    files, reqnroll.json and a cache file holding a hash of everything else that affects the output;
+    that hash is built from ReqnrollProcessFeatureFileInputs items, and adding precept.json's
+    timestamp to them is what makes an edit to it a change to the inputs. Timestamp rather than
+    content because that is how Reqnroll keys the generator assembly itself, and an extra
+    regeneration costs nothing while a missed one ships stale code.
+  -->
+  <Target Name="PreceptAddSettingsToReqnrollGeneratorInputs"
+          BeforeTargets="ReqnrollCreateProcessFeatureFileInputsCacheFile"
+          Condition="Exists('$(MSBuildProjectDirectory)/precept.json')">
+    <ItemGroup>
+      <ReqnrollProcessFeatureFileInputs Include="PreceptSettingsTimestamp">
+        <_ParameterValue>$([System.IO.File]::GetLastWriteTime('$(MSBuildProjectDirectory)/precept.json').ToString("o"))</_ParameterValue>
+      </ReqnrollProcessFeatureFileInputs>
+    </ItemGroup>
+  </Target>
+
 </Project>

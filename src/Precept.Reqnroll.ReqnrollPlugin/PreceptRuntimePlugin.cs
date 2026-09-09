@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using global::Reqnroll;
 using global::Reqnroll.Infrastructure;
 using global::Reqnroll.Plugins;
@@ -26,6 +27,13 @@ public class PreceptRuntimePlugin : IRuntimePlugin
     {
         unitTestProviderConfiguration.UseUnitTestProvider(ProviderName);
 
+        // Despite its name, this fires after Reqnroll has loaded reqnroll.json — or its defaults —
+        // and hands over that loaded configuration, so what is written here is what Reqnroll runs
+        // with, whatever the file said. It is also the last event before the configuration is
+        // registered and the first tracer reads it.
+        runtimePluginEvents.ConfigurationDefaults += (_, args) =>
+            ReadSettings()?.ApplyTo(args.ReqnrollConfiguration);
+
         // Must be RegisterGlobalDependencies: Reqnroll resolves the runtime provider while building
         // the global container, which is before customization events fire.
         runtimePluginEvents.RegisterGlobalDependencies += (_, args) =>
@@ -46,6 +54,24 @@ public class PreceptRuntimePlugin : IRuntimePlugin
             args.ObjectContainer.RegisterTypeAs<PreceptTraceListener, ITraceListener>();
         };
     }
+
+    /// <summary>
+    /// The <c>Reqnroll</c> section of the run's settings, or <see langword="null"/> when Reqnroll's
+    /// container is being built outside a Precept test and there is no run to read them from.
+    /// </summary>
+    /// <remarks>
+    /// Reqnroll builds its global container on the first call to <c>TestRunnerManager</c>, which the
+    /// generated code-behind makes from its <c>[BeforeTest]</c> hook — inside a test, with the run's
+    /// container to hand. A startup that registered the settings type itself, to override a key in
+    /// code, is honoured ahead of binding the section afresh.
+    /// </remarks>
+    private static PreceptReqnrollSettings? ReadSettings() =>
+        PreceptTestContext.Current?.Services is { } services ? ReadSettings(services) : null;
+
+    /// <summary>The section out of a run's container — or nothing, in a container that is not a run's.</summary>
+    internal static PreceptReqnrollSettings? ReadSettings(IServiceProvider services) =>
+        services.GetService<PreceptReqnrollSettings>()
+        ?? services.GetService<PreceptSettings>()?.GetSection<PreceptReqnrollSettings>();
 }
 
 /// <summary>

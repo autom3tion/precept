@@ -43,7 +43,10 @@ generated from it and described by the narrative under that title, and each scen
 tagged with the scenario's own Gherkin tags. Whatever the test logged goes up as log entries, a
 failure as an error with its stack trace, and the files a failing test captured — Playwright
 screenshots, traces, request logs — as attachments on the item, so a failure in the dashboard opens
-with the screenshot already there.
+with the screenshot already there. Only a failing test's files are attached unless
+`AttachOnSuccess` says otherwise, and only files up to `MaxAttachmentBytes` — 8 MB by default, which
+a Playwright trace often exceeds; a larger file is skipped without an error. See
+[what gets attached](https://autom3tion.github.io/precept-docs/reporting.html#what-gets-attached-and-what-does-not).
 Skipped tests are closed as `NOT_ISSUE` so nobody has to triage a test that was never meant to run.
 A scenario that passed only after a retry is one test item carrying its attempt count, not a chain of
 them: ReportPortal's own retry flag nests an item under an earlier one and leaves it out of the

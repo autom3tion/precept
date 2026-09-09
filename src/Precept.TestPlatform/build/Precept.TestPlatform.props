@@ -23,10 +23,12 @@
     <OutputType Condition="'$(OutputType)' == ''">Exe</OutputType>
 
     <!--
-      Points `dotnet test` at Microsoft.Testing.Platform instead of VSTest. Without it a consumer
-      has to opt in themselves, either with this property or with a global.json "test" section.
+      Nothing here points `dotnet test` at the platform. TestingPlatformDotnetTestSupport once did,
+      but on the .NET 10 SDK Microsoft.Testing.Platform's own targets fail the VSTest path before
+      that property is consulted. The only opt-in left is the "test" section of a global.json, which
+      the SDK reads from the directory `dotnet test` is run in and upward — a file a package cannot
+      write for a consumer, and one that belongs at their repository root, not beside the project.
     -->
-    <TestingPlatformDotnetTestSupport Condition="'$(TestingPlatformDotnetTestSupport)' == ''">true</TestingPlatformDotnetTestSupport>
   </PropertyGroup>
 
 </Project>

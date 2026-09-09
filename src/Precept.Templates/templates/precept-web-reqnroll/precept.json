@@ -25,6 +25,23 @@
     "HarOnFailure": false
   },
 
+  "Reqnroll": {
+    "FeatureLanguage": "en-US",
+    "BindingCulture": "",
+    "StopAtFirstError": false,
+    "MissingOrPendingStepsOutcome": "Pending",
+    "ObsoleteBehavior": "Warn",
+    "TraceSuccessfulSteps": true,
+    "TraceTimings": false,
+    "MinTracedDurationMilliseconds": 100,
+    "StepDefinitionSkeletonStyle": "CucumberExpressionAttribute",
+    "BindingAssemblies": [],
+    "AllowRowTests": true,
+    "AddNonParallelizableMarkerForTags": [],
+    "AllowDebugGeneratedFiles": false,
+    "DisableFriendlyTestNames": false
+  },
+
   "Filter": {
     "Include": "",
     "Exclude": ""

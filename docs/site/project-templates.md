@@ -24,7 +24,7 @@ dotnet new precept-web-reqnroll -n Checkout.Web.Reqnroll.Tests
 
 Each template includes:
 
-- `global.json` set to `Microsoft.Testing.Platform` for `dotnet test` on .NET 10.
+- `global.json` set to `Microsoft.Testing.Platform` for `dotnet test` on .NET 10. It is in the right place for a project that is a repository of its own. Inside a larger repository, move its `test` section into the root `global.json`: the SDK reads the file from the directory `dotnet test` is run in, not from the project's, and a nested one also replaces the root's SDK pin for that subtree.
 - `precept.json` with `Environment: local` and web defaults: headless Chromium at a
   [1080p viewport](browsers.md#viewport-size).
 - `precept.staging.json` as an overlay for `staging`, reached with `--precept-environment staging`.

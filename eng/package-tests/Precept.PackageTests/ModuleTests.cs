@@ -22,6 +22,7 @@ public class ModuleTests
     [TestCase(typeof(Screenplay.Web.Target))]
     [TestCase(typeof(Data.Db))]
     [TestCase(typeof(TestDataStore))]
+    [TestCase(typeof(Files.Excel))]
     [TestCase(typeof(Grpc.Rpc))]
     [TestCase(typeof(Containers.ContainerHost))]
     [TestCase(typeof(Reporting.ReportPortal.ReportPortalReporter))]

@@ -55,9 +55,22 @@
     <ProjectReference Include="../Precept.Grpc/Precept.Grpc.csproj" />
     <ProjectReference Include="../Precept.Containers/Precept.Containers.csproj" />
     <ProjectReference Include="../Precept.TestData/Precept.TestData.csproj" />
+    <ProjectReference Include="../Precept.Files/Precept.Files.csproj" />
     <ProjectReference Include="../Precept.Reporting.ReportPortal/Precept.Reporting.ReportPortal.csproj" />
     <ProjectReference Include="../Precept.Reporting.Teams/Precept.Reporting.Teams.csproj" />
     <ProjectReference Include="../Precept.Reporting.AzureDevOps/Precept.Reporting.AzureDevOps.csproj" />
+
+    <!--
+      The runtime plugin, for its settings class: the Reqnroll section of precept.json is declared
+      there and nowhere else. ExcludeAssets="build" is load-bearing. The plugin flows
+      Reqnroll.Tools.MsBuild.Generation with PrivateAssets="none" so that the *package* carries the
+      code-behind generator into a consumer's build — and that same flag carries its targets across
+      a plain ProjectReference, which would have this server globbing for feature files and running
+      the generator on none. Excluding build assets on this edge keeps the assembly and drops the
+      machinery (verified with -preprocess: no Reqnroll targets are imported).
+    -->
+    <ProjectReference Include="../Precept.Reqnroll.ReqnrollPlugin/Precept.Reqnroll.ReqnrollPlugin.csproj"
+                      ExcludeAssets="build" />
   </ItemGroup>
 
   <!--

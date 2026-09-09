@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <PackageId>Precept.Files</PackageId>
+    <RootNamespace>Precept.Files</RootNamespace>
+    <Description>Excel, CSV, JSON and XML files for Precept tests: workbooks and CSV files written from a data table or a query result, rows appended to what the system under test already has, files read back as rows, JSON and XML built, queried, changed in place and asserted on — with the files a test writes attached to its results.</Description>
+    <PackageTags>$(PackageTags);excel;xlsx;csv;json;xml;xpath;closedxml;openxml</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Precept.Core/Precept.Core.csproj" />
+  </ItemGroup>
+
+  <!--
+    ClosedXML rather than the OpenXML SDK it sits on: the SDK has no notion of a cell's value, only
+    of its shared-string index and its style, and writing "42" as a number is a few dozen lines of it.
+    EPPlus is out on its licence, and NPOI's model is Java's. The workbook and the worksheets are
+    exposed as ClosedXML's own IXLWorkbook and IXLWorksheet, so nothing it can do is out of reach.
+  -->
+  <ItemGroup>
+    <PackageReference Include="ClosedXML" />
+  </ItemGroup>
+
+</Project>

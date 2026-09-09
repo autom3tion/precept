@@ -1,3 +1,4 @@
+using System.Reflection;
 using Precept.TestPlatform.Discovery;
 using Precept.Tests.Fixtures;
 
@@ -26,6 +27,27 @@ public class DiscoveryTests
         Check.False(
             Discover().Any(c => c.Type == typeof(NotATestClass)),
             "NotATestClass carries [Test] methods but no [TestSuite]");
+
+    [Test("An assembly whose types cannot all be loaded is reported, not quietly trimmed")]
+    public void LoadFailureIsDescribed()
+    {
+        // Reflection hands back the types that loaded and null for those that did not, with one
+        // loader exception per failure — the same missing assembly reported once per type.
+        var failure = new ReflectionTypeLoadException(
+            [typeof(BasicFixture), null, null],
+            [
+                new FileNotFoundException("Could not load file or assembly 'Contoso.Steps, Version=2.0.0.0'."),
+                new FileNotFoundException("Could not load file or assembly 'Contoso.Steps, Version=2.0.0.0'."),
+                new TypeLoadException("Could not load type 'Contoso.Page'."),
+            ]);
+
+        var message = PreceptTestDiscoverer.DescribeLoadFailure(typeof(BasicFixture).Assembly, failure);
+
+        Check.Contains("2 type(s) in 'Precept.Tests.Fixtures'", message, "it counts what was lost and names the assembly");
+        Check.Contains("Contoso.Steps", message, "and names the assembly that would not load");
+        Check.Equal(1, message.Split("Contoso.Steps").Length - 1, "the same cause is listed once, not once per type");
+        Check.Contains("Could not load type 'Contoso.Page'", message, "every distinct cause is listed");
+    }
 
     [Test("Every marked scenario is discovered")]
     public void FindsScenarios()

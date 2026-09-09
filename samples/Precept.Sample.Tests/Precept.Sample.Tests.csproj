@@ -6,9 +6,6 @@
     <IsPackable>false</IsPackable>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
 
-    <!-- Makes `dotnet test` drive Microsoft.Testing.Platform directly instead of going through VSTest. -->
-    <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
-
     <!-- Listed so an IDE offers Stage in its configuration list alongside the two defaults. -->
     <Configurations>Debug;Release;Stage</Configurations>
   </PropertyGroup>
@@ -70,6 +67,22 @@
                       Private="false" />
     <ReqnrollGeneratorPlugins Include="$(MSBuildThisFileDirectory)../../src/Precept.Reqnroll.Generator/bin/$(Configuration)/netstandard2.0/Precept.Reqnroll.Generator.ReqnrollPlugin.dll" />
   </ItemGroup>
+
+  <!--
+    The generator reads the Reqnroll section of precept.json, so an edit to it has to regenerate the
+    code-behind. The Precept.Reqnroll NuGet package feeds the file's timestamp into Reqnroll's
+    up-to-date hash in build/ targets of its own; it is spelled out here because the sample consumes
+    the plugin as a ProjectReference, and build assets do not flow across those.
+  -->
+  <Target Name="PreceptAddSettingsToReqnrollGeneratorInputs"
+          BeforeTargets="ReqnrollCreateProcessFeatureFileInputsCacheFile"
+          Condition="Exists('$(MSBuildProjectDirectory)/precept.json')">
+    <ItemGroup>
+      <ReqnrollProcessFeatureFileInputs Include="PreceptSettingsTimestamp">
+        <_ParameterValue>$([System.IO.File]::GetLastWriteTime('$(MSBuildProjectDirectory)/precept.json').ToString("o"))</_ParameterValue>
+      </ReqnrollProcessFeatureFileInputs>
+    </ItemGroup>
+  </Target>
 
   <!--
     Registers Precept with the entry point that Microsoft.Testing.Platform.MSBuild generates, so this

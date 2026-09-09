@@ -25,7 +25,9 @@ Put `[NonParallelizable]` on the few classes that genuinely need the old orderin
 
 `[Retry(n)]` counts **reruns, not runs**: a test always runs once, and `n` is how many further goes it gets while it keeps failing. `[Retry(1)]` runs a failing test twice, `[Retry(0)]` is the same as no attribute at all. `"DefaultRetries"` in `precept.json` says the same for tests carrying no attribute, and defaults to `0`.
 
-Retry only reruns hard failures — a skip or an inconclusive verdict will not change on a rerun. Timeouts are enforced with a linked cancellation token and reported as `TimeoutException`. Each result carries timing information, category metadata and artifact paths through to the platform's reporters.
+Retry only reruns hard failures — a skip or an inconclusive verdict will not change on a rerun. Each result carries timing information, category metadata and artifact paths through to the platform's reporters.
+
+A timeout — `[Timeout(ms)]`, or `"DefaultTimeoutMilliseconds"` for a test carrying no attribute — is enforced in two steps. When the time is up, `PreceptTestContext.Current.CancellationToken` is cancelled, and a body that stops on it fails with a `TimeoutException` there and then. A body that never looks at the token — every Reqnroll step, and most tests — is abandoned instead: the verdict is the same `TimeoutException`, reported at the timeout rather than whenever the body would have finished, and the `[AfterTest]` hook, the module verifications and disposal all run as they do for any failure, so a browser test that overran still gets its screenshot and trace. The abandoned body keeps running in the background until what it holds is disposed under it, which is usually at once; anything it throws after that is logged to the test, not raised. Observe the token where a test can — a wait, an HTTP call, a database command — and it ends cleanly instead.
 
 A test that was actually rerun keeps every attempt in its output, each block headed by the attempt it belongs to and how that attempt ended:
 
@@ -39,3 +41,5 @@ When the client requests the catalogue
 ```
 
 Without it a scenario that failed twice and passed on the third reported one clean green run, with nothing to say what had gone wrong. The header appears only when a rerun actually happened, so a test that passes first time reads as it always did. A test's duration covers every attempt it made, including the `DelayMilliseconds` between them.
+
+The same goes for what the attempts wrote. A rerun gets a directory of its own under the test's — `attempt-2`, `attempt-3` — rather than writing its `failure.png` and `trace.zip` over the first attempt's, and the result attaches every attempt's files, each labelled `[Attempt n of m]` the way the log is. A test that passed on its rerun therefore still carries the screenshot and trace of the failure it retried past, which is the thing a flaky test has to show.

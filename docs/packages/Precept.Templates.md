@@ -17,7 +17,7 @@ dotnet new precept-web-reqnroll -n Checkout.Web.Reqnroll.Tests
 
 Each template includes:
 
-- `global.json` set to `Microsoft.Testing.Platform`, which `dotnet test` requires on the .NET 10 SDK.
+- `global.json` set to `Microsoft.Testing.Platform`, which `dotnet test` requires on the .NET 10 SDK. Inside a larger repository, move its `test` section to the root `global.json` — the SDK reads the file from where `dotnet test` is run, not from the project.
 - `precept.json` with `Environment: local` and web defaults.
 - `precept.staging.json` as an overlay for `staging`, reached with `--precept-environment staging`.
 - A starter test — plain C#, or a `.feature` file with its step definitions.

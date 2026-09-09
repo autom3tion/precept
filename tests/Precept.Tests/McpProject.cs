@@ -24,6 +24,9 @@ internal sealed class McpProject : IDisposable
 
     private const string Name = "Consumer";
 
+    // The project sits one level below the temp directory, so a test can put a repository root —
+    // or a global.json — above it, which is where one of the checks looks.
+    private readonly DirectoryInfo _temp;
     private readonly DirectoryInfo _root;
     private readonly List<string> _packages = [];
 
@@ -38,7 +41,8 @@ internal sealed class McpProject : IDisposable
 
     public McpProject()
     {
-        _root = System.IO.Directory.CreateTempSubdirectory("precept-mcp-");
+        _temp = System.IO.Directory.CreateTempSubdirectory("precept-mcp-");
+        _root = _temp.CreateSubdirectory(Name);
         File($"{Name}.csproj", """<Project Sdk="Microsoft.NET.Sdk" />""");
     }
 
@@ -60,6 +64,22 @@ internal sealed class McpProject : IDisposable
 
         return this;
     }
+
+    /// <summary>Writes a file in the directory above the project — a repository's root.</summary>
+    public McpProject Above(string relativePath, string content = "")
+    {
+        var full = Path.Combine(_temp.FullName, relativePath);
+        System.IO.Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        System.IO.File.WriteAllText(full, content);
+
+        return this;
+    }
+
+    /// <summary>Makes the directory above the project look like a repository root.</summary>
+    public McpProject InRepository() => Above(Path.Combine(".git", "HEAD"), "ref: refs/heads/main");
+
+    /// <summary>The directory above the project, where <see cref="InRepository"/> puts the root.</summary>
+    public string RepositoryRoot => _temp.FullName;
 
     /// <summary>
     /// Makes the project look built: the output directory exists, holding whichever of its files
@@ -146,5 +166,5 @@ internal sealed class McpProject : IDisposable
         return name => map.GetValueOrDefault(name);
     }
 
-    public void Dispose() => _root.Delete(recursive: true);
+    public void Dispose() => _temp.Delete(recursive: true);
 }

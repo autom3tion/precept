@@ -43,6 +43,54 @@ public class ExecutionTests
     private static Task<PreceptTestResult> RunAsync(PreceptTestCase test) =>
         new PreceptTestExecutor(Services).RunAsync(test, CancellationToken.None);
 
+    [Test("A directory asked for and left empty is removed after the test")]
+    public async Task EmptyArtifactDirectoryIsRemoved()
+    {
+        // The Web module asks for the paths of its video, network log and trace before the test
+        // runs, and a passing test then writes none of them — without this, every passing browser
+        // test left an empty folder for the pipeline to publish.
+        var test = Case<ArtifactFixture>(nameof(ArtifactFixture.AsksForTheDirectory));
+        var directory = DirectoryOf(test);
+        Directory.CreateDirectory(Path.Combine(directory, "video"));
+
+        var result = await RunAsync(test);
+
+        Check.Equal(PreceptOutcome.Passed, result.Outcome, "the test passed");
+        Check.False(Directory.Exists(directory), $"the empty directory is gone: '{directory}' is still there");
+    }
+
+    [Test("A directory holding an artifact is kept")]
+    public async Task ArtifactDirectoryWithAFileIsKept()
+    {
+        var test = Case<ArtifactFixture>(nameof(ArtifactFixture.WritesAFile));
+        var directory = DirectoryOf(test);
+
+        var result = await RunAsync(test);
+
+        Check.Equal(1, result.Artifacts.Count, "the file is an artifact of the test");
+        Check.True(File.Exists(Path.Combine(directory, "note.txt")), "and it is still on disk");
+    }
+
+    [Test("A directory that was never asked for is not created by the cleanup")]
+    public async Task UntouchedArtifactDirectoryStaysAbsent()
+    {
+        var test = Case<ArtifactFixture>(nameof(ArtifactFixture.NeverAsks));
+        var directory = DirectoryOf(test);
+        if (Directory.Exists(directory))
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+
+        await RunAsync(test);
+
+        Check.False(Directory.Exists(directory), "asking whether it is empty must not bring it into being");
+    }
+
+    /// <summary>Where the test's artifacts land, read off a context built the way the executor builds one.</summary>
+    private static string DirectoryOf(PreceptTestCase test) =>
+        new PreceptTestContext(test.Uid, test.DisplayName, test.DeclaringClass.Type.FullName!, test.Method.Name, [], Services, CancellationToken.None)
+            .ArtifactDirectory;
+
     [Test("A verification fails a test whose body passed")]
     public async Task VerificationFailsAPassingTest()
     {
@@ -206,6 +254,29 @@ public class ExecutionTests
         Check.Contains("[Attempt 3 of 3] Passed", log, "the attempt that finally passed is marked too");
     }
 
+    [Test("A retried test keeps every attempt's artifacts, each in a directory of its own")]
+    public async Task RetryKeepsEveryAttemptsArtifacts()
+    {
+        RetryFixture.ArtifactAttempts = 0;
+        var test = Case<RetryFixture>(nameof(RetryFixture.WritesOnEveryAttempt));
+        var directory = DirectoryOf(test);
+        if (Directory.Exists(directory))
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+
+        var result = await RunAsync(test);
+        var artifacts = result.Artifacts.ToArray();
+
+        Check.Equal(PreceptOutcome.Passed, result.Outcome, "the second attempt succeeds");
+        Check.Equal(2, artifacts.Length, "both attempts' files are reported, not only the last one's");
+        Check.True(artifacts.All(a => File.Exists(a.Path)), "and both are on disk: the rerun did not overwrite the failure's");
+        Check.Equal("attempt 1", File.ReadAllText(artifacts[0].Path), "the failed attempt's file holds what that attempt wrote");
+        Check.Equal(Path.Combine(directory, "attempt-2", "note.txt"), artifacts[1].Path, "the rerun wrote one level down, beside the first attempt");
+        Check.Contains("[Attempt 1 of 2]", artifacts[0].Description, "each artifact says which attempt it came from");
+        Check.Contains("[Attempt 2 of 2]", artifacts[1].Description, "each artifact says which attempt it came from");
+    }
+
     [Test("A test that passes first time gets no attempt banner")]
     public async Task NoBannerWithoutARetry()
     {
@@ -246,6 +317,106 @@ public class ExecutionTests
 
         Check.Equal(PreceptOutcome.Failed, result.Outcome, "overrunning is a failure");
         Check.True(result.Failure is TimeoutException, $"expected TimeoutException, got {result.Failure?.GetType().Name}");
+    }
+
+    [Test("A test that ignores its cancellation token is abandoned at the timeout")]
+    public async Task TimesOutWithoutCooperation()
+    {
+        var started = DateTimeOffset.UtcNow;
+        var result = await RunAsync(Case<TimeoutFixture>(nameof(TimeoutFixture.IgnoresTheToken)));
+
+        Check.Equal(PreceptOutcome.Failed, result.Outcome, "overrunning is a failure whether or not the body noticed");
+        Check.True(result.Failure is TimeoutException, $"expected TimeoutException, got {result.Failure?.GetType().Name}");
+        Check.True(DateTimeOffset.UtcNow - started < TimeSpan.FromSeconds(3), "the verdict arrived at the timeout, not when the body finished");
+    }
+
+    [Test("A test that blocks its thread is abandoned at the timeout")]
+    public async Task TimesOutWhenBlocking()
+    {
+        var started = DateTimeOffset.UtcNow;
+        var result = await RunAsync(Case<TimeoutFixture>(nameof(TimeoutFixture.BlocksTheThread)));
+
+        Check.Equal(PreceptOutcome.Failed, result.Outcome, "a blocked thread is an overrun too");
+        Check.True(result.Failure is TimeoutException, $"expected TimeoutException, got {result.Failure?.GetType().Name}");
+        Check.True(DateTimeOffset.UtcNow - started < TimeSpan.FromSeconds(3), "the verdict arrived at the timeout, not when the thread woke");
+    }
+
+    [Test("A run cancelled during a test is not reported as a timeout")]
+    public async Task CancellationIsNotATimeout()
+    {
+        using var run = new CancellationTokenSource();
+        run.CancelAfter(50);
+
+        // A 9 s timeout, so the only thing that can end this attempt early is the run's own token.
+        var result = await new PreceptTestExecutor(Services).RunAsync(
+            Case<TimeoutFixture>(nameof(TimeoutFixture.WaitsOnTheToken)), run.Token);
+
+        Check.Equal(PreceptOutcome.Failed, result.Outcome, "an interrupted test did not pass");
+        Check.False(result.Failure is TimeoutException, "and it did not time out: the run was cancelled");
+    }
+
+    [Test("The run's before hook runs once however many times it is asked for")]
+    public async Task RunHooksStartOnce()
+    {
+        Journal.Clear();
+        var hooks = new PreceptRunHooks(new RecordingStartup(), Services);
+
+        await hooks.StartAsync();
+        await hooks.StartAsync();
+
+        Check.Equal(1, Journal.Read().Count(e => e == "before-run"), "BeforeRunAsync ran exactly once");
+        Check.True(hooks.HasStarted, "and the hooks know it");
+    }
+
+    [Test("The run's after hook does not run when the before hook never did")]
+    public async Task RunHooksFinishOnlyIfStarted()
+    {
+        // A session that only discovered tests — a --list-tests, a test explorer refresh — ends
+        // without ever having asked for the before hook, and owes no teardown.
+        Journal.Clear();
+        var hooks = new PreceptRunHooks(new RecordingStartup(), Services);
+
+        await hooks.FinishAsync();
+
+        Check.Equal(0, Journal.Read().Count, "neither hook ran");
+    }
+
+    [Test("The run's hooks run as a pair")]
+    public async Task RunHooksPair()
+    {
+        Journal.Clear();
+        var hooks = new PreceptRunHooks(new RecordingStartup(), Services);
+
+        await hooks.StartAsync();
+        await hooks.FinishAsync();
+
+        Check.Equal("before-run", Journal.Read()[0], "setup first");
+        Check.Equal("after-run", Journal.Read()[1], "teardown after");
+    }
+
+    [Test("A before hook that fails is reported as such, and still gets its teardown")]
+    public async Task RunHooksFailureStillFinishes()
+    {
+        Journal.Clear();
+        var hooks = new PreceptRunHooks(new RecordingStartup { FailBeforeRun = true }, Services);
+
+        var failure = await Check.ThrowsAsync<InvalidOperationException>(() => hooks.StartAsync(), "the hook's failure is the caller's to report");
+        await hooks.FinishAsync();
+
+        Check.Contains("BeforeRunAsync", failure.Message, "the message names the hook");
+        Check.Contains("seeding failed", failure.Message, "and carries what it said");
+        Check.True(Journal.Read().Contains("after-run"), "a setup that failed halfway is the one most in need of its teardown");
+    }
+
+    [Test("A project without a startup has no hooks to run")]
+    public async Task RunHooksWithoutStartup()
+    {
+        var hooks = new PreceptRunHooks(startup: null, Services);
+
+        await hooks.StartAsync();
+        await hooks.FinishAsync();
+
+        Check.False(hooks.HasStarted, "nothing started because there was nothing to start");
     }
 
     [Test("Hooks run around the body in order")]

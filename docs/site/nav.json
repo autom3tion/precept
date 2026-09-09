@@ -41,6 +41,7 @@
       "name": "Test data and modules",
       "pages": [
         "test-data.md",
+        "files.md",
         "browsers.md",
         "containers.md"
       ]
@@ -66,6 +67,7 @@
         "../packages/Precept.Screenplay.md",
         "../packages/Precept.Data.md",
         "../packages/Precept.TestData.md",
+        "../packages/Precept.Files.md",
         "../packages/Precept.Grpc.md",
         "../packages/Precept.Containers.md",
         "../packages/Precept.Reporting.ReportPortal.md",

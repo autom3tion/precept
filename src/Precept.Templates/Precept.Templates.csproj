@@ -18,8 +18,13 @@
 
   <ItemGroup>
     <Compile Remove="**/*" />
+    <!--
+      Code-behind is excluded along with the build output: Reqnroll writes *.feature.cs beside the
+      feature file, it is gitignored, and a developer who has built a scaffolded copy of the template
+      has one lying here. A local pack would otherwise ship a stale code-behind inside the template.
+    -->
     <Content Include="templates/**/*"
-             Exclude="templates/**/bin/**;templates/**/obj/**"
+             Exclude="templates/**/bin/**;templates/**/obj/**;templates/**/*.feature.cs"
              Pack="true"
              PackagePath="content" />
   </ItemGroup>

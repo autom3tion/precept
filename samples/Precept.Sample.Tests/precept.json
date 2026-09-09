@@ -11,6 +11,16 @@
     "Headless": true
   },
 
+  // Reqnroll is configured here rather than in a reqnroll.json. The pending scenario in
+  // Features/Calculator.feature is reported as pending because of the outcome below; the timing
+  // lines show up in each scenario's log because tracing them is on.
+  "Reqnroll": {
+    "MissingOrPendingStepsOutcome": "Pending",
+    "TraceSuccessfulSteps": true,
+    "TraceTimings": true,
+    "AllowRowTests": true
+  },
+
   // Tests this environment pretends were never written: absent from the run, from the report and
   // from the test explorer, rather than reported as skipped. Nothing is filtered out locally --
   // the whole sample is meant to run on a developer machine. See precept.staging.json for a

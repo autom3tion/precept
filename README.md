@@ -79,8 +79,8 @@ Each package also ships its own page, [`docs/packages`](docs/packages), which is
 ```
 
 That is the whole project file. One thing a NuGet package cannot do for you: `dotnet test` on the
-.NET 10 SDK has to be told to use Microsoft.Testing.Platform, in a `global.json` beside the project
-or anywhere above it.
+.NET 10 SDK has to be told to use Microsoft.Testing.Platform, in a `global.json` at the repository
+root — the SDK reads it from the directory `dotnet test` is run in and upward, not from the project's.
 
 ```json
 {
@@ -342,11 +342,12 @@ Two things to know if you do turn it on:
 
 ## Notes for anyone extending the Reqnroll integration
 
-Four things cost real debugging time and are not documented upstream:
+Five things cost real debugging time and are not documented upstream:
 
 1. Both plugins must register in `RegisterDependencies` / `RegisterGlobalDependencies`, **not** the `Customize*` events. Reqnroll resolves the unit test provider while building the container, before customization runs.
 2. Reqnroll already emits its generated methods as `async`. Calling `CodeDomHelper.MarkCodeMemberMethodAsAsync` on them produces `async async Task`.
 3. Scenario outline methods carry a hidden `__pickleIndex` parameter and a trailing `string[] exampleTags`. The tags array is not part of `SetRow`'s `arguments` and must be supplied positionally on every row, `null` included.
 4. `TestClassGenerationContext.CurrentScenarioDefinition` is the only way to reach the Gherkin AST — and therefore the line numbers — from a provider callback. `SetRow` is not told which `Examples` row it is on, so rows are matched by their cell values against the flattened example tables.
+5. The `ConfigurationDefaults` event, on both sides, fires *after* Reqnroll has loaded `reqnroll.json` and hands over the loaded object, so a value written there overrides the file rather than seeding it. That is what lets the `Reqnroll` section of `precept.json` win. The generator side reads the file itself (`PreceptSettingsFile`): it runs inside MSBuild on .NET Standard 2.0, where none of Precept's configuration exists, and the runtime side binds the section through `PreceptTestContext.Current.Services` — available because the generated `[BeforeTest]` hook is what first touches `TestRunnerManager`.
 
 Changing the generator plugin does not invalidate Reqnroll's code-behind cache, which keys on the feature file. Delete `**/*.feature.cs` to force regeneration. Stale code-behind still navigates to the right scenario, because that path runs off the PDB; only the per-row `Examples` lines need the regenerated attributes.
