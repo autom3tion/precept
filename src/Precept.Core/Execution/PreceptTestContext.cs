@@ -95,6 +95,16 @@ public sealed class PreceptTestContext
                 : Path.Combine(Environment.CurrentDirectory, "PreceptArtifacts");
 
             var directory = Path.Combine(root, _directoryName ??= BuildDirectoryName());
+
+            // A rerun writes beside the first attempt, not over it. Every module names its files the
+            // same way each time — failure.png, trace.zip — and the failed attempt's are the ones a
+            // flaky test exists to show. Only a rerun pays for the extra level, so a test that
+            // passes first time keeps the layout it always had.
+            if (Attempt > 1)
+            {
+                directory = Path.Combine(directory, $"attempt-{Attempt}");
+            }
+
             Directory.CreateDirectory(directory);
             return directory;
         }
@@ -280,6 +290,17 @@ public sealed class PreceptTestContext
             if (!Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).Any())
             {
                 Directory.Delete(directory, recursive: true);
+
+                // A rerun's directory sits under the test's own, which the rerun created on the way
+                // in; if nothing else left a file there either, it goes too. Never on the first
+                // attempt, whose parent is the run's root.
+                var parent = Path.GetDirectoryName(directory)!;
+                if (Attempt > 1 &&
+                    Directory.Exists(parent) &&
+                    !Directory.EnumerateFiles(parent, "*", SearchOption.AllDirectories).Any())
+                {
+                    Directory.Delete(parent, recursive: true);
+                }
             }
         }
         catch (IOException ex)

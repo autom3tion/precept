@@ -41,3 +41,5 @@ When the client requests the catalogue
 ```
 
 Without it a scenario that failed twice and passed on the third reported one clean green run, with nothing to say what had gone wrong. The header appears only when a rerun actually happened, so a test that passes first time reads as it always did. A test's duration covers every attempt it made, including the `DelayMilliseconds` between them.
+
+The same goes for what the attempts wrote. A rerun gets a directory of its own under the test's — `attempt-2`, `attempt-3` — rather than writing its `failure.png` and `trace.zip` over the first attempt's, and the result attaches every attempt's files, each labelled `[Attempt n of m]` the way the log is. A test that passed on its rerun therefore still carries the screenshot and trace of the failure it retried past, which is the thing a flaky test has to show.

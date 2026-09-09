@@ -6,9 +6,6 @@
     <IsPackable>false</IsPackable>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
 
-    <!-- Makes `dotnet test` drive Microsoft.Testing.Platform directly instead of going through VSTest. -->
-    <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
-
     <!-- Listed so an IDE offers Stage in its configuration list alongside the two defaults. -->
     <Configurations>Debug;Release;Stage</Configurations>
   </PropertyGroup>

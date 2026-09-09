@@ -177,6 +177,23 @@ public class RetryFixture
     [Retry(1)]
     public void NeverPasses() => throw new PreceptAssertionException("always fails");
 
+    public static int ArtifactAttempts;
+
+    // Writes the same file name on every attempt, the way a module's failure.png is written, and
+    // fails the first time — so the rerun is where one attempt would overwrite the other.
+    [Test("Writes a file on every attempt")]
+    [Retry(1)]
+    public async Task WritesOnEveryAttempt()
+    {
+        ArtifactAttempts++;
+        await PreceptTestContext.Current!.AttachTextAsync("note.txt", $"attempt {ArtifactAttempts}");
+
+        if (ArtifactAttempts < 2)
+        {
+            throw new PreceptAssertionException("first attempt fails");
+        }
+    }
+
     [Test("A skip is not retried")]
     [Retry(2)]
     public void SkipIsNotRetried()

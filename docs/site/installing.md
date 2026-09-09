@@ -63,8 +63,11 @@ code-behind generator, so `.feature` files compile on their own. The first build
 `precept.json` in the project — see [Configuration](configuration.md#configuration).
 
 One thing a NuGet package cannot do for you: `dotnet test` on the .NET 10 SDK has to be told to use
-Microsoft.Testing.Platform, and that setting lives in `global.json` beside the project or anywhere
-above it.
+Microsoft.Testing.Platform, and that setting lives in `global.json`. The SDK reads that file from the
+directory `dotnet test` is run in and the directories above it — not from the project's — so put it
+at the repository root, beside the solution, and merge the section into the `global.json` already
+there if the repository pins an SDK version. A copy inside the project directory works only when the
+command is run from inside that directory, and it replaces the root's SDK pin for that subtree.
 
 ```json
 {
@@ -75,4 +78,6 @@ above it.
 ```
 
 Without it `dotnet test` fails with *"Testing with VSTest target is no longer supported"*. Running
-the test binary directly — `dotnet run -- --list-tests` — works either way.
+the test binary directly — `dotnet run -- --list-tests` — works either way. `precept_diagnose_project`
+reports a missing declaration as `PMCP003`, and one that sits inside a project under a repository
+root as `PMCP010`.

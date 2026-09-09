@@ -55,6 +55,8 @@ public class CheckoutTests
 | `[BeforeSuite]` / `[AfterSuite]` | Static, once per class. |
 | `[BeforeTest]` / `[AfterTest]` | Per test; the after-hook runs even on failure. |
 
+Discovery is strict about what it finds, and fails the session rather than running what it could see. A hook with the wrong shape, a test taking parameters with no `[TestCase]` to supply them, and a test assembly some of whose types cannot be loaded — a referenced assembly missing from the output directory, or present at a different version from the one the project was compiled against — all stop the run with the cause on the console. A suite that lost tests to a bad restore would otherwise report green with fewer results and nothing to say why.
+
 ## Outcomes
 
 Throw `PreceptIgnoreException` to skip at runtime, `PreceptPendingException` for unimplemented work, `PreceptInconclusiveException` when the environment cannot produce a verdict, and `PreceptAssertionException` for assertion failures — which is what [assertions](assertions.md#assertions) throw.

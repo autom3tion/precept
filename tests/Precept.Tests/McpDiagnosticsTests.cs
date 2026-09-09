@@ -173,10 +173,10 @@ public class McpDiagnosticsTests
         Check.Equal(Severity.Warning, finding.Severity, "the current build is not affected by it");
     }
 
-    // PMCP003 — `dotnet test` with neither opt-in. Every test here writes a global.json of its own,
-    // so an ancestor of the temp directory cannot decide the answer.
+    // PMCP003 — `dotnet test` with no runner declared. Every test here writes a global.json of its
+    // own, so an ancestor of the temp directory cannot decide the answer.
 
-    [Test("`dotnet test` with neither opt-in is reported")]
+    [Test("`dotnet test` with no runner declared is reported")]
     public async Task DotnetTestNotPointedAtThePlatform()
     {
         using var project = new McpProject().File("global.json", "{}");
@@ -184,10 +184,10 @@ public class McpDiagnosticsTests
         var finding = Reported(
             ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
             "PMCP003",
-            "`dotnet test` fails on the .NET 10 SDK without one of the two opt-ins");
+            "`dotnet test` fails on the .NET 10 SDK without the runner declared");
 
-        Check.Contains("global.json", finding.Fix!, "the fix names both ways out");
-        Check.Contains("TestingPlatformDotnetTestSupport", finding.Fix!, "the fix names both ways out");
+        Check.Contains("global.json", finding.Fix!, "the fix names the file");
+        Check.Contains("repository root", finding.Fix!, "and where it goes, since beside the project is the common mistake");
     }
 
     [Test("A global.json naming the platform runner settles it")]
@@ -196,49 +196,82 @@ public class McpDiagnosticsTests
         using var project = new McpProject()
             .File("global.json", """{ "test": { "runner": "Microsoft.Testing.Platform" } }""");
 
-        Silent(
-            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
-            "PMCP003",
-            "the runner is declared");
+        var findings = ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine());
+
+        Silent(findings, "PMCP003", "the runner is declared");
+        Silent(findings, "PMCP010", "and the project is a repository of its own, so beside it is the root");
     }
 
-    [Test("The project property settles it too")]
-    public async Task ProjectPropertySilencesIt()
+    [Test("The project property no longer counts as an opt-in")]
+    public async Task ProjectPropertyDoesNotSilenceIt()
     {
+        // TestingPlatformDotnetTestSupport routed `dotnet test` on earlier SDKs; on .NET 10 the
+        // platform's targets fail the VSTest path before it is read, so a project holding it is no
+        // better off — and a check that accepted it would never fire for a package consumer, since
+        // the props used to set it for everyone.
         using var project = new McpProject()
             .Property("TestingPlatformDotnetTestSupport", "true")
             .File("global.json", "{}");
 
-        Silent(
+        Reported(
             ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
             "PMCP003",
-            "the project opts in on its own");
+            "the property does not point `dotnet test` anywhere on this SDK");
     }
 
-    [Test("A property explicitly set to false is named as the cause")]
-    public async Task PropertyExplicitlyFalseIsCalledOut()
-    {
-        using var project = new McpProject()
-            .Property("TestingPlatformDotnetTestSupport", "false")
-            .File("global.json", "{}");
-
-        var finding = Reported(
-            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
-            "PMCP003",
-            "the opt-in has been turned off");
-
-        Check.Contains("set to false in this project", finding.Detail, "an explicit false is a different cause from an absent one");
-    }
-
-    [Test("An unevaluated project says nothing about the runner")]
-    public async Task UnevaluatedSaysNothingAboutTheRunner()
+    [Test("An unevaluated project is still checked, since global.json needs no MSBuild")]
+    public async Task UnevaluatedIsStillChecked()
     {
         using var project = new McpProject().NotEvaluated().File("global.json", "{}");
 
-        Silent(
+        Reported(
             ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
             "PMCP003",
-            "the property that decides this could not be read");
+            "nothing this check reads comes from MSBuild");
+    }
+
+    // PMCP010 — the runner is declared, in a file the SDK will not read from the repository root.
+
+    [Test("A global.json inside a project that sits under a repository root is reported")]
+    public async Task GlobalJsonBelowTheRootIsReported()
+    {
+        using var project = new McpProject()
+            .InRepository()
+            .File("global.json", """{ "test": { "runner": "Microsoft.Testing.Platform" } }""");
+
+        var findings = ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine());
+        var finding = Reported(findings, "PMCP010", "run from the root, `dotnet test` never sees this file");
+
+        Silent(findings, "PMCP003", "the runner is declared, only in the wrong place");
+        Check.Equal(Path.Combine(project.Root, "global.json"), finding.Location, "the finding points at the nested file");
+        Check.Contains(Path.Combine(project.RepositoryRoot, "global.json"), finding.Fix!, "the fix names the file at the root to move it to");
+        Check.Contains("SDK version pinned at the root", finding.Detail, "and says what else a nested file shadows");
+    }
+
+    [Test("A global.json at the repository root settles both")]
+    public async Task GlobalJsonAtTheRootSilencesBoth()
+    {
+        using var project = new McpProject()
+            .InRepository()
+            .Above("global.json", """{ "test": { "runner": "Microsoft.Testing.Platform" } }""");
+
+        var findings = ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine());
+
+        Silent(findings, "PMCP003", "the runner is declared");
+        Silent(findings, "PMCP010", "where `dotnet test` reads it from");
+    }
+
+    [Test("A solution file above the project counts as the root too")]
+    public async Task SolutionFileMarksTheRoot()
+    {
+        using var project = new McpProject()
+            .Above("Checkout.slnx", "<Solution />")
+            .File("global.json", """{ "test": { "runner": "Microsoft.Testing.Platform" } }""");
+
+        Reported(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP010",
+            "a solution above the project is where `dotnet test --project` gets run from");
     }
 
     // PMCP004 — settings are read from beside the test binary, so a file left in the project

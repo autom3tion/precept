@@ -79,8 +79,8 @@ Each package also ships its own page, [`docs/packages`](docs/packages), which is
 ```
 
 That is the whole project file. One thing a NuGet package cannot do for you: `dotnet test` on the
-.NET 10 SDK has to be told to use Microsoft.Testing.Platform, in a `global.json` beside the project
-or anywhere above it.
+.NET 10 SDK has to be told to use Microsoft.Testing.Platform, in a `global.json` at the repository
+root — the SDK reads it from the directory `dotnet test` is run in and upward, not from the project's.
 
 ```json
 {

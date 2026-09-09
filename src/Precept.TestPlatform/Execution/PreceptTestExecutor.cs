@@ -88,7 +88,33 @@ internal sealed class PreceptTestExecutor
         // failed twice and passed on the third reported one clean green run, and a scenario that
         // failed throughout reported only the last failure's log. The banner is added only when a
         // retry actually happened, so a test that passes first time reads exactly as it always did.
-        return attempts.Count == 1 ? last : last with { Messages = MergeAttemptLogs(test, attempts) };
+        return attempts.Count == 1
+            ? last
+            : last with
+            {
+                Messages = MergeAttemptLogs(test, attempts),
+                Artifacts = MergeAttemptArtifacts(test, attempts),
+            };
+    }
+
+    /// <summary>
+    /// Every attempt's files, each labelled with the attempt it came from. The earlier ones are the
+    /// failures the rerun was for: a result that carried only the last attempt's showed a passing
+    /// test with nothing attached, and the screenshot of what it retried past was on disk with no
+    /// report pointing at it.
+    /// </summary>
+    private static List<PreceptArtifact> MergeAttemptArtifacts(PreceptTestCase test, List<PreceptTestResult> attempts)
+    {
+        var max = Math.Max(1, test.MaxAttempts);
+
+        return
+        [
+            .. attempts.SelectMany((result, i) =>
+                result.Artifacts.Select(artifact => artifact with
+                {
+                    Description = $"[Attempt {i + 1} of {max}] {artifact.Description}",
+                })),
+        ];
     }
 
     /// <summary>

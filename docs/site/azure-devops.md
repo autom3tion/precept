@@ -53,7 +53,9 @@ files over one job template.
 ### `global.json`
 
 `dotnet test` on the .NET 10 SDK has to be told to drive Microsoft.Testing.Platform. The job
-template uses `dotnet test`, so this file must be beside the project or above it:
+template runs `dotnet test` from the root of the checkout, and the SDK reads `global.json` from the
+directory the command is run in and upward — not from the project's — so this file has to be at
+the repository root:
 
 ```json
 {

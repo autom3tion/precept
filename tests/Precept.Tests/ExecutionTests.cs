@@ -254,6 +254,29 @@ public class ExecutionTests
         Check.Contains("[Attempt 3 of 3] Passed", log, "the attempt that finally passed is marked too");
     }
 
+    [Test("A retried test keeps every attempt's artifacts, each in a directory of its own")]
+    public async Task RetryKeepsEveryAttemptsArtifacts()
+    {
+        RetryFixture.ArtifactAttempts = 0;
+        var test = Case<RetryFixture>(nameof(RetryFixture.WritesOnEveryAttempt));
+        var directory = DirectoryOf(test);
+        if (Directory.Exists(directory))
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+
+        var result = await RunAsync(test);
+        var artifacts = result.Artifacts.ToArray();
+
+        Check.Equal(PreceptOutcome.Passed, result.Outcome, "the second attempt succeeds");
+        Check.Equal(2, artifacts.Length, "both attempts' files are reported, not only the last one's");
+        Check.True(artifacts.All(a => File.Exists(a.Path)), "and both are on disk: the rerun did not overwrite the failure's");
+        Check.Equal("attempt 1", File.ReadAllText(artifacts[0].Path), "the failed attempt's file holds what that attempt wrote");
+        Check.Equal(Path.Combine(directory, "attempt-2", "note.txt"), artifacts[1].Path, "the rerun wrote one level down, beside the first attempt");
+        Check.Contains("[Attempt 1 of 2]", artifacts[0].Description, "each artifact says which attempt it came from");
+        Check.Contains("[Attempt 2 of 2]", artifacts[1].Description, "each artifact says which attempt it came from");
+    }
+
     [Test("A test that passes first time gets no attempt banner")]
     public async Task NoBannerWithoutARetry()
     {

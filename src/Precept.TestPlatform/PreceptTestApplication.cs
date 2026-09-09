@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Testing.Platform.Builder;
 using Microsoft.Testing.Platform.Capabilities.TestFramework;
 using Microsoft.Testing.Platform.Services;
+using Precept.TestPlatform.Discovery;
 
 namespace Precept.TestPlatform;
 
@@ -74,17 +75,8 @@ public static class PreceptTestApplicationBuilderExtensions
     /// </summary>
     private static IPreceptStartup? CreateStartup(Assembly assembly)
     {
-        Type[] types;
-        try
-        {
-            types = assembly.GetTypes();
-        }
-        catch (ReflectionTypeLoadException ex)
-        {
-            types = ex.Types.Where(t => t is not null).ToArray()!;
-        }
-
-        var candidates = types
+        // The same strictness as discovery: a startup that did not load is not "no startup".
+        var candidates = PreceptTestDiscoverer.LoadTypes(assembly)
             .Where(t => !t.IsAbstract && !t.IsInterface && typeof(IPreceptStartup).IsAssignableFrom(t))
             .ToArray();
 

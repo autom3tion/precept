@@ -16,7 +16,7 @@ internal static class PreceptTestDiscoverer
 
         var classes = new List<PreceptTestClass>();
 
-        foreach (var type in GetLoadableTypes(assembly))
+        foreach (var type in LoadTypes(assembly))
         {
             if (type.IsAbstract || type.IsInterface || type.IsGenericTypeDefinition)
             {
@@ -425,7 +425,14 @@ internal static class PreceptTestDiscoverer
         return builder.ToString();
     }
 
-    private static IEnumerable<Type> GetLoadableTypes(Assembly assembly)
+    /// <summary>
+    /// Every type in the assembly, or an error naming what could not be loaded. The partial answer
+    /// reflection offers — the types that did load — is refused on purpose: a test class that
+    /// references a missing or mismatched assembly would simply not be among them, and a suite that
+    /// lost tests to a bad restore would report green with fewer results and nothing to say why.
+    /// Failing the session is loud, and the message says what to fix.
+    /// </summary>
+    internal static Type[] LoadTypes(Assembly assembly)
     {
         try
         {
@@ -433,7 +440,42 @@ internal static class PreceptTestDiscoverer
         }
         catch (ReflectionTypeLoadException ex)
         {
-            return ex.Types.Where(t => t is not null)!;
+            throw new InvalidOperationException(DescribeLoadFailure(assembly, ex), ex);
         }
+    }
+
+    /// <summary>
+    /// What a person needs to fix a load failure: how much was lost, from which assembly, and the
+    /// loader's own reasons — each distinct one once, since a missing assembly is reported for
+    /// every type that referenced it.
+    /// </summary>
+    internal static string DescribeLoadFailure(Assembly assembly, ReflectionTypeLoadException exception)
+    {
+        const int Listed = 5;
+
+        var lost = exception.Types.Count(t => t is null);
+        var causes = exception.LoaderExceptions
+            .Where(e => e is not null)
+            .Select(e => e!.Message)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+        var message = new System.Text.StringBuilder()
+            .Append(lost).Append(" type(s) in '").Append(assembly.GetName().Name)
+            .Append("' could not be loaded, so its tests cannot be discovered. This is usually a referenced ")
+            .Append("assembly missing from the output directory, or present at a different version from the ")
+            .Append("one the test project was compiled against — check the restore and the package versions.");
+
+        foreach (var cause in causes.Take(Listed))
+        {
+            message.Append(System.Environment.NewLine).Append("  - ").Append(cause);
+        }
+
+        if (causes.Length > Listed)
+        {
+            message.Append(System.Environment.NewLine).Append("  - and ").Append(causes.Length - Listed).Append(" more");
+        }
+
+        return message.ToString();
     }
 }

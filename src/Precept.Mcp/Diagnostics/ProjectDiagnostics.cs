@@ -131,26 +131,18 @@ internal static class ProjectDiagnostics
     }
 
     /// <summary>
-    /// PMCP003 — <c>dotnet test</c> with neither opt-in. On the .NET 10 SDK this does not fall back
-    /// to VSTest and quietly do the wrong thing; it fails outright, which at least is loud. It is
-    /// here because the message does not name either of the two fixes.
+    /// PMCP003 — <c>dotnet test</c> with no runner declared. On the .NET 10 SDK this does not fall
+    /// back to VSTest and quietly do the wrong thing; it fails outright, which at least is loud. It
+    /// is here because the message does not name the fix — and because the thing that once stood
+    /// in for it, <c>TestingPlatformDotnetTestSupport</c>, no longer does: the platform's targets
+    /// fail the VSTest path before that property is consulted, so a project holding it is no
+    /// better off than one without.
     /// </summary>
     private static void DotnetTestRunner(ProjectContext context, List<Diagnostic> diagnostics)
     {
-        if (!context.Evaluated)
-        {
-            return;
-        }
-
-        var supported = context.Property("TestingPlatformDotnetTestSupport");
-
-        if (supported.Equals("true", StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
         if (context.GlobalJson is { } globalJson && DeclaresPlatformRunner(globalJson))
         {
+            GlobalJsonBelowTheRoot(context, globalJson, diagnostics);
             return;
         }
 
@@ -158,19 +150,83 @@ internal static class ProjectDiagnostics
             Severity.Warning,
             "PMCP003",
             "`dotnet test` is not pointed at Microsoft.Testing.Platform",
-            "Precept runs on Microsoft.Testing.Platform, not VSTest. With neither opt-in in place, " +
-            "`dotnet test` fails on the .NET 10 SDK. `dotnet run --project` works either way, which is " +
-            "why this can go unnoticed until CI runs the other command.\n\n" +
-            (supported.Equals("false", StringComparison.OrdinalIgnoreCase)
-                ? "TestingPlatformDotnetTestSupport is set to false in this project, which turns off the " +
-                  "opt-in that Precept.TestPlatform's build props would otherwise supply."
-                : "Referencing Precept.TestPlatform as a package sets TestingPlatformDotnetTestSupport " +
-                  "for you; a ProjectReference does not, because a project reference does not import " +
-                  "the package's build props."),
-            "Add a global.json with {\"test\": {\"runner\": \"Microsoft.Testing.Platform\"}}, or set " +
-            "<TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport> in the project.",
+            "Precept runs on Microsoft.Testing.Platform, not VSTest. Without a global.json declaring the " +
+            "runner, `dotnet test` fails on the .NET 10 SDK with \"Testing with VSTest target is no " +
+            "longer supported\". `dotnet run --project` works either way, which is why this can go " +
+            "unnoticed until CI runs the other command.\n\n" +
+            "The SDK reads global.json from the directory `dotnet test` is run in and the directories " +
+            "above it — not from the project's — so the file belongs at the repository root, beside the " +
+            "solution, rather than beside the project. A project property is not an alternative: " +
+            "TestingPlatformDotnetTestSupport is ignored on this SDK.",
+            "Add {\"test\": {\"runner\": \"Microsoft.Testing.Platform\"}} to the global.json at the " +
+            "repository root, creating the file if there is none.",
             context.GlobalJson?.FullName ?? context.ProjectFile.FullName));
     }
+
+    /// <summary>
+    /// PMCP010 — a global.json that declares the runner but sits inside the project directory, under
+    /// a repository or solution root. The SDK resolves global.json from the working directory upward,
+    /// so this file is honoured only when <c>dotnet test</c> is run from inside the project. Run from
+    /// the root — a pipeline's checkout, a solution-level <c>dotnet test --project</c> — the command
+    /// falls back to VSTest and fails. Precept's own templates shipped exactly this layout, so it is
+    /// a common one.
+    /// </summary>
+    private static void GlobalJsonBelowTheRoot(ProjectContext context, FileInfo globalJson, List<Diagnostic> diagnostics)
+    {
+        if (globalJson.Directory is not { } directory || !SameDirectory(directory, context.Directory))
+        {
+            return;
+        }
+
+        if (FindRepositoryRoot(context.Directory.Parent) is not { } root)
+        {
+            return;
+        }
+
+        var rootFile = Path.Combine(root.FullName, "global.json");
+
+        diagnostics.Add(new Diagnostic(
+            Severity.Warning,
+            "PMCP010",
+            "global.json is inside the project, below where `dotnet test` is run from",
+            "The .NET SDK reads global.json from the current directory and the directories above it, " +
+            "not from the project's. This one is honoured only when `dotnet test` is run from inside " +
+            $"'{context.Directory.Name}'. From '{root.FullName}' — a pipeline's checkout, a solution-level " +
+            "`dotnet test --project` — the command falls back to VSTest and fails with \"Unknown switch " +
+            "--project\" or \"Testing with VSTest target is no longer supported\".\n\n" +
+            "A nested global.json also replaces the outer one for everything beneath it, so an SDK " +
+            "version pinned at the root no longer applies to this project.",
+            $"Move the \"test\" section into '{rootFile}', merging it into the file already there if " +
+            "one exists, and delete this one unless it pins something only this project needs.",
+            globalJson.FullName));
+    }
+
+    /// <summary>
+    /// The nearest directory at or above <paramref name="start"/> that looks like the top of a
+    /// repository or a solution: a <c>.git</c>, or a solution file. Null when nothing above the
+    /// project says where a person would run <c>dotnet test</c> from.
+    /// </summary>
+    private static DirectoryInfo? FindRepositoryRoot(DirectoryInfo? start)
+    {
+        for (var directory = start; directory is not null; directory = directory.Parent)
+        {
+            if (System.IO.Directory.Exists(Path.Combine(directory.FullName, ".git")) ||
+                File.Exists(Path.Combine(directory.FullName, ".git")) ||
+                directory.EnumerateFiles("*.sln").Any() ||
+                directory.EnumerateFiles("*.slnx").Any())
+            {
+                return directory;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool SameDirectory(DirectoryInfo left, DirectoryInfo right) =>
+        string.Equals(
+            Path.TrimEndingDirectorySeparator(left.FullName),
+            Path.TrimEndingDirectorySeparator(right.FullName),
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 
     private static bool DeclaresPlatformRunner(FileInfo globalJson)
     {
