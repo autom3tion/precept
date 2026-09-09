@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -246,6 +247,9 @@ public class TestDataTests
             ("t:guid", "{{guid}}"),
             ("t:fixed", "{{random:10-10}}"),
             ("t:year", "{{now:yyyy}}"),
+            ("t:today", "{{today}}"),
+            ("t:yesterday", "{{yesterday}}"),
+            ("t:tomorrow", "{{tomorrow:+1d}}"),
             ("t:padded", "id-{{digits:4}}-x"),
             ("t:reference", "{{ref:users:admin:username}}"),
             ("users:admin:username", "admin@acme.test"));
@@ -253,6 +257,11 @@ public class TestDataTests
         Check.True(Guid.TryParse(store.Value("t:guid"), out _), "{{guid}} produces a guid");
         Check.Equal("10", store.Value("t:fixed"), "{{random}} respects an inclusive range");
         Check.Equal(DateTime.UtcNow.Year.ToString(), store.Value("t:year"), "{{now}} takes a format");
+
+        var today = DateTime.ParseExact(store.Value("t:today"), "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        Check.Equal(DateTime.UtcNow.Date, today, "{{today}} is today's date with no time part");
+        Check.Equal(today.AddDays(-1), DateTime.ParseExact(store.Value("t:yesterday"), "yyyy-MM-dd", CultureInfo.InvariantCulture), "{{yesterday}} is one day back");
+        Check.Equal(today.AddDays(2), DateTime.ParseExact(store.Value("t:tomorrow"), "yyyy-MM-dd", CultureInfo.InvariantCulture), "{{tomorrow}} shifts like the others");
         Check.Equal("id-", store.Value("t:padded")[..3], "text before a token is kept");
         Check.Equal(9, store.Value("t:padded").Length, "and after it: 'id-' + four digits + '-x'");
         Check.Equal("admin@acme.test", store.Value("t:reference"), "{{ref}} reads another value");

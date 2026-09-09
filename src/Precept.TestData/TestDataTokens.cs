@@ -43,6 +43,8 @@ public sealed class TestDataTokens
         Add("unique", Unique);
         Add("now", c => Moment(c, DateTimeOffset.UtcNow));
         Add("today", c => Moment(c, DateTimeOffset.UtcNow, defaultFormat: "yyyy-MM-dd"));
+        Add("yesterday", c => Moment(c, DateTimeOffset.UtcNow.AddDays(-1), defaultFormat: "yyyy-MM-dd"));
+        Add("tomorrow", c => Moment(c, DateTimeOffset.UtcNow.AddDays(1), defaultFormat: "yyyy-MM-dd"));
         Add("random", RandomNumber);
         Add("digits", c => RandomText(c, "0123456789"));
         Add("letters", c => RandomText(c, "abcdefghijklmnopqrstuvwxyz"));

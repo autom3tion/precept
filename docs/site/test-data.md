@@ -78,7 +78,7 @@ second one; this is the answer to that.
 | `{{unique}}` | A short id, the same everywhere in one scenario and different in the next. |
 | `{{unique:buyer}}` | A second, independent one, for when a scenario needs two. |
 | `{{guid}}`, `{{guid:N}}` | A GUID, optionally in a .NET format. |
-| `{{now}}`, `{{now:yyyy-MM-dd}}`, `{{now:+2d:HH:mm}}`, `{{today}}` | A UTC timestamp, optionally shifted by `d`, `h`, `m`, `s` or `y`, and formatted. |
+| `{{now}}`, `{{now:yyyy-MM-dd}}`, `{{now:+2d:HH:mm}}`, `{{today}}`, `{{yesterday}}`, `{{tomorrow}}` | A UTC timestamp, optionally shifted by `d`, `h`, `m`, `s` or `y`, and formatted. |
 | `{{random}}`, `{{random:1000-9999}}` | A number, optionally in an inclusive range. |
 | `{{digits:6}}`, `{{letters:8}}`, `{{alphanumeric:10}}` | Random text of that length. |
 | `{{env:BUILD_ID}}`, `{{env:BUILD_ID\|local}}` | An environment variable, with an optional fallback. |
