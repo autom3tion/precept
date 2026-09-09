@@ -7,6 +7,7 @@ using ModelContextProtocol.Server;
 using Precept.Api;
 using Precept.Assertions;
 using Precept.Data;
+using Precept.Files;
 using Precept.Grpc;
 using Precept.Mcp.Projects;
 using Precept.Reporting.AzureDevOps;
@@ -38,7 +39,7 @@ internal static class ModuleTools
         references, registers and configures.
 
         Call this before adding a capability to a Precept test project — HTTP calls, a browser, a
-        database, gRPC, containers, test data, reporting — and before writing an assertion, to see
+        database, gRPC, containers, test data, Excel or XML files, reporting — and before writing an assertion, to see
         what that module actually offers rather than guessing at a method name. Called with no
         module, it lists all of them; that is the fastest way to see what a project is not yet using.
         """)]
@@ -799,6 +800,39 @@ internal static class ModuleTools
             "— a testdata.json left in the project directory loads nothing and every lookup fails as " +
             "though the keys were wrong. precept_diagnose_project reports it as PMCP009.",
             $"{Home}#test-data"),
+
+        new(
+            "Precept.Files",
+            "Excel and XML files: a workbook written from a Gherkin table or a query result, a row " +
+            "appended to a sheet the system under test already has, a sheet read back as rows, and " +
+            "XML built, queried by XPath, changed in place and validated against a schema.",
+            "services.AddPreceptFiles();",
+            "AddPreceptFiles",
+            typeof(Excel),
+            typeof(PreceptFilesSettings),
+            null,
+            typeof(Excel),
+            """
+            ```csharp
+            var path = await Excel.WriteAsync("clients.xlsx", table.Rows, sheet: "Clients");   // table is a Reqnroll DataTable
+
+            await Excel.Open("export.xlsx").Sheet("Clients").AddRow(new { Name = "Acme", Email = "acme@example.test" }).SaveAsync();
+            await Assert.That(Excel.Open("export.xlsx").Sheet("Clients")).ToContainRowsAsync(table.Rows);
+
+            var order = Xml.Load("order.xml").WithDefaultNamespace("o");
+            await Assert.That(order).ToHaveValueAsync("/o:order/o:status", "accepted");
+            ```
+            """,
+            "Rows are anything dictionary-shaped — table.Rows, a Db.QueryAsync result, dictionaries " +
+            "— or objects, one column per property, and the package never references Reqnroll. A bare " +
+            "file name is written into the running test's artifact directory, not the working " +
+            "directory, and attached to the test: the path SaveAsync returns is the one to hand to an " +
+            "upload. Rows land under the column whose name matches theirs, loosely, and a name the " +
+            "header lacks becomes a new column on the right rather than an error — so a typo in a " +
+            "table header adds a column. An XPath cannot see a default namespace: bind one with " +
+            "WithDefaultNamespace(\"x\") and write /x:order, or the query finds nothing and the " +
+            "assertion says why. Xml.Elements(name, rows) is the data-table-to-XML shape.",
+            $"{Home}#files"),
 
         new(
             "Precept.Reporting.ReportPortal",

@@ -55,6 +55,7 @@
     <ProjectReference Include="../Precept.Grpc/Precept.Grpc.csproj" />
     <ProjectReference Include="../Precept.Containers/Precept.Containers.csproj" />
     <ProjectReference Include="../Precept.TestData/Precept.TestData.csproj" />
+    <ProjectReference Include="../Precept.Files/Precept.Files.csproj" />
     <ProjectReference Include="../Precept.Reporting.ReportPortal/Precept.Reporting.ReportPortal.csproj" />
     <ProjectReference Include="../Precept.Reporting.Teams/Precept.Reporting.Teams.csproj" />
     <ProjectReference Include="../Precept.Reporting.AzureDevOps/Precept.Reporting.AzureDevOps.csproj" />

@@ -14,6 +14,7 @@ this table — which one to add for what you are testing.
 | `Precept.Api` | Fluent HTTP client and response assertions, with request/response logging into the test report. |
 | `Precept.Data` | Provider-agnostic ADO.NET access for seeding and asserting against a database. |
 | `Precept.TestData` | Environment-specific data sets, dynamic value generation, factories that create and clean up data, and pooled records leased to one test at a time. |
+| `Precept.Files` | Excel workbooks and XML documents: written from a data table or a query result, appended to, read back as rows, queried by XPath, validated against a schema, and attached to the test that wrote them. |
 | `Precept.Grpc` | Pooled channels, typed clients, and assertions over status codes, deadlines and streaming. |
 | `Precept.Containers` | Docker-backed dependencies for a run, via Testcontainers, overridable by configuration. |
 | `Precept.Reporting.ReportPortal` | Reports a run to ReportPortal as a launch, with logs and captured files on each test item. |

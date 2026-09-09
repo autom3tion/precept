@@ -369,7 +369,7 @@ public class McpToolTests
         var answer = ModuleTools.Render(module: null, context: null);
 
         foreach (var package in (string[])["Precept.Api", "Precept.Web", "Precept.Data", "Precept.Grpc",
-                     "Precept.Containers", "Precept.TestData", "Precept.Screenplay", "Precept.Reporting.Teams",
+                     "Precept.Containers", "Precept.TestData", "Precept.Files", "Precept.Screenplay", "Precept.Reporting.Teams",
                      "Precept.Reqnroll"])
         {
             Check.Contains(package, answer, "a module the server cannot name is one an agent will not use");

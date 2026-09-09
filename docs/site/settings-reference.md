@@ -83,6 +83,20 @@ them — so the annotations below can stay in anything you copy.
     "TimeoutMilliseconds": 5000
   },
 
+  // How the files module behaves, bound from the Files section of precept.json.
+  "Files": {
+    // Record every file the module writes during a test as an artifact of that test, so it reaches
+    // the TRX, the test explorer and every reporter alongside the screenshots and logs.
+    "AttachWrittenFiles": true,
+
+    // Write a cell that arrives as text — every cell of a Gherkin data table does — as the number,
+    // date or boolean it spells, so that | 42 | becomes a numeric cell the system under test can
+    // add up. Only an unambiguous spelling is converted: 42, -1.5, true, 2026-03-01,
+    // 2026-03-01T09:30:00. A value with leading zeros, thousands separators or a local date format
+    // stays text.
+    "InferCellTypes": true
+  },
+
   // Tests that this run pretends do not exist. See PreceptFilterSettings.
   "Filter": {
     // Remove tests matching this expression, whatever Include says.

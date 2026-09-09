@@ -77,7 +77,7 @@ are on `PreceptSettings`, the object [startup](startup.md#startup) is handed.
 
 Every other section belongs to the package that reads it, and is registered by that package's
 `AddPrecept…` call: `Web` by `Precept.Web`, `Api` by `Precept.Api`, `Grpc` by `Precept.Grpc`,
-`TestData` by `Precept.TestData`, and each `Reporting:<Name>` subsection by its reporter. A browser
+`TestData` by `Precept.TestData`, `Files` by `Precept.Files`, and each `Reporting:<Name>` subsection by its reporter. A browser
 setting is then versioned with the browser module, and a project that never installed one is never
 offered its settings.
 

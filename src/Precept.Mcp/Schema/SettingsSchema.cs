@@ -439,9 +439,11 @@ internal static class SettingsSchema
         ["$schema", "$id", "title", "description", "type", "enum", "default", "additionalProperties", "items", "properties"];
 
     /// <summary>
-    /// The state one generation carries. <see cref="NullabilityInfoContext"/> is not thread-safe and
-    /// the suite that covers this runs classes in parallel, so it belongs to the call rather than to
-    /// the type.
+    /// The state one generation carries. <c>NullabilityInfoContext</c> is not thread-safe and the
+    /// suite that covers this runs classes in parallel, so it belongs to the call rather than to the
+    /// type. (Named in code rather than by cref: ClosedXML, reached through Precept.Files, targets
+    /// .NET Standard and ships a polyfill of the type under the same name, which makes the cref
+    /// ambiguous.)
     /// </summary>
     private sealed record Generation(XmlDocumentation Documentation)
     {

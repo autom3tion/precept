@@ -84,6 +84,23 @@
       "type": "string",
       "default": "local"
     },
+    "Files": {
+      "description": "How the files module behaves, bound from the Files section of precept.json.",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "AttachWrittenFiles": {
+          "description": "Record every file the module writes during a test as an artifact of that test, so it reaches the TRX, the test explorer and every reporter alongside the screenshots and logs.",
+          "type": "boolean",
+          "default": true
+        },
+        "InferCellTypes": {
+          "description": "Write a cell that arrives as text — every cell of a Gherkin data table does — as the number, date or boolean it spells, so that | 42 | becomes a numeric cell the system under test can add up. Only an unambiguous spelling is converted: 42, -1.5, true, 2026-03-01, 2026-03-01T09:30:00. A value with leading zeros, thousands separators or a local date format stays text.",
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
     "Filter": {
       "description": "Tests that this run pretends do not exist. See PreceptFilterSettings.",
       "type": "object",
