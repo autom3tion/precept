@@ -2,8 +2,8 @@
 
 A suite that tests an import writes the spreadsheet the system under test is going to read; a suite
 that tests an export reads the one it produced back and checks the rows. `Precept.Files` is those
-two motions, for Excel workbooks and XML documents, without a test knowing an OpenXML part from a
-shared string.
+two motions, for Excel workbooks, CSV files, JSON and XML documents, without a test knowing an
+OpenXML part from a shared string.
 
 ```csharp
 public void ConfigureServices(IServiceCollection services, PreceptSettings settings) =>
@@ -31,9 +31,13 @@ a Reqnroll `table.Rows`, a [`Db.QueryAsync`](Precept.Data.md) result, a list of 
 an object, whose public properties are the columns. One method takes all of them, so the step above
 works the same in a suite with no feature files.
 
-Both types hand out the library underneath: a sheet's `Worksheet` is ClosedXML's `IXLWorksheet`, a
-document's `Document` is an `XDocument`. Formatting, formulas, named ranges, LINQ to XML — nothing
-is fenced off.
+Every type hands out what is underneath: a sheet's `Worksheet` is ClosedXML's `IXLWorksheet`, an XML
+document's `Document` is an `XDocument`, a JSON document's `Root` is a `JsonNode`. Formatting,
+formulas, named ranges, LINQ to XML — nothing is fenced off.
+
+The three tabular formats — a sheet, a CSV file, a JSON array of objects — share one model and one
+set of [row assertions](#assertions): the first row is the header, rows are added under it by column
+name, and `ToContainRowsAsync(table.Rows)` reads the same against any of them.
 
 ## Where files go
 
@@ -155,6 +159,101 @@ names, and `ToContainRowsAsync` allows rows beyond the ones expected — pair it
 `ToHaveRowCountAsync` when the sheet must hold exactly those. A failure lists the rows that were
 missing and the rows the sheet had.
 
+## CSV
+
+The model is a sheet's, minus the types: the first record is the header, rows go under it by
+column name, every cell is text.
+
+```csharp
+var path = await Csv.WriteAsync("clients.csv", table.Rows);
+var rows = Csv.Read("export.csv");                          // IReadOnlyList<IReadOnlyDictionary<string, string>>
+var clients = Csv.Read<Client>("export.csv");               // text converted into each property's type
+
+var file = Csv.Open("export.csv", delimiter: ";");
+file.AddRow(new { Name = "Acme", Email = "acme@example.test" });   // under the columns it has
+await file.SaveAsync();
+
+await Assert.That(file).ToHaveColumnsAsync("Name", "Email");
+await Assert.That(file).ToContainRowsAsync(table.Rows);
+```
+
+Reading and writing follow RFC 4180: a field holding the delimiter, a quote or a line break is
+quoted and a quote inside one is doubled, both undone on the way back in; records end in CRLF; a
+byte-order mark, either line ending and a ragged record are all read. The delimiter is
+`Files:CsvDelimiter` — a comma — unless the call names one, so a suite in a locale whose exports use
+a semicolon changes it once. `Csv.New()`, `Csv.Parse(text)` and `Csv.Open(stream)` are there for a
+file that is built up, or arrives as a download.
+
+## JSON
+
+### Building
+
+```csharp
+var order = Json.New()
+    .Set("customer.id", 42)                        // objects on the way are created
+    .Set("lines", Json.Array(table.Rows))          // [{ "sku": "A1", "quantity": 2 }, …]
+    .Add("tags", "rush");                          // appended to the array, created if missing
+
+await Rest.Post("/orders").WithBody(order.ToText(), "application/json").SendAsync();
+var path = await order.SaveAsync("order.json");
+```
+
+`Json.Array(rows)` is the data-table shape: one object per row, property names as the columns are.
+A row's cells are text by necessity, so they are the one place text is inferred into a number, a
+boolean or a date under the same rule as a [sheet's](#writing) — `Set("id", "42")` writes the string
+it was given, and `Set("id", 42)` a number. `Json.From(value)` makes a document from an object,
+serialised with the web defaults (`camelCase`, as `Precept.Api` sends one), a dictionary, or rows.
+A `JsonNode` built by hand goes anywhere a value does.
+
+### Querying
+
+Paths are the ones `Precept.Api` uses for `ToHaveJsonValueAsync`: property names joined by dots, an
+array element by its index, with or without a leading `$.` — `data.items.0.name` or
+`data.items[0].name`. A property is matched exactly first and by any case second, so a step can say
+`Status` for a `status`.
+
+```csharp
+var confirmation = Json.Parse(response.Body);    // or Json.Load("confirmation.json"), or a Stream
+
+confirmation.Value("confirmation.order");        // "42" — a value as its text, null for nothing
+confirmation.Values("confirmation.lines");       // each element of the array, as JSON
+confirmation.Count("confirmation.lines");        // an array's length, an object's property count
+confirmation.Exists("confirmation.note");        // true for a JSON null too
+confirmation.Get<Line>("confirmation.lines[0]"); // a part deserialised
+confirmation.As<Confirmation>();                 // the whole thing
+confirmation.At("confirmation.lines");           // a part as a document of its own, over the same tree
+confirmation.Rows("confirmation.lines");         // an array of objects as rows
+```
+
+### Changing
+
+```csharp
+confirmation.Set("confirmation.status", "rejected")
+            .Add("confirmation.lines", new { sku = "C3", quantity = 1 })
+            .Add("confirmation", new { reviewed = true })      // merged into the object
+            .Remove("confirmation.lines[0]");
+
+await confirmation.SaveAsync();
+```
+
+An index may be at most one past the end, which appends; further is an error. A `Remove` of
+something that is not there throws rather than passing quietly.
+
+### Assertions
+
+```csharp
+await Assert.That(confirmation).ToHaveNodeAsync("confirmation");
+await Assert.That(confirmation).ToHaveCountAsync("confirmation.lines", 2);
+await Assert.That(confirmation).ToHaveValueAsync("confirmation.order", 42);
+await Assert.That(confirmation).ToBeEquivalentToAsync(expectedJson);
+
+await Assert.That(confirmation.At("confirmation.lines")).ToHaveRowCountAsync(2);
+await Assert.That(confirmation.At("confirmation.lines")).ToContainRowsAsync(table.Rows);
+```
+
+`ToBeEquivalentToAsync` ignores property order and formatting and nothing else. The row assertions
+apply to a document whose root is an array of objects, which is what `At(path)` narrows to.
+
 ## XML
 
 ### Building
@@ -245,13 +344,14 @@ of your own.
 {
   "Files": {
     "InferCellTypes": true,
-    "AttachWrittenFiles": true
+    "AttachWrittenFiles": true,
+    "CsvDelimiter": ","
   }
 }
 ```
 
 The section is registered by `AddPreceptFiles()`, so a project that never installed the module is
 never offered it. `AttachWrittenFiles` off keeps a large generated file out of every report while
-still writing it where a test can find it. Like every setting, both can be overridden as
-`PRECEPT_FILES__INFERCELLTYPES` and `PRECEPT_FILES__ATTACHWRITTENFILES` —
-see [configuration](configuration.md#configuration).
+still writing it where a test can find it. Like every setting, each can be overridden as
+`PRECEPT_FILES__INFERCELLTYPES`, `PRECEPT_FILES__ATTACHWRITTENFILES` and
+`PRECEPT_FILES__CSVDELIMITER` — see [configuration](configuration.md#configuration).

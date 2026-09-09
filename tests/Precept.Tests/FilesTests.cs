@@ -607,6 +607,234 @@ public class FilesTests
     }
 
     // ---------------------------------------------------------------------------------------
+    // CSV
+    // ---------------------------------------------------------------------------------------
+
+    [Test("A data table becomes a CSV file, RFC 4180 quoted, and reads back as the same rows")]
+    public async Task TableBecomesCsv()
+    {
+        var (context, scope) = EnterTest();
+
+        using (scope)
+        {
+            var path = await Csv.WriteAsync("clients.csv", Table(
+                ["Name", "Note", "Id"],
+                ["Acme, Inc.", "says \"hi\"", "007"],
+                ["Globex", "two\nlines", " padded "]));
+
+            Check.True(context.Artifacts.Any(artifact => artifact.Path == path), "attached to the test");
+
+            var text = await File.ReadAllTextAsync(path);
+            Check.Contains("Name,Note,Id\r\n", text, "the header, CRLF-terminated");
+            Check.Contains("\"Acme, Inc.\",\"says \"\"hi\"\"\",007", text, "a delimiter and quotes are quoted and doubled; digits stay as they are");
+            Check.Contains("\"two\nlines\"", text, "a line break is quoted");
+            Check.Contains("\" padded \"", text, "and so is surrounding whitespace, which would otherwise be lost to a trimming reader");
+
+            var rows = Csv.Read(path);
+            Check.Equal(2, rows.Count, "two rows");
+            Check.Equal("Acme, Inc.", rows[0]["name"], "unquoted, case-insensitive");
+            Check.Equal("says \"hi\"", rows[0]["Note"], "the doubled quote undone");
+            Check.Equal("007", rows[0]["Id"], "text in, text out: CSV has no types");
+            Check.Equal("two\nlines", rows[1]["Note"], "the line break kept");
+        }
+    }
+
+    [Test("A CSV reader takes any delimiter, a BOM, either line ending and a ragged row")]
+    public void CsvReaderIsForgiving()
+    {
+        var (_, scope) = EnterTest(files => files.CsvDelimiter = ";");
+
+        using (scope)
+        {
+            var file = Csv.Parse("\uFEFFId;Name\r\n1;Ada\n2;Grace;extra\n\n3;\n");
+
+            Check.Equal(";", file.Delimiter, "the setting's delimiter");
+            Check.Equal("Id, Name, Column3", string.Join(", ", file.Columns), "a cell past the header names a column by position");
+            Check.Equal(3, file.RowCount, "a blank line is not a row, and a trailing empty field is a field");
+            Check.Equal("Ada", file.Rows()[0]["Name"], "the BOM did not reach the first column name");
+            Check.Equal("extra", file.Rows()[1]["Column3"], "the ragged cell is readable");
+            Check.Equal("", file.Rows()[2]["Name"], "and the empty trailing field is empty");
+
+            var tabbed = Csv.Parse("a\tb\n1\t2", delimiter: "\t");
+            Check.Equal("2", tabbed.Rows()[0]["b"], "a tab named on the call wins over the setting");
+        }
+    }
+
+    [Test("A row appended to an existing CSV goes under its columns, and the file is asserted on like a sheet")]
+    public async Task CsvAppendAndAssert()
+    {
+        var (_, scope) = EnterTest();
+
+        using (scope)
+        {
+            var path = await Csv.WriteAsync("export.csv", Table(["Id", "First name"], ["1", "Ada"]));
+
+            var file = Csv.Open(path);
+            file.AddRow(new { FirstName = "Grace", Id = 2, Country = "US" });
+            await file.SaveAsync();
+
+            var reread = Csv.Open("export.csv");
+            Check.Equal("Id, First name, Country", string.Join(", ", reread.Columns), "the new column on the right");
+            Check.Equal("Grace", reread.Rows()[1]["First name"], "matched loosely, in the file's order");
+            Check.Equal("", reread.Rows()[0]["Country"], "the original row blank in the new column");
+
+            var typed = reread.Rows<Person>();
+            Check.Equal(2, typed[1].Id, "text converted into the property's type");
+
+            await Assert.That(reread).ToHaveRowCountAsync(2);
+            await Assert.That(reread).ToHaveColumnsAsync("first_name");
+            await Assert.That(reread).ToContainRowsAsync(Table(["id", "FirstName"], ["1", "Ada"], ["2", "Grace"]));
+            await Assert.That(reread).Not.ToContainRowAsync(new { FirstName = "Linus" });
+
+            var failure = await Check.ThrowsAsync<PreceptAssertionException>(
+                () => Assert.That(reread).ToContainRowAsync(new { FirstName = "Linus" }),
+                "no Linus");
+            Check.Contains("export.csv", failure.Message, "the file is named");
+            Check.Contains("Grace", failure.Message, "and its rows shown");
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // JSON
+    // ---------------------------------------------------------------------------------------
+
+    [Test("A document answers paths in the shape Precept.Api uses, exactly and then case-insensitively")]
+    public void JsonPaths()
+    {
+        var order = Json.Parse("""
+            { "id": 42, "Status": "accepted", "customer": { "name": "Acme" },
+              "lines": [ { "sku": "A1", "quantity": 2 }, { "sku": "B2", "quantity": 1.5 } ], "note": null }
+            """);
+
+        Check.Equal("42", order.Value("id"), "a number as its text");
+        Check.Equal("accepted", order.Value("status"), "a property matched by any case when no exact one exists");
+        Check.Equal("Acme", order.Value("$.customer.name"), "a leading $. is allowed");
+        Check.Equal("B2", order.Value("lines[1].sku"), "brackets index an array");
+        Check.Equal("1.5", order.Value("lines.1.quantity"), "and so does a dotted number");
+        Check.Equal("A1, B2", string.Join(", ", order.Values("lines").Select(line => Json.Parse(line).Value("sku"))), "Values of an array are its elements' JSON");
+        Check.Equal(2, order.Count("lines"), "an array's length");
+        Check.Equal(1, order.Count("customer"), "an object's property count");
+        Check.Equal(0, order.Count("missing"), "nothing counts as none");
+        Check.Equal(null, order.Value("note"), "a JSON null reads as null");
+        Check.True(order.Exists("note"), "but it exists");
+        Check.False(order.Exists("lines.2"), "past the end does not");
+        Check.Equal(2, order.Get<int>("lines.0.quantity"), "a part deserialised");
+        Check.Equal("Acme", order.At("customer").Value("name"), "a part as a document of its own");
+
+        var invalid = Check.Throws<ArgumentException>(() => Json.Parse("{ nope"), "not JSON");
+        Check.Contains("not valid JSON", invalid.Message, "said plainly");
+    }
+
+    [Test("A document is built from a table, with the cells typed, and changed in place")]
+    public async Task JsonBuildAndEdit()
+    {
+        var (context, scope) = EnterTest();
+
+        using (scope)
+        {
+            var order = Json.New()
+                .Set("customer.id", 42)
+                .Set("customer.reference", "007")
+                .Set("lines", Json.Array(Table(["sku", "quantity", "gift"], ["A1", "2", "true"], ["B2", "1.5", "false"])))
+                .Set("tags.0", "rush")
+                .Add("tags", "fragile")
+                .Add("customer", new { Country = "NL" })
+                .Remove("lines.0.gift");
+
+            var text = order.ToText(indent: false);
+            Check.Contains("\"id\":42", text, "a number set stays a number");
+            Check.Contains("\"reference\":\"007\"", text, "a string set stays a string, whatever it spells");
+            Check.Contains("\"quantity\":2}", text, "a table cell is inferred into a number");
+            Check.Contains("\"quantity\":1.5,\"gift\":false", text, "a decimal and a boolean too");
+            Check.Contains("\"tags\":[\"rush\",\"fragile\"]", text, "an array created by index, then appended to");
+            Check.Contains("\"country\":\"NL\"", text, "an object merged in, camelCase like the API module sends it");
+            Check.False(order.Exists("lines.0.gift"), "the property removed");
+            Check.True(order.Exists("lines.1.gift"), "from that element only");
+
+            var path = await order.SaveAsync("order.json");
+            Check.True(context.Artifacts.Any(artifact => artifact.Path == path), "attached");
+            Check.Equal("42", Json.Load("order.json").Value("customer.id"), "loaded back by its bare name");
+
+            var past = Check.Throws<InvalidOperationException>(() => order.Set("tags.5", "x"), "past the end");
+            Check.Contains("past the end", past.Message, "the reason");
+
+            var missing = Check.Throws<InvalidOperationException>(() => order.Remove("nothing.here"), "removing nothing");
+            Check.Contains("nothing at", missing.Message, "is a mistake, not a no-op");
+        }
+    }
+
+    [Test("Objects, dictionaries and rows become the document they describe")]
+    public void JsonFromValues()
+    {
+        var (_, scope) = EnterTest();
+
+        using (scope)
+        {
+            Check.Equal("{\"registration\":\"AB12 CDE\",\"seats\":5,\"price\":0,\"registered\":\"2024-06-01\",\"kind\":1,\"notes\":null}",
+                Json.From(new Vehicle { Registration = "AB12 CDE", Seats = 5, Registered = new DateOnly(2024, 6, 1), Kind = VehicleKind.Van }).ToText(indent: false),
+                "an object serialised with the web defaults, exactly as Precept.Api sends one — an enum included");
+
+            Check.Equal("[{\"Id\":1,\"Name\":\"Ada\"}]",
+                Json.From(Table(["Id", "Name"], ["1", "Ada"])).ToText(indent: false),
+                "rows as an array of objects, column names as they are, cells inferred");
+
+            var rows = Json.Parse("[{\"id\":1,\"name\":\"Ada\",\"tags\":[\"x\"]},{\"id\":2}]").Rows();
+            Check.Equal(2, rows.Count, "an array of objects reads as rows");
+            Check.Equal(1m, rows[0]["id"], "a number as a decimal");
+            Check.Equal("[\"x\"]", rows[0]["tags"], "and a nested value as its JSON");
+        }
+    }
+
+    [Test("JSON assertions read through paths, compare documents by meaning and treat an array as a table")]
+    public async Task JsonAssertions()
+    {
+        var (_, scope) = EnterTest();
+
+        using (scope)
+        {
+            var confirmation = Json.Parse("""
+                { "status": "accepted", "order": 42, "lines": [ { "sku": "A1", "quantity": 2 }, { "sku": "B2", "quantity": 1 } ], "note": null }
+                """);
+
+            await Assert.That(confirmation).ToHaveNodeAsync("note");
+            await Assert.That(confirmation).Not.ToHaveNodeAsync("error");
+            await Assert.That(confirmation).ToHaveCountAsync("lines", 2);
+            await Assert.That(confirmation).ToHaveValueAsync("order", "42");
+            await Assert.That(confirmation).ToHaveValueAsync("Status", "accepted");
+            await Assert.That(confirmation).ToBeEquivalentToAsync("""
+                { "lines": [ { "quantity": 2, "sku": "A1" }, { "quantity": 1, "sku": "B2" } ], "note": null, "order": 42, "status": "accepted" }
+                """);
+            await Assert.That(confirmation.At("lines")).ToHaveRowCountAsync(2);
+            await Assert.That(confirmation.At("lines")).ToHaveColumnsAsync("sku", "quantity");
+            await Assert.That(confirmation.At("lines")).ToContainRowsAsync(Table(["SKU", "Quantity"], ["A1", "2.0"], ["B2", "1"]));
+            await Assert.That(confirmation.At("lines")).Not.ToContainRowAsync(new { Sku = "C3" });
+
+            var different = await Check.ThrowsAsync<PreceptAssertionException>(
+                () => Assert.That(confirmation).ToBeEquivalentToAsync("{ \"status\": \"rejected\" }"),
+                "not the same document");
+            Check.Contains("Expected:", different.Message, "both are shown");
+            Check.Contains("rejected", different.Message, "the expected");
+            Check.Contains("accepted", different.Message, "and the actual");
+
+            var wrong = await Check.ThrowsAsync<PreceptAssertionException>(
+                () => Assert.That(confirmation).ToHaveValueAsync("status", "rejected"),
+                "accepted is not rejected");
+            Check.Contains("\"accepted\"", wrong.Message, "what was there");
+
+            var nowhere = await Check.ThrowsAsync<PreceptAssertionException>(
+                () => Assert.That(confirmation).ToHaveValueAsync("lines.5.sku", "A1"),
+                "no sixth line");
+            Check.Contains("nothing there", nowhere.Message, "the path led nowhere, which is a different failure from a wrong value");
+
+            var missing = await Check.ThrowsAsync<PreceptAssertionException>(
+                () => Assert.That(confirmation.At("lines")).ToContainRowAsync(new { Sku = "C3" }),
+                "no C3");
+            Check.Contains("JSON array", missing.Message, "the table is named");
+            Check.Contains("B2", missing.Message, "and its rows shown");
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------
     // Helpers
     // ---------------------------------------------------------------------------------------
 
@@ -680,6 +908,13 @@ public class FilesTests
                 // A file still open is the OS's business; a leftover temp directory is not a failure.
             }
         }
+    }
+
+    private sealed class Person
+    {
+        public int Id { get; set; }
+
+        public string FirstName { get; set; } = string.Empty;
     }
 
     private enum VehicleKind

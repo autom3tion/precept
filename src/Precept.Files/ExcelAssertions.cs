@@ -32,7 +32,7 @@ public static class ExcelAssertions
         return subject.ExpectAsync(Expectation.For<ExcelWorkbook>(
             $"have a sheet named \"{name}\"",
             workbook => workbook.HasSheet(name),
-            workbook => $"the sheets {Describe(workbook.SheetNames)}"));
+            workbook => $"the sheets {TableAssertions.Describe(workbook.SheetNames)}"));
     }
 
     /// <summary>Expects exactly that many rows below the header.</summary>
@@ -40,10 +40,7 @@ public static class ExcelAssertions
     {
         ArgumentNullException.ThrowIfNull(subject);
 
-        return subject.ExpectAsync(Expectation.For<ExcelSheet>(
-            $"have {expected} row(s)",
-            sheet => sheet.RowCount == expected,
-            sheet => $"{sheet.RowCount}"));
+        return TableAssertions.HaveRowCount(subject, expected);
     }
 
     /// <summary>Expects the header to include every one of <paramref name="columns"/>, in any order.</summary>
@@ -52,10 +49,7 @@ public static class ExcelAssertions
         ArgumentNullException.ThrowIfNull(subject);
         ArgumentNullException.ThrowIfNull(columns);
 
-        return subject.ExpectAsync(Expectation.For<ExcelSheet>(
-            $"have the columns {Describe(columns)}",
-            sheet => columns.All(column => sheet.Columns.Any(actual => RowSource.SameColumn(actual, column))),
-            sheet => $"the columns {Describe(sheet.Columns)}"));
+        return TableAssertions.HaveColumns(subject, columns);
     }
 
     /// <summary>
@@ -68,7 +62,7 @@ public static class ExcelAssertions
         ArgumentNullException.ThrowIfNull(subject);
         ArgumentNullException.ThrowIfNull(expected);
 
-        return subject.ContainRows([RowSource.FromObject(expected)]);
+        return TableAssertions.ContainRows(subject, [RowSource.FromObject(expected)]);
     }
 
     /// <summary>
@@ -81,7 +75,7 @@ public static class ExcelAssertions
     {
         ArgumentNullException.ThrowIfNull(subject);
 
-        return subject.ContainRows(RowSource.From(expected));
+        return TableAssertions.ContainRows(subject, RowSource.From(expected));
     }
 
     /// <summary>Expects the cell at <paramref name="address"/> — <c>"B2"</c> — to show <paramref name="expected"/>.</summary>
@@ -94,50 +88,4 @@ public static class ExcelAssertions
             sheet => RowSource.Same(expected, sheet.Value(address)),
             sheet => RowSource.Text(sheet.Value(address)) is { Length: > 0 } text ? $"\"{text}\"" : "a blank cell"));
     }
-
-    private static Task ContainRows(this Subject<ExcelSheet> subject, List<Row> expected)
-    {
-        var description = expected.Count == 1
-            ? $"contain a row with {Describe(expected[0])}"
-            : $"contain {expected.Count} rows";
-
-        return subject.ExpectAsync(new Expectation<ExcelSheet>(description, (sheet, context) =>
-        {
-            var rows = sheet.Rows();
-            var missing = expected.Where(row => !rows.Any(actual => Matches(actual, row))).ToArray();
-
-            if ((missing.Length == 0) != context.IsNegated)
-            {
-                return new ValueTask<AssertionOutcome>(AssertionOutcome.Satisfied);
-            }
-
-            var actual = context.IsNegated
-                ? "it did"
-                : missing.Length == expected.Count && expected.Count > 1
-                    ? "none of them"
-                    : $"no row with {string.Join("; ", missing.Select(Describe))}";
-
-            var detail = $"Sheet '{sheet.Name}' has {rows.Count} row(s) with columns {Describe(sheet.Columns)}." +
-                         (rows.Count > 0 ? Environment.NewLine + Render(rows) : string.Empty);
-
-            return new ValueTask<AssertionOutcome>(AssertionOutcome.Failed(actual, detail));
-        }));
-    }
-
-    private static bool Matches(IReadOnlyDictionary<string, object?> actual, Row expected) =>
-        expected.Cells.All(cell =>
-            actual.Keys.FirstOrDefault(column => RowSource.SameColumn(column, cell.Key)) is { } column
-            && RowSource.Same(cell.Value, actual[column]));
-
-    private static string Describe(Row row) =>
-        string.Join(", ", row.Cells.Select(cell => $"{cell.Key} = \"{RowSource.Text(cell.Value)}\""));
-
-    private static string Describe(IEnumerable<string> names) =>
-        $"[{string.Join(", ", names.Select(name => $"\"{name}\""))}]";
-
-    /// <summary>The first rows of the sheet, as the lines a failure needs to show what was there.</summary>
-    private static string Render(IReadOnlyList<IReadOnlyDictionary<string, object?>> rows) =>
-        string.Join(Environment.NewLine, rows.Take(20).Select((row, index) =>
-            $"  {index + 1}: {string.Join(", ", row.Select(cell => $"{cell.Key} = \"{RowSource.Text(cell.Value)}\""))}"))
-        + (rows.Count > 20 ? $"{Environment.NewLine}  … and {rows.Count - 20} more" : string.Empty);
 }

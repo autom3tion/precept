@@ -1,9 +1,9 @@
 # Precept.Files
 
-Excel and XML files for Precept tests: a workbook written from a data table or a query result, a row
-appended to a sheet the system under test already has, a sheet read back as rows, and XML built,
-queried by XPath, changed in place and validated against a schema — every file a test writes landing
-in its artifacts and attached to its result.
+Excel, CSV, JSON and XML files for Precept tests: a workbook or a CSV written from a data table or a
+query result, a row appended to what the system under test already has, a file read back as rows,
+JSON and XML built, queried, changed in place and asserted on — every file a test writes landing in
+its artifacts and attached to its result.
 
 ```bash
 dotnet add package Precept.Files
@@ -25,19 +25,25 @@ await export.SaveAsync();
 
 await Assert.That(export.Sheet("Clients")).ToContainRowsAsync(table.Rows);
 
-var order = Xml.Load("order.xml").WithDefaultNamespace("o");
-await Assert.That(order).ToHaveValueAsync("/o:order/o:status", "accepted");
+var order = Json.New().Set("customer.id", 42).Set("lines", Json.Array(table.Rows));
+await Assert.That(Json.Parse(response.Body).At("lines")).ToContainRowsAsync(table.Rows);
+
+var shipment = Xml.Load("shipment.xml").WithDefaultNamespace("s");
+await Assert.That(shipment).ToHaveValueAsync("/s:shipment/s:status", "accepted");
 ```
 
-A bare file name is written into the running test's artifact directory — unique to the test, and one
-step from every report — and read from there first, then from beside the test binary. The ClosedXML
-worksheet and the `XDocument` underneath are one property away, so nothing the libraries can do is
-out of reach.
+A sheet, a CSV file and a JSON array share one model — a header, rows under it by column name — and
+one set of row assertions. A bare file name is written into the running test's artifact directory —
+unique to the test, and one step from every report — and read from there first, then from beside the
+test binary. The ClosedXML worksheet, the `JsonNode` and the `XDocument` underneath are one property
+away, so nothing the libraries can do is out of reach.
 
 ---
 
 Part of **[Precept](https://autom3tion.github.io/precept-docs/)**, a .NET 10 test automation framework.
 Full documentation: [files](https://autom3tion.github.io/precept-docs/files.html#files) ·
 [Excel](https://autom3tion.github.io/precept-docs/files.html#excel) ·
+[CSV](https://autom3tion.github.io/precept-docs/files.html#csv) ·
+[JSON](https://autom3tion.github.io/precept-docs/files.html#json) ·
 [XML](https://autom3tion.github.io/precept-docs/files.html#xml) ·
 [where files go](https://autom3tion.github.io/precept-docs/files.html#where-files-go)

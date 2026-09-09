@@ -12,7 +12,7 @@ Precept ships as a set of NuGet packages. Pick the one for what you are testing;
 | `Precept.Screenplay` | Write the suite as actors performing interactions. Brings `Precept.Web` with it. |
 | `Precept.Data` | Talk to a database over ADO.NET. |
 | `Precept.TestData` | Manage the users, clients, vehicles and other records the tests need. |
-| `Precept.Files` | Write and read Excel workbooks and XML documents. |
+| `Precept.Files` | Write and read Excel, CSV, JSON and XML files. |
 | `Precept.Grpc` | Call gRPC services. |
 | `Precept.Containers` | Start Docker dependencies for the run. |
 | `Precept.Reporting.ReportPortal` | Report runs to ReportPortal. |

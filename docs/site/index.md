@@ -61,7 +61,7 @@ code — see
 | [`Precept.Screenplay`](Precept.Screenplay.md) | The [screenplay pattern](screenplay.md) over those modules: actors, abilities, interactions and questions. |
 | [`Precept.Data`](Precept.Data.md) | Provider-agnostic ADO.NET for seeding and asserting against a database. |
 | [`Precept.TestData`](Precept.TestData.md) | Environment-specific data sets, generated values, factories, and pooled records. |
-| [`Precept.Files`](Precept.Files.md) | Excel workbooks and XML documents written from a data table, read back as rows, and asserted on. |
+| [`Precept.Files`](Precept.Files.md) | Excel, CSV, JSON and XML files written from a data table, read back as rows, and asserted on. |
 | [`Precept.Grpc`](Precept.Grpc.md) | Pooled channels, typed clients, and assertions over status codes and streaming. |
 | [`Precept.Containers`](Precept.Containers.md) | Docker dependencies for a run, overridable by configuration. |
 | [Reporting](reporting.md) | ReportPortal, Teams and Azure DevOps test cases, off the test's thread. |

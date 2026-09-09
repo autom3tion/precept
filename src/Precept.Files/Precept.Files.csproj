@@ -5,8 +5,8 @@
     <IsPackable>true</IsPackable>
     <PackageId>Precept.Files</PackageId>
     <RootNamespace>Precept.Files</RootNamespace>
-    <Description>Excel and XML files for Precept tests: workbooks written from a data table or a query result, rows appended to a sheet the system under test already has, files read back as rows, XML built, queried by XPath and validated against a schema — with the files a test writes attached to its results.</Description>
-    <PackageTags>$(PackageTags);excel;xlsx;xml;xpath;closedxml;openxml</PackageTags>
+    <Description>Excel, CSV, JSON and XML files for Precept tests: workbooks and CSV files written from a data table or a query result, rows appended to what the system under test already has, files read back as rows, JSON and XML built, queried, changed in place and asserted on — with the files a test writes attached to its results.</Description>
+    <PackageTags>$(PackageTags);excel;xlsx;csv;json;xml;xpath;closedxml;openxml</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>

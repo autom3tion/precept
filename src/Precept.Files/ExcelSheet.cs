@@ -18,7 +18,7 @@ namespace Precept.Files;
 /// does.
 /// </para>
 /// </remarks>
-public sealed class ExcelSheet
+public sealed class ExcelSheet : ITable
 {
     private readonly ExcelWorkbook _workbook;
     private readonly bool _inferCellTypes;
@@ -177,6 +177,8 @@ public sealed class ExcelSheet
 
     /// <inheritdoc />
     public override string ToString() => $"sheet '{Name}' of {_workbook}";
+
+    string ITable.Description => $"Sheet '{Name}'";
 
     private ExcelSheet Add(List<Row> rows)
     {

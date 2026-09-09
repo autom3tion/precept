@@ -89,11 +89,17 @@ them — so the annotations below can stay in anything you copy.
     // the TRX, the test explorer and every reporter alongside the screenshots and logs.
     "AttachWrittenFiles": true,
 
+    // The field separator CSV files are written and read with, unless a call names one. A comma, as
+    // the name says — but a locale whose decimal separator is the comma exports with a semicolon,
+    // and a suite in one changes this once rather than on every call.
+    "CsvDelimiter": ",",
+
     // Write a cell that arrives as text — every cell of a Gherkin data table does — as the number,
-    // date or boolean it spells, so that | 42 | becomes a numeric cell the system under test can
-    // add up. Only an unambiguous spelling is converted: 42, -1.5, true, 2026-03-01,
-    // 2026-03-01T09:30:00. A value with leading zeros, thousands separators or a local date format
-    // stays text.
+    // date or boolean it spells, so that | 42 | becomes a numeric cell in a sheet, and a number in
+    // a JSON document, that the system under test can add up. Only an unambiguous spelling is
+    // converted: 42, -1.5, true, 2026-03-01, 2026-03-01T09:30:00. A value with leading zeros,
+    // thousands separators or a local date format stays text. Applies to the cells of rows; a value
+    // set directly is written as the type it has.
     "InferCellTypes": true
   },
 

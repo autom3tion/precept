@@ -39,7 +39,7 @@ internal static class ModuleTools
         references, registers and configures.
 
         Call this before adding a capability to a Precept test project — HTTP calls, a browser, a
-        database, gRPC, containers, test data, Excel or XML files, reporting — and before writing an assertion, to see
+        database, gRPC, containers, test data, Excel, CSV, JSON or XML files, reporting — and before writing an assertion, to see
         what that module actually offers rather than guessing at a method name. Called with no
         module, it lists all of them; that is the fastest way to see what a project is not yet using.
         """)]
@@ -803,9 +803,10 @@ internal static class ModuleTools
 
         new(
             "Precept.Files",
-            "Excel and XML files: a workbook written from a Gherkin table or a query result, a row " +
-            "appended to a sheet the system under test already has, a sheet read back as rows, and " +
-            "XML built, queried by XPath, changed in place and validated against a schema.",
+            "Excel, CSV, JSON and XML files: a workbook or a CSV written from a Gherkin table or a " +
+            "query result, a row appended to what the system under test already has, a file read " +
+            "back as rows, and JSON and XML built, queried, changed in place and asserted on — a " +
+            "sheet, a CSV and a JSON array sharing one model and one set of row assertions.",
             "services.AddPreceptFiles();",
             "AddPreceptFiles",
             typeof(Excel),
@@ -819,8 +820,11 @@ internal static class ModuleTools
             await Excel.Open("export.xlsx").Sheet("Clients").AddRow(new { Name = "Acme", Email = "acme@example.test" }).SaveAsync();
             await Assert.That(Excel.Open("export.xlsx").Sheet("Clients")).ToContainRowsAsync(table.Rows);
 
-            var order = Xml.Load("order.xml").WithDefaultNamespace("o");
-            await Assert.That(order).ToHaveValueAsync("/o:order/o:status", "accepted");
+            var order = Json.New().Set("customer.id", 42).Set("lines", Json.Array(table.Rows));
+            await Assert.That(Json.Parse(body).At("lines")).ToContainRowsAsync(table.Rows);
+
+            var shipment = Xml.Load("shipment.xml").WithDefaultNamespace("s");
+            await Assert.That(shipment).ToHaveValueAsync("/s:shipment/s:status", "accepted");
             ```
             """,
             "Rows are anything dictionary-shaped — table.Rows, a Db.QueryAsync result, dictionaries " +
@@ -829,9 +833,13 @@ internal static class ModuleTools
             "directory, and attached to the test: the path SaveAsync returns is the one to hand to an " +
             "upload. Rows land under the column whose name matches theirs, loosely, and a name the " +
             "header lacks becomes a new column on the right rather than an error — so a typo in a " +
-            "table header adds a column. An XPath cannot see a default namespace: bind one with " +
-            "WithDefaultNamespace(\"x\") and write /x:order, or the query finds nothing and the " +
-            "assertion says why. Xml.Elements(name, rows) is the data-table-to-XML shape.",
+            "table header adds a column. A row's cells are inferred into numbers, booleans and dates " +
+            "(Files:InferCellTypes) because a table has only text; a value set directly — " +
+            "json.Set(\"id\", \"42\") — is written as the type it has. JSON paths are " +
+            "Precept.Api's: data.items[0].name, or data.items.0.name. An XPath cannot see a default " +
+            "namespace: bind one with WithDefaultNamespace(\"x\") and write /x:order, or the query " +
+            "finds nothing and the assertion says why. Xml.Elements(name, rows) and Json.Array(rows) " +
+            "are the data-table-to-document shapes; CSV has no types, so every cell reads as text.",
             $"{Home}#files"),
 
         new(
