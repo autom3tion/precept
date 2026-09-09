@@ -4,6 +4,12 @@ Every release of Precept. Generated from the commits by [`eng/changelog.sh`](eng
 a version is tagged, so nothing here is written by hand — the entry a release gets is decided by the
 titles of the pull requests that went into it. See [Releasing](README.md#releasing).
 
+## [0.7.0](https://github.com/autom3tion/precept/compare/v0.6.0...v0.7.0) — 2026-09-09
+
+### Features
+
+- new package - Precept.Files with XML, JSON, CSV handling and various improvements / fixes (#22) ([`2316d86`](https://github.com/autom3tion/precept/commit/2316d86))
+
 ## [0.6.0](https://github.com/autom3tion/precept/compare/v0.5.1...v0.6.0) — 2026-09-02
 
 ### Features
