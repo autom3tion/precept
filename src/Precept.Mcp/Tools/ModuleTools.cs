@@ -13,6 +13,7 @@ using Precept.Mcp.Projects;
 using Precept.Reporting.AzureDevOps;
 using Precept.Reporting.ReportPortal;
 using Precept.Reporting.Teams;
+using Precept.Reqnroll;
 using Precept.Screenplay;
 using Precept.Screenplay.Web;
 using Precept.Web;
@@ -910,11 +911,13 @@ internal static class ModuleTools
         new(
             "Precept.Reqnroll",
             "Gherkin: the generator plugin that turns .feature files into [TestSuite] classes at " +
-            "build time, plus the runtime plugin that routes Reqnroll's step trace into the test's log.",
+            "build time, plus the runtime plugin that routes Reqnroll's step trace into the test's log. " +
+            "Reqnroll is configured from the Reqnroll section of precept.json, read by the plugins " +
+            "themselves — there is no registration call, and no reqnroll.json to keep.",
             null,
             null,
             null,
-            null,
+            typeof(PreceptReqnrollSettings),
             null,
             null,
             """

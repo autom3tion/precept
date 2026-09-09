@@ -18,6 +18,45 @@ Scenario Outline: Adding two numbers
 
 Step definitions are ordinary Reqnroll `[Binding]` classes. Everything Reqnroll supports — data tables, `ScenarioContext`, constructor injection, hooks — works unchanged.
 
+### Configuring Reqnroll
+
+Reqnroll is configured from the `Reqnroll` section of `precept.json`. There is no `reqnroll.json` to
+write: `Precept.Reqnroll` registers itself as the unit test provider on both sides, and the section
+carries what that file would otherwise have held.
+
+```json
+{
+  "Reqnroll": {
+    "MissingOrPendingStepsOutcome": "Error",
+    "TraceTimings": true,
+    "AddNonParallelizableMarkerForTags": [ "serial" ]
+  }
+}
+```
+
+Every key defaults to what Reqnroll itself defaults to, so a project with no section runs exactly as
+one with no `reqnroll.json` did. [Every setting](settings-reference.md#every-setting) lists the keys,
+and the section is overlaid and overridden like any other — with one distinction worth knowing:
+
+- **Runtime keys** — the binding culture, `StopAtFirstError`, the outcome of a missing step, the
+  trace settings, `BindingAssemblies` — are read when the first scenario starts, out of the run's
+  real configuration, so `precept.{environment}.json` and `PRECEPT_REQNROLL__*` apply to them.
+- **Build-time keys** — `FeatureLanguage`, `AllowRowTests`, `AddNonParallelizableMarkerForTags`,
+  `AllowDebugGeneratedFiles`, `DisableFriendlyTestNames` — shape the generated code, so they are read
+  from the project's `precept.json` while the feature files compile. An overlay or a variable cannot
+  reach them: the code-behind is compiled once, before any environment is chosen. Editing the file
+  regenerates it.
+
+A project that still has a `reqnroll.json` keeps working. The keys the section models are taken
+from `precept.json` whether or not the file sets them; only what the section does not model —
+`dependencies`, and the Cucumber Messages `formatters` — is still read from `reqnroll.json`, which is
+the one reason to keep one. To override a key in code, register the settings the way you would
+[your own](configuration.md#your-own-settings), and the plugin reads that instance first:
+
+```csharp
+services.AddPreceptSettings<PreceptReqnrollSettings>(configure: r => r.StopAtFirstError = true);
+```
+
 ## Plain C#
 
 ```csharp

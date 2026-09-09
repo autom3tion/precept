@@ -8,4 +8,14 @@
     <ReqnrollGeneratorPlugins Include="$(MSBuildThisFileDirectory)netstandard2.0/Precept.Reqnroll.Generator.ReqnrollPlugin.dll" />
   </ItemGroup>
 
+  <!--
+    The generator reads the build-time keys of the Reqnroll section out of precept.json, so an edit
+    to that file has to count as a change to the project for Visual Studio's fast up-to-date check —
+    the same declaration Reqnroll makes for reqnroll.json. The targets file feeds the same file into
+    the generator's own up-to-date check.
+  -->
+  <ItemGroup>
+    <UpToDateCheckInput Include="precept.json" Condition="Exists('precept.json')" />
+  </ItemGroup>
+
 </Project>

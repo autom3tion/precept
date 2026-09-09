@@ -13,6 +13,7 @@ reporters' — and it is the reference a pipeline is written against.
 - [Assertions](#assertions)
 - [Grpc](#grpc)
 - [TestData](#testdata)
+- [Reqnroll](#reqnroll)
 - [ConnectionStrings](#connectionstrings)
 - [Reporting](#reporting)
 - [Reporting:ReportPortal](#reportingreportportal)
@@ -178,6 +179,26 @@ These configure the *module*. The data itself lives in its own files, and has
 | `PRECEPT_TESTDATA__FILES__<n>` | `testdata.json` | Data files, in increasing order of precedence. One variable per element. |
 | `PRECEPT_TESTDATA__ENVIRONMENTOVERLAY` | `true` | Load the `{file}.{environment}.json` overlay beside each file. |
 | `PRECEPT_TESTDATA__LEASETIMEOUTMILLISECONDS` | `30000` | How long `LeaseAsync` waits for a pooled item. Overridable per pool. |
+
+## Reqnroll
+
+Read as the first scenario starts, by `Precept.Reqnroll`'s runtime plugin. The section's other
+keys — `FEATURELANGUAGE`, `ALLOWROWTESTS`, `ADDNONPARALLELIZABLEMARKERFORTAGS`,
+`ALLOWDEBUGGENERATEDFILES`, `DISABLEFRIENDLYTESTNAMES` — shape the generated code and are read from
+the project's `precept.json` while the feature files compile, so a variable cannot reach them; see
+[configuring Reqnroll](writing-tests.md#configuring-reqnroll).
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `PRECEPT_REQNROLL__BINDINGCULTURE` | unset | Culture step arguments are converted with. Unset means the feature language. |
+| `PRECEPT_REQNROLL__STOPATFIRSTERROR` | `false` | Skip the remaining steps of a scenario once one has failed. |
+| `PRECEPT_REQNROLL__MISSINGORPENDINGSTEPSOUTCOME` | `Pending` | Outcome of a scenario with a missing or pending step: `Pending`, `Inconclusive`, `Ignore` or `Error`. |
+| `PRECEPT_REQNROLL__OBSOLETEBEHAVIOR` | `Warn` | What a step bound to an `[Obsolete]` definition does: `None`, `Warn`, `Pending` or `Error`. |
+| `PRECEPT_REQNROLL__TRACESUCCESSFULSTEPS` | `true` | Write every passing step to the test's log. |
+| `PRECEPT_REQNROLL__TRACETIMINGS` | `false` | Log how long each step took. |
+| `PRECEPT_REQNROLL__MINTRACEDDURATIONMILLISECONDS` | `100` | Shortest step duration worth a timing line. |
+| `PRECEPT_REQNROLL__STEPDEFINITIONSKELETONSTYLE` | `CucumberExpressionAttribute` | Shape of the skeleton logged for a step with no definition. |
+| `PRECEPT_REQNROLL__BINDINGASSEMBLIES__<n>` | none | Assemblies searched for bindings besides the test assembly. One variable per element. |
 
 ## ConnectionStrings
 

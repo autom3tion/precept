@@ -350,6 +350,67 @@ them — so the annotations below can stay in anything you copy.
     }
   },
 
+  // How Reqnroll behaves, bound from the Reqnroll section of precept.json — the same knobs
+  // reqnroll.json offers, in the one settings file the suite already has.
+  "Reqnroll": {
+    // Tags whose features and scenarios are generated with [NonParallelizable], so they run alone
+    // after everything else. Read at build time.
+    "AddNonParallelizableMarkerForTags": [],
+
+    // Generate code-behind without the #line directives that map it back onto the feature file, so
+    // the generated code itself can be stepped through. Read at build time.
+    "AllowDebugGeneratedFiles": false,
+
+    // Compile each row of a scenario outline's Examples table into a test of its own, so rows run,
+    // filter and report separately. Off, an outline is one test that runs every row. Read at build
+    // time.
+    "AllowRowTests": true,
+
+    // Assemblies searched for step definitions and hooks in addition to the test assembly, by
+    // assembly name — a shared step library, say.
+    "BindingAssemblies": [],
+
+    // The culture step arguments are converted with — how 1,5 or 03/04/2026 in a step is read into
+    // a number or a date. Empty means the feature language.
+    "BindingCulture": "",
+
+    // Name generated test methods after the scenario title with the spaces removed, rather than
+    // after the title as written. Read at build time.
+    "DisableFriendlyTestNames": false,
+
+    // The language feature files are written in when they carry no #language: line, as a culture
+    // name such as de-DE. Read at build time, when the feature files are compiled.
+    "FeatureLanguage": "en-US",
+
+    // The shortest step duration worth a timing line, in milliseconds.
+    "MinTracedDurationMilliseconds": 100,
+
+    // The outcome of a scenario that reaches a step with no definition, or one whose definition
+    // throws PendingStepException: reported as pending, inconclusive or skipped, or failed as an
+    // error. One of: Pending, Inconclusive, Ignore, Error.
+    "MissingOrPendingStepsOutcome": "Pending",
+
+    // What a step bound to an [Obsolete] definition does: nothing, warn, pend or fail. One of:
+    // None, Warn, Pending, Error.
+    "ObsoleteBehavior": "Warn",
+
+    // The shape of the step definition skeleton written to the log for a step that has none. One
+    // of: RegexAttribute, MethodNameUnderscores, MethodNamePascalCase, MethodNameRegex,
+    // CucumberExpressionAttribute, AsyncRegexAttribute, AsyncMethodNameUnderscores,
+    // AsyncMethodNamePascalCase, AsyncMethodNameRegex, AsyncCucumberExpressionAttribute.
+    "StepDefinitionSkeletonStyle": "CucumberExpressionAttribute",
+
+    // Skip the remaining steps of a scenario once one has failed.
+    "StopAtFirstError": false,
+
+    // Write every passing step to the test's log, not only the failing one. Off, a green scenario
+    // logs nothing and a red one shows only the step that broke.
+    "TraceSuccessfulSteps": true,
+
+    // Log how long each step took, for steps slower than MinTracedDurationMilliseconds.
+    "TraceTimings": false
+  },
+
   // Where the test data lives and how it behaves. Bound from the TestData section of precept.json,
   // like any other Precept settings class.
   "TestData": {

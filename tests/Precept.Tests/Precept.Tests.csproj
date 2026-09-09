@@ -23,6 +23,16 @@
     <ProjectReference Include="../../src/Precept.Reporting.AzureDevOps/Precept.Reporting.AzureDevOps.csproj" />
     <ProjectReference Include="../../src/Precept.Reporting.ReportPortal/Precept.Reporting.ReportPortal.csproj" />
     <ProjectReference Include="../../src/Precept.Reporting.Teams/Precept.Reporting.Teams.csproj" />
+    <!--
+      ExcludeAssets="build" on the Reqnroll pair: the plugin flows Reqnroll.Tools.MsBuild.Generation
+      with PrivateAssets="none" so the package carries the generator into a consumer's build, and
+      the same flag would import its targets here and run the generator over a suite that has no
+      feature files. The assemblies are what these tests need; the build machinery is not.
+    -->
+    <ProjectReference Include="../../src/Precept.Reqnroll.Generator/Precept.Reqnroll.Generator.csproj"
+                      ExcludeAssets="build" />
+    <ProjectReference Include="../../src/Precept.Reqnroll.ReqnrollPlugin/Precept.Reqnroll.ReqnrollPlugin.csproj"
+                      ExcludeAssets="build" />
     <ProjectReference Include="../../src/Precept.Screenplay/Precept.Screenplay.csproj" />
     <ProjectReference Include="../../src/Precept.TestData/Precept.TestData.csproj" />
     <ProjectReference Include="../../src/Precept.TestPlatform/Precept.TestPlatform.csproj" />

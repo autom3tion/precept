@@ -20,8 +20,9 @@ namespace Precept.Reqnroll;
 /// </para>
 /// <para>
 /// Whether successful steps are traced at all remains Reqnroll's decision, through
-/// <c>trace.traceSuccessfulSteps</c> in <c>reqnroll.json</c>: this listener is only asked to write
-/// what Reqnroll has already decided to trace.
+/// <c>Reqnroll:TraceSuccessfulSteps</c> in <c>precept.json</c> (see
+/// <see cref="PreceptReqnrollSettings"/>): this listener is only asked to write what Reqnroll has
+/// already decided to trace.
 /// </para>
 /// </remarks>
 public sealed class PreceptTraceListener : ITraceListener

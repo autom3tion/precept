@@ -55,6 +55,11 @@ scenarios run in parallel. The assertions are Precept's.
 check in. "Go to test" from a test explorer lands in the `.feature` file rather than the generated
 code, because the generator emits the source location of the scenario itself.
 
+Reqnroll is configured from the `Reqnroll` section of `precept.json` — the trace settings, the
+outcome of a missing step, row tests, the non-parallelizable tags and the rest — so there is no
+`reqnroll.json` to keep. See
+[configuring Reqnroll](https://autom3tion.github.io/precept-docs/writing-tests.html#configuring-reqnroll).
+
 Worth knowing: the generator emits **one class per feature file**, and Precept's default unit of
 parallelism is a class — so a suite of two feature files puts at most two units in flight however
 high `MaxParallelism` is. Set `"ParallelScope": "Test"` to schedule scenarios individually.

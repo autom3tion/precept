@@ -79,7 +79,9 @@ Every other section belongs to the package that reads it, and is registered by t
 `AddPrecept…` call: `Web` by `Precept.Web`, `Api` by `Precept.Api`, `Grpc` by `Precept.Grpc`,
 `TestData` by `Precept.TestData`, `Files` by `Precept.Files`, and each `Reporting:<Name>` subsection by its reporter. A browser
 setting is then versioned with the browser module, and a project that never installed one is never
-offered its settings.
+offered its settings. `Reqnroll` is the one section with no registration call: `Precept.Reqnroll`'s
+plugins read it themselves, at build time and as the first scenario starts — see
+[configuring Reqnroll](writing-tests.md#configuring-reqnroll).
 
 This shows up in two places, and nowhere else:
 
