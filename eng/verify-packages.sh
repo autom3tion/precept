@@ -135,6 +135,60 @@ if [[ ! -f "$trx_dir/package-tests.trx" ]]; then
 	exit 1
 fi
 
+# The templates are the one package whose contents the build never compiles: `dotnet new` copies
+# them, so a starter test that stopped compiling — an API renamed under it, a version left behind —
+# would ship, and the first person to see it would be the one running `dotnet new`. Each template is
+# scaffolded from the freshly packed Precept.Templates, built against the local feed, and its tests
+# listed, which proves the starter test — and for the Reqnroll one, the feature file — reached
+# discovery. A private template hive keeps this off the machine's own installed templates.
+template_package="$(find "$repo_root/artifacts/packages" -name 'Precept.Templates.*.nupkg' | head -1)"
+if [[ -z "$template_package" ]]; then
+	echo "FAILED: eng/pack.sh produced no Precept.Templates package." >&2
+	exit 1
+fi
+
+template_hive="$repo_root/artifacts/template-hive"
+template_root="$repo_root/eng/package-tests/Precept.TemplateCheck"
+rm -rf "$template_hive" "$template_root"
+mkdir -p "$template_root"
+
+echo
+echo "==> Installing the templates into a private hive"
+dotnet new install "$template_package" --debug:custom-hive "$template_hive"
+
+check_template() {
+	local short_name="$1" expected_test="$2"
+	local project_dir="$template_root/$short_name"
+
+	echo
+	echo "==> Scaffolding $short_name and building it"
+	dotnet new "$short_name" --name Checkout.Tests --output "$project_dir" --debug:custom-hive "$template_hive"
+
+	# The template pins the Precept version it was stamped with, which is the version pack.sh
+	# produces by default. A run with --version packs another, so the references are pointed at the
+	# packages actually under test rather than at ones the local feed does not hold.
+	if [[ -n "$version" ]]; then
+		sed -i.bak -E "s/(Include=\"Precept\.[A-Za-z.]+\" Version=\")[^\"]+\"/\1$version\"/" "$project_dir"/*.csproj
+		rm -f "$project_dir"/*.csproj.bak
+	fi
+
+	dotnet build "$project_dir" --configuration Release
+
+	echo "==> Listing $short_name's tests"
+	local listed
+	listed="$(dotnet run --project "$project_dir" --configuration Release --no-build -- --list-tests)"
+	if ! grep -qF "$expected_test" <<<"$listed"; then
+		echo "FAILED: the $short_name starter test '$expected_test' was not discovered." >&2
+		echo "$listed" >&2
+		exit 1
+	fi
+}
+
+check_template precept-web "An inline page can be opened and asserted"
+check_template precept-web-reqnroll "Verify an inline page"
+
+rm -rf "$template_root" "$template_hive"
+
 # Precept.Mcp is a `dotnet tool`, not a library, so the consumer project above cannot exercise it:
 # a tool package is never a PackageReference. It gets its own gate — installed from the same local
 # feed and made to complete an MCP handshake, which is the cheapest thing that proves the entry

@@ -17,6 +17,8 @@ public sealed class ExcelWorkbook : IDisposable
 
     internal ExcelWorkbook(XLWorkbook workbook, string? path)
     {
+        FileLocations.EnsureRegistered();
+
         Workbook = workbook;
         Path = path;
     }

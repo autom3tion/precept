@@ -351,7 +351,11 @@ of your own.
 ```
 
 The section is registered by `AddPreceptFiles()`, so a project that never installed the module is
-never offered it. `AttachWrittenFiles` off keeps a large generated file out of every report while
+never offered it. Inside a test, every entry point — `Excel`, `Csv`, `Json`, `Xml` — checks for that
+registration before doing anything else, so a suite that forgot it hears so on the first file a step
+touches, whichever kind that is, with the call to add. Outside a test — a run-level hook, a
+project's own unit tests — there is no container to have registered anything, and the defaults
+apply. `AttachWrittenFiles` off keeps a large generated file out of every report while
 still writing it where a test can find it. Like every setting, each can be overridden as
 `PRECEPT_FILES__INFERCELLTYPES`, `PRECEPT_FILES__ATTACHWRITTENFILES` and
 `PRECEPT_FILES__CSVDELIMITER` — see [configuration](configuration.md#configuration).

@@ -26,6 +26,8 @@ public sealed class XmlFile
 
     internal XmlFile(XDocument document, string? path)
     {
+        FileLocations.EnsureRegistered();
+
         Document = document;
         Path = path;
 

@@ -32,6 +32,14 @@ internal static class FileLocations
                 "Precept.Files is not registered. Call services.AddPreceptFiles() from your IPreceptStartup.");
     }
 
+    /// <summary>
+    /// Fails now, inside a test, if the module was never registered — rather than on the first call
+    /// that happens to read a setting. Every file type's constructor calls this, so the failure lands
+    /// on the first thing a step does with the module whichever file type that is, and the message
+    /// is the same one each time. Outside a test there is nothing to check.
+    /// </summary>
+    public static void EnsureRegistered() => _ = Settings();
+
     /// <summary>The full path a file should be written to, its directory created.</summary>
     public static string ForWriting(string fileName)
     {

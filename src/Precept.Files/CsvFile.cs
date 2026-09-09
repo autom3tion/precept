@@ -19,6 +19,8 @@ public sealed class CsvFile : ITable
 
     internal CsvFile(string delimiter, string? path)
     {
+        FileLocations.EnsureRegistered();
+
         Delimiter = delimiter;
         Path = path;
     }

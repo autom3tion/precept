@@ -37,6 +37,7 @@ public static class Xml
     public static XmlFile Parse(string xml)
     {
         ArgumentNullException.ThrowIfNull(xml);
+        FileLocations.EnsureRegistered();
 
         return new XmlFile(XDocument.Parse(xml, LoadOptions.SetLineInfo), path: null);
     }
@@ -48,6 +49,7 @@ public static class Xml
     /// <exception cref="FileNotFoundException">None of those places has it.</exception>
     public static XmlFile Load(string path)
     {
+        FileLocations.EnsureRegistered();
         var resolved = FileLocations.ForReading(path);
         return new XmlFile(XDocument.Load(resolved, LoadOptions.SetLineInfo), resolved);
     }
@@ -56,6 +58,7 @@ public static class Xml
     public static XmlFile Load(Stream content)
     {
         ArgumentNullException.ThrowIfNull(content);
+        FileLocations.EnsureRegistered();
 
         return new XmlFile(XDocument.Load(content, LoadOptions.SetLineInfo), path: null);
     }
@@ -96,6 +99,7 @@ public static class Xml
     public static IReadOnlyList<XElement> Elements<T>(string name, IEnumerable<T> rows, bool asAttributes = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        FileLocations.EnsureRegistered();
 
         return Elements(name, RowSource.From(rows), asAttributes);
     }

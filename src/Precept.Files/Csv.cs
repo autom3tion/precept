@@ -49,6 +49,7 @@ public static class Csv
     /// <exception cref="FileNotFoundException">None of those places has it.</exception>
     public static CsvFile Open(string path, string? delimiter = null)
     {
+        FileLocations.EnsureRegistered();
         var resolved = FileLocations.ForReading(path);
         var file = new CsvFile(Delimiter(delimiter), resolved);
         file.Load(File.ReadAllText(resolved));
@@ -59,6 +60,7 @@ public static class Csv
     public static CsvFile Open(Stream content, string? delimiter = null)
     {
         ArgumentNullException.ThrowIfNull(content);
+        FileLocations.EnsureRegistered();
 
         using var reader = new StreamReader(content, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
         return Parse(reader.ReadToEnd(), delimiter);

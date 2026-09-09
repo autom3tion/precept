@@ -47,6 +47,7 @@ public static class Excel
     /// <exception cref="FileNotFoundException">None of those places has it.</exception>
     public static ExcelWorkbook Open(string path)
     {
+        FileLocations.EnsureRegistered();
         var resolved = FileLocations.ForReading(path);
         return Track(new ExcelWorkbook(new XLWorkbook(resolved), resolved));
     }
@@ -55,6 +56,7 @@ public static class Excel
     public static ExcelWorkbook Open(Stream content)
     {
         ArgumentNullException.ThrowIfNull(content);
+        FileLocations.EnsureRegistered();
 
         return Track(new ExcelWorkbook(new XLWorkbook(content), path: null));
     }

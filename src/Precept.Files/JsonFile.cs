@@ -18,6 +18,8 @@ public sealed class JsonFile : ITable
 
     internal JsonFile(JsonNode? root, string? path)
     {
+        FileLocations.EnsureRegistered();
+
         _root = root;
         Path = path;
     }

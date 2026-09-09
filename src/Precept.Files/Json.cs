@@ -58,6 +58,7 @@ public static class Json
     public static JsonFile Parse(string json)
     {
         ArgumentNullException.ThrowIfNull(json);
+        FileLocations.EnsureRegistered();
 
         try
         {
@@ -76,6 +77,7 @@ public static class Json
     /// <exception cref="FileNotFoundException">None of those places has it.</exception>
     public static JsonFile Load(string path)
     {
+        FileLocations.EnsureRegistered();
         var resolved = FileLocations.ForReading(path);
         var file = Parse(File.ReadAllText(resolved));
         file.Path = resolved;
@@ -86,6 +88,7 @@ public static class Json
     public static JsonFile Load(Stream content)
     {
         ArgumentNullException.ThrowIfNull(content);
+        FileLocations.EnsureRegistered();
 
         using var reader = new StreamReader(content, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
         return Parse(reader.ReadToEnd());

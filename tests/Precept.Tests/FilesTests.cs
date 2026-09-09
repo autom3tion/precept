@@ -327,6 +327,40 @@ public class FilesTests
         }
     }
 
+    [Test("Every entry point fails the same way when the module is not registered")]
+    public void UnregisteredModuleFailsAtTheFirstTouch()
+    {
+        // Reads used to work until the first save while a CSV failed at once, so where a suite
+        // found out depended on which file type a step happened to touch first. Now it is the
+        // first thing any step does with the module, whichever that is, with one message.
+        var context = new PreceptTestContext(
+            "files-2", "a files test", "Precept.Tests.FilesTests", "UnregisteredEntryPoints", [],
+            new ServiceCollection().BuildServiceProvider(), CancellationToken.None);
+
+        (string Name, Action Touch)[] entryPoints =
+        [
+            ("Excel.New", () => Excel.New()),
+            ("Excel.Open(stream)", () => Excel.Open(new MemoryStream())),
+            ("Csv.New", () => Csv.New()),
+            ("Csv.Parse", () => Csv.Parse("a,b")),
+            ("Json.New", () => Json.New()),
+            ("Json.Parse", () => Json.Parse("{}")),
+            ("Json.Array", () => Json.Array(Table(["A"], ["1"]))),
+            ("Xml.New", () => Xml.New("root")),
+            ("Xml.Parse", () => Xml.Parse("<root />")),
+            ("Xml.Elements", () => Xml.Elements("row", Table(["A"], ["1"]))),
+        ];
+
+        using (PreceptTestContext.Enter(context))
+        {
+            foreach (var (name, touch) in entryPoints)
+            {
+                var failure = Check.Throws<InvalidOperationException>(touch, $"{name} was used before AddPreceptFiles");
+                Check.Contains("AddPreceptFiles", failure.Message, $"{name} names the registration to add");
+            }
+        }
+    }
+
     [Test("Outside a test the module still works, with defaults, into the current directory")]
     public async Task OutsideATestDefaultsApply()
     {
@@ -405,6 +439,7 @@ public class FilesTests
     [Test("A document answers XPath for values, elements and counts")]
     public void XPathReads()
     {
+        using var _ = EnterTest().Scope;
         var order = Xml.Parse("""
             <order id="42">
               <line sku="A1" quantity="2"/>
@@ -429,6 +464,7 @@ public class FilesTests
     [Test("Prefixes the document declares work as they stand; a default namespace is bound on request")]
     public void Namespaces()
     {
+        using var _ = EnterTest().Scope;
         var envelope = Xml.Parse("""
             <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
               <soap:Body>
@@ -455,6 +491,7 @@ public class FilesTests
     [Test("A document is changed in place: values set, content added, nodes removed")]
     public void Edits()
     {
+        using var _ = EnterTest().Scope;
         var order = Xml.Parse("""<order id="1"><status>new</status><line sku="A1"/></order>""");
 
         order.Set("/order/@id", 2)
@@ -494,6 +531,7 @@ public class FilesTests
     [Test("Elements from rows can carry the columns as attributes, and content added to several parents is copied")]
     public void ElementsAsAttributes()
     {
+        using var _ = EnterTest().Scope;
         var lines = Xml.Elements("line", Table(["sku", "quantity"], ["A1", "2"], ["B2", "1"]), asAttributes: true);
 
         Check.Equal(2, lines.Count, "one per row");
@@ -533,6 +571,7 @@ public class FilesTests
     [Test("XML assertions read through XPath and explain a namespace that hides everything")]
     public async Task XmlAssertions()
     {
+        using var _ = EnterTest().Scope;
         var confirmation = Xml.Parse("""
             <!-- a comment -->
             <confirmation   order="42">
@@ -701,6 +740,7 @@ public class FilesTests
     [Test("A document answers paths in the shape Precept.Api uses, exactly and then case-insensitively")]
     public void JsonPaths()
     {
+        using var _ = EnterTest().Scope;
         var order = Json.Parse("""
             { "id": 42, "Status": "accepted", "customer": { "name": "Acme" },
               "lines": [ { "sku": "A1", "quantity": 2 }, { "sku": "B2", "quantity": 1.5 } ], "note": null }
