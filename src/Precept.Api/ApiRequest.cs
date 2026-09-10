@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Net.Http.Headers;
+using System.Runtime.Serialization;
 using System.Text;
 using System.Text.Json;
+using System.Xml;
 
 namespace Precept.Api;
 
@@ -65,6 +67,40 @@ public sealed class ApiRequest
         return this;
     }
 
+    /// <summary>
+    /// Serializes <paramref name="body"/> as XML with its data contract and sends it as
+    /// <c>application/xml</c>.
+    /// </summary>
+    /// <param name="body">The value to write. A <c>[DataContract]</c> type, or any type
+    /// <see cref="DataContractSerializer"/> accepts.</param>
+    /// <param name="settings">The serializer's own settings — a root name, known types, a
+    /// surrogate — passed through untouched.</param>
+    /// <remarks>
+    /// The data contract decides the XML: its <c>Namespace</c> replaces the serializer's default of
+    /// <c>http://schemas.datacontract.org/2004/07/…</c>, and members are written in <c>Order</c>
+    /// where one is given and alphabetically where none is. An API whose schema uses XML attributes
+    /// is outside what a data contract can express; write that body with <see cref="WithBody"/>.
+    /// </remarks>
+    public ApiRequest WithXmlBody<T>(T body, DataContractSerializerSettings? settings = null)
+    {
+        var serializer = settings is null
+            ? new DataContractSerializer(typeof(T))
+            : new DataContractSerializer(typeof(T), settings);
+
+        using var stream = new MemoryStream();
+        serializer.WriteObject(stream, body);
+        stream.Position = 0;
+
+        // Read back through a reader rather than decoding the bytes, so a byte order mark the
+        // writer chose to emit is not carried into the body as a character.
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        var xml = reader.ReadToEnd();
+
+        _bodyForLog = xml;
+        _content = new StringContent(xml, Encoding.UTF8, "application/xml");
+        return this;
+    }
+
     /// <summary>Sends <paramref name="body"/> verbatim with the given content type.</summary>
     public ApiRequest WithBody(string body, string contentType = "text/plain")
     {
@@ -115,7 +151,8 @@ public sealed class ApiRequest
             response.Headers.Concat(response.Content.Headers).ToDictionary(h => h.Key, h => string.Join(", ", h.Value), StringComparer.OrdinalIgnoreCase),
             stopwatch.Elapsed,
             message.RequestUri!,
-            _method);
+            _method,
+            XmlNamespaces());
 
         LogExchange(test, message.RequestUri!, result);
         return result;
@@ -144,6 +181,18 @@ public sealed class ApiRequest
         {
             test.Log($"  response body: {Truncate(response.Body)}");
         }
+    }
+
+    private XmlNamespaceManager XmlNamespaces()
+    {
+        var namespaces = new XmlNamespaceManager(new NameTable());
+
+        foreach (var (prefix, uri) in _settings.XmlNamespaces)
+        {
+            namespaces.AddNamespace(prefix, uri);
+        }
+
+        return namespaces;
     }
 
     private static string Truncate(string value, int max = 4000) =>

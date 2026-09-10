@@ -135,6 +135,40 @@ await Assert.That(response).Json<Order>().ToSatisfyAsync(o => o.Lines.Count == 2
 
 Every failure carries the request line and the body, because that is always the next question.
 
+### XML
+
+An API that speaks XML gets the same sentences. `WithXmlBody` writes a `[DataContract]` type with
+`DataContractSerializer`, `Xml<T>` reads one back, and `XmlAt` reads a single value by XPath — an
+element's text, an attribute's value, or what a function such as `count()` returns:
+
+```csharp
+var response = await Rest.Post("/policies/drafts")
+    .WithXmlBody(new PolicyDraftRequest { ProductCode = "MOTOR-STD", CustomerId = "CUST-1001" })
+    .SendAsync();
+
+await Assert.That(response).ToHaveXmlValueAsync("/s:policy/s:status", "Draft");
+await Assert.That(response).XmlAt("/s:policy/@number").ToStartWithAsync("POL-");
+await Assert.That(response).Xml<Policy>().ToSatisfyAsync(p => p.Premium > 0, "carry a premium");
+```
+
+The `s:` prefix comes from `Api:XmlNamespaces` in `precept.json`. XPath has no default namespace and
+a data contract's XML is always in one, so an unprefixed path such as `/policy/status` selects
+nothing in `<policy xmlns="urn:sales">` — declare the prefix once and every path can use it:
+
+```json
+{ "Api": { "XmlNamespaces": { "s": "urn:sales" } } }
+```
+
+Two things about the serializer decide whether the XML matches the service's schema, and both are
+said on the contract rather than in Precept. `[DataContract(Namespace = …)]` replaces the
+serializer's default of `http://schemas.datacontract.org/2004/07/…`, which no service expects.
+`[DataMember(Order = n)]` fixes the element order, which is alphabetical otherwise — and the
+serializer *reads* in that order too, skipping an element that arrives out of place and leaving the
+property at its default with no error. Both methods take a `DataContractSerializerSettings` for
+anything beyond that, passed through untouched. A schema that uses XML attributes is outside what a
+data contract can express: send that body with `WithBody(xml, "application/xml")` and read the
+answer with `XmlAt`, which handles attributes, or from `Body`.
+
 ## Writing your own
 
 An assertion is an extension method on `Subject<T>` that hands an `Expectation<T>` to the engine. There is no registration, no base class, and no difference between one you write and one Precept ships:
