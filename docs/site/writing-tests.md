@@ -88,7 +88,7 @@ public class CheckoutTests
 | `[TestCategory]` | Tag for filtering and reporting. |
 | `[Ignore]` | Report as skipped without running. |
 | `[Retry(n)]` | Rerun on failure `n` further times, so `[Retry(1)]` gives a failing test one more go. |
-| `[Timeout(ms)]` | Fail if the test overruns. |
+| `[Timeout(ms)]` | Fail if the test overruns. Not enforced under a debugger. See [Retries, timeouts and reporting](execution-model.md#retries-timeouts-and-reporting). |
 | `[NonParallelizable]` | Run alone, with nothing else in flight. |
 | `[TestSource(file, line)]` | Where the test was written, for test explorer navigation. Emitted by the Reqnroll generator; lives in `Precept.Generated` and is rarely written by hand. |
 | `[BeforeSuite]` / `[AfterSuite]` | Static, once per class. |

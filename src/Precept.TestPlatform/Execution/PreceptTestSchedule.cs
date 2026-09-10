@@ -28,7 +28,12 @@ internal sealed class PreceptTestSchedule
     /// Runs and reports one test. Its third argument is the class's <c>[BeforeSuite]</c> failure
     /// when there was one, which the caller turns into a verdict rather than running the body.
     /// </param>
-    /// <param name="cancellationToken">Cancels the waits for a parallel slot.</param>
+    /// <param name="cancellationToken">
+    /// The run's token. Once it is cancelled no class hook starts, but every remaining test still
+    /// passes through <paramref name="runTest"/> — the executor reports it as not run — so a run
+    /// that was cut off ends with a verdict for everything it selected rather than by throwing
+    /// out of the request with half its results unpublished.
+    /// </param>
     public async Task RunAsync(
         IEnumerable<PreceptTestCase> tests,
         Func<PreceptTestClass, PreceptTestCase, Exception?, Task> runTest,
@@ -55,7 +60,9 @@ internal sealed class PreceptTestSchedule
         {
             await Task.WhenAll(parallel.Select(async g =>
             {
-                await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                // The wait does not observe the token: a slot frees as soon as the test holding it
+                // is cut off, and the class then drains through runTest in a moment.
+                await gate.WaitAsync().ConfigureAwait(false);
                 try
                 {
                     await RunClassAsync(g.Class, g.Tests, runTest, gate: null, cancellationToken).ConfigureAwait(false);
@@ -97,14 +104,22 @@ internal sealed class PreceptTestSchedule
     {
         Exception? setupFailure = null;
 
-        try
+        // Decided once, here: a class that started before the run ended still gets its teardown,
+        // whereas one reached after it runs neither hook — there is nothing to set up for tests
+        // that will only be reported as not run.
+        var runEnded = cancellationToken.IsCancellationRequested;
+
+        if (!runEnded)
         {
-            await GatedAsync(gate, () => PreceptTestExecutor.RunBeforeFeatureAsync(testClass), cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            setupFailure = ex is TargetInvocationException { InnerException: { } inner } ? inner : ex;
+            try
+            {
+                await GatedAsync(gate, () => PreceptTestExecutor.RunBeforeFeatureAsync(testClass))
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                setupFailure = ex is TargetInvocationException { InnerException: { } inner } ? inner : ex;
+            }
         }
 
         if (gate is null)
@@ -117,12 +132,17 @@ internal sealed class PreceptTestSchedule
         else
         {
             await Task.WhenAll(tests.Select(test =>
-                GatedAsync(gate, () => runTest(testClass, test, setupFailure), cancellationToken))).ConfigureAwait(false);
+                GatedAsync(gate, () => runTest(testClass, test, setupFailure)))).ConfigureAwait(false);
+        }
+
+        if (runEnded)
+        {
+            return;
         }
 
         try
         {
-            await GatedAsync(gate, () => PreceptTestExecutor.RunAfterFeatureAsync(testClass), cancellationToken)
+            await GatedAsync(gate, () => PreceptTestExecutor.RunAfterFeatureAsync(testClass))
                 .ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -132,7 +152,7 @@ internal sealed class PreceptTestSchedule
         }
     }
 
-    private static async Task GatedAsync(SemaphoreSlim? gate, Func<Task> body, CancellationToken cancellationToken)
+    private static async Task GatedAsync(SemaphoreSlim? gate, Func<Task> body)
     {
         if (gate is null)
         {
@@ -140,7 +160,7 @@ internal sealed class PreceptTestSchedule
             return;
         }
 
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await gate.WaitAsync().ConfigureAwait(false);
         try
         {
             await body().ConfigureAwait(false);

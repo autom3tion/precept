@@ -225,6 +225,19 @@ public class TimeoutFixture
     [Test("Waits on the token")]
     [Timeout(9000)]
     public async Task WaitsOnTheToken() => await Task.Delay(TimeSpan.FromSeconds(5), PreceptTestContext.Current!.CancellationToken);
+
+    // Overruns its timeout by a little: long enough to fail when the limit is enforced, short
+    // enough that a run where it is not — under a debugger — finishes at once.
+    [Test("Overruns briefly")]
+    [Timeout(50)]
+    public Task OverrunsBriefly() => Task.Delay(300);
+
+    // No [Timeout] and no interest in the token: what the run's own limit has to be able to end.
+    [Test("Unlimited and ignores the token")]
+    public Task UnlimitedIgnoresTheToken() => Task.Delay(TimeSpan.FromSeconds(5));
+
+    [Test("Records that it ran")]
+    public void RecordsThatItRan() => Journal.Add("timeout-fixture-ran");
 }
 
 /// <summary>

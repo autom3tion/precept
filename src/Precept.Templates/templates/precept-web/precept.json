@@ -2,7 +2,8 @@
   "$schema": "https://autom3tion.github.io/precept-docs/precept.schema.json",
 
   "Environment": "local",
-  "DefaultTimeoutMilliseconds": 30000,
+  "RunTimeoutMinutes": 720,
+  "DefaultTimeoutMilliseconds": 0,
 
   "Web": {
     "Headless": true,

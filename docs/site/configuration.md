@@ -6,7 +6,7 @@
 {
   "MaxParallelism": 8,
   "ParallelScope": "Class",
-  "DefaultTimeoutMilliseconds": 60000,
+  "RunTimeoutMinutes": 180,
   "Web": { "BaseUrl": "https://staging.example.com", "Browser": "chromium", "Headless": true },
   "Api": { "BaseUrl": "https://api.staging.example.com" },
   "ConnectionStrings": { "Default": "Host=localhost;Database=app" }
@@ -71,7 +71,7 @@ top to bottom: one `precept.json` with every key at its default, generated from 
 ## Where a section comes from
 
 One file, but not one owner. The runner owns the top level — `MaxParallelism`, `ParallelScope`,
-`DefaultTimeoutMilliseconds`, `DefaultRetries`, `ArtifactDirectory`, `Environment`,
+`RunTimeoutMinutes`, `DefaultTimeoutMilliseconds`, `DefaultRetries`, `ArtifactDirectory`, `Environment`,
 `IsContinuousIntegration` — plus `Filter`, `Assertions`, `Reporting` and `ConnectionStrings`. Those
 are on `PreceptSettings`, the object [startup](startup.md#startup) is handed.
 

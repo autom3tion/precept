@@ -39,7 +39,9 @@ them — so the annotations below can stay in anything you copy.
   // — reruns nothing; 2 means a test may run three times in all.
   "DefaultRetries": 0,
 
-  // Default per-test timeout in milliseconds; 0 disables the default timeout.
+  // Per-test timeout in milliseconds for a test carrying no TimeoutAttribute. 0 — the default —
+  // leaves tests without one; RunTimeoutMinutes is what keeps a run from lasting forever. Not
+  // enforced while a debugger is attached.
   "DefaultTimeoutMilliseconds": 0,
 
   // Name of the environment under test, used to pick the settings overlay file.
@@ -58,6 +60,10 @@ them — so the annotations below can stay in anything you copy.
   // Whether a class or a single test is one unit of parallel work. Defaults to the class. One of:
   // Class, Test.
   "ParallelScope": "Class",
+
+  // How long the whole run may take, in minutes, before every test still running is cut off and
+  // every test not yet started is failed as not run. Defaults to 12 hours; 0 removes the limit.
+  "RunTimeoutMinutes": 720,
 
   // HTTP API settings, bound from the Api section of precept.json.
   "Api": {

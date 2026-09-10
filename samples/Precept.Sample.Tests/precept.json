@@ -5,7 +5,10 @@
   // says otherwise. It picks the precept.{environment}.json overlay.
   "Environment": "local",
 
-  "DefaultTimeoutMilliseconds": 30000,
+  // The whole run has a limit; a single test does not. An end-to-end scenario takes as long as the
+  // system under test makes it take, and neither limit is enforced while a debugger is attached.
+  "RunTimeoutMinutes": 720,
+  "DefaultTimeoutMilliseconds": 0,
 
   "Web": {
     "Headless": true

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using Microsoft.Testing.Extensions.TrxReport.Abstractions;
 using Microsoft.Testing.Platform.Capabilities.TestFramework;
@@ -359,7 +360,11 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         RunTestExecutionRequest request)
     {
         var sessionUid = request.Session.SessionUid;
-        var executor = new PreceptTestExecutor(_services);
+
+        // The run's one clock. Every test runs under its token, so a run that is out of time cuts
+        // off what is in flight and reports the rest as not run instead of holding the agent.
+        using var deadline = new PreceptRunDeadline(_settings, context.CancellationToken, Debugger.IsAttached);
+        var executor = new PreceptTestExecutor(_services, deadline);
 
         // Materialised because the reporters are told up front how many tests are coming, and a
         // filter chain enumerated twice would discover them twice.
@@ -404,11 +409,20 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
                 // not a failure, and skips the class instead.
                 var result = setupFailure is not null
                     ? SetupOutcome(setupFailure, testClass)
-                    : await executor.RunAsync(test, context.CancellationToken).ConfigureAwait(false);
+                    : await executor.RunAsync(test, deadline.Token).ConfigureAwait(false);
 
                 await PublishResultAsync(context, sessionUid, test, result).ConfigureAwait(false);
             },
-            context.CancellationToken).ConfigureAwait(false);
+            deadline.Token).ConfigureAwait(false);
+
+        if (deadline.HasExpired)
+        {
+            await ReportAsync(
+                $"[Precept] The run exceeded its {_settings.RunTimeoutMinutes} minute limit (RunTimeoutMinutes). " +
+                "Tests still running were cut off and the rest were not run; each is reported as failed with that reason.",
+                PreceptReportSeverity.Error,
+                context.CancellationToken).ConfigureAwait(false);
+        }
     }
 
     private async Task PublishResultAsync(
