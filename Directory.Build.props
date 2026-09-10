@@ -16,7 +16,7 @@
     <Authors>Precept</Authors>
     <Company>Precept</Company>
     <Copyright>Copyright (c) Precept contributors</Copyright>
-    <VersionPrefix>0.8.0</VersionPrefix>
+    <VersionPrefix>0.9.0</VersionPrefix>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>precept-icon.png</PackageIcon>
