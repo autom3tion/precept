@@ -4,6 +4,12 @@ Every release of Precept. Generated from the commits by [`eng/changelog.sh`](eng
 a version is tagged, so nothing here is written by hand — the entry a release gets is decided by the
 titles of the pull requests that went into it. See [Releasing](README.md#releasing).
 
+## [0.10.0](https://github.com/autom3tion/precept/compare/v0.9.0...v0.10.0) — 2026-09-10
+
+### Features
+
+- XML bodies and data contracts in Precept.Api (#24) ([`4994dfb`](https://github.com/autom3tion/precept/commit/4994dfb))
+
 ## [0.9.0](https://github.com/autom3tion/precept/compare/v0.8.0...v0.9.0) — 2026-09-10
 
 No changes. The version number was consumed by a push that reached `main` by mistake and was
