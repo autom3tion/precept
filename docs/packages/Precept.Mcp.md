@@ -68,7 +68,7 @@ pin the server to a project instead, run it per invocation:
 ```json
 {
   "mcpServers": {
-    "precept": { "command": "dnx", "args": ["Precept.Mcp@0.7.0", "--yes"] }
+    "precept": { "command": "dnx", "args": ["Precept.Mcp@0.8.0", "--yes"] }
   }
 }
 ```
