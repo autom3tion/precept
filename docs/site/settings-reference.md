@@ -77,7 +77,10 @@ them — so the annotations below can stay in anything you copy.
     "LogPayloads": true,
 
     // Request timeout in milliseconds.
-    "TimeoutMilliseconds": 30000
+    "TimeoutMilliseconds": 30000,
+
+    // Namespace prefixes an XPath may use when reading an XML response, prefix to namespace URI.
+    "XmlNamespaces": {}
   },
 
   // Settings for the assertion engine.

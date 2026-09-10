@@ -28,4 +28,20 @@ public sealed class PreceptApiSettings
 
     /// <summary>Attach full request and response bodies to the test log.</summary>
     public bool LogPayloads { get; set; } = true;
+
+    /// <summary>
+    /// Namespace prefixes an XPath may use when reading an XML response, prefix to namespace URI.
+    /// </summary>
+    /// <remarks>
+    /// XPath has no default namespace and a data contract's XML is always in one, so until a prefix
+    /// is declared here no path can select an element of it: <c>/order/sku</c> matches nothing in
+    /// <c>&lt;order xmlns="urn:sales"&gt;</c>, and <c>/s:order/s:sku</c> does once <c>s</c> is
+    /// declared. Prefixes are case-sensitive, as they are in the document.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// { "Api": { "XmlNamespaces": { "s": "urn:sales" } } }
+    /// </code>
+    /// </example>
+    public Dictionary<string, string> XmlNamespaces { get; set; } = new(StringComparer.Ordinal);
 }

@@ -73,6 +73,18 @@ public static class ApiAssertions
             response => string.Equals(JsonText(response, path), expected, StringComparison.Ordinal),
             response => JsonText(response, path) is { } actual ? $"\"{actual}\"" : "nothing there");
 
+    /// <summary>
+    /// Expects the value an XPath selects from an XML body to be <paramref name="expected"/>.
+    /// </summary>
+    /// <param name="subject">The response under assertion.</param>
+    /// <param name="xpath">An XPath 1.0 expression; prefixes resolve through <c>Api:XmlNamespaces</c>.</param>
+    /// <param name="expected">The value, as text — an element's text, an attribute's value, or what a function returns.</param>
+    public static Task ToHaveXmlValueAsync(this Subject<ApiResponse> subject, string xpath, string expected) =>
+        subject.Expect(
+            $"have \"{expected}\" at '{xpath}'",
+            response => string.Equals(response.XmlAt(xpath), expected, StringComparison.Ordinal),
+            response => response.XmlAt(xpath) is { } actual ? $"\"{actual}\"" : "nothing there");
+
     /// <summary>Expects the request to have completed within <paramref name="maximum"/>.</summary>
     public static Task ToRespondWithinAsync(this Subject<ApiResponse> subject, TimeSpan maximum) =>
         subject.Expect(
@@ -123,6 +135,27 @@ public static class ApiAssertions
         ArgumentNullException.ThrowIfNull(subject);
 
         return subject.Map(response => response.Json<T>(), $"as {typeof(T).Name}");
+    }
+
+    /// <summary>Narrows to the value an XPath selects from an XML body, as text.</summary>
+    /// <example>
+    /// <code>
+    /// await Assert.That(response).XmlAt("/s:policy/s:status").ToBeEqualAsync("Issued");
+    /// </code>
+    /// </example>
+    public static Subject<string?> XmlAt(this Subject<ApiResponse> subject, string xpath)
+    {
+        ArgumentNullException.ThrowIfNull(subject);
+
+        return subject.Map(response => response.XmlAt(xpath), $"at '{xpath}'");
+    }
+
+    /// <summary>Narrows to the body deserialized as <typeparamref name="T"/> by its data contract.</summary>
+    public static Subject<T> Xml<T>(this Subject<ApiResponse> subject)
+    {
+        ArgumentNullException.ThrowIfNull(subject);
+
+        return subject.Map(response => response.Xml<T>(), $"as {typeof(T).Name}");
     }
 
     /// <summary>

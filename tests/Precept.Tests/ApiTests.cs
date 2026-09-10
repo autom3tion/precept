@@ -1,5 +1,7 @@
 using System.Net;
+using System.Runtime.Serialization;
 using System.Text;
+using System.Xml;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Precept.Api;
@@ -662,6 +664,211 @@ public class ApiTests
     }
 
     // ---------------------------------------------------------------------------------------
+    // XML: a data contract out, a data contract or an XPath back
+    // ---------------------------------------------------------------------------------------
+
+    [Test("An XML body is written by its data contract and typed as XML")]
+    public async Task XmlBodyIsWrittenByItsContract()
+    {
+        var endpoint = new FakeEndpoint();
+        await RequestFor(HttpMethod.Post, "orders", endpoint)
+            .WithXmlBody(new XmlOrder { Sku = "ABC", Quantity = 2 })
+            .SendAsync();
+
+        Check.Contains("<order", endpoint.Last.Body, "the contract's root name");
+        Check.Contains("xmlns=\"urn:precept:test\"", endpoint.Last.Body, "the contract's namespace, not the CLR default");
+        Check.Contains("<sku>ABC</sku><quantity>2</quantity>", endpoint.Last.Body, "members in contract order, not alphabetical");
+        Check.Contains("application/xml", endpoint.Last.ContentType, "and declared as XML");
+    }
+
+    [Test("The serializer's own settings pass through to an XML body")]
+    public async Task XmlSerializerSettingsPassThrough()
+    {
+        var endpoint = new FakeEndpoint();
+        var dictionary = new XmlDictionary();
+        await RequestFor(HttpMethod.Post, "orders", endpoint)
+            .WithXmlBody(new XmlOrder { Sku = "ABC" }, new DataContractSerializerSettings
+            {
+                RootName = dictionary.Add("purchase"),
+                RootNamespace = dictionary.Add("urn:other"),
+            })
+            .SendAsync();
+
+        Check.Contains("<purchase", endpoint.Last.Body, "the root the settings asked for");
+        Check.Contains("xmlns=\"urn:other\"", endpoint.Last.Body, "in the namespace they asked for");
+    }
+
+    [Test("An XML request body reaches the test log like any other")]
+    public async Task XmlBodyIsLogged()
+    {
+        var (context, scope) = EnterTest();
+        using (scope)
+        {
+            await RequestFor(HttpMethod.Post, "orders", new FakeEndpoint())
+                .WithXmlBody(new XmlOrder { Sku = "ABC", Quantity = 2 })
+                .SendAsync();
+        }
+
+        var log = string.Join(Environment.NewLine, context.Messages);
+
+        Check.Contains("request body: ", log, "the body is written down");
+        Check.Contains("<sku>ABC</sku>", log, "as the XML that was sent");
+    }
+
+    [Test("An XML body is read by its data contract")]
+    public void XmlBodyIsReadByItsContract()
+    {
+        var order = ResponseWith(body: OrderXml).Xml<XmlOrder>();
+
+        Check.Equal("ABC", order.Sku, "an element");
+        Check.Equal(2, order.Quantity, "a typed element");
+    }
+
+    [Test("A body that is not XML fails the same way whichever way it is read")]
+    public void InvalidXmlFailsTheSameWayEverywhere()
+    {
+        var response = ResponseWith(body: """{"json":true}""", xmlNamespaces: TestNamespaces);
+
+        foreach (var (read, how) in new (Func<object?> Read, string How)[]
+        {
+            (() => response.XmlAt("/t:order/t:sku"), "reading a path"),
+            (() => response.Xml<XmlOrder>(), "deserializing the whole body"),
+        })
+        {
+            var failure = Check.Throws<PreceptAssertionException>(() => read(), how);
+
+            Check.Contains("did not return valid XML", failure.Message, $"{how}: the same sentence");
+            Check.Contains("GET https://api.test/v1/orders", failure.Message, $"{how}: the request line");
+            Check.Contains("""{"json":true}""", failure.Message, $"{how}: and what came back");
+            Check.True(failure.InnerException is XmlException, $"{how}: the parser's own error is kept underneath");
+        }
+    }
+
+    [Test("A body that is XML but not the contract asked for fails with the body in hand")]
+    public void WrongXmlContractFailsWithTheBody()
+    {
+        var failure = Check.Throws<PreceptAssertionException>(
+            () => ResponseWith(body: "<other xmlns=\"urn:precept:test\" />").Xml<XmlOrder>(),
+            "the root is not the contract's");
+
+        Check.Contains("did not return valid XML for XmlOrder", failure.Message, "the type that was asked for");
+        Check.Contains("GET https://api.test/v1/orders", failure.Message, "the request line");
+        Check.Contains("<other", failure.Message, "and what came back");
+        Check.True(failure.InnerException is SerializationException, "the serializer's own error is kept underneath");
+    }
+
+    [Test("An XPath reads elements, attributes and what a function returns")]
+    public void XPathNavigates()
+    {
+        var response = ResponseWith(body: OrderXml, xmlNamespaces: TestNamespaces);
+
+        Check.Equal("ABC", response.XmlAt("/t:order/t:sku")!, "an element's text");
+        Check.Equal("42", response.XmlAt("/t:order/@number")!, "an attribute");
+        Check.Equal("DEF", response.XmlAt("/t:order/t:lines/t:line[2]/@sku")!, "an attribute of a positioned element");
+        Check.Equal("2", response.XmlAt("count(/t:order/t:lines/t:line)")!, "a number, as text");
+    }
+
+    [Test("An XPath that leads nowhere is nothing, not an error")]
+    public void MissingXPathIsNull()
+    {
+        var response = ResponseWith(body: OrderXml, xmlNamespaces: TestNamespaces);
+
+        Check.True(response.XmlAt("/t:order/t:missing") is null, "an element that is not there");
+        Check.True(response.XmlAt("/t:order/@missing") is null, "an attribute that is not there");
+        // XPath has no default namespace, which is why the prefixes are configurable at all: a data
+        // contract's XML is always namespaced, and an unprefixed path matches nothing in it.
+        Check.True(response.XmlAt("/order/sku") is null, "an unprefixed path into a namespaced document");
+    }
+
+    [Test("An XPath with a prefix nothing declared says which setting declares them")]
+    public void UndeclaredPrefixNamesTheSetting()
+    {
+        var failure = Check.Throws<PreceptAssertionException>(
+            () => ResponseWith(body: OrderXml, xmlNamespaces: TestNamespaces).XmlAt("/x:order"),
+            "no such prefix");
+
+        Check.Contains("'x'", failure.Message, "the prefix");
+        Check.Contains("Api:XmlNamespaces", failure.Message, "and where to declare it");
+    }
+
+    [Test("The namespace prefixes in the settings reach the response through the request")]
+    public async Task NamespacesReachTheResponse()
+    {
+        var response = await RequestFor(
+                HttpMethod.Get,
+                "orders",
+                new FakeEndpoint { Body = OrderXml },
+                settings: new PreceptApiSettings { XmlNamespaces = { ["t"] = "urn:precept:test" } })
+            .SendAsync();
+
+        Check.Equal("ABC", response.XmlAt("/t:order/t:sku")!, "the prefix from the settings resolves");
+    }
+
+    [Test("The namespace prefixes bind from the Api section")]
+    public void XmlNamespacesBindFromTheApiSection()
+    {
+        var settings = PreceptSettings.FromConfiguration(new ConfigurationBuilder()
+            .AddInMemoryCollection([new KeyValuePair<string, string?>("Api:XmlNamespaces:t", "urn:precept:test")])
+            .Build());
+
+        var services = new ServiceCollection();
+        services.AddSingleton(settings);
+        services.AddPreceptApi();
+
+        using var provider = services.BuildServiceProvider();
+
+        Check.Equal("urn:precept:test", provider.GetRequiredService<PreceptApiSettings>().XmlNamespaces["t"], "bound");
+    }
+
+    [Test("An XML value assertion compares what an XPath selects, as text")]
+    public async Task XmlValueAssertions()
+    {
+        var response = ResponseWith(body: OrderXml, xmlNamespaces: TestNamespaces);
+
+        await Assert.That(response).ToHaveXmlValueAsync("/t:order/t:sku", "ABC");
+        await Assert.That(response).ToHaveXmlValueAsync("/t:order/@number", "42");
+        await Assert.That(response).ToHaveXmlValueAsync("count(/t:order/t:lines/t:line)", "2");
+
+        var failure = await Check.ThrowsAsync<PreceptAssertionException>(
+            () => Assert.That(response).ToHaveXmlValueAsync("/t:order/t:sku", "DEF"),
+            "a different sku");
+
+        Check.Contains(
+            "to have \"DEF\" at '/t:order/t:sku', but found \"ABC\"",
+            failure.Message,
+            "both values, at the path");
+    }
+
+    [Test("An XPath that is not there says so rather than comparing against nothing")]
+    public async Task MissingXmlValueSaysNothingThere()
+    {
+        var failure = await Check.ThrowsAsync<PreceptAssertionException>(
+            () => Assert.That(ResponseWith(body: OrderXml, xmlNamespaces: TestNamespaces)).ToHaveXmlValueAsync("/t:order/t:tracking", "T1"),
+            "the element is absent");
+
+        Check.Contains("but found nothing there", failure.Message, "an absent element reads differently from a wrong one");
+    }
+
+    [Test("Narrowing to an XPath or a data contract names it in the failure")]
+    public async Task XmlSubjectsAreNamed()
+    {
+        var response = ResponseWith(body: OrderXml, xmlNamespaces: TestNamespaces);
+
+        await Assert.That(response).XmlAt("/t:order/t:sku").ToStartWithAsync("A");
+        await Assert.That(response).Xml<XmlOrder>().Not.ToBeNullAsync();
+
+        var atPath = await Check.ThrowsAsync<PreceptAssertionException>(
+            () => Assert.That(response).XmlAt("/t:order/t:sku").ToBeEqualAsync("DEF"),
+            "a different sku");
+        var asType = await Check.ThrowsAsync<PreceptAssertionException>(
+            () => Assert.That(response).Xml<XmlOrder>().Map(o => o.Quantity, "quantity").ToBeEqualAsync(3),
+            "the order is for two");
+
+        Check.Contains("Expected response at '/t:order/t:sku' to be equal to", atPath.Message, "the path is part of the subject's name");
+        Check.Contains("Expected response as XmlOrder quantity to be equal to 3, but found 2", asType.Message, "the whole path reads as a sentence");
+    }
+
+    // ---------------------------------------------------------------------------------------
 
     /// <summary>
     /// Runs <paramref name="work"/> where no test is running. This suite runs on Precept, so there
@@ -697,6 +904,27 @@ public class ApiTests
         public int Quantity { get; set; }
     }
 
+    /// <summary>
+    /// A contract with its own namespace and an explicit member order — the two things a data
+    /// contract has to say for its XML to match a service's schema rather than the serializer's
+    /// defaults, and therefore the two things a test of the XML path has to show being honoured.
+    /// </summary>
+    [DataContract(Name = "order", Namespace = "urn:precept:test")]
+    private sealed class XmlOrder
+    {
+        [DataMember(Name = "sku", Order = 1)]
+        public string Sku { get; set; } = string.Empty;
+
+        [DataMember(Name = "quantity", Order = 2)]
+        public int Quantity { get; set; }
+    }
+
+    /// <summary>An order as the service would answer it: the contract's elements plus what the contract does not model.</summary>
+    private const string OrderXml =
+        """<order xmlns="urn:precept:test" number="42"><sku>ABC</sku><quantity>2</quantity><lines><line sku="ABC" /><line sku="DEF" /></lines></order>""";
+
+    private static readonly Dictionary<string, string> TestNamespaces = new() { ["t"] = "urn:precept:test" };
+
     private static ApiRequest RequestFor(
         HttpMethod method,
         string path,
@@ -721,13 +949,24 @@ public class ApiTests
         int status = 200,
         string body = "{}",
         IReadOnlyDictionary<string, string>? headers = null,
-        TimeSpan? duration = null) =>
-        new((HttpStatusCode)status,
+        TimeSpan? duration = null,
+        IReadOnlyDictionary<string, string>? xmlNamespaces = null)
+    {
+        var namespaces = new XmlNamespaceManager(new NameTable());
+        foreach (var (prefix, uri) in xmlNamespaces ?? new Dictionary<string, string>())
+        {
+            namespaces.AddNamespace(prefix, uri);
+        }
+
+        return new(
+            (HttpStatusCode)status,
             body,
             headers ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
             duration ?? TimeSpan.FromMilliseconds(12),
             new Uri("https://api.test/v1/orders"),
-            HttpMethod.Get);
+            HttpMethod.Get,
+            namespaces);
+    }
 
     /// <summary>Enters an ambient test context the way the runner does, so the module can log into it.</summary>
     private static (PreceptTestContext Context, IDisposable Scope) EnterTest()

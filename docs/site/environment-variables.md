@@ -148,6 +148,7 @@ takes.
 | `PRECEPT_API__TIMEOUTMILLISECONDS` | `30000` | Request timeout. |
 | `PRECEPT_API__LOGPAYLOADS` | `true` | Attach full request and response bodies to the test log. |
 | `PRECEPT_API__DEFAULTHEADERS__<NAME>` | none | A header sent with every request. One variable per header. |
+| `PRECEPT_API__XMLNAMESPACES__<PREFIX>` | none | A namespace URI an XPath prefix resolves to when reading an XML response. One variable per prefix. |
 
 ## Assertions
 
