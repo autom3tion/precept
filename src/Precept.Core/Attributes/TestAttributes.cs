@@ -130,7 +130,11 @@ public sealed class RetryAttribute : Attribute
     public int DelayMilliseconds { get; set; }
 }
 
-/// <summary>Fails the test if it has not completed within the given number of milliseconds.</summary>
+/// <summary>
+/// Fails the test if it has not completed within the given number of milliseconds. Not enforced
+/// while a debugger is attached, so a breakpoint never turns into a timed-out test with its browser
+/// closed under it.
+/// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = false, Inherited = true)]
 public sealed class TimeoutAttribute : Attribute
 {

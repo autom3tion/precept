@@ -355,6 +355,88 @@ public class ExecutionTests
         Check.False(result.Failure is TimeoutException, "and it did not time out: the run was cancelled");
     }
 
+    [Test("A debugger attached suspends the test's timeout")]
+    public async Task DebuggerSuspendsTheTimeout()
+    {
+        // The regression this guards: a 30 s default shipped in the templates, and the moment the
+        // body was raced against it, every scenario paused at a breakpoint was failed and had its
+        // browser disposed under the person debugging it.
+        var result = await new PreceptTestExecutor(Services, debuggerAttached: () => true)
+            .RunAsync(Case<TimeoutFixture>(nameof(TimeoutFixture.OverrunsBriefly)), CancellationToken.None);
+
+        Check.Equal(PreceptOutcome.Passed, result.Outcome, $"a test that overruns under a debugger still passes: {result.Failure}");
+    }
+
+    [Test("The run's limit cuts off a test that waits on the token")]
+    public async Task RunLimitCutsOffACooperativeTest()
+    {
+        using var deadline = new PreceptRunDeadline(TimeSpan.FromMilliseconds(50), CancellationToken.None, debuggerAttached: false);
+
+        // A 9 s timeout of its own, so only the run's limit can end this attempt early.
+        var result = await new PreceptTestExecutor(Services, deadline)
+            .RunAsync(Case<TimeoutFixture>(nameof(TimeoutFixture.WaitsOnTheToken)), deadline.Token);
+
+        Check.Equal(PreceptOutcome.Failed, result.Outcome, "a test the run cut off did not pass");
+        Check.True(result.Failure is TimeoutException, $"expected TimeoutException, got {result.Failure?.GetType().Name}");
+        Check.Contains("RunTimeoutMinutes", result.Failure!.Message, "and the message names the setting to raise");
+    }
+
+    [Test("The run's limit abandons a test that has no timeout and ignores the token")]
+    public async Task RunLimitAbandonsAnUnlimitedTest()
+    {
+        using var deadline = new PreceptRunDeadline(TimeSpan.FromMilliseconds(50), CancellationToken.None, debuggerAttached: false);
+        var started = DateTimeOffset.UtcNow;
+
+        var result = await new PreceptTestExecutor(Services, deadline)
+            .RunAsync(Case<TimeoutFixture>(nameof(TimeoutFixture.UnlimitedIgnoresTheToken)), deadline.Token);
+
+        Check.Equal(PreceptOutcome.Failed, result.Outcome, "the run's limit is enforced whether or not the body noticed");
+        Check.True(result.Failure is TimeoutException, $"expected TimeoutException, got {result.Failure?.GetType().Name}");
+        Check.True(DateTimeOffset.UtcNow - started < TimeSpan.FromSeconds(3), "the verdict arrived at the limit, not when the body finished");
+    }
+
+    [Test("A test reached after the run's limit is reported as not run, and does not run")]
+    public async Task TestAfterTheLimitDoesNotRun()
+    {
+        Journal.Clear();
+        using var deadline = new PreceptRunDeadline(TimeSpan.FromMilliseconds(1), CancellationToken.None, debuggerAttached: false);
+        await Task.Delay(50);
+
+        var result = await new PreceptTestExecutor(Services, deadline)
+            .RunAsync(Case<TimeoutFixture>(nameof(TimeoutFixture.RecordsThatItRan)), deadline.Token);
+
+        Check.Equal(PreceptOutcome.Failed, result.Outcome, "a test the run never reached is a failure the report can see");
+        Check.Contains("did not run", result.Failure!.Message, "and says it was not run");
+        Check.False(Journal.Read().Contains("timeout-fixture-ran"), "the body was never started");
+    }
+
+    [Test("A debugger attached suspends the run's limit too")]
+    public async Task DebuggerSuspendsTheRunLimit()
+    {
+        using var deadline = new PreceptRunDeadline(TimeSpan.FromMilliseconds(1), CancellationToken.None, debuggerAttached: true);
+        await Task.Delay(50);
+
+        var result = await new PreceptTestExecutor(Services, deadline, debuggerAttached: () => true)
+            .RunAsync(Case<TimeoutFixture>(nameof(TimeoutFixture.RecordsThatItRan)), deadline.Token);
+
+        Check.Equal(PreceptOutcome.Passed, result.Outcome, $"nothing is limited under a debugger: {result.Failure}");
+    }
+
+    [Test("A run the platform stopped is a cancellation, not an expired limit")]
+    public async Task PlatformCancellationIsNotAnExpiredLimit()
+    {
+        using var platform = new CancellationTokenSource();
+        using var deadline = new PreceptRunDeadline(TimeSpan.FromMinutes(10), platform.Token, debuggerAttached: false);
+        platform.CancelAfter(50);
+
+        var result = await new PreceptTestExecutor(Services, deadline)
+            .RunAsync(Case<TimeoutFixture>(nameof(TimeoutFixture.WaitsOnTheToken)), deadline.Token);
+
+        Check.Equal(PreceptOutcome.Failed, result.Outcome, "an interrupted test did not pass");
+        Check.False(deadline.HasExpired, "the limit did not fire");
+        Check.False(result.Failure is TimeoutException, $"and the failure is not a timeout: {result.Failure?.GetType().Name}");
+    }
+
     [Test("The run's before hook runs once however many times it is asked for")]
     public async Task RunHooksStartOnce()
     {

@@ -56,7 +56,26 @@ public sealed class PreceptSettings
     /// <summary>Whether a class or a single test is one unit of parallel work. Defaults to the class.</summary>
     public PreceptParallelScope ParallelScope { get; set; } = PreceptParallelScope.Class;
 
-    /// <summary>Default per-test timeout in milliseconds; 0 disables the default timeout.</summary>
+    /// <summary>
+    /// How long the whole run may take, in minutes, before every test still running is cut off and
+    /// every test not yet started is failed as not run. Defaults to 12 hours; 0 removes the limit.
+    /// </summary>
+    /// <remarks>
+    /// This is the limit Precept enforces by default, and the per-test one is not: an end-to-end
+    /// test takes as long as the system under test makes it take, and a limit chosen in advance for
+    /// every test is either too short for the slowest or too long to mean anything. What a run
+    /// needs protecting from is never ending — a step that waits on a socket that will not answer,
+    /// a loop that never exits — and one ceiling on the run is enough for that, without deciding
+    /// for each test how long is too long. Not enforced while a debugger is attached: a process
+    /// stopped at a breakpoint is not a run that hung.
+    /// </remarks>
+    public int RunTimeoutMinutes { get; set; } = 720;
+
+    /// <summary>
+    /// Per-test timeout in milliseconds for a test carrying no <see cref="TimeoutAttribute"/>. 0 —
+    /// the default — leaves tests without one; <see cref="RunTimeoutMinutes"/> is what keeps a run
+    /// from lasting forever. Not enforced while a debugger is attached.
+    /// </summary>
     public int DefaultTimeoutMilliseconds { get; set; }
 
     /// <summary>

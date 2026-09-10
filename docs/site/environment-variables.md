@@ -102,7 +102,8 @@ Bound onto `PreceptSettings` itself, so these have no section in their name.
 | `PRECEPT_ISCONTINUOUSINTEGRATION` | detected | Whether this run counts as a build agent's. Decides whether CI-only reporters start at all. |
 | `PRECEPT_MAXPARALLELISM` | processor count | Units of work in flight at once. `0` or less means the processor count. A ceiling, not a target — a run cannot exceed the units it has. |
 | `PRECEPT_PARALLELSCOPE` | `Class` | `Class` or `Test`. What one unit of parallel work is. |
-| `PRECEPT_DEFAULTTIMEOUTMILLISECONDS` | `0` | Per-test timeout for tests with no `[Timeout]`. `0` disables it. |
+| `PRECEPT_RUNTIMEOUTMINUTES` | `720` | How long the whole run may take before what is still running is cut off and the rest is reported as not run. `0` removes the limit. Not enforced under a debugger. |
+| `PRECEPT_DEFAULTTIMEOUTMILLISECONDS` | `0` | Per-test timeout for tests with no `[Timeout]`. `0` — the default — sets none; the run limit above is what bounds a run. Not enforced under a debugger. |
 | `PRECEPT_DEFAULTRETRIES` | `0` | Reruns of a failing test with no `[Retry]`. `0` reruns nothing; `2` means a test may run three times in all. |
 | `PRECEPT_ARTIFACTDIRECTORY` | `PreceptArtifacts` | Where screenshots, traces and attachments are written. Relative to the test binary unless rooted. Keep it short — Windows caps a full path at 260 characters, past which the artifact is written but the TRX writer's copy of it fails. |
 

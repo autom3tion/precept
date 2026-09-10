@@ -34,8 +34,24 @@ internal sealed record PreceptTestResult
 internal sealed class PreceptTestExecutor
 {
     private readonly IServiceProvider _services;
+    private readonly PreceptRunDeadline? _deadline;
+    private readonly Func<bool> _debuggerAttached;
 
-    public PreceptTestExecutor(IServiceProvider services) => _services = services;
+    /// <param name="services">The run's root container; every attempt gets a scope of it.</param>
+    /// <param name="deadline">
+    /// The run's clock, when the caller has one, so a test the run cut off can say so rather than
+    /// report a bare cancellation.
+    /// </param>
+    /// <param name="debuggerAttached">
+    /// Whether a debugger is attached, asked once per attempt. A parameter rather than a read of
+    /// <see cref="Debugger.IsAttached"/> so the rule can be tested from a process that has none.
+    /// </param>
+    public PreceptTestExecutor(IServiceProvider services, PreceptRunDeadline? deadline = null, Func<bool>? debuggerAttached = null)
+    {
+        _services = services;
+        _deadline = deadline;
+        _debuggerAttached = debuggerAttached ?? (static () => Debugger.IsAttached);
+    }
 
     /// <summary>Runs the class-level <c>[BeforeSuite]</c> hook, if present.</summary>
     public static Task RunBeforeFeatureAsync(PreceptTestClass testClass) =>
@@ -61,6 +77,14 @@ internal sealed class PreceptTestExecutor
                 EndTime = DateTimeOffset.UtcNow,
                 Duration = stopwatch.Elapsed,
             };
+        }
+
+        // A run that is already over — out of time, or stopped from the console — starts no more
+        // tests. Reporting the test as not run, with the reason, is what leaves the TRX and the
+        // reporters with a complete picture rather than a run that trails off.
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return NotRun(start, stopwatch);
         }
 
         var attempts = new List<PreceptTestResult>();
@@ -148,11 +172,16 @@ internal sealed class PreceptTestExecutor
         Stopwatch stopwatch,
         CancellationToken cancellationToken)
     {
-        using var timeoutSource = test.TimeoutMilliseconds > 0
+        // Under a debugger no per-test limit applies: the clock keeps running at a breakpoint, and
+        // a limit that fires there fails the test being looked at and disposes its browser under
+        // the person looking. The run's own limit is suspended for the same reason, by the deadline.
+        var timeoutMilliseconds = _debuggerAttached() ? 0 : test.TimeoutMilliseconds;
+
+        using var timeoutSource = timeoutMilliseconds > 0
             ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
             : null;
 
-        timeoutSource?.CancelAfter(test.TimeoutMilliseconds);
+        timeoutSource?.CancelAfter(timeoutMilliseconds);
         var token = timeoutSource?.Token ?? cancellationToken;
 
         // Every attempt gets its own DI scope, so an AddScoped registration means "one per
@@ -194,16 +223,17 @@ internal sealed class PreceptTestExecutor
 
                     await InvokeAsync(test.Method, test.Method.IsStatic ? null : target, test.Arguments).ConfigureAwait(false);
                 },
-                test,
+                timeoutMilliseconds,
                 context,
-                token).ConfigureAwait(false);
+                token,
+                cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             // The linked source is cancelled by either parent, so the run's own token is checked
             // first: a test interrupted by Ctrl+C did not time out, whatever its timeout was.
             var timedOut = timeoutSource is { IsCancellationRequested: true } && !cancellationToken.IsCancellationRequested;
-            (outcome, failure, skipReason) = Classify(ex, test, timedOut);
+            (outcome, failure, skipReason) = Classify(ex, timeoutMilliseconds, timedOut, cancellationToken);
         }
 
         context.Outcome = outcome;
@@ -275,16 +305,19 @@ internal sealed class PreceptTestExecutor
     }
 
     /// <summary>
-    /// Runs the test body under its timeout. The token is cancelled when the time is up, and a body
-    /// that stops on it fails as it always did; a body that ignores the token is abandoned instead,
-    /// so the verdict arrives on time whatever the test is doing.
+    /// Runs the test body under its token — the test's own timeout, when it has one, and the run's
+    /// deadline and cancellation always. A body that stops on the token fails as it always did; a
+    /// body that ignores it is abandoned instead, so the verdict arrives when the time is up
+    /// whatever the test is doing.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Cancelling the token was the whole enforcement once, and a <c>[Timeout]</c> was then only as
-    /// good as the test's co-operation: a Reqnroll step never sees the token, and a step waiting on
-    /// a socket that will not answer held the run open until the build agent killed it. Racing the
-    /// body against the token is what makes the attribute mean what the documentation says.
+    /// Cancelling the token was the whole enforcement once, and a limit was then only as good as
+    /// the test's co-operation: a Reqnroll step never sees the token, and a step waiting on a
+    /// socket that will not answer held the run open until the build agent killed it. Racing the
+    /// body against the token is what makes a limit mean what the documentation says — and it is
+    /// done for the run's token as much as for a <c>[Timeout]</c>, because the run's limit is the
+    /// one every suite has.
     /// </para>
     /// <para>
     /// The abandoned body goes on running in the background — there is no stopping a thread in .NET
@@ -296,11 +329,12 @@ internal sealed class PreceptTestExecutor
     /// </remarks>
     private static async Task WithinTimeoutAsync(
         Func<Task> body,
-        PreceptTestCase test,
+        int timeoutMilliseconds,
         PreceptTestContext context,
-        CancellationToken token)
+        CancellationToken token,
+        CancellationToken runToken)
     {
-        if (test.TimeoutMilliseconds <= 0)
+        if (!token.CanBeCanceled)
         {
             await body().ConfigureAwait(false);
             return;
@@ -314,9 +348,13 @@ internal sealed class PreceptTestExecutor
         }
         catch (OperationCanceledException) when (!work.IsCompleted)
         {
+            var why = timeoutMilliseconds > 0 && !runToken.IsCancellationRequested
+                ? $"its {timeoutMilliseconds} ms timeout"
+                : "the run ended";
+
             _ = work.ContinueWith(
                 abandoned => context.Log(
-                    $"The test body was abandoned after its {test.TimeoutMilliseconds} ms timeout and later failed: " +
+                    $"The test body was abandoned after {why} and later failed: " +
                     $"{abandoned.Exception!.GetBaseException().Message}"),
                 CancellationToken.None,
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
@@ -330,10 +368,11 @@ internal sealed class PreceptTestExecutor
     /// Maps an exception onto a verdict. Reflection wraps whatever the test threw in a
     /// <see cref="TargetInvocationException"/>, so unwrap before deciding.
     /// </summary>
-    private static (PreceptOutcome Outcome, Exception? Failure, string? SkipReason) Classify(
+    private (PreceptOutcome Outcome, Exception? Failure, string? SkipReason) Classify(
         Exception exception,
-        PreceptTestCase test,
-        bool timedOut)
+        int timeoutMilliseconds,
+        bool timedOut,
+        CancellationToken runToken)
     {
         var actual = Unwrap(exception);
 
@@ -343,10 +382,30 @@ internal sealed class PreceptTestExecutor
             PreceptPendingException pending => (PreceptOutcome.Inconclusive, pending, null),
             PreceptInconclusiveException inconclusive => (PreceptOutcome.Inconclusive, inconclusive, null),
             OperationCanceledException when timedOut =>
-                (PreceptOutcome.Failed, new TimeoutException($"Test exceeded its {test.TimeoutMilliseconds} ms timeout."), null),
+                (PreceptOutcome.Failed, new TimeoutException($"Test exceeded its {timeoutMilliseconds} ms timeout."), null),
+            OperationCanceledException when runToken.IsCancellationRequested => (PreceptOutcome.Failed, RunEnded("Test was cut off"), null),
             _ => (PreceptOutcome.Failed, actual, null),
         };
     }
+
+    /// <summary>
+    /// Why a test the run ended did not finish: the run's limit when it fired, otherwise the run
+    /// was stopped — Ctrl+C, the IDE's stop button — which is a cancellation and not a timeout.
+    /// </summary>
+    private Exception RunEnded(string what) =>
+        _deadline is { HasExpired: true }
+            ? _deadline.Failure(what)
+            : new OperationCanceledException($"{what}: the run was cancelled.");
+
+    private PreceptTestResult NotRun(DateTimeOffset start, Stopwatch stopwatch) =>
+        new()
+        {
+            Outcome = PreceptOutcome.Failed,
+            Failure = RunEnded("Test did not run"),
+            StartTime = start,
+            EndTime = DateTimeOffset.UtcNow,
+            Duration = stopwatch.Elapsed,
+        };
 
     private static Exception Unwrap(Exception exception) =>
         exception is TargetInvocationException { InnerException: { } inner } ? Unwrap(inner) : exception;

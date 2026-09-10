@@ -14,9 +14,16 @@
   // belong -- this file holds what is true everywhere.
   "Environment": "local",
 
-  // How long a test may run before it fails as timed out. 0 leaves tests without a default;
-  // [Timeout] on a test or suite wins over this either way.
-  "DefaultTimeoutMilliseconds": 30000,
+  // How long the whole run may take before whatever is still running is cut off and the rest is
+  // reported as not run. This is the one limit Precept enforces by default: it is what stops a
+  // step that waits forever from holding a build agent, and it decides nothing about how long a
+  // single test may take. 0 removes it. No limit of any kind is enforced under a debugger.
+  "RunTimeoutMinutes": 720,
+
+  // How long a test may run before it fails as timed out. 0 -- the default -- leaves tests without
+  // one: an end-to-end test takes as long as the system under test makes it take. [Timeout] on a
+  // test or suite sets one where it is wanted, and wins over this either way.
+  "DefaultTimeoutMilliseconds": 0,
 
   // How many further goes a failing test gets before its failure stands. A test always runs once,
   // so 0 -- the default -- reruns nothing and 2 means it may run three times in all. [Retry(n)] on

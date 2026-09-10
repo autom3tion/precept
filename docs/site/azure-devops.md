@@ -103,7 +103,7 @@ precept.prod.json
 {
   "Environment": "local",
   "MaxParallelism": 8,
-  "DefaultTimeoutMilliseconds": 60000,
+  "RunTimeoutMinutes": 180,
 
   "Web":  { "Browser": "chromium", "Headless": true },
   "Api":  { "TimeoutMilliseconds": 30000 },
@@ -173,7 +173,8 @@ if the results should be filed into a *different* project from the one running t
 | **Max parallelism** | `MaxParallelism` | `0` means the agent's processor count. |
 | **Parallel scope** | `ParallelScope` | `Class` (default) or `Test`. |
 | **Default retries** | `DefaultRetries` | Reruns, not runs. |
-| **Per-test timeout** | `DefaultTimeoutMilliseconds` | The dialog asks for minutes; the template converts. |
+| **Per-test timeout** | `DefaultTimeoutMilliseconds` | The dialog asks for minutes; the template converts. `0` — the default — sets no per-test limit. |
+| *(job timeout)* | `RunTimeoutMinutes` | Five minutes short of the job's `timeoutInMinutes`, so a hung suite is ended by Precept with a TRX and a report rather than by the agent with nothing. |
 | **Browsers** | `Web:Browser` | One job per entry, run in parallel. |
 | **Report to ReportPortal** | `Reporting:ReportPortal:Enabled` | |
 | **ReportPortal launch mode** | `Reporting:ReportPortal:LaunchMode` | `DEBUG` keeps a run out of the project's statistics — what an experiment wants. |

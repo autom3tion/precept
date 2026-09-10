@@ -135,6 +135,8 @@ public class SettingsSchemaTests
     {
         Check.Equal(true, (bool?)Key("Web", "Headless")["default"], "PreceptWebSettings starts headless");
         Check.Equal(30000, (int?)Key("Api", "TimeoutMilliseconds")["default"], "and the API times out at 30s");
+        Check.Equal(720, (int?)Key(null, "RunTimeoutMinutes")["default"], "the run is limited to 12 hours");
+        Check.True(Key(null, "DefaultTimeoutMilliseconds")["default"] is null, "and a single test is not limited at all: a 0 is left unstated, and rendered as 0 by the reference");
     }
 
     [Test("A default that would be a lie is left out rather than stated")]

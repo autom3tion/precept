@@ -119,6 +119,32 @@ public class ScheduleTests
         Check.Equal("before-feature,test,after-feature", string.Join(',', Journal.Read()), "the hooks still bracket the tests");
     }
 
+    [Test("A run that has ended starts no class hook but still hands every test to the executor")]
+    public async Task EndedRunReportsEveryTestWithoutHooks()
+    {
+        Journal.Clear();
+        using var ended = new CancellationTokenSource();
+        await ended.CancelAsync();
+
+        var settings = SettingsFor(PreceptParallelScope.Test, maxParallelism: 8);
+        var expected = TestsIn(settings, [.. TwoClasses, typeof(LifecycleFixture)]);
+        var seen = new ConcurrentBag<string>();
+
+        // No throw: the request has to complete so that the platform writes the TRX, and every
+        // test has to reach the executor so that it is published as not run rather than vanishing.
+        await new PreceptTestSchedule(settings).RunAsync(
+            expected,
+            (_, test, _) =>
+            {
+                seen.Add(test.Uid);
+                return Task.CompletedTask;
+            },
+            ended.Token);
+
+        Check.Equal(expected.Count, seen.Distinct().Count(), "every selected test was handed over exactly once");
+        Check.Equal(0, Journal.Read().Count, "no [BeforeSuite] or [AfterSuite] ran for a class the run never reached");
+    }
+
     /// <summary>
     /// Stands in for the executor and records how wide the run got. Each call parks until the run is
     /// as wide as it can get, so the peak reflects what the schedule permitted rather than how
