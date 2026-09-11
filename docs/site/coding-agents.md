@@ -24,6 +24,7 @@ npx skills add autom3tion/precept-skills
 | `precept-modules` | `Rest`, `Browser`, `Db`, `TestData`, `Rpc` and [screenplay](screenplay.md), one example each. |
 | `precept-page-objects` | Page objects and components on `IPageContext` — see [Dependency injection](dependency-injection.md#page-objects) — and when to move to screenplay. |
 | `precept-migrating` | Moving a suite from NUnit, xUnit, MSTest, SpecFlow, FluentAssertions, Selenium or RestSharp, with every old test accounted for. |
+| `precept-pipelines` | Running the suite on Azure Pipelines with the shipped [pipeline and job template](azure-devops.md), settings as `PRECEPT_*` variables, TRX and attachments, exit codes. |
 
 ## GitHub Copilot
 
