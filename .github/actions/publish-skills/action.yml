@@ -1,0 +1,54 @@
+name: Publish the agent skills
+description: Assembles the consumer-facing skills, agent and instructions and rsyncs them over the autom3tion/precept-skills repository.
+
+# The same shape as publish-docs, for the same reasons: a composite action runs inside the calling
+# job, so `Release on merge` can publish after it stamps the version instead of relying on a push
+# event that a GITHUB_TOKEN commit never raises. The published repository holds output only.
+
+inputs:
+  deploy-key:
+    description: SSH key with write access to autom3tion/precept-skills.
+    required: true
+  message:
+    description: Subject line for the commit made in the skills repository.
+    required: true
+
+runs:
+  using: composite
+
+  steps:
+    # Exits non-zero on a file without frontmatter, so a skill no agent would load never ships.
+    - name: Assemble the skills
+      shell: bash
+      run: eng/skills/assemble.sh
+
+    - name: Check out the skills repository
+      uses: actions/checkout@v4
+      with:
+        repository: autom3tion/precept-skills
+        path: published-skills
+        ssh-key: ${{ inputs.deploy-key }}
+
+    # --delete so a skill removed here disappears there.
+    - name: Update the published skills
+      shell: bash
+      run: |
+        rsync --archive --delete --exclude '.git' artifacts/skills/ published-skills/
+
+    - name: Commit and push
+      shell: bash
+      working-directory: published-skills
+      env:
+        MESSAGE: ${{ inputs.message }}
+      run: |
+        git config user.name 'github-actions[bot]'
+        git config user.email 'github-actions[bot]@users.noreply.github.com'
+        git add --all
+
+        if git diff --staged --quiet; then
+          echo 'The skills are unchanged.'
+          exit 0
+        fi
+
+        git commit -m "$MESSAGE"
+        git push
