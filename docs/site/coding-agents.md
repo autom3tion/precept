@@ -22,6 +22,8 @@ npx skills add autom3tion/precept-skills
 | `precept-settings` | `precept.json`, overlays, `PRECEPT_*` variables, startup and your own settings — see [Configuration](configuration.md). |
 | `precept-running` | Running, listing and filtering, environments and artifacts — see [Running](running.md) and [Filtering](filtering.md). |
 | `precept-modules` | `Rest`, `Browser`, `Db`, `TestData`, `Rpc` and [screenplay](screenplay.md), one example each. |
+| `precept-page-objects` | Page objects and components on `IPageContext` — see [Dependency injection](dependency-injection.md#page-objects) — and when to move to screenplay. |
+| `precept-migrating` | Moving a suite from NUnit, xUnit, MSTest, SpecFlow, FluentAssertions, Selenium or RestSharp, with every old test accounted for. |
 
 ## GitHub Copilot
 
