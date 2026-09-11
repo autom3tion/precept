@@ -8,6 +8,11 @@ written.
 
 This is a **tool**, not a library — nothing in your test code references it.
 
+It is one of two things Precept ships for an agent. The other is a set of skills, a Copilot agent
+and an instructions file, installed from
+[autom3tion/precept-skills](https://github.com/autom3tion/precept-skills) — see
+[Working with a coding agent](https://autom3tion.github.io/precept-docs/coding-agents.html).
+
 ```bash
 dotnet tool install --global Precept.Mcp
 ```
