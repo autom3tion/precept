@@ -51,6 +51,11 @@ tables, `ScenarioContext`, constructor injection, hooks — works unchanged. Req
 instance per scenario, which is why the fields above hold a scenario's own state safely while
 scenarios run in parallel. The assertions are Precept's.
 
+With [Precept.TestData](Precept.TestData.md) registered, a step argument may carry a test data token —
+`When I create the brand "Autotest_{{unique}}"` — and arrives at the step definition expanded, the
+same value in every step of that scenario; see
+[test data from Gherkin](https://autom3tion.github.io/precept-docs/test-data.html#from-gherkin).
+
 `.feature` files compile on their own once this package is referenced; there is no code-behind to
 check in. "Go to test" from a test explorer lands in the `.feature` file rather than the generated
 code, because the generator emits the source location of the scenario itself.

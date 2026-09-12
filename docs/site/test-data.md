@@ -77,10 +77,15 @@ second one; this is the answer to that.
 | --- | --- |
 | `{{unique}}` | A short id, the same everywhere in one scenario and different in the next. |
 | `{{unique:buyer}}` | A second, independent one, for when a scenario needs two. |
+| `{{run}}` | A short id that is the same for the whole run, so everything one run created can be found — and deleted — together. |
 | `{{guid}}`, `{{guid:N}}` | A GUID, optionally in a .NET format. |
-| `{{now}}`, `{{now:yyyy-MM-dd}}`, `{{now:+2d:HH:mm}}`, `{{today}}`, `{{yesterday}}`, `{{tomorrow}}` | A UTC timestamp, optionally shifted by `d`, `h`, `m`, `s` or `y`, and formatted. |
-| `{{random}}`, `{{random:1000-9999}}` | A number, optionally in an inclusive range. |
-| `{{digits:6}}`, `{{letters:8}}`, `{{alphanumeric:10}}` | Random text of that length. |
+| `{{now}}`, `{{now:yyyy-MM-dd}}`, `{{now:+2d:HH:mm}}`, `{{today}}`, `{{yesterday}}`, `{{tomorrow}}` | A UTC timestamp, optionally shifted by `s`, `m`, `h`, `d`, `w`, `M` (months) or `y`, and formatted. Months and years go through the calendar, so `{{today:-18y}}` is the same date eighteen years ago, leap days or not. |
+| `{{date:-80y:-18y}}`, `{{date:2024-01-01:2024-12-31:dd/MM/yyyy}}` | A date between two bounds, each an offset or a `yyyy-MM-dd` date, formatted like `{{today}}` unless a format follows. |
+| `{{random}}`, `{{random:1000-9999}}` | A whole number, optionally in an inclusive range. |
+| `{{decimal:1.00-99.99}}` | A decimal in an inclusive range, with as many places as the bounds were written with. |
+| `{{bool}}` | `true` or `false`. |
+| `{{pick:red\|green\|blue}}` | One of the listed values. |
+| `{{digits:6}}`, `{{letters:8}}`, `{{alphanumeric:10}}`, `{{hex:16}}` | Random text of that length, eight by default; add `:upper` for upper case, as in `{{alphanumeric:5:upper}}`. |
 | `{{env:BUILD_ID}}`, `{{env:BUILD_ID\|local}}` | An environment variable, with an optional fallback. |
 | `{{setting:Api:BaseUrl}}` | A value from `precept.json`. |
 | `{{ref:users:admin:username}}` | Another test data value, so two records agree. |
@@ -92,12 +97,33 @@ number, an IBAN:
 services.AddPreceptTestData(data => data.AddToken("vin", c => Vin.Generate(c.Argument)));
 ```
 
+A literal `{{` is written `\{{`, for the value that is itself a template for the system under test.
+
+### Which values hold still
+
+Only `{{unique}}` and `{{run}}` are stable on their own. Every other generator is drawn afresh each
+time it is expanded, so a scenario that says `"Autotest_{{alphanumeric:5}}"` in a `When` and again in
+a `Then` is talking about two different names. `{{unique}}` is the token for that job: it is the same
+value everywhere in one scenario and a different one in the next, and eight characters seeded from the
+clock collide far later than five random ones do.
+
+When a field cannot take those eight characters, or must be digits, a `#name` after any token
+remembers what it produced under that name for the rest of the scope:
+
+```json
+{ "orders": { "new": { "code": "{{digits:6#code}}", "reference": "ORD-{{digits:6#code}}" } } }
+```
+
+Both fields carry the same six digits, and a step that says `"{{digits:6#code}}"` gets them too.
+
 Stability is what makes these usable. Within one scenario, `Get<Client>("new")` returns the same
 client every time it is asked, so the `{{unique}}` in the name and the one in the email agree and
 every step sees what the first one created. `New<Client>("new")` deliberately breaks that: it reads
 another one, with its own generated values, which is how a scenario gets two different customers.
 A retry generates fresh values, because a test that failed on a duplicate key needs a rerun to stop
-colliding with what it already inserted.
+colliding with what it already inserted. `{{run}}` is the one exception: it is the same across every
+test and every retry, which is what makes it useful as the prefix that a nightly clean-up job
+searches for.
 
 ## Data the tests have to create
 
@@ -177,6 +203,17 @@ public class ClientSteps(SignInPage signIn)
 }
 ```
 
-`TestData.Resolve("buyer-{{unique}}@acme.test")` expands tokens in a string that came from the
-feature file itself, for the cases where the value belongs in the scenario rather than in a data
-file.
+Some values belong in the scenario rather than in a data file — the name of the brand a scenario
+creates, say — and those may carry tokens too. `Precept.Reqnroll` expands every string argument,
+doc string and data table cell before the step definition sees it, so the step receives the
+generated name and never has to resolve anything:
+
+```gherkin
+When I create the brand "Autotest_{{unique}}"
+Then the brand "Autotest_{{unique}}" should be listed
+```
+
+Both steps name the same brand, because `{{unique}}` is stable for the scenario. This happens
+wherever `AddPreceptTestData()` has been called; a project without the module gets its arguments
+exactly as Reqnroll parsed them. `TestData.Resolve("buyer-{{unique}}@acme.test")` does the same for
+a string that arrived some other way.

@@ -33,10 +33,12 @@ var password = TestData.Value("users:admin:password");
 environment variables — which is how a password reaches a run without being written down in the
 repository.
 
-`{{unique}}`, `{{guid}}`, `{{now:+2d}}`, `{{random:1000-9999}}` and friends are expanded when a value
-is *read*, so a suite that inserts the same email address on every run stops failing on the second
-one. Within a scenario the values are stable, so every step sees what the first one created; a retry
-generates fresh ones, so a test that failed on a duplicate key stops colliding with itself.
+`{{unique}}`, `{{run}}`, `{{guid}}`, `{{now:+2d}}`, `{{date:-80y:-18y}}`, `{{decimal:1.00-99.99}}`,
+`{{pick:red|green|blue}}` and friends are expanded when a value is *read*, so a suite that inserts
+the same email address on every run stops failing on the second one. `{{unique}}` is the same value
+throughout a scenario, so every step sees what the first one created, and a retry generates a fresh
+one, so a test that failed on a duplicate key stops colliding with itself. In a Gherkin project the
+tokens work in step arguments too, expanded before the step runs.
 
 The module's types live in the root `Precept` namespace, so a step definition needs no further `using`.
 

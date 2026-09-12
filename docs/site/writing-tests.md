@@ -16,7 +16,7 @@ Scenario Outline: Adding two numbers
 		| -5   | 5     | 0     |
 ```
 
-Step definitions are ordinary Reqnroll `[Binding]` classes. Everything Reqnroll supports — data tables, `ScenarioContext`, constructor injection, hooks — works unchanged.
+Step definitions are ordinary Reqnroll `[Binding]` classes. Everything Reqnroll supports — data tables, `ScenarioContext`, constructor injection, hooks — works unchanged. In a project that also uses `Precept.TestData`, a step argument may carry a `{{token}}` — `"Autotest_{{unique}}"` — and arrives expanded; see [test data from Gherkin](test-data.md#from-gherkin).
 
 ### Configuring Reqnroll
 

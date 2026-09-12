@@ -50,5 +50,6 @@ public sealed class SignInSteps
 5. Step traces land in the test's own output, not the console. To see a passing scenario's steps: `dotnet run --project <dir> -- --output Detailed --show-stdout All`.
 6. Keep `.feature` files out of `bin/`; a copy there is generated twice and every scenario is discovered twice. `*.feature.cs` is generated and belongs in `.gitignore`. If generated code looks stale, delete `**/*.feature.cs` and rebuild.
 7. A missing step definition reports as pending by default (`MissingOrPendingStepsOutcome`); set it to `Error` on CI.
+8. With `Precept.TestData` registered, a `{{token}}` in a step argument, doc string or table cell is expanded before the step runs: write `When I create the brand "Autotest_{{unique}}"` and the step receives the generated name, the same one in every step of that scenario. Never call `TestData.Resolve` on a step argument; a literal `{{` is written `\{{`.
 
 Done when the scenario is listed by `--list-tests` under its feature name and "Go to test" lands on the `Scenario:` line of the `.feature` file.
