@@ -99,4 +99,33 @@ public class TestDataSteps
     public Task ThenTheDriverIsFromThePool() =>
         Assert.That(_scenario.Get<TestUser>("driver").Username, "the leased driver")
             .ToBeOneOfAsync(TestData.All<TestUser>("drivers").Select(driver => driver.Username).ToArray());
+
+    // The brand arrives with its {{unique}} already expanded: Precept.Reqnroll runs every string
+    // argument and table cell through the test data tokens, so none of these steps resolves anything.
+    [When("I note the brand {string}")]
+    public void WhenINoteTheBrand(string brand) => _scenario.Set(brand, "brand");
+
+    [Then("the noted brand should start with {string} and carry a generated suffix")]
+    public Task ThenTheBrandWasGenerated(string prefix) =>
+        Assert.That(_scenario.Get<string>("brand"), "the noted brand").ToSatisfyAsync(
+            brand => brand is not null
+                && brand.StartsWith(prefix, StringComparison.Ordinal)
+                && brand.Length > prefix.Length
+                && !brand.Contains("{{", StringComparison.Ordinal),
+            $"start with '{prefix}' and end in a generated suffix");
+
+    [Then("the brand {string} should be the noted one")]
+    public Task ThenTheBrandIsTheNotedOne(string brand) =>
+        Assert.That(brand, "the brand named in a later step")
+            .Because("{{unique}} is the same value for the whole scenario")
+            .ToBeEqualAsync(_scenario.Get<string>("brand"));
+
+    [Then("these brands should all be the noted one:")]
+    public async Task ThenTheTableBrandsAreTheNotedOne(DataTable brands)
+    {
+        foreach (var row in brands.Rows)
+        {
+            await Assert.That(row["brand"], "a brand from the table").ToBeEqualAsync(_scenario.Get<string>("brand"));
+        }
+    }
 }

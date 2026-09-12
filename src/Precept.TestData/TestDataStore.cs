@@ -14,7 +14,7 @@ namespace Precept;
 /// static <see cref="TestData"/> facade; take it by constructor injection in a step definition or
 /// page object when you would rather have it explicit.
 /// </remarks>
-public sealed class TestDataStore : IAsyncDisposable
+public sealed class TestDataStore : IAsyncDisposable, IPreceptTokenExpander
 {
     private static int _instances;
 
@@ -79,6 +79,13 @@ public sealed class TestDataStore : IAsyncDisposable
 
     /// <summary>The environment the data was loaded for — the same one Precept binds settings with.</summary>
     public string Environment => Settings.Environment;
+
+    /// <summary>
+    /// Where values that must agree across the whole run are remembered — what <c>{{run}}</c> is
+    /// built on, and where a custom token can keep a value every test should share. It is also the
+    /// scope reads use when no test is running.
+    /// </summary>
+    public TestDataScope RunScope => _runScope;
 
     /// <summary>
     /// Reads an item and binds it to <typeparamref name="T"/>, expanding any dynamic values it
@@ -193,6 +200,13 @@ public sealed class TestDataStore : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(template);
         return Tokens.Expand(template, this, depth: 0, CurrentScope());
     }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The same as <see cref="Resolve"/>, under the name Core gives it, so that <c>Precept.Reqnroll</c>
+    /// can expand step arguments without a reference to this package.
+    /// </remarks>
+    string IPreceptTokenExpander.Expand(string value) => Resolve(value);
 
     /// <summary>
     /// Creates data in the system under test through the factory registered for

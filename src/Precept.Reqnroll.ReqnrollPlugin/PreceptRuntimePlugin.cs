@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using global::Reqnroll;
+using global::Reqnroll.Bindings;
 using global::Reqnroll.Infrastructure;
 using global::Reqnroll.Plugins;
 using global::Reqnroll.Tracing;
@@ -52,6 +53,14 @@ public class PreceptRuntimePlugin : IRuntimePlugin
             // it has already resolved, so a global registration throws. Step tracing goes through
             // the test thread's TestTracer, so this is the container that matters anyway.
             args.ObjectContainer.RegisterTypeAs<PreceptTraceListener, ITraceListener>();
+
+            // Step arguments pass through Precept's converter, which expands test data tokens and
+            // hands the rest to Reqnroll's own. That one is registered here as itself, because a
+            // decorator that asked for the interface would be handed its own constructor by BoDi.
+            // The test-thread container is where Reqnroll registers its converter, and what the
+            // execution engine resolves it from.
+            args.ObjectContainer.RegisterTypeAs<StepArgumentTypeConverter, StepArgumentTypeConverter>();
+            args.ObjectContainer.RegisterTypeAs<PreceptStepArgumentTypeConverter, IStepArgumentTypeConverter>();
         };
     }
 

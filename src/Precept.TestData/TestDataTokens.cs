@@ -8,9 +8,17 @@ namespace Precept;
 /// dynamic rather than a fixed table of literals.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Expansion happens when a value is read, not when the files are loaded, so a token can depend on
 /// the test that is asking — <c>{{unique}}</c> is stable within one scenario and different in the
 /// next, which is exactly what a suite needs from an email address or an order reference.
+/// </para>
+/// <para>
+/// Only <c>{{unique}}</c> and <c>{{run}}</c> hold still by themselves; every other generator is
+/// drawn afresh each time it is expanded. A <c>#name</c> after any token remembers its value under
+/// that name for the rest of the scope, so <c>{{digits:6#code}}</c> written twice in one scenario
+/// agrees with itself.
+/// </para>
 /// </remarks>
 /// <example>
 /// <code>
@@ -31,6 +39,9 @@ public sealed class TestDataTokens
     /// <summary>How deep <c>{{ref:...}}</c> chains may go before the resolver calls it a cycle.</summary>
     private const int MaxDepth = 16;
 
+    private const string Digits = "0123456789";
+    private const string Letters = "abcdefghijklmnopqrstuvwxyz";
+
     private readonly Dictionary<string, Func<TestDataTokenContext, string>> _tokens =
         new(StringComparer.OrdinalIgnoreCase);
 
@@ -41,14 +52,20 @@ public sealed class TestDataTokens
             : Guid.NewGuid().ToString());
 
         Add("unique", Unique);
+        Add("run", c => c.Store.RunScope.Value("run", ShortId));
         Add("now", c => Moment(c, DateTimeOffset.UtcNow));
         Add("today", c => Moment(c, DateTimeOffset.UtcNow, defaultFormat: "yyyy-MM-dd"));
         Add("yesterday", c => Moment(c, DateTimeOffset.UtcNow.AddDays(-1), defaultFormat: "yyyy-MM-dd"));
         Add("tomorrow", c => Moment(c, DateTimeOffset.UtcNow.AddDays(1), defaultFormat: "yyyy-MM-dd"));
+        Add("date", RandomDate);
         Add("random", RandomNumber);
-        Add("digits", c => RandomText(c, "0123456789"));
-        Add("letters", c => RandomText(c, "abcdefghijklmnopqrstuvwxyz"));
-        Add("alphanumeric", c => RandomText(c, "abcdefghijklmnopqrstuvwxyz0123456789"));
+        Add("decimal", RandomDecimal);
+        Add("bool", _ => Random.Shared.Next(2) == 0 ? "false" : "true");
+        Add("pick", Pick);
+        Add("digits", c => RandomText(c, Digits));
+        Add("letters", c => RandomText(c, Letters));
+        Add("alphanumeric", c => RandomText(c, Digits + Letters));
+        Add("hex", c => RandomText(c, "0123456789abcdef"));
         Add("env", EnvironmentVariable);
         Add("setting", c => c.Store.Settings.Configuration[c.RequireArgument()]
             ?? throw new InvalidOperationException(
@@ -86,7 +103,7 @@ public sealed class TestDataTokens
 
     /// <summary>
     /// Replaces every <c>{{token}}</c> in <paramref name="value"/>. Text outside the braces is left
-    /// alone, and a value with no braces is returned unchanged.
+    /// alone, a value with no braces is returned unchanged, and <c>\{{</c> is a literal <c>{{</c>.
     /// </summary>
     /// <exception cref="InvalidOperationException">
     /// A token is unknown, malformed, or part of a <c>{{ref:...}}</c> cycle.
@@ -117,6 +134,15 @@ public sealed class TestDataTokens
                 break;
             }
 
+            // A backslash before the braces asks for them literally, for the value that is itself a
+            // template for the system under test: "\{{name}}" reaches it as "{{name}}".
+            if (open > 0 && value[open - 1] == '\\')
+            {
+                result.Append(value, position, open - 1 - position).Append("{{");
+                position = open + 2;
+                continue;
+            }
+
             var close = value.IndexOf("}}", open + 2, StringComparison.Ordinal);
             if (close < 0)
             {
@@ -134,11 +160,29 @@ public sealed class TestDataTokens
 
     private string ExpandOne(string token, string value, TestDataStore store, int depth, TestDataScope scope)
     {
+        // "#name" after a token remembers what it produced under that name for the rest of the
+        // scope, which gives any generator the stability {{unique}} has: a code written twice in
+        // one scenario — or in the name and the email of one record — agrees with itself.
+        var memo = token.LastIndexOf('#');
+        if (memo >= 0)
+        {
+            var name = token[(memo + 1)..].Trim();
+            if (name.Length == 0)
+            {
+                throw new InvalidOperationException(
+                    $"Test data token '{{{{{token}}}}}' in '{value}' ends with '#' but names nothing. " +
+                    "Write {{digits:6#code}} to remember the value as 'code'.");
+            }
+
+            var inner = token[..memo];
+            return scope.Value("#" + name, () => ExpandOne(inner, value, store, depth, scope));
+        }
+
         var separator = token.IndexOf(':', StringComparison.Ordinal);
-        var name = (separator < 0 ? token : token[..separator]).Trim();
+        var tokenName = (separator < 0 ? token : token[..separator]).Trim();
         var argument = separator < 0 ? null : token[(separator + 1)..];
 
-        if (!_tokens.TryGetValue(name, out var expand))
+        if (!_tokens.TryGetValue(tokenName, out var expand))
         {
             throw new InvalidOperationException(
                 $"Unknown test data token '{{{{{token}}}}}' in '{value}'. " +
@@ -146,7 +190,7 @@ public sealed class TestDataTokens
                 "Register your own with services.AddPreceptTestData(data => data.AddToken(...)).");
         }
 
-        return expand(new TestDataTokenContext(name, argument, store, depth, scope));
+        return expand(new TestDataTokenContext(tokenName, argument, store, depth, scope));
     }
 
     /// <summary>
@@ -182,7 +226,7 @@ public sealed class TestDataTokens
                 var split = argument.IndexOf(':', StringComparison.Ordinal);
                 var offset = split < 0 ? argument : argument[..split];
 
-                now = now.Add(ParseOffset(offset, context));
+                now = Shift(now, offset, context);
                 format = split < 0 ? defaultFormat : argument[(split + 1)..];
             }
             else
@@ -194,7 +238,8 @@ public sealed class TestDataTokens
         return now.ToString(format, CultureInfo.InvariantCulture);
     }
 
-    private static TimeSpan ParseOffset(string offset, TestDataTokenContext context)
+    /// <summary>Applies a signed offset such as <c>-30d</c>, <c>+2h</c> or <c>-18y</c>.</summary>
+    private static DateTimeOffset Shift(DateTimeOffset moment, string offset, TestDataTokenContext context)
     {
         var unit = offset[^1];
         var digits = offset[..^1];
@@ -204,15 +249,53 @@ public sealed class TestDataTokens
             throw context.Invalid($"'{offset}' is not a signed amount followed by a unit, such as '+2d' or '-30m'.");
         }
 
+        // Calendar units go through the calendar. A year is not 365 days when a leap day falls
+        // inside it, and a scenario about someone who turns eighteen today notices the difference.
         return unit switch
         {
-            'd' or 'D' => TimeSpan.FromDays(amount),
-            'h' or 'H' => TimeSpan.FromHours(amount),
-            'm' => TimeSpan.FromMinutes(amount),
-            's' or 'S' => TimeSpan.FromSeconds(amount),
-            'y' or 'Y' => TimeSpan.FromDays(365 * amount),
-            _ => throw context.Invalid($"'{unit}' is not a known offset unit. Use d, h, m, s or y."),
+            's' or 'S' => moment.AddSeconds(amount),
+            'm' => moment.AddMinutes(amount),
+            'h' or 'H' => moment.AddHours(amount),
+            'd' or 'D' => moment.AddDays(amount),
+            'w' or 'W' => moment.AddDays(7L * amount),
+            'M' => moment.AddMonths(amount),
+            'y' or 'Y' => moment.AddYears(amount),
+            _ => throw context.Invalid($"'{unit}' is not a known offset unit. Use s, m, h, d, w, M (months) or y."),
         };
+    }
+
+    /// <summary>
+    /// A date between two bounds, each a signed offset from now or a date written
+    /// <c>yyyy-MM-dd</c>: <c>{{date:-80y:-18y}}</c> is an adult's date of birth,
+    /// <c>{{date:2024-01-01:2024-12-31}}</c> a day in that year. Formatted like <c>{{today}}</c>
+    /// unless a format follows the bounds.
+    /// </summary>
+    private static string RandomDate(TestDataTokenContext context)
+    {
+        var parts = context.RequireArgument().Split(':', 3);
+        if (parts.Length < 2)
+        {
+            throw context.Invalid("it needs a lower and an upper bound, as in {{date:-80y:-18y}} or {{date:2024-01-01:2024-12-31}}.");
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var from = Bound(parts[0]);
+        var to = Bound(parts[1]);
+
+        if (from > to)
+        {
+            throw context.Invalid($"the lower bound '{parts[0]}' is after the upper bound '{parts[1]}'.");
+        }
+
+        var moment = from + TimeSpan.FromTicks((long)(Random.Shared.NextDouble() * (to - from).Ticks));
+        return moment.ToString(parts.Length == 3 ? parts[2] : "yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        DateTimeOffset Bound(string bound) =>
+            bound.Length > 0 && bound[0] is '+' or '-'
+                ? Shift(now, bound, context)
+                : DateTimeOffset.TryParseExact(bound, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var date)
+                    ? date
+                    : throw context.Invalid($"'{bound}' is neither a signed offset such as '-18y' nor a date written yyyy-MM-dd.");
     }
 
     /// <summary><c>{{random}}</c>, or <c>{{random:1000-9999}}</c> for a bounded value.</summary>
@@ -236,14 +319,72 @@ public sealed class TestDataTokens
         throw context.Invalid($"'{range}' is not an inclusive range such as '1000-9999'.");
     }
 
+    /// <summary>
+    /// <c>{{decimal:1.00-99.99}}</c>: a value in an inclusive range, with as many decimal places as
+    /// the bounds were written with. A range is required — a price and a quantity have nothing in
+    /// common, and only the suite knows what is plausible.
+    /// </summary>
+    private static string RandomDecimal(TestDataTokenContext context)
+    {
+        const NumberStyles Styles = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint;
+
+        var range = context.RequireArgument();
+        var separator = range.LastIndexOf('-');
+
+        if (separator > 0 &&
+            decimal.TryParse(range[..separator], Styles, CultureInfo.InvariantCulture, out var min) &&
+            decimal.TryParse(range[(separator + 1)..], Styles, CultureInfo.InvariantCulture, out var max) &&
+            min <= max)
+        {
+            var places = Math.Max(Places(range[..separator]), Places(range[(separator + 1)..]));
+            var value = Math.Round(min + (decimal)Random.Shared.NextDouble() * (max - min), places);
+
+            return value.ToString($"F{places}", CultureInfo.InvariantCulture);
+        }
+
+        throw context.Invalid($"'{range}' is not an inclusive range such as '1.00-99.99'.");
+
+        static int Places(string number)
+        {
+            var point = number.IndexOf('.', StringComparison.Ordinal);
+            return point < 0 ? 0 : number.Length - point - 1;
+        }
+    }
+
+    /// <summary><c>{{pick:red|green|blue}}</c>: one of the listed values.</summary>
+    private static string Pick(TestDataTokenContext context)
+    {
+        var options = context.RequireArgument().Split('|');
+        return options[Random.Shared.Next(options.Length)].Trim();
+    }
+
+    /// <summary>
+    /// <c>{{digits:6}}</c>, <c>{{letters:8:upper}}</c>, <c>{{alphanumeric}}</c>: random text of a
+    /// length, eight by default, in lower case unless <c>upper</c> is asked for.
+    /// </summary>
     private static string RandomText(TestDataTokenContext context, string alphabet)
     {
         var length = 8;
+        var upper = false;
 
-        if (context.Argument is { Length: > 0 } argument &&
-            !int.TryParse(argument, NumberStyles.Integer, CultureInfo.InvariantCulture, out length))
+        foreach (var part in (context.Argument ?? string.Empty).Split(':', StringSplitOptions.RemoveEmptyEntries))
         {
-            throw context.Invalid($"'{argument}' is not a length.");
+            if (int.TryParse(part, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+            {
+                length = parsed;
+            }
+            else if (part.Equals("upper", StringComparison.OrdinalIgnoreCase))
+            {
+                upper = true;
+            }
+            else if (part.Equals("lower", StringComparison.OrdinalIgnoreCase))
+            {
+                upper = false;
+            }
+            else
+            {
+                throw context.Invalid($"'{part}' is neither a length nor 'upper' or 'lower'.");
+            }
         }
 
         if (length is < 1 or > 4096)
@@ -251,13 +392,15 @@ public sealed class TestDataTokens
             throw context.Invalid($"a length of {length} is out of range (1 to 4096).");
         }
 
-        return string.Create(length, alphabet, static (span, chars) =>
+        var text = string.Create(length, alphabet, static (span, chars) =>
         {
             for (var i = 0; i < span.Length; i++)
             {
                 span[i] = chars[Random.Shared.Next(chars.Length)];
             }
         });
+
+        return upper ? text.ToUpperInvariant() : text;
     }
 
     /// <summary>
