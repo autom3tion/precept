@@ -100,8 +100,9 @@ public class TestDataSteps
         Assert.That(_scenario.Get<TestUser>("driver").Username, "the leased driver")
             .ToBeOneOfAsync(TestData.All<TestUser>("drivers").Select(driver => driver.Username).ToArray());
 
-    // The brand arrives with its {{unique}} already expanded: Precept.Reqnroll runs every string
-    // argument and table cell through the test data tokens, so none of these steps resolves anything.
+    // The brand arrives with its {{unique}} already expanded: precept.json turns ExpandTestDataTokens
+    // on, so Precept.Reqnroll runs every string argument and table cell through the test data tokens
+    // and none of these steps resolves anything.
     [When("I note the brand {string}")]
     public void WhenINoteTheBrand(string brand) => _scenario.Set(brand, "brand");
 

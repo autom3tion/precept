@@ -16,12 +16,14 @@
 
   // Reqnroll is configured here rather than in a reqnroll.json. The pending scenario in
   // Features/Calculator.feature is reported as pending because of the outcome below; the timing
-  // lines show up in each scenario's log because tracing them is on.
+  // lines show up in each scenario's log because tracing them is on. Expanding test data tokens in
+  // step arguments is off unless asked for; Features/TestData.feature asks for it.
   "Reqnroll": {
     "MissingOrPendingStepsOutcome": "Pending",
     "TraceSuccessfulSteps": true,
     "TraceTimings": true,
-    "AllowRowTests": true
+    "AllowRowTests": true,
+    "ExpandTestDataTokens": true
   },
 
   // Tests this environment pretends were never written: absent from the run, from the report and

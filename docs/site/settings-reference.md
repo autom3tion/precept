@@ -387,6 +387,13 @@ them — so the annotations below can stay in anything you copy.
     // after the title as written. Read at build time.
     "DisableFriendlyTestNames": false,
 
+    // Expand test data {{tokens}} in step arguments, doc strings and data table cells before a step
+    // definition sees them, so a scenario can say "Autotest_{{unique}}" and the step receives the
+    // generated name. Needs Precept.TestData registered. Off, which is the default, {{ in a step is
+    // just text and a step that wants a dynamic value calls TestData.Resolve on the argument
+    // itself.
+    "ExpandTestDataTokens": false,
+
     // The language feature files are written in when they carry no #language: line, as a culture
     // name such as de-DE. Read at build time, when the feature files are compiled.
     "FeatureLanguage": "en-US",

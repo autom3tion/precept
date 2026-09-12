@@ -13,12 +13,14 @@ namespace Precept.Reqnroll;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Every string argument, doc string and data table cell goes through the run's
-/// <see cref="IPreceptTokenExpander"/> — the service <c>Precept.TestData</c> registers — and passes
-/// through untouched when no test data module is registered. Doing it here rather than in each step
-/// definition is the point: a step that forgot to call <c>TestData.Resolve</c> would hand the
-/// literal token to the system under test, and the first sign would be a record named
-/// <c>{{unique}}</c> in a shared environment. A literal <c>{{</c> is written <c>\{{</c>.
+/// With <c>Reqnroll:ExpandTestDataTokens</c> on, every string argument, doc string and data table
+/// cell goes through the run's <see cref="IPreceptTokenExpander"/> — the service
+/// <c>Precept.TestData</c> registers. Off, which is the default, or with no test data module
+/// registered, arguments pass through untouched and a step resolves what it wants resolved. Doing
+/// it here rather than in each step definition is what the setting buys: a step that forgot to
+/// call <c>TestData.Resolve</c> would hand the literal token to the system under test, and the first
+/// sign would be a record named <c>{{unique}}</c> in a shared environment. A literal <c>{{</c> is
+/// written <c>\{{</c>.
 /// </para>
 /// <para>
 /// This decorates Reqnroll's own converter rather than replacing it, so
@@ -52,7 +54,9 @@ public sealed class PreceptStepArgumentTypeConverter : IStepArgumentTypeConverte
     /// </summary>
     internal static object Expand(object value)
     {
-        if (PreceptTestContext.Current?.Services.GetService<IPreceptTokenExpander>() is not { } expander)
+        if (PreceptTestContext.Current is not { } test ||
+            test.Services.GetService<IPreceptTokenExpander>() is not { } expander ||
+            !IsEnabled(test))
         {
             return value;
         }
@@ -65,6 +69,25 @@ public sealed class PreceptStepArgumentTypeConverter : IStepArgumentTypeConverte
             Table table => Expand(table, expander),
             _ => value,
         };
+    }
+
+    /// <summary>
+    /// Whether <c>Reqnroll:ExpandTestDataTokens</c> is on for this test. Read once per test and kept
+    /// in its property bag: binding the section costs more than a step argument should, and a
+    /// scenario has many.
+    /// </summary>
+    private static bool IsEnabled(PreceptTestContext test)
+    {
+        const string Slot = "precept.reqnroll.expandTestDataTokens";
+
+        if (test.Get<bool?>(Slot) is { } known)
+        {
+            return known;
+        }
+
+        var enabled = PreceptRuntimePlugin.ReadSettings(test.Services)?.ExpandTestDataTokens ?? false;
+        test.Set(Slot, enabled);
+        return enabled;
     }
 
     private static Table Expand(Table table, IPreceptTokenExpander expander)

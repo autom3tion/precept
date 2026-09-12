@@ -40,7 +40,8 @@
     "AllowRowTests": true,
     "AddNonParallelizableMarkerForTags": [],
     "AllowDebugGeneratedFiles": false,
-    "DisableFriendlyTestNames": false
+    "DisableFriendlyTestNames": false,
+    "ExpandTestDataTokens": false
   },
 
   "Filter": {

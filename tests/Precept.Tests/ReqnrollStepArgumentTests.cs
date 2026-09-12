@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Precept.Reqnroll;
 using Reqnroll;
@@ -5,9 +6,9 @@ using Reqnroll;
 namespace Precept.Tests;
 
 /// <summary>
-/// Covers what Precept.Reqnroll does to a step argument on its way into a step definition: test
-/// data tokens are expanded, a data table cell by cell, and nothing happens at all in a run that
-/// registered no test data module.
+/// Covers what Precept.Reqnroll does to a step argument on its way into a step definition: with
+/// <c>Reqnroll:ExpandTestDataTokens</c> on, test data tokens are expanded, a data table cell by
+/// cell; off — the default — or in a run that registered no test data module, nothing happens at all.
 /// </summary>
 /// <remarks>
 /// The expansion is tested on its own rather than through Reqnroll's converter, whose constructor
@@ -18,11 +19,15 @@ namespace Precept.Tests;
 [TestCategory("unit")]
 public class ReqnrollStepArgumentTests
 {
+    private static readonly (string Key, string Value) Enabled = ("Reqnroll:ExpandTestDataTokens", "true");
+
     /// <summary>Enters a test whose services do, or do not, include the test data module.</summary>
-    private static IDisposable EnterTest(bool withTestData)
+    private static IDisposable EnterTest(bool withTestData, params (string Key, string Value)[] settings)
     {
         var services = new ServiceCollection();
-        services.AddSingleton(new PreceptSettings());
+        services.AddSingleton(PreceptSettings.FromConfiguration(new ConfigurationBuilder()
+            .AddInMemoryCollection(settings.Select(s => new KeyValuePair<string, string?>(s.Key, s.Value)))
+            .Build()));
 
         if (withTestData)
         {
@@ -41,10 +46,25 @@ public class ReqnrollStepArgumentTests
         return PreceptTestContext.Enter(context);
     }
 
-    [Test("A string argument has its tokens expanded before the step sees it")]
-    public void StringIsExpanded()
+    [Test("Off by default: a step argument arrives exactly as it was written")]
+    public void OffByDefault()
     {
         using var test = EnterTest(withTestData: true);
+
+        Check.Equal(
+            "{{unique}}",
+            (string)PreceptStepArgumentTypeConverter.Expand("{{unique}}"),
+            "nothing in the section, nothing expanded: the step calls TestData.Resolve itself if it wants a value");
+        Check.Equal(
+            "{{unique}}",
+            (string)PreceptStepArgumentTypeConverter.Expand("{{unique}}"),
+            "and the answer is the same the second time, when it comes from the test's own cache");
+    }
+
+    [Test("With the setting on, a string argument has its tokens expanded before the step sees it")]
+    public void StringIsExpanded()
+    {
+        using var test = EnterTest(withTestData: true, Enabled);
 
         var brand = (string)PreceptStepArgumentTypeConverter.Expand("Autotest_{{unique}}");
 
@@ -59,7 +79,7 @@ public class ReqnrollStepArgumentTests
     [Test("A data table is expanded cell by cell, headers included")]
     public void TableIsExpanded()
     {
-        using var test = EnterTest(withTestData: true);
+        using var test = EnterTest(withTestData: true, Enabled);
 
         // The generated code-behind hands over the base Table, not a DataTable; a converter that
         // only recognised the derived type would pass every real table through untouched.
@@ -82,7 +102,7 @@ public class ReqnrollStepArgumentTests
     [Test("A data table with nothing to expand is passed through as the same instance")]
     public void PlainTableIsUntouched()
     {
-        using var test = EnterTest(withTestData: true);
+        using var test = EnterTest(withTestData: true, Enabled);
 
         var table = new DataTable(["brand"]);
         table.AddRow(["plain"]);
@@ -93,7 +113,7 @@ public class ReqnrollStepArgumentTests
     [Test("A backslash keeps the braces literal")]
     public void EscapedBracesStayLiteral()
     {
-        using var test = EnterTest(withTestData: true);
+        using var test = EnterTest(withTestData: true, Enabled);
 
         Check.Equal(
             "{{unique}} is a token",
@@ -101,10 +121,10 @@ public class ReqnrollStepArgumentTests
             "the step that is about the template syntax itself still has a way to say so");
     }
 
-    [Test("Arguments pass through untouched when no test data module is registered")]
+    [Test("Arguments pass through untouched when no test data module is registered, whatever the setting says")]
     public void NothingRegisteredMeansNothingChanges()
     {
-        using var test = EnterTest(withTestData: false);
+        using var test = EnterTest(withTestData: false, Enabled);
 
         Check.Equal(
             "{{unique}}",

@@ -411,11 +411,11 @@ internal static partial class TestDataTools
             services.AddPreceptTestData(data => data.AddToken("vin", c => Vin.Generate(c.Argument)));
             ```
 
-            In a Gherkin project, Precept.Reqnroll expands tokens in every string step argument, doc
-            string and data table cell before the step definition sees them, so a scenario may say
-            `"Autotest_{{unique}}"` and the step needs no call of its own.
-            `TestData.Resolve("buyer-{{unique}}@acme.test")` does the same for a string that arrived
-            another way.
+            `TestData.Resolve("buyer-{{unique}}@acme.test")` expands tokens in a string that came from
+            the feature file rather than from a data file. With `"Reqnroll": { "ExpandTestDataTokens": true }`
+            in `{{{PreceptSettings.BaseFileName}}}` (off by default), Precept.Reqnroll expands every string
+            step argument, doc string and data table cell before the step definition sees them, so a
+            scenario may say `"Autotest_{{unique}}"` and no step calls `Resolve` at all.
 
             ## Data the tests have to create
 

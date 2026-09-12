@@ -18,10 +18,11 @@ namespace Precept.Reqnroll;
 /// cannot come from an overlay or the environment.
 /// </para>
 /// <para>
-/// Every key here defaults to what Reqnroll itself defaults to, so a project with no section behaves
-/// exactly as one with no <c>reqnroll.json</c> did. Where a project still carries a
+/// Every key Reqnroll has defaults to what Reqnroll itself defaults to, so a project with no section
+/// behaves exactly as one with no <c>reqnroll.json</c> did. Where a project still carries a
 /// <c>reqnroll.json</c>, this section wins for the keys it models; only what it does not model —
 /// <c>dependencies</c> and the Cucumber Messages <c>formatters</c> — is still read from there.
+/// <see cref="ExpandTestDataTokens"/> is the one key that is Precept's own rather than Reqnroll's.
 /// </para>
 /// </remarks>
 /// <example>
@@ -105,6 +106,15 @@ public sealed class PreceptReqnrollSettings
     /// after the title as written. Read at build time.
     /// </summary>
     public bool DisableFriendlyTestNames { get; set; } = ConfigDefaults.DisableFriendlyTestNames;
+
+    /// <summary>
+    /// Expand test data <c>{{tokens}}</c> in step arguments, doc strings and data table cells before
+    /// a step definition sees them, so a scenario can say <c>"Autotest_{{unique}}"</c> and the step
+    /// receives the generated name. Needs <c>Precept.TestData</c> registered. Off, which is the
+    /// default, <c>{{</c> in a step is just text and a step that wants a dynamic value calls
+    /// <c>TestData.Resolve</c> on the argument itself.
+    /// </summary>
+    public bool ExpandTestDataTokens { get; set; }
 
     /// <summary>
     /// Writes these settings onto the configuration Reqnroll has loaded — from <c>reqnroll.json</c>

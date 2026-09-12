@@ -204,16 +204,27 @@ public class ClientSteps(SignInPage signIn)
 ```
 
 Some values belong in the scenario rather than in a data file — the name of the brand a scenario
-creates, say — and those may carry tokens too. `Precept.Reqnroll` expands every string argument,
-doc string and data table cell before the step definition sees it, so the step receives the
-generated name and never has to resolve anything:
+creates, say — and those may carry tokens too. `TestData.Resolve` expands them in a string that
+came from the feature file:
+
+```csharp
+[When("I create the brand {string}")]
+public Task CreateBrand(string name) => _api.CreateBrandAsync(TestData.Resolve(name));
+// Scenario: When I create the brand "Autotest_{{unique}}"
+```
+
+Or let `Precept.Reqnroll` do it for every step at once. With `"Reqnroll": { "ExpandTestDataTokens": true }`
+in `precept.json`, every string argument, doc string and data table cell is expanded before the
+step definition sees it, so the step receives the generated name and never has to resolve anything:
 
 ```gherkin
 When I create the brand "Autotest_{{unique}}"
 Then the brand "Autotest_{{unique}}" should be listed
 ```
 
-Both steps name the same brand, because `{{unique}}` is stable for the scenario. This happens
-wherever `AddPreceptTestData()` has been called; a project without the module gets its arguments
-exactly as Reqnroll parsed them. `TestData.Resolve("buyer-{{unique}}@acme.test")` does the same for
-a string that arrived some other way.
+Both steps name the same brand, because `{{unique}}` is stable for the scenario. The setting needs
+`AddPreceptTestData()` to have been called — without the module there is nothing to expand with —
+and it is off by default, so a suite whose system under test has a `{{` syntax of its own is not
+surprised by it. Once it is on, nothing in a step definition needs to call `Resolve`, and a literal
+`{{` is written `\{{`. It is a runtime key, so an overlay can turn it on for one environment only;
+see [configuring Reqnroll](writing-tests.md#configuring-reqnroll).

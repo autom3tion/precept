@@ -7,9 +7,9 @@ namespace Precept;
 /// <remarks>
 /// <c>Precept.TestData</c> registers its store as this service, and <c>Precept.Reqnroll</c> runs
 /// every string step argument, doc string and data table cell through it before a step definition
-/// sees them. It lives in Core so that the two packages need not know about each other: the Reqnroll
-/// integration looks the service up and passes arguments through untouched when nothing has
-/// registered it.
+/// sees them, when <c>Reqnroll:ExpandTestDataTokens</c> is on. It lives in Core so that the two
+/// packages need not know about each other: the Reqnroll integration looks the service up and
+/// passes arguments through untouched when nothing has registered it.
 /// </remarks>
 public interface IPreceptTokenExpander
 {

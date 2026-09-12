@@ -51,7 +51,8 @@ tables, `ScenarioContext`, constructor injection, hooks — works unchanged. Req
 instance per scenario, which is why the fields above hold a scenario's own state safely while
 scenarios run in parallel. The assertions are Precept's.
 
-With [Precept.TestData](Precept.TestData.md) registered, a step argument may carry a test data token —
+With [Precept.TestData](Precept.TestData.md) registered and `"Reqnroll": { "ExpandTestDataTokens": true }`
+in `precept.json`, a step argument may carry a test data token —
 `When I create the brand "Autotest_{{unique}}"` — and arrives at the step definition expanded, the
 same value in every step of that scenario; see
 [test data from Gherkin](https://autom3tion.github.io/precept-docs/test-data.html#from-gherkin).
