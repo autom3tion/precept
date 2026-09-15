@@ -1,7 +1,7 @@
 # Precept.Containers
 
-Docker-backed dependencies for Precept runs, via [Testcontainers](https://testcontainers.com/): start
-a service once for the run, hand the tests its address, and tear it down afterwards.
+Docker-backed dependencies for Precept runs, through [Testcontainers](https://testcontainers.com/).
+A service is started once per run, on first use, and the tests are handed its address.
 
 ```bash
 dotnet add package Precept.Containers
@@ -16,14 +16,14 @@ services.AddPreceptContainers(host => host.Register(
     addressOverride: settings.Configuration["Greeter:Address"]));
 ```
 
-`addressOverride` is the point of the module: when it is set, no container starts and the tests are
-handed that address instead. The same suite then runs against a throwaway container on a developer's
-machine and against a deployed environment in CI, with the environment overlay deciding which — and
-no `if` in the tests.
+`addressOverride` is the point of the module. When it is set, no container starts and the tests
+are handed that address instead. The same suite then runs against a throwaway container on a
+developer's machine and against a deployed environment in CI, with the environment overlay
+deciding which, and no `if` in the tests.
 
 ---
 
-Part of **[Precept](https://autom3tion.github.io/precept-docs/)**, a .NET 10 test automation framework.
+Part of **[Precept](https://autom3tion.github.io/precept-docs/)**, a .NET 10 test framework built on Microsoft.Testing.Platform.
 Full documentation: [containers](https://autom3tion.github.io/precept-docs/containers.html#containers) ·
-[environments](https://autom3tion.github.io/precept-docs/azure-devops.html#environments) ·
+[environments](https://autom3tion.github.io/precept-docs/environments.html#environments) ·
 [startup](https://autom3tion.github.io/precept-docs/startup.html#startup)

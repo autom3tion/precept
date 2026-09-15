@@ -1,7 +1,7 @@
 # Precept.Api
 
 HTTP API testing for Precept: a fluent request builder, response assertions, and automatic
-request/response logging into the test report.
+logging of every request and response into the test's report.
 
 ```bash
 dotnet add package Precept.Api
@@ -22,15 +22,16 @@ await Assert.That(response).JsonAt("customer.email").ToEndWithAsync("@example.co
 await Assert.That(response).Json<Order>().ToSatisfyAsync(o => o.Lines.Count == 2, "have two lines");
 ```
 
-Every failure carries the request line and the body, because that is always the next question.
+Every failure carries the request line and the response body, because that is always the next
+question.
 
-`ToHaveStatusAsync`, `ToBeSuccessfulAsync`, `ToHaveHeaderAsync`, `ToContainAsync`,
-`ToHaveJsonValueAsync`, `ToHaveXmlValueAsync` and `ToRespondWithinAsync` cover responses, and
-`JsonAt`/`Json<T>` and `XmlAt`/`Xml<T>` narrow to a part of one so the general assertions apply to
-it. An XML API is the same shape with data contracts: `WithXmlBody` writes a `[DataContract]` type,
-`Xml<T>` reads one back, and `XmlAt` takes an XPath whose prefixes are declared in
-`Api:XmlNamespaces`. Polling for a state that arrives later is the same sentence under
-`Assert.Eventually`:
+The response assertions are `ToHaveStatusAsync`, `ToBeSuccessfulAsync`, `ToHaveHeaderAsync`,
+`ToContainAsync`, `ToHaveJsonValueAsync`, `ToHaveXmlValueAsync` and `ToRespondWithinAsync`.
+`JsonAt`, `Json<T>`, `XmlAt` and `Xml<T>` narrow to a part of the response so the general
+assertions apply to it. For an XML API, `WithXmlBody` writes a `[DataContract]` type and `XmlAt`
+takes an XPath whose prefixes are declared in `Api:XmlNamespaces`.
+
+Polling for a state that arrives later uses the same sentence under `Assert.Eventually`:
 
 ```csharp
 await Assert.Eventually(() => Rest.Get($"/jobs/{id}").SendAsync())
@@ -40,7 +41,7 @@ await Assert.Eventually(() => Rest.Get($"/jobs/{id}").SendAsync())
 
 ---
 
-Part of **[Precept](https://autom3tion.github.io/precept-docs/)**, a .NET 10 test automation framework.
+Part of **[Precept](https://autom3tion.github.io/precept-docs/)**, a .NET 10 test framework built on Microsoft.Testing.Platform.
 Full documentation: [assertions on a response](https://autom3tion.github.io/precept-docs/assertions.html#on-a-response) ·
 [XML](https://autom3tion.github.io/precept-docs/assertions.html#xml) ·
 [waiting](https://autom3tion.github.io/precept-docs/assertions.html#waiting-for-something-to-become-true) ·

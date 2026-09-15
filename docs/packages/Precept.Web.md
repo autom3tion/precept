@@ -1,7 +1,8 @@
 # Precept.Web
 
-Browser automation for Precept, built on [Playwright](https://playwright.dev/dotnet/): per-scenario
-isolation and automatic screenshot, trace and video capture on failure.
+Browser automation for Precept, built on [Playwright](https://playwright.dev/dotnet/). Each
+scenario gets an isolated browser context, and a failing test captures a screenshot, a trace and a
+video automatically.
 
 ```bash
 dotnet add package Precept.Web
@@ -21,17 +22,16 @@ await Assert.That(page.GetByTestId("total"), "the basket total")
             .ToHaveTextAsync("£42.00");
 ```
 
-Playwright's web-first assertions are mapped onto Precept's sentence, and the retrying stays
-Playwright's — Precept never polls on top of it — so these need no wait in front of them. A failure
-keeps Playwright's call log, which is the part that says what the page actually looked like on each
-attempt.
+Playwright's web-first assertions are mapped onto Precept's assertion sentence. The retrying stays
+Playwright's, so these need no wait in front of them, and a failure keeps Playwright's call log,
+which shows what the page looked like on each attempt.
 
-A test can hold more than one session — `Browser.StartAsync("alice")` alongside
-`Browser.StartAsync("bob")`, two signed-in users in one scenario sharing a browser and nothing else —
-and a suite can sign in once for the whole run rather than once per test.
+A test can hold more than one session. `Browser.StartAsync("alice")` and
+`Browser.StartAsync("bob")` give two signed-in users in one scenario, sharing a browser and nothing
+else. A suite can also sign in once for the whole run rather than once per test.
 
-The module needs Playwright's browsers on the machine, and installs the one it is configured for the
-first time a launch finds nothing to drive. To install by hand instead, after the first build:
+The module needs Playwright's browsers on the machine. The first time a launch finds no browser, it
+installs the one it is configured for. To install by hand instead, after the first build:
 
 ```bash
 pwsh bin/Debug/net10.0/playwright.ps1 install chromium
@@ -39,9 +39,10 @@ pwsh bin/Debug/net10.0/playwright.ps1 install chromium
 
 ---
 
-Part of **[Precept](https://autom3tion.github.io/precept-docs/)**, a .NET 10 test automation framework.
-Full documentation: [assertions on a page](https://autom3tion.github.io/precept-docs/assertions.html#on-a-page) ·
+Part of **[Precept](https://autom3tion.github.io/precept-docs/)**, a .NET 10 test framework built on Microsoft.Testing.Platform.
+Full documentation: [browsers](https://autom3tion.github.io/precept-docs/browsers.html#browsers) ·
+[assertions on a page](https://autom3tion.github.io/precept-docs/assertions.html#on-a-page) ·
 [page objects](https://autom3tion.github.io/precept-docs/dependency-injection.html#page-objects) ·
-[installing browsers](https://autom3tion.github.io/precept-docs/browsers.html#browsers) ·
+[more than one user](https://autom3tion.github.io/precept-docs/browsers.html#more-than-one-user-in-a-scenario) ·
 [signing in once](https://autom3tion.github.io/precept-docs/browsers.html#signing-in-once) ·
 [artifacts and logging](https://autom3tion.github.io/precept-docs/artifacts-and-logging.html#artifacts-and-logging)

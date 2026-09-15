@@ -1,7 +1,7 @@
 # Precept.Reporting.ReportPortal
 
-ReportPortal reporting for Precept: a launch per run, a suite per feature, a test item per scenario,
-with logs and artifacts attached.
+ReportPortal reporting for Precept: a launch per run, a suite per feature, a test item per
+scenario, with logs and captured files attached.
 
 ```bash
 dotnet add package Precept.Reporting.ReportPortal
@@ -19,8 +19,8 @@ public sealed class Startup : IPreceptStartup
 {
   "Reporting": {
     "ReportPortal": {
-      "Endpoint": "https://rp.example.com",
-      "Project": "acme_regression",
+      "Endpoint": "https://reportportal.example.com",
+      "Project": "example_regression",
       "LaunchName": "Checkout regression",
       "Attributes": { "suite": "regression" }
     }
@@ -28,42 +28,37 @@ public sealed class Startup : IPreceptStartup
 }
 ```
 
-Supply the API key from CI as `PRECEPT_REPORTING__REPORTPORTAL__APIKEY`; a key in a committed
-`precept.json` is a key anyone with the repository can post launches with.
+Supply the API key from CI as the `PRECEPT_REPORTING__REPORTPORTAL__APIKEY` environment variable.
+Never commit it: a key in `precept.json` is a key anyone with the repository can post launches
+with.
 
 **Launches are opened from a build agent only.** A developer's run reports nothing and asks for
-nothing — the reporter is never started, so the API key that machine does not have is not an error
-there. Add `{ "Reporting": { "CiOnly": false } }` to `precept.local.json` to report from your own
-machine, and see
-[CI and local runs](https://autom3tion.github.io/precept-docs/reporting.html#ci-and-local-runs) for how a run is
-recognised as CI.
+nothing. The reporter is never started, so a missing API key is not an error there. To report from
+your own machine, add `{ "Reporting": { "CiOnly": false } }` to `precept.local.json`. See
+[CI and local runs](https://autom3tion.github.io/precept-docs/reporting.html#ci-and-local-runs) for how a run is recognised as CI.
 
-Each `.feature` becomes a suite, named by its feature title rather than by the class Reqnroll
-generated from it and described by the narrative under that title, and each scenario a test item
-tagged with the scenario's own Gherkin tags. Whatever the test logged goes up as log entries, a
-failure as an error with its stack trace, and the files a failing test captured — Playwright
-screenshots, traces, request logs — as attachments on the item, so a failure in the dashboard opens
-with the screenshot already there. Only a failing test's files are attached unless
-`AttachOnSuccess` says otherwise, and only files up to `MaxAttachmentBytes` — 8 MB by default, which
-a Playwright trace often exceeds; a larger file is skipped without an error. See
-[what gets attached](https://autom3tion.github.io/precept-docs/reporting.html#what-gets-attached-and-what-does-not).
-Skipped tests are closed as `NOT_ISSUE` so nobody has to triage a test that was never meant to run.
-A scenario that passed only after a retry is one test item carrying its attempt count, not a chain of
-them: ReportPortal's own retry flag nests an item under an earlier one and leaves it out of the
-launch's statistics, and the earlier one is a report Precept never sends.
+What ReportPortal receives:
 
-Set `"LaunchMode": "DEBUG"` alongside `"CiOnly": false` to keep the launches a developer's machine
-does send out of the project's statistics.
+- Each `.feature` becomes a suite, named and described by its feature title and narrative rather
+  than by the generated class. Each scenario becomes a test item tagged with its Gherkin tags.
+- Whatever the test logged goes up as log entries, and a failure as an error with its stack trace.
+- The files a failing test captured (screenshots, traces, request logs) are attached to the item.
+  Only a failing test's files are attached unless `AttachOnSuccess` says otherwise, and only files
+  up to `MaxAttachmentBytes`, 8 MB by default. A larger file is skipped without an error, and a
+  Playwright trace often exceeds that. See
+  [what gets attached](https://autom3tion.github.io/precept-docs/reporting.html#what-gets-attached-and-what-does-not).
+- Skipped tests are closed as `NOT_ISSUE`, so nobody has to triage a test that was never meant to
+  run.
+- A scenario that passed after a retry is one test item carrying its attempt count, not a chain of
+  items.
 
-A run on an Azure DevOps agent describes its launch with a link back to the build, from the variables
-the agent already sets (`BUILD_BUILDID`, `SYSTEM_TEAMFOUNDATIONCOLLECTIONURI`, `SYSTEM_TEAMPROJECT`) —
-so a launch somebody opens from a chat message leads back to the pipeline run that produced it. It is
-appended to your `Description` rather than replacing it, and a run anywhere else — a developer's
-machine, another CI — has nothing appended.
+Set `"LaunchMode": "DEBUG"` alongside `"CiOnly": false` to keep launches from a developer's
+machine out of the project's statistics.
 
-The link goes the other way too: the launch's own page is posted to the run's `PreceptRunLinks` as
-soon as it is opened, so a run that also reports to Teams gets an **Open ReportPortal** button on its
-card. Nothing to configure — a launch id is assigned by the server, so it could not have been. See
+On an Azure DevOps agent, the launch description carries a link back to the build, taken from the
+variables the agent already sets. The link the other way is automatic too: the launch's page is
+posted to the run's `PreceptRunLinks`, so a run that also reports to Teams gets an
+**Open ReportPortal** button on its card. See
 [linking a run's reports to each other](https://autom3tion.github.io/precept-docs/reporting.html#linking-a-runs-reports-to-each-other).
 
 Reporting runs on a queue of its own, so a slow ReportPortal deployment costs the run nothing until
@@ -71,7 +66,8 @@ the very end, where it gets `Reporting:ShutdownTimeoutSeconds` to finish sending
 
 ---
 
-Part of **[Precept](https://autom3tion.github.io/precept-docs/)**, a .NET 10 test automation framework.
-Full documentation: [reporting](https://autom3tion.github.io/precept-docs/azure-devops.html#reporting) ·
+Part of **[Precept](https://autom3tion.github.io/precept-docs/)**, a .NET 10 test framework built on Microsoft.Testing.Platform.
+Full documentation: [reporting](https://autom3tion.github.io/precept-docs/reporting.html#reporting) ·
+[running a suite on CI](https://autom3tion.github.io/precept-docs/azure-devops.html#reporting) ·
 [configuration](https://autom3tion.github.io/precept-docs/configuration.html#configuration) ·
 [artifacts](https://autom3tion.github.io/precept-docs/artifacts-and-logging.html#artifacts-and-logging)
