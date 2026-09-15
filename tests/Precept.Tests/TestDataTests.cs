@@ -337,6 +337,153 @@ public class TestDataTests
         }
     }
 
+    [Test("A generator is remembered under a # name for the rest of the test")]
+    public void MemoisedGenerator()
+    {
+        var store = StoreWith(
+            ("t:code", "{{digits:6#code}}"),
+            ("t:again", "X-{{digits:6#code}}"),
+            ("t:other", "{{digits:6#other}}"),
+            ("t:fresh", "{{digits:12}}"),
+            ("t:nameless", "{{digits:6#}}"));
+        var (_, scope) = EnterTest(store);
+
+        using (scope)
+        {
+            var code = store.Value("t:code");
+
+            Check.Equal(6, code.Length, "a remembered token expands as the plain one does");
+            Check.Equal("X-" + code, store.Value("t:again"), "the same name gives the same value wherever it appears");
+            Check.False(code == store.Value("t:other"), "a different name is a different value");
+            Check.False(store.Value("t:fresh") == store.Value("t:fresh"), "and a token with no name is drawn afresh every time");
+            Check.Contains(
+                "names nothing",
+                Check.Throws<InvalidOperationException>(() => store.Value("t:nameless"), "a bare '#'").Message,
+                "a '#' with no name after it is a mistake, not an anonymous memo");
+        }
+    }
+
+    [Test("{{run}} is one value for the whole run, whichever test asks")]
+    public void RunToken()
+    {
+        var store = StoreWith(("t:run", "{{run}}"));
+        var outsideATest = store.Value("t:run");
+        var (_, scope) = EnterTest(store);
+
+        using (scope)
+        {
+            Check.Equal(outsideATest, store.Value("t:run"), "a test sees the value the run has");
+            Check.Equal(outsideATest, store.New<string>("t:run"), "and so does a fresh scope");
+        }
+
+        Check.Equal(8, outsideATest.Length, "eight characters, like {{unique}}");
+        Check.False(outsideATest == StoreWith(("t:run", "{{run}}")).Value("t:run"), "another store is another run");
+    }
+
+    [Test("Domain generators: a choice, a decimal, a boolean, a date in a range, hex and upper case")]
+    public void DomainGenerators()
+    {
+        var store = StoreWith(
+            ("t:colour", "{{pick:red|green|blue}}"),
+            ("t:price", "{{decimal:1.00-99.99}}"),
+            ("t:whole", "{{decimal:5-5}}"),
+            ("t:flag", "{{bool}}"),
+            ("t:birth", "{{date:-80y:-18y}}"),
+            ("t:fixed", "{{date:2024-03-01:2024-03-01:dd/MM/yyyy}}"),
+            ("t:hex", "{{hex:8}}"),
+            ("t:code", "{{alphanumeric:5:upper}}"));
+
+        Check.True(new[] { "red", "green", "blue" }.Contains(store.Value("t:colour")), "{{pick}} chooses one of the options");
+
+        var price = store.Value("t:price");
+        var parsed = decimal.Parse(price, CultureInfo.InvariantCulture);
+        Check.True(parsed >= 1.00m && parsed <= 99.99m, "{{decimal}} stays inside the range");
+        Check.Equal(2, price.Length - price.IndexOf('.', StringComparison.Ordinal) - 1, "with the decimal places the bounds were written with");
+        Check.Equal("5", store.Value("t:whole"), "and none when they had none");
+
+        Check.True(store.Value("t:flag") is "true" or "false", "{{bool}} is one or the other, spelled the way JSON spells them");
+
+        var today = DateTime.UtcNow.Date;
+        var birth = DateTime.ParseExact(store.Value("t:birth"), "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        Check.True(birth >= today.AddYears(-80) && birth <= today.AddYears(-18), "{{date}} lands between its two offsets");
+        Check.Equal("01/03/2024", store.Value("t:fixed"), "{{date}} takes absolute bounds and a format");
+
+        var hex = store.Value("t:hex");
+        Check.True(hex.Length == 8 && hex.All(char.IsAsciiHexDigitLower), "{{hex}} is lower-case hexadecimal");
+
+        var code = store.Value("t:code");
+        Check.True(code.Length == 5 && code.All(c => char.IsAsciiDigit(c) || char.IsAsciiLetterUpper(c)), "':upper' upper-cases the text");
+    }
+
+    [Test("Calendar offsets go through the calendar")]
+    public void CalendarOffsets()
+    {
+        var store = StoreWith(
+            ("t:year", "{{today:-1y}}"),
+            ("t:month", "{{today:+1M}}"),
+            ("t:week", "{{today:-1w}}"));
+        var today = DateTime.UtcNow.Date;
+
+        Check.Equal(today.AddYears(-1), Read("t:year"), "a year back is the same date last year, leap days or not");
+        Check.Equal(today.AddMonths(1), Read("t:month"), "'M' is a month, where 'm' is a minute");
+        Check.Equal(today.AddDays(-7), Read("t:week"), "'w' is a week");
+
+        DateTime Read(string path) =>
+            DateTime.ParseExact(store.Value(path), "yyyy-MM-dd", CultureInfo.InvariantCulture);
+    }
+
+    [Test("A value or a template is read as a typed scalar, invariantly")]
+    public void TypedScalars()
+    {
+        var store = StoreWith(
+            ("t:quantity", "{{random:7-7}}"),
+            ("t:price", "{{decimal:1.50-1.50}}"),
+            ("t:flag", "true"),
+            ("t:when", "{{today:-18y}}"));
+        var today = DateTime.UtcNow.Date;
+
+        // A culture that writes a decimal comma is the one that would break a parse left to the
+        // machine; the conversion must not care where the run happens.
+        var culture = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+        try
+        {
+            Check.Equal(7, store.Value<int>("t:quantity"), "a value is expanded and then read as an int");
+            Check.Equal(1.50m, store.Value<decimal>("t:price"), "a decimal is read with a point, whatever the machine writes");
+            Check.True(store.Value<bool>("t:flag"), "a bool");
+            Check.Equal(DateOnly.FromDateTime(today.AddYears(-18)), store.Value<DateOnly>("t:when"), "a date token becomes a DateOnly");
+
+            Check.Equal(7, store.Resolve<int>("{{random:7-7}}"), "a template of your own is resolved and then read as an int");
+            Check.Equal(1.50m, store.Resolve<decimal>("{{decimal:1.50-1.50}}"), "invariantly, like a value");
+            Check.Equal(today.AddDays(2), store.Resolve<DateTime>("{{tomorrow:+1d}}"), "a DateTime from a date token");
+            Check.Equal("7 items", store.Resolve<string>("{{random:7-7}} items"), "and a string is the same as Resolve");
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
+
+        Check.Contains(
+            "Template 'Age {{random:7-7}}' resolved to 'Age 7', which is not a valid 'Int32'",
+            Check.Throws<InvalidOperationException>(() => store.Resolve<int>("Age {{random:7-7}}"), "text that is not a number").Message,
+            "the message names the template and what it became, not just the failed parse");
+        Check.Contains(
+            "Test data at 't:quantity' is",
+            Check.Throws<InvalidOperationException>(() => store.Value<Guid>("t:quantity"), "a number is not a guid").Message,
+            "and a value is reported against its path");
+    }
+
+    [Test("A backslash keeps the braces literal")]
+    public void EscapedBraces()
+    {
+        var store = StoreWith(("t:template", @"Hello \{{name}}, {{digits:2}}"));
+
+        var value = store.Value("t:template");
+
+        Check.True(value.StartsWith("Hello {{name}}, ", StringComparison.Ordinal), "the escaped token is copied without its backslash");
+        Check.Equal(18, value.Length, "and the token after it still expands");
+    }
+
     [Test("Created data is removed when the test ends")]
     public async Task FactoryCleanupRunsWithTheTest()
     {

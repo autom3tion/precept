@@ -1,8 +1,8 @@
 # Browsers
 
-The web module needs Playwright's browsers on the machine, and the package carries the driver rather
-than the browsers themselves. A launch that finds nothing to drive installs what it needs and
-launches again:
+`Precept.Web` drives a browser through Playwright. The package carries Playwright's driver but not
+the browsers themselves, so they have to be on the machine. By default, a launch that finds no
+browser installs the one it needs and launches again:
 
 ```json
 {
@@ -10,17 +10,13 @@ launches again:
 }
 ```
 
-`Auto` is the default, so a new machine and a fresh agent image both run a web test without a
-separate step. It costs nothing on a machine that already has the browser — the install only happens
-off a launch that has already failed, once per run, under the same lock that launches the browser —
-and the download is reported into the test's own log rather than the console.
+| Value | What it does |
+| --- | --- |
+| `Auto` (default) | Installs the browser after a launch has failed, once per run. A new machine and a fresh agent image both run a web test without a separate step. It costs nothing on a machine that already has the browser. The download is logged to the test rather than the console. |
+| `Never` | Fails the launch, in Playwright's own words. Use it on an air-gapped agent, or in an image that was supposed to bake the browsers in, so a missing browser is reported rather than fixed. |
+| `Always` | Installs before launching, every time. It costs a driver round trip per run to confirm what is usually already there. |
 
-`Never` fails instead, in Playwright's own words. That is what an air-gapped agent wants, and what an
-image that was supposed to bake the browsers in should say when it did not. `Always` installs before
-launching every time, which costs a driver round trip per run to confirm what is usually already
-there.
-
-To install by hand — under `Never`, or to warm an image before the suite runs:
+To install by hand, under `Never` or to warm an image before the suite runs:
 
 ```bash
 pwsh Checkout.Web.Tests/bin/Debug/net10.0/playwright.ps1 install chromium
@@ -41,13 +37,13 @@ Checkout.Web.Tests/bin/Debug/net10.0/.playwright/node/darwin-arm64/node Checkout
 ```
 
 `chromium`, `firefox` and `webkit` are Playwright's own builds, downloaded into its cache. `chrome`
-and `edge` are the browsers *the machine* has installed, driven through Chromium — which is what
-"does it work in real Edge" actually asks, and what Playwright's bundled Chromium cannot answer.
-Their pre-release channels are named the way the vendors name them: `chrome-beta`, `chrome-dev`,
+and `edge` are the browsers *the machine* has installed, driven through Chromium. That is what
+"does it work in real Edge" asks, and Playwright's bundled Chromium cannot answer it. Their
+pre-release channels are named the way the vendors name them: `chrome-beta`, `chrome-dev`,
 `chrome-canary`, `edge-beta`, `edge-dev`, `edge-canary`. `safari` is accepted as a name for WebKit.
 
-A channel can also be set on its own, which is how a pipeline moves an otherwise unchanged suite onto
-the agent's browser:
+A channel can also be set on its own, which is how a pipeline moves an otherwise unchanged suite
+onto the agent's browser:
 
 ```json
 {
@@ -55,14 +51,14 @@ the agent's browser:
 }
 ```
 
-`Channel` wins when both are given. Anything that is neither an engine nor a channel fails the run
-against `Web:Browser` rather than reaching Playwright, whose failure would name a browser the
-consumer will not find in their settings file.
+`Channel` wins when both are given. A value that is neither an engine nor a channel fails the run
+with a message about `Web:Browser`, rather than reaching Playwright, whose failure would name a
+browser you cannot find in your settings file.
 
-`InstallBrowsers` covers the engines only. Installing one fills Playwright's own cache; installing a channel
-runs the vendor's installer against the machine, which is more than an unattended recovery from a
-failed launch should do by itself — so a missing Chrome or Edge fails with the path Playwright looked
-in, and installing it takes either `Always` or a line in the image build.
+`InstallBrowsers` covers the engines only. Installing an engine fills Playwright's own cache, but
+installing a channel runs the vendor's installer against the machine, which is more than an
+unattended recovery should do. A missing Chrome or Edge therefore fails with the path Playwright
+looked in. Install it with `Always`, or with a line in the image build.
 
 ## Emulating a device
 
@@ -72,21 +68,20 @@ in, and installing it takes either `Always` or a line in the image build.
 }
 ```
 
-The names are Playwright's own — `iPhone 15`, `Pixel 7`, `iPad Mini landscape`, `Desktop Safari` —
-and are matched however they were typed. One name sets the viewport, the user agent, the device scale
-factor and the touch and mobile flags together, which is the combination that makes a page serve its
-mobile layout rather than a narrow desktop one.
+The names are Playwright's own (`iPhone 15`, `Pixel 7`, `iPad Mini landscape`, `Desktop Safari`)
+and are matched however they were typed. One name sets the viewport, the user agent, the device
+scale factor and the touch and mobile flags together. That combination is what makes a page serve
+its mobile layout rather than a narrow desktop one.
 
-Emulation is what the page is told about itself, not which engine renders it: a device Playwright
-associates with WebKit is still driven by whatever `Browser` says. One setting quietly deciding
-another is how a run ends up in an engine nobody chose, and the mobile layout — the reason to emulate
-a phone at all — does not depend on the engine. Name `webkit` as well when the engine is the point.
-
-A device that is not in the registry fails the run against `Web:Device`.
+Emulation decides what the page is told about itself, not which engine renders it. A device
+Playwright associates with WebKit is still driven by whatever `Browser` says. Name `webkit` as well
+when the engine is the point. A device that is not in the registry fails the run with a message
+about `Web:Device`.
 
 ## More than one user in a scenario
 
-`Browser.StartAsync()` is the test's own session. A name opens another one beside it, in the same browser and sharing nothing else — its own context, its own cookies, its own storage:
+`Browser.StartAsync()` starts the test's own session. Pass a name to open another one beside it, in
+the same browser but sharing nothing else: its own context, its own cookies, its own storage:
 
 ```csharp
 var alice = await Browser.StartAsync("alice");
@@ -96,11 +91,16 @@ await alice.Page.GetByRole(AriaRole.Button, new() { Name = "Share" }).ClickAsync
 await Assert.That(bob.Page.GetByText("Alice shared a document")).ToBeVisibleAsync();
 ```
 
-Every member of `Browser` takes the name, so `Browser.PageAsync("bob")` and `Browser.GoToAsync("/inbox", "bob")` reach the same session; asking for a name twice in one test hands back the session that name already has. Each is disposed with the test, and each files its artifacts under its own name — `failure-alice.png`, `trace-bob.zip` — so two users failing in one scenario do not overwrite each other's evidence.
+Every member of `Browser` takes the name, so `Browser.PageAsync("bob")` and
+`Browser.GoToAsync("/inbox", "bob")` reach the same session. Asking for a name twice in one test
+returns the session that name already has. Each session is disposed with the test, and each files
+its artifacts under its own name, `failure-alice.png` and `trace-bob.zip`, so two users failing in
+one scenario do not overwrite each other's evidence.
 
 ### Page objects for two users
 
-Page objects read `IPageContext.Page` on every use, and that property is assignable — so acting as another user is pointing the context at their page:
+Page objects read `IPageContext.Page` on every use, and that property is assignable. Acting as
+another user means pointing the context at their page:
 
 ```csharp
 context.Page = (await Browser.StartAsync("bob")).Page;
@@ -109,15 +109,23 @@ await signIn.SignInAsync("bob", password);              // every page object is 
 context.Page = alice.Page;                              // and back again
 ```
 
-There is one context per test and every page object follows it together, which is what keeps this to an assignment rather than a second set of objects to keep track of. The cost is that the context points at one page at a time, so three things are the suite's own to handle:
+There is one context per test, and every page object follows it together, which is what keeps this
+to one assignment rather than a second set of objects. The cost is that the context points at one
+page at a time, so three things are the suite's own to handle:
 
-- **Two users acting at the same moment** — a wait armed on Bob's page while Alice clicks — needs Bob's `IPage` directly, since one property cannot be two pages.
-- **A page object holding state** holds it for the test, not for a user. Two users sharing one instance share whatever it remembers.
-- **Restoring after a failure.** An assertion that throws between the two assignments leaves the context on the wrong user for the rest of the scenario, including its `[AfterTest]` hook. Put the restore in a `finally`, or a Reqnroll `[AfterScenario]`, where it matters.
+- **Two users acting at the same moment**, such as a wait armed on Bob's page while Alice clicks,
+  needs Bob's `IPage` directly. One property cannot be two pages.
+- **A page object holding state** holds it for the test, not for a user. Two users sharing one
+  instance share whatever it remembers.
+- **Restoring after a failure.** An assertion that throws between the two assignments leaves the
+  context on the wrong user for the rest of the scenario, including its `[AfterTest]` hook. Put the
+  restore in a `finally`, or a Reqnroll `[AfterScenario]`, where it matters.
 
-A suite where that first cost bites often — two users acting at once, rather than a scenario handing control between them — can give each user an actor instead of sharing one context. See [Screenplay](screenplay.md), which drives these same named sessions.
+A suite where the first cost bites often can give each user an actor instead of sharing one
+context. See [Screenplay](screenplay.md), which drives these same named sessions.
 
-A test that starts only named sessions has no default session for the injected context to fall back to, and is told so by name rather than being told it never opened a browser:
+A test that starts only named sessions has no default session for the injected context to fall back
+to. The error says so by name, rather than claiming the test never opened a browser:
 
 ```
 No browser session has been started for this test. … This test has started 'alice' and 'bob',
@@ -127,7 +135,9 @@ context.Page = (await Browser.StartAsync("bob")).Page.
 
 ## Signing in once
 
-A suite that signs in per test spends most of its run signing in. Playwright's storage state — the cookies and local storage of a signed-in context — is how that becomes one sign-in for the whole run, and `IPreceptStartup.BeforeRunAsync` is where it happens:
+A suite that signs in per test spends most of its run signing in. Playwright's storage state, the
+cookies and local storage of a signed-in context, turns that into one sign-in for the whole run.
+`IPreceptStartup.BeforeRunAsync` is where it happens:
 
 ```csharp
 public async Task BeforeRunAsync(IServiceProvider services)
@@ -143,9 +153,13 @@ public async Task BeforeRunAsync(IServiceProvider services)
 }
 ```
 
-Every session started from then on begins signed in. `BeforeRunAsync` has no test to belong to, which is why the session comes from `BrowserFactory.NewSessionAsync()` rather than from `Browser`: it records nothing — no trace, no video, no screenshot — because there is no test to attach any of it to.
+Every session started from then on begins signed in. `BeforeRunAsync` has no test to belong to,
+which is why the session comes from `BrowserFactory.NewSessionAsync()` rather than from `Browser`.
+It records nothing, no trace, no video and no screenshot, because there is no test to attach any of
+it to.
 
-The state is filed under the session's name, and a session starts from the state filed under *its* name. That is what gives a suite two identities:
+The state is filed under the session's name, and a session starts from the state filed under *its*
+name. That is what gives a suite two identities:
 
 ```csharp
 await using var admin = await factory.NewSessionAsync("admin");
@@ -157,7 +171,8 @@ await admin.SaveStorageStateAsync();
 var admin = await Browser.StartAsync("admin");   // already signed in as one
 ```
 
-A state produced somewhere else — by a previous run, or by a tool outside the suite — is named as a file instead, and seeds the default identity:
+A state produced somewhere else, by a previous run or by a tool outside the suite, is named as a
+file instead, and seeds the default identity:
 
 ```json
 {
@@ -165,20 +180,26 @@ A state produced somewhere else — by a previous run, or by a tool outside the 
 }
 ```
 
-The path is resolved against the working directory, which is normally the test project's output. A file that is not there fails the run: seeding silently from nothing would leave every test signed out and every failure worded as though the application had rejected the credentials.
+The path is resolved against the working directory, which is normally the test project's output. A
+file that is not there fails the run. Seeding silently from nothing would leave every test signed
+out, with every failure worded as though the application had rejected the credentials.
 
-A saved state is never attached to the test as an artifact, whatever else the module attaches. It is a session cookie or a bearer token in a file — the credential itself, not a record of one — and an artifact goes wherever the report goes.
+A saved state is never attached to the test as an artifact, whatever else the module attaches. It
+holds a session cookie or a bearer token, which is the credential itself, and an artifact goes
+wherever the report goes.
 
 ## What the page says about itself
 
-Console errors and uncaught exceptions go into the test's own log, where they reach the TRX, a test explorer and every [reporter](reporting.md#reporting) — rather than to a process console that belongs to no test:
+Console errors and uncaught exceptions go into the test's own log, where they reach the TRX, a test
+explorer and every [reporter](reporting.md#reporting), rather than to a process console that
+belongs to no test:
 
 ```
 [console:error] Failed to load resource: the server responded with a status of 500
 [page error] TypeError: order is undefined
 ```
 
-`ConsoleLogging` decides how much of the console gets there:
+`ConsoleLogging` decides how much of the console is logged:
 
 | | |
 |---|---|
@@ -186,7 +207,11 @@ Console errors and uncaught exceptions go into the test's own log, where they re
 | `Errors` | The error lines only. The default. |
 | `All` | Every message the page writes, whatever its level. |
 
-`Errors` is the default because an error a test was not failed by is still an account of what went wrong, while the rest of an application's logging is normally noise — and occasionally the only account of what the page thought it was doing, which is what `All` is for. `None` is for the application whose steady state is noisy, where the errors make every test's report bulky rather than one test's report useful:
+`Errors` is the default because an error the test was not failed by is still part of the story of
+what went wrong, while the rest of an application's logging is normally noise. `All` is for the case
+where that logging is the only account of what the page thought it was doing. `None` is for an
+application whose steady state is noisy, where the errors make every report bulky rather than one
+report useful:
 
 ```json
 {
@@ -194,7 +219,10 @@ Console errors and uncaught exceptions go into the test's own log, where they re
 }
 ```
 
-The setting decides what is written down, not what is watched. Console errors are collected at every level, so the session still carries them and `FailOnConsoleErrors` still fails on them and lists them. Uncaught page exceptions are logged at every level too, because no application has a steady state that throws them.
+The setting decides what is written down, not what is watched. Console errors are collected at every
+level, so the session still carries them and `FailOnConsoleErrors` still fails on them and lists
+them. Uncaught page exceptions are logged at every level too, because no application has a steady
+state that throws them.
 
 Either can also decide the verdict:
 
@@ -204,9 +232,16 @@ Either can also decide the verdict:
 }
 ```
 
-Both are off by default, because an application with an error in its steady state would fail every test at once and teach the suite to be ignored. `FailOnPageErrors` is the narrower net and the stronger signal — an uncaught exception is a bug on the page rather than something the application chose to log. The check runs [after the test's last line](artifacts-and-logging.md#failing-a-test-after-its-last-line), so a test that passed every assertion and left a broken page still fails, and still gets its failure screenshot and trace.
+Both are off by default. An application with an error in its steady state would fail every test at
+once and teach the team to ignore the suite. `FailOnPageErrors` is the narrower net and the
+stronger signal: an uncaught exception is a bug on the page rather than something the application
+chose to log. The check runs
+[after the test's last line](artifacts-and-logging.md#failing-a-test-after-its-last-line), so a
+test that passed every assertion and left a broken page still fails, and still gets its failure
+screenshot and trace.
 
-The errors are on the session as well, for a test that would rather assert on them than be failed by them:
+The errors are on the session as well, for a test that would rather assert on them than be failed
+by them:
 
 ```csharp
 await Assert.That(Browser.Current!.ConsoleErrors).ToBeEmptyAsync();
@@ -214,11 +249,17 @@ await Assert.That(Browser.Current!.ConsoleErrors).ToBeEmptyAsync();
 
 ## Files the page produced
 
-A file the page downloads is saved into the test's artifacts and reported with it. Playwright deletes a download when its context closes — which is the end of the test — so without this the export a test just triggered is gone by the time anyone reads the report. Turn it off with `"SaveDownloads": false`.
+A file the page downloads is saved into the test's artifacts and reported with it. Playwright
+deletes a download when its context closes, which is the end of the test, so without this the
+export a test just triggered would be gone by the time anyone reads the report. Turn it off with
+`"SaveDownloads": false`.
 
-The copy is waited for as the test tears down, for no longer than `TimeoutMilliseconds`. A download the server never finishes sending is logged as missing from the artifacts instead of holding the test open — by then the test's last line has run, and nothing is left to time it out.
+The copy is waited for as the test tears down, for no longer than `TimeoutMilliseconds`. A download
+the server never finishes sending is logged as missing from the artifacts instead of holding the
+test open.
 
-`HarOnFailure` records the session's network traffic and attaches it to a failing test, deleting it after one that passed:
+`HarOnFailure` records the session's network traffic and attaches it to a failing test. After a
+passing test the recording is deleted:
 
 ```json
 {
@@ -226,7 +267,9 @@ The copy is waited for as the test tears down, for no longer than `TimeoutMillis
 }
 ```
 
-Off by default, because the Playwright trace already carries the requests for a failure being investigated in the trace viewer. A HAR is for the failure being investigated somewhere else — by an API team, in a browser's own network panel, or by a tool that reads HARs.
+It is off by default, because the Playwright trace already carries the requests for a failure being
+investigated in the trace viewer. A HAR is for a failure being investigated somewhere else: by an
+API team, in a browser's own network panel, or by a tool that reads HARs.
 
 ## A browser somewhere else
 
@@ -236,16 +279,22 @@ Off by default, because the Playwright trace already carries the requests for a 
 }
 ```
 
-A browser grid, or a vendor's cloud, is connected to rather than launched. `CdpEndpoint` connects to a running Chromium over the DevTools protocol instead — `http://localhost:9222`, for driving a browser that is already open — and is second choice where both would work, since that protocol is the browser's own rather than Playwright's and supports less of it. `WsEndpoint` wins when both are set.
+A browser grid, or a vendor's cloud, is connected to rather than launched. `CdpEndpoint` connects
+to a running Chromium over the DevTools protocol instead, for example `http://localhost:9222` to
+drive a browser that is already open. Prefer `WsEndpoint` where both would work, because the
+DevTools protocol is the browser's own rather than Playwright's and supports less of it.
+`WsEndpoint` wins when both are set.
 
-Connecting replaces launching, so everything about starting a process stops applying: `Headless`, `Args`, `Channel`, `Proxy` and `InstallBrowsers` all describe a browser this machine is no longer starting. What a context is opened with still applies, because the context is still the suite's to describe.
+Connecting replaces launching, so everything about starting a process stops applying: `Headless`,
+`Args`, `Channel`, `Proxy` and `InstallBrowsers` all describe a browser this machine is no longer
+starting. What a context is opened with still applies, because the context is still the suite's to
+describe.
 
 ## Viewport size
 
-Every test gets its own browser context, and each one is opened at a fixed viewport — the size the
-page believes it has, which is what a media query, a layout and a screenshot go by. It is not an
-operating-system window, so it means the same headless as headed, where the window around it is
-larger.
+Every test gets its own browser context, and each one is opened at a fixed viewport. The viewport
+is the size the page believes it has, which is what a media query, a layout and a screenshot go by.
+It is not an operating-system window, so it means the same headless as headed.
 
 Name it as a resolution:
 
@@ -255,9 +304,9 @@ Name it as a resolution:
 }
 ```
 
-`720p`, `900p`, `1080p`, `1440p` and `2160p` are understood, as are the aliases a machine is
-normally described by — `hd`, `fhd`, `qhd`, `uhd` and `4k`. Names are matched however they were
-typed. Anything else is written as a pair, `1366x768`, which is how to reach a size no name covers:
+`720p`, `900p`, `1080p`, `1440p` and `2160p` are understood, as are the aliases `hd`, `fhd`, `qhd`,
+`uhd` and `4k`. Names are matched however they were typed. Anything else is written as a pair,
+`1366x768`, which is how to reach a size no name covers:
 
 ```json
 {
@@ -265,12 +314,12 @@ typed. Anything else is written as a pair, `1366x768`, which is how to reach a s
 }
 ```
 
-A value that is neither fails the run and says so against `Web:Resolution`. The alternative would be
-a suite that quietly ran at some other size, and a viewport is a setting whose effect is only
+A value that is neither fails the run with a message about `Web:Resolution`. The alternative would
+be a suite that quietly ran at some other size, and a viewport is a setting whose effect is only
 visible in a screenshot taken after the run.
 
-`Resolution` is unset by default, in which case `ViewportWidth` and `ViewportHeight` decide the
-viewport — 1280 by 800 unless a project says otherwise:
+`Resolution` is unset by default. Then `ViewportWidth` and `ViewportHeight` decide the viewport,
+1280 by 800 unless a project says otherwise:
 
 ```json
 {
@@ -278,19 +327,19 @@ viewport — 1280 by 800 unless a project says otherwise:
 }
 ```
 
-When a resolution *is* named it decides both, and those two are ignored. That is what lets a
-pipeline set `PRECEPT_WEB__RESOLUTION` without knowing what the settings file already says: an
-overlay or an environment variable cannot clear numbers it cannot see, and a run should not end up
-a width from one file tall by a height from another.
+When a resolution *is* named it decides both, and those two are ignored. That lets a pipeline set
+`PRECEPT_WEB__RESOLUTION` without knowing what the settings file already says. An overlay or an
+environment variable cannot clear numbers it cannot see, and a run should not end up with a width
+from one file and a height from another.
 
-A `Device` outranks the numbers for the same reason — they have defaults, and a default cannot be
-told apart from a deliberate 1280 by 800 — while a named `Resolution` outranks the device. The most
-specific statement of a size wins, and the one an overlay can set wins over the ones it cannot see.
+A `Device` outranks the two numbers for the same reason: they have defaults, and a default cannot be
+told apart from a deliberate 1280 by 800. A named `Resolution` outranks the device. The most specific
+statement of a size wins.
 
 ## What else a context is opened with
 
-The context is opened for the test rather than by it, so anything the browser needs to be told before
-the first navigation is a setting rather than something test code can arrange.
+The context is opened for the test rather than by it, so anything the browser needs to be told
+before the first navigation is a setting rather than something test code can arrange.
 
 ### Locale and time
 
@@ -300,10 +349,10 @@ the first navigation is a setting rather than something test code can arrange.
 }
 ```
 
-`Locale` is a BCP 47 tag; it decides the `Accept-Language` header and how the page formats dates and
+`Locale` is a BCP 47 tag. It decides the `Accept-Language` header and how the page formats dates and
 numbers. `TimezoneId` is an IANA name. Both are worth setting even where the application is
 single-language and single-region: unset, they are the machine's, so an assertion about a formatted
-date can pass on a laptop and fail on an agent elsewhere — with a failure that reads like a bug in
+date can pass on a laptop and fail on an agent elsewhere, with a failure that reads like a bug in
 the page. `ColorScheme` is `light`, `dark` or `no-preference`, and is what the page's
 `prefers-color-scheme` media queries see.
 
@@ -315,14 +364,15 @@ the page. `ColorScheme` is `light`, `dark` or `no-preference`, and is what the p
 }
 ```
 
-`Geolocation` is one value, `LATITUDE,LONGITUDE`, for the reason `Resolution` is one: a coordinate is
-a pair or it is nothing, and a variable that could set only the latitude would put a run somewhere
-neither file meant. Setting it also grants the `geolocation` permission — without it the page is
-refused the position rather than given it, and the setting looks ignored.
+`Geolocation` is one value, `LATITUDE,LONGITUDE`, for the same reason `Resolution` is one: a
+coordinate is a pair or it is nothing, and a variable that could set only the latitude would put a
+run somewhere neither file meant. Setting it also grants the `geolocation` permission. Without that
+the page would be refused the position rather than given it, and the setting would look ignored.
 
-`Permissions` are separated by spaces or commas and granted to every context up front, which is what
-stops a permission prompt no test can click. The names are the browser's own and are passed through
-untouched, so one the browser does not recognise fails the context rather than being ignored.
+`Permissions` are separated by spaces or commas and granted to every context up front, which is
+what stops a permission prompt no test can click. The names are the browser's own and are passed
+through untouched, so one the browser does not recognise fails the context rather than being
+ignored.
 
 ### Reaching a protected environment
 
@@ -336,19 +386,18 @@ untouched, so one the browser does not recognise fails the context rather than b
 }
 ```
 
-`IgnoreHttpsErrors` is what makes an environment behind a self-signed or internally-issued
-certificate reachable at all; leave it off where the certificate is real. `HttpCredentials` answers
-HTTP basic authentication, and its `Origin` is what keeps the credentials from being offered to a
-third-party host the page loads an asset from. `Headers` are added to every request the context
-makes — an API gateway key, a feature-flag override, the header a test environment identifies its
-callers by.
+`IgnoreHttpsErrors` makes an environment behind a self-signed or internally issued certificate
+reachable. Leave it off where the certificate is real. `HttpCredentials` answers HTTP basic
+authentication, and its `Origin` keeps the credentials from being offered to a third-party host the
+page loads an asset from. `Headers` are added to every request the context makes: an API gateway
+key, a feature-flag override, the header a test environment identifies its callers by.
 
 The password belongs in `PRECEPT_WEB__HTTPCREDENTIALS__PASSWORD` rather than in a file the repository
 carries. See [Environment variables](environment-variables.md#environment-variables) for how a
 setting maps onto a variable name.
 
-`Headers` is a JSON object rather than the one-string treatment `Args` gets, because configuration
-keys an object by name: an overlay adding a header keeps the ones underneath it and replaces only the
+`Headers` is a JSON object rather than the one-string form `Args` uses, because configuration keys
+an object by name. An overlay adding a header keeps the ones underneath it and replaces only the
 header it names. That is the merge [an array cannot give](configuration.md#configuration).
 
 ### Through a proxy
@@ -359,15 +408,15 @@ header it names. That is the merge [an array cannot give](configuration.md#confi
 }
 ```
 
-Applied when the browser is launched rather than per context, because the browser is launched once
-for the run and a process-wide connection setting cannot be varied per test. `Username` and
-`Password` go alongside `Server` where the proxy authenticates. `Bypass` is normally where a
+The proxy is applied when the browser is launched rather than per context, because the browser is
+launched once for the run and a process-wide connection setting cannot vary per test. `Username`
+and `Password` go alongside `Server` where the proxy authenticates. `Bypass` is normally where a
 container or a local stub goes, since a proxy cannot route to the agent's own loopback.
 
 ### Browser switches
 
-Anything with no setting of its own, and only for Chromium, goes to the browser process as a command
-line:
+Anything with no setting of its own, and only for Chromium, goes to the browser process as a
+command line:
 
 ```json
 {
@@ -375,15 +424,14 @@ line:
 }
 ```
 
-These reach the *process*, so they are run-wide — Precept launches one browser and gives each test
-its own context, and a process argument cannot be varied per context. They are the engine's own
-flags, passed through untouched: Playwright neither validates them nor translates them between
-engines, and Chromium ignores a switch it does not recognise rather than failing. A typo therefore
-costs a run that quietly did not do what the flag asked, which is worth knowing before reaching for
-this over a real setting.
+These reach the *process*, so they are run-wide. Precept launches one browser and gives each test
+its own context, and a process argument cannot vary per context. They are the engine's own flags,
+passed through untouched. Playwright neither validates them nor translates them between engines,
+and Chromium ignores a switch it does not recognise rather than failing. A typo therefore costs a
+run that quietly did not do what the flag asked, so prefer a real setting where one exists.
 
-Quoting groups a value carrying spaces, and either quote character works —
-`--user-agent='Mozilla/5.0 (X11; Linux)'` arrives as one argument. Single quotes are worth reaching
-for first, since a double quote has to be escaped to survive JSON. A backslash is a path separator
-rather than an escape, because `--disk-cache-dir=C:\cache` means what it says. A quote that is never
-closed fails the run against `Web:Args` rather than reaching a browser as a mangled flag list.
+Quoting groups a value carrying spaces, and either quote character works:
+`--user-agent='Mozilla/5.0 (X11; Linux)'` arrives as one argument. Single quotes are easier, since a
+double quote has to be escaped to survive JSON. A backslash is a path separator rather than an
+escape, so `--disk-cache-dir=C:\cache` means what it says. A quote that is never closed fails the run
+with a message about `Web:Args` rather than reaching a browser as a mangled flag list.

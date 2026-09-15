@@ -1,12 +1,22 @@
-![Precept — a .NET test automation framework](assets/precept-logo.png)
+![Precept — a .NET test framework built on Microsoft.Testing.Platform](assets/precept-logo.png)
 
 # Precept
 
-A .NET 10 test automation framework with its own test runner and the modules an end-to-end suite needs.
+Precept is a test framework for .NET 10, built on [Microsoft.Testing.Platform](https://learn.microsoft.com/dotnet/core/testing/microsoft-testing-platform-intro) (MTP). It comes with its own test runner and with the modules an end-to-end suite needs.
 
-Precept implements `ITestFramework` on [Microsoft.Testing.Platform](https://learn.microsoft.com/dotnet/core/testing/microsoft-testing-platform-intro), so it owns discovery, scheduling, retries, lifecycle and reporting — while still working with `dotnet test`, `dotnet run`, IDE test explorers and TRX reporting. On that runner it ships what an end-to-end suite otherwise assembles by hand: HTTP, browsers, databases, gRPC, containers, test data, per-environment configuration, and reporting to ReportPortal, Teams and Azure DevOps.
+Precept implements MTP's `ITestFramework` interface. That means Precept controls how tests are discovered, scheduled, retried and reported, while the platform runs them under `dotnet test`, `dotnet run`, IDE test explorers and TRX reporting. On top of the runner, Precept ships the pieces an end-to-end suite normally has to assemble by hand:
 
-A test is a C# class with attributes. Gherkin is one way to write one rather than the price of entry: add [`Precept.Reqnroll`](docs/packages/Precept.Reqnroll.md) and feature files are compiled by [Reqnroll](https://reqnroll.net) through a custom generator plugin into the same attributed classes.
+- **HTTP** — a fluent client with response assertions, logged into the test's report.
+- **Browsers** — Playwright, isolated per scenario, with screenshots, traces and video on failure.
+- **Databases** — provider-agnostic ADO.NET for seeding and asserting.
+- **gRPC** — pooled channels, typed clients, and assertions over status codes and streaming.
+- **Containers** — Docker dependencies for a run, overridable by configuration.
+- **Test data** — environment-specific data sets, generated values, factories and pooled records.
+- **Files** — Excel, CSV, JSON and XML written from a data table, read back as rows, and asserted on.
+- **Configuration** — `precept.json` with per-environment overlays and `PRECEPT_*` variables.
+- **Reporting** — ReportPortal, Teams and Azure DevOps test cases, off the test's thread.
+
+A test is a C# class with attributes. Gherkin is optional: add [`Precept.Reqnroll`](docs/packages/Precept.Reqnroll.md) and [Reqnroll](https://reqnroll.net) compiles your `.feature` files into the same attributed classes.
 
 ```
 C# classes with [TestSuite] / [Test]      .feature files  ── optional, via Precept.Reqnroll
@@ -17,48 +27,6 @@ C# classes with [TestSuite] / [Test]      .feature files  ── optional, via P
                                    ▼
           Microsoft.Testing.Platform → dotnet test / IDE / TRX
 ```
-
-## Documentation
-
-The complete documentation is the site at **<https://autom3tion.github.io/precept-docs>**. Its source
-is [`docs/site`](docs/site) in this repository, so every page below is also readable here.
-
-**Getting started**
-
-- [Layout](docs/site/layout.md) — the projects, and what each one is
-- [Installing](docs/site/installing.md) — which package to reference, a complete test project, `global.json`
-- [Project templates](docs/site/project-templates.md) — `dotnet new precept-web`
-- [Running](docs/site/running.md) — `dotnet test`, or the platform's own CLI
-
-**Writing tests**
-
-- [Writing tests](docs/site/writing-tests.md) — Gherkin, plain C#, the attributes, the outcomes
-- [Assertions](docs/site/assertions.md) — what ships, waiting, pages, responses, writing your own
-
-**Configuring a suite**
-
-- [Configuration](docs/site/configuration.md) — `precept.json`, and settings of your own
-- [Environment variables](docs/site/environment-variables.md) — every `PRECEPT_*` variable, with its default
-- [Environments](docs/site/environments.md) — overlays, resolution order, switching from an IDE
-- [Startup](docs/site/startup.md) — `IPreceptStartup`, run-wide setup and teardown
-- [Dependency injection](docs/site/dependency-injection.md) — lifetimes, step definitions, page objects
-
-**Test data and modules**
-
-- [Test data](docs/site/test-data.md) — per environment, dynamic values, factories, pools
-- [Browsers](docs/site/browsers.md) — installing Playwright's browsers
-- [Containers](docs/site/containers.md) — Docker dependencies for a run
-
-**Execution and results**
-
-- [Execution model](docs/site/execution-model.md) — grouping, parallelism, retries and timeouts
-- [Filtering](docs/site/filtering.md) — the two filters, and the expression language
-- [Artifacts and logging](docs/site/artifacts-and-logging.md) — log lines, attachments, TRX
-- [Reporting](docs/site/reporting.md) — ReportPortal, Teams, Azure DevOps test cases
-- [Running a suite on CI](docs/site/azure-devops.md) — a complete Azure Pipelines example
-- [Not yet built](docs/site/roadmap.md)
-
-Each package also ships its own page, [`docs/packages`](docs/packages), which is what nuget.org shows.
 
 ## Quick start
 
@@ -78,9 +46,12 @@ Each package also ships its own page, [`docs/packages`](docs/packages), which is
 </Project>
 ```
 
-That is the whole project file. One thing a NuGet package cannot do for you: `dotnet test` on the
-.NET 10 SDK has to be told to use Microsoft.Testing.Platform, in a `global.json` at the repository
-root — the SDK reads it from the directory `dotnet test` is run in and upward, not from the project's.
+That is the whole project file. `Precept.TestPlatform` makes the project an executable and
+generates its entry point, so there is no `Main` to write.
+
+One more file is needed. On the .NET 10 SDK, `dotnet test` has to be told to use
+Microsoft.Testing.Platform. Put this `global.json` at the repository root, because the SDK reads it
+from the directory you run `dotnet test` in and upward, not from the project's directory:
 
 ```json
 {
@@ -109,7 +80,55 @@ public class CheckoutTests
 }
 ```
 
-[Installing](docs/site/installing.md) covers the rest.
+[Installing](docs/site/installing.md) covers the rest, and `dotnet new precept-web` scaffolds a
+suite with environments and a first test already in place; see
+[project templates](docs/site/project-templates.md).
+
+## Documentation
+
+The complete documentation is the site at **<https://autom3tion.github.io/precept-docs>**. Its source
+is [`docs/site`](docs/site) in this repository, so every page below is also readable here.
+
+**Getting started**
+
+- [Layout](docs/site/layout.md) — the packages, and what each one is
+- [Installing](docs/site/installing.md) — which package to reference, a complete test project, `global.json`
+- [Project templates](docs/site/project-templates.md) — `dotnet new precept-web`
+- [Running](docs/site/running.md) — `dotnet test`, or the platform's own CLI
+- [Working with a coding agent](docs/site/coding-agents.md) — the MCP server and the skills
+
+**Writing tests**
+
+- [Writing tests](docs/site/writing-tests.md) — Gherkin, plain C#, the attributes, the outcomes
+- [Assertions](docs/site/assertions.md) — what ships, waiting, pages, responses, writing your own
+- [Screenplay](docs/site/screenplay.md) — actors, abilities, interactions and questions
+
+**Configuring a suite**
+
+- [Configuration](docs/site/configuration.md) — `precept.json`, overlays, and settings of your own
+- [Every setting](docs/site/settings-reference.md) — one `precept.json` with every key at its default
+- [Environment variables](docs/site/environment-variables.md) — every `PRECEPT_*` variable, with its default
+- [Environments](docs/site/environments.md) — overlays, resolution order, switching from an IDE
+- [Startup](docs/site/startup.md) — `IPreceptStartup`, run-wide setup and teardown
+- [Dependency injection](docs/site/dependency-injection.md) — lifetimes, step definitions, page objects
+
+**Test data and modules**
+
+- [Test data](docs/site/test-data.md) — per environment, dynamic values, factories, pools
+- [Files](docs/site/files.md) — Excel, CSV, JSON and XML
+- [Browsers](docs/site/browsers.md) — installing Playwright's browsers, sessions, what a context is opened with
+- [Containers](docs/site/containers.md) — Docker dependencies for a run
+
+**Execution and results**
+
+- [Execution model](docs/site/execution-model.md) — grouping, parallelism, retries and timeouts
+- [Filtering](docs/site/filtering.md) — the two filters, and the expression language
+- [Artifacts and logging](docs/site/artifacts-and-logging.md) — log lines, attachments, TRX
+- [Reporting](docs/site/reporting.md) — ReportPortal, Teams, Azure DevOps test cases
+- [Running a suite on CI](docs/site/azure-devops.md) — a complete Azure Pipelines example
+- [Not yet built](docs/site/roadmap.md)
+
+Each package also ships its own page, [`docs/packages`](docs/packages), which is what nuget.org shows.
 
 ## Working in this repository
 

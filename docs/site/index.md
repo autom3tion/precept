@@ -1,10 +1,10 @@
 # Precept
 
-A .NET 10 test automation framework with its own test runner and the modules an end-to-end suite needs.
+Precept is a test framework for .NET 10, built on [Microsoft.Testing.Platform](https://learn.microsoft.com/dotnet/core/testing/microsoft-testing-platform-intro) (MTP). It comes with its own test runner and with the modules an end-to-end suite needs.
 
-Precept implements `ITestFramework` on [Microsoft.Testing.Platform](https://learn.microsoft.com/dotnet/core/testing/microsoft-testing-platform-intro), so it owns discovery, scheduling, retries, lifecycle and reporting — while still working with `dotnet test`, `dotnet run`, IDE test explorers and TRX reporting. On that runner it ships what an end-to-end suite otherwise assembles by hand: HTTP, browsers, databases, gRPC, containers, test data, per-environment configuration, and reporting to ReportPortal, Teams and Azure DevOps.
+Precept implements MTP's `ITestFramework` interface. That means Precept controls how tests are discovered, scheduled, retried and reported, while the platform makes them run under `dotnet test`, `dotnet run`, IDE test explorers and TRX reporting. On top of the runner, Precept ships the pieces an end-to-end suite normally has to assemble by hand: HTTP clients, browsers, databases, gRPC, containers, test data, per-environment configuration, and reporting to ReportPortal, Teams and Azure DevOps.
 
-A test is a C# class with attributes. Gherkin is one way to write one rather than the price of entry: add [`Precept.Reqnroll`](Precept.Reqnroll.md) and feature files are compiled by [Reqnroll](https://reqnroll.net) through a custom generator plugin into the same attributed classes.
+A test is a C# class with attributes. Gherkin is optional: add [`Precept.Reqnroll`](Precept.Reqnroll.md) and [Reqnroll](https://reqnroll.net) compiles your `.feature` files into the same attributed classes.
 
 ```
 C# classes with [TestSuite] / [Test]      .feature files  ── optional, via Precept.Reqnroll
@@ -46,10 +46,10 @@ public class CheckoutTests
 }
 ```
 
-With `Precept.Reqnroll` referenced, the same suite written in Gherkin compiles to the same thing, and
-lands in the test explorer at the `Scenario:` line of the `.feature` file rather than in generated
-code — see
-[writing tests](writing-tests.md) and [test explorer navigation](writing-tests.md#test-explorer-navigation).
+With `Precept.Reqnroll` referenced, the same suite written in Gherkin compiles to the same class. In
+the test explorer, "Go to test" opens the `Scenario:` line of the `.feature` file rather than the
+generated code. See [writing tests](writing-tests.md) and
+[test explorer navigation](writing-tests.md#test-explorer-navigation).
 
 ## What comes with it
 
@@ -67,10 +67,10 @@ code — see
 | [Reporting](reporting.md) | ReportPortal, Teams and Azure DevOps test cases, off the test's thread. |
 
 Every module depends only on `Precept.Core` and is registered from one
-[startup class](startup.md); nothing is on unless a suite asks for it. Two are shaped differently:
-`Precept.Reqnroll` adds MSBuild targets rather than services, and `Precept.Screenplay` sits on top of
-the other modules rather than beside them — both are ways of writing a suite rather than things to
-register.
+[startup class](startup.md). Nothing is on unless a suite asks for it. Two modules are shaped
+differently: `Precept.Reqnroll` adds MSBuild targets rather than services, and `Precept.Screenplay`
+sits on top of the other modules rather than beside them. Both are ways of writing a suite, not
+things to register.
 
 ## How a run is put together
 

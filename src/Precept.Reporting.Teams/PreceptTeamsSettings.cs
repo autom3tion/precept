@@ -173,7 +173,9 @@ public sealed class PreceptTeamsSettings
 
     /// <summary>
     /// Extra rows for the card's fact list — a build number, a branch, a release. Values usually
-    /// come from CI through <c>PRECEPT_REPORTING__TEAMS__FACTS__BUILD</c>.
+    /// come from CI through <c>PRECEPT_REPORTING__TEAMS__FACTS__BUILD</c>. A key with no lowercase
+    /// letter is written as a label, so that one reads <c>Build</c>; a key typed in its own case is
+    /// shown as typed.
     /// </summary>
     public Dictionary<string, string> Facts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 

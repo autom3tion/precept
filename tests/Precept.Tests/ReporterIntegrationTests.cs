@@ -428,6 +428,33 @@ public class ReporterIntegrationTests
             "and no failure message reaches the channel");
     }
 
+    [Test("A fact named by an environment variable is not shouted on the card")]
+    public void TeamsSentenceCasesAnUppercaseFact()
+    {
+        // The binder copies the last segment of PRECEPT_REPORTING__TEAMS__FACTS__BUILD as the key,
+        // which is how the shipped pipeline template feeds these rows.
+        var settings = new PreceptTeamsSettings
+        {
+            Facts = { ["BUILD"] = "20260814.3", ["TRIGGERED_BY"] = "Ada", ["QA Owner"] = "Checkout squad" },
+        };
+
+        var card = JsonSerializer.Serialize(TeamsReporter.BuildMessage(Summary(passed: 4), settings, NoPipeline));
+
+        Check.Contains("\"title\":\"Build\"", card, "an all-caps key reads as a label");
+        Check.Contains("\"title\":\"Triggered by\"", card, "an underscore is the variable's way of writing a space");
+        Check.Contains("\"title\":\"QA Owner\"", card, "a key written in mixed case is left as written");
+    }
+
+    [Test("A fact's value is escaped like every other value on the card")]
+    public void TeamsEscapesFactValues()
+    {
+        var settings = new PreceptTeamsSettings { Facts = { ["Branch"] = "feature/under_score" } };
+
+        var card = JsonSerializer.Serialize(TeamsReporter.BuildMessage(Summary(passed: 4), settings, NoPipeline));
+
+        Check.Contains("feature/under\\\\_score", card, "an underscore would otherwise start italics");
+    }
+
     [Test("A state nobody hit is left off the card rather than shown as a nought")]
     public void TeamsOmitsEmptyStates()
     {

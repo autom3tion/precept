@@ -386,13 +386,24 @@ internal static partial class TestDataTools
             | Token | Gives |
             | --- | --- |
             | `{{unique}}`, `{{unique:buyer}}` | A short id, stable within one test; a named one for when a scenario needs two. |
+            | `{{run}}` | A short id that is the same for the whole run, for finding and deleting everything a run created. |
             | `{{guid}}`, `{{guid:N}}` | A GUID, optionally in a .NET format. |
-            | `{{now}}`, `{{now:yyyy-MM-dd}}`, `{{now:+2d:HH:mm}}`, `{{today}}`, `{{yesterday}}`, `{{tomorrow}}` | A UTC timestamp, optionally shifted by `d`, `h`, `m`, `s` or `y`, and formatted. |
-            | `{{random}}`, `{{random:1000-9999}}` | A number, optionally in an inclusive range. |
-            | `{{digits:6}}`, `{{letters:8}}`, `{{alphanumeric:10}}` | Random text of that length. |
+            | `{{now}}`, `{{now:yyyy-MM-dd}}`, `{{now:+2d:HH:mm}}`, `{{today}}`, `{{yesterday}}`, `{{tomorrow}}` | A UTC timestamp, optionally shifted by `s`, `m`, `h`, `d`, `w`, `M` (months) or `y`, and formatted. Months and years go through the calendar. |
+            | `{{date:-80y:-18y}}`, `{{date:2024-01-01:2024-12-31:dd/MM/yyyy}}` | A date between two bounds, each an offset or a yyyy-MM-dd date. |
+            | `{{random}}`, `{{random:1000-9999}}` | A whole number, optionally in an inclusive range. |
+            | `{{decimal:1.00-99.99}}` | A decimal in an inclusive range, with as many places as the bounds have. |
+            | `{{bool}}` | `true` or `false`. |
+            | `{{pick:red|green|blue}}` | One of the listed values. |
+            | `{{digits:6}}`, `{{letters:8}}`, `{{alphanumeric:10}}`, `{{hex:16}}` | Random text of that length (eight by default); `:upper` for upper case. |
             | `{{env:BUILD_ID}}`, `{{env:BUILD_ID|local}}` | An environment variable, with an optional fallback. |
             | `{{setting:Api:BaseUrl}}` | A value from `{{{PreceptSettings.BaseFileName}}}`. |
             | `{{ref:users:admin:username}}` | Another test data value, so two records agree. |
+
+            Only `{{unique}}` and `{{run}}` are stable on their own; every other generator is drawn
+            afresh each time it is expanded, so `"Autotest_{{alphanumeric:5}}"` written in a When and
+            again in a Then is two different names — use `{{unique}}` for that. A `#name` after any
+            token remembers its value for the rest of the scope: `{{digits:6#code}}` agrees with itself
+            wherever it appears. A literal `{{` is written `\{{`.
 
             Add one for whatever the domain needs — a VIN with a valid check digit, an IBAN:
 
@@ -401,7 +412,11 @@ internal static partial class TestDataTools
             ```
 
             `TestData.Resolve("buyer-{{unique}}@acme.test")` expands tokens in a string that came from
-            the feature file rather than from a data file.
+            the feature file rather than from a data file; `TestData.Resolve<DateOnly>("{{today:-18y}}")`
+            reads the result as a typed value, invariantly, and `TestData.Value<int>("orders:new:quantity")`
+            does the same for a path. A step argument is never expanded on the step's behalf: the step
+            definition calls `Resolve` on the arguments it wants resolved. A custom token memoises a
+            run-wide value with `c.Store.RunScope.Value(name, generate)`.
 
             ## Data the tests have to create
 
@@ -508,6 +523,8 @@ internal static partial class TestDataTools
     }
 
     /// <summary>The name of a <c>{{token}}</c>, up to the colon that starts its argument.</summary>
-    [GeneratedRegex(@"\{\{\s*([A-Za-z0-9_.-]+)")]
+    // A backslash before the braces is the escape for a literal {{, so what follows is text the
+    // system under test will see, not a token anybody has to expand.
+    [GeneratedRegex(@"(?<!\\)\{\{\s*([A-Za-z0-9_.-]+)")]
     private static partial Regex TokenPattern();
 }

@@ -87,11 +87,17 @@ public static class TestData
     /// <inheritdoc cref="TestDataStore.Contains"/>
     public static bool Contains(string path) => Store.Contains(path);
 
-    /// <inheritdoc cref="TestDataStore.Value"/>
+    /// <inheritdoc cref="TestDataStore.Value(string)"/>
     public static string Value(string path) => Store.Value(path);
 
-    /// <inheritdoc cref="TestDataStore.Resolve"/>
+    /// <inheritdoc cref="TestDataStore.Value{T}(string)"/>
+    public static T Value<T>(string path) => Store.Value<T>(path);
+
+    /// <inheritdoc cref="TestDataStore.Resolve(string)"/>
     public static string Resolve(string template) => Store.Resolve(template);
+
+    /// <inheritdoc cref="TestDataStore.Resolve{T}(string)"/>
+    public static T Resolve<T>(string template) => Store.Resolve<T>(template);
 
     /// <inheritdoc cref="TestDataStore.CreateAsync{T}(string?)"/>
     public static Task<T> CreateAsync<T>(string? key = null) => Store.CreateAsync<T>(key);

@@ -32,3 +32,15 @@ Scenario: The client is gone once the scenario that created it has ended
 Scenario: A pooled account is leased for the scenario
 	When I lease a driver from the pool
 	Then the driver should be one of the two in the pool
+
+Scenario: A value written in the feature file is expanded like one in a data file
+	# A {{token}} in a step argument is plain text until the step definition resolves it with
+	# TestData.Resolve, which the steps below do. {{unique}} is the same value throughout one
+	# scenario, which is what lets the Then steps find what the When made.
+	When I note the brand "Autotest_{{unique}}"
+	Then the noted brand should start with "Autotest_" and carry a generated suffix
+	And the brand "Autotest_{{unique}}" should be the noted one
+	And these brands should all be the noted one:
+		| brand               |
+		| Autotest_{{unique}} |
+		| Autotest_{{unique}} |

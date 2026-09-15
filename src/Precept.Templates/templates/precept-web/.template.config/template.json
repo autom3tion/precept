@@ -1,6 +1,6 @@
 {
   "$schema": "http://json.schemastore.org/template",
-  "author": "Precept contributors",
+  "author": "autom3tion",
   "classifications": ["Test", "Precept", "Web"],
   "identity": "Precept.Templates.Web",
   "name": "Precept Web Test Project",

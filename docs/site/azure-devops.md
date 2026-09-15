@@ -1,15 +1,16 @@
 # Running a Precept suite on Azure Pipelines
 
-Two files, meant to be copied into the repository that holds your tests:
+This page walks through running a Precept suite on Azure Pipelines. It comes with two YAML files
+to copy into the repository that holds your tests:
 
 | File | What it is |
 | --- | --- |
 | [`azure-pipelines.yml`](azure-pipelines.yml) | The entry pipeline. Its `parameters` block is what the **Run pipeline** dialog shows: environment, filter, parallelism, retries, which dashboards hear about the run. |
 | [`templates/precept-test-job.yml`](templates/precept-test-job.yml) | One Precept run as a job. Restores, builds, installs browsers, runs the suite, publishes the TRX and the captured artifacts. |
 
-They are split because the schedule, the triggers and the dialog belong to a pipeline while the run
-itself does not: a nightly, a per-release smoke check and an on-demand regression are three entry
-files over one job template.
+They are split because the schedule, the triggers and the dialog belong to a pipeline, while the
+run itself does not. A nightly, a per-release smoke check and an on-demand regression are three
+entry files over one job template.
 
 - [Before the first run](#before-the-first-run)
 - [The run dialog](#the-run-dialog)
@@ -53,9 +54,9 @@ files over one job template.
 ### `global.json`
 
 `dotnet test` on the .NET 10 SDK has to be told to drive Microsoft.Testing.Platform. The job
-template runs `dotnet test` from the root of the checkout, and the SDK reads `global.json` from the
-directory the command is run in and upward — not from the project's — so this file has to be at
-the repository root:
+template runs `dotnet test` from the root of the checkout. The SDK reads `global.json` from the
+directory the command is run in and upward, not from the project's directory, so this file has to
+be at the repository root:
 
 ```json
 {
@@ -67,10 +68,10 @@ Without it the run fails with *"Testing with VSTest target is no longer supporte
 
 ### The startup
 
-Reporters are registered in code, once. Nothing in the pipeline turns them on — they are
-[CI-only](reporting.md#ci-and-local-runs) by default, so they wake up on the agent because it
-sets `TF_BUILD`, and stay asleep on a developer's machine without asking for the credentials that
-machine has no business holding.
+Reporters are registered in code, once. Nothing in the pipeline turns them on. They are
+[CI-only](reporting.md#ci-and-local-runs) by default, so they run on the agent because it sets
+`TF_BUILD`, and stay off on a developer's machine without asking for credentials that machine
+should not hold.
 
 ```csharp
 public sealed class Startup : IPreceptStartup
@@ -86,8 +87,8 @@ public sealed class Startup : IPreceptStartup
 
 ### `precept.json` and its overlays
 
-What is not a credential belongs in the repository, and the environment overlays are what make one
-pipeline serve five environments:
+Anything that is not a credential belongs in the repository. The environment overlays are what let
+one pipeline serve five environments:
 
 ```
 precept.json          the defaults, and the endpoints that never change
@@ -142,15 +143,15 @@ both marked secret:
 | `reportPortalApiKey` | ReportPortal → your profile → API key |
 | `teamsWebhookUrl` | the channel's **Workflows** connector |
 
-A secret variable is not put into the environment automatically — that is the whole point of the
-explicit `env:` mapping in the job template. If a name here does not match, the value arrives at
-the test process as the literal string `$(reportPortalApiKey)` and the reporter fails
-authenticating rather than silently doing nothing.
+A secret variable is not put into the environment automatically. That is why the job template has
+an explicit `env:` mapping. If a name here does not match, the value arrives at the test process as
+the literal string `$(reportPortalApiKey)`, and the reporter fails authenticating rather than
+silently doing nothing.
 
 ### The Azure DevOps token
 
-The Azure DevOps reporter uses the build's own token, so there is no third secret to create — but
-two things have to be true:
+The Azure DevOps reporter uses the build's own token, so there is no third secret to create. Two
+things have to be true:
 
 1. The job must be allowed to see it. That is what
    `PRECEPT_REPORTING__AZUREDEVOPS__PERSONALACCESSTOKEN: $(System.AccessToken)` in the template
@@ -158,8 +159,8 @@ two things have to be true:
 2. The build service identity — *"{Project} Build Service ({Organization})"* — needs test
    management rights on the project. Without them the run is created and the results are refused.
 
-A personal access token with `Test Management (read & write)` works instead, and is what you need
-if the results should be filed into a *different* project from the one running the pipeline. Add
+A personal access token with `Test Management (read & write)` works instead. You need one if the
+results should be filed into a *different* project from the one running the pipeline. Add
 `Work Items (read)` as well when the run is against a test plan; see
 [test plans](#azure-devops-test-plans) for what it buys.
 
@@ -173,7 +174,7 @@ if the results should be filed into a *different* project from the one running t
 | **Max parallelism** | `MaxParallelism` | `0` means the agent's processor count. |
 | **Parallel scope** | `ParallelScope` | `Class` (default) or `Test`. |
 | **Default retries** | `DefaultRetries` | Reruns, not runs. |
-| **Per-test timeout** | `DefaultTimeoutMilliseconds` | The dialog asks for minutes; the template converts. `0` — the default — sets no per-test limit. |
+| **Per-test timeout** | `DefaultTimeoutMilliseconds` | The dialog asks for minutes; the template converts. `0`, the default, sets no per-test limit. |
 | *(job timeout)* | `RunTimeoutMinutes` | Five minutes short of the job's `timeoutInMinutes`, so a hung suite is ended by Precept with a TRX and a report rather than by the agent with nothing. |
 | **Browsers** | `Web:Browser` | One job per entry, run in parallel. |
 | **Report to ReportPortal** | `Reporting:ReportPortal:Enabled` | |
@@ -185,12 +186,12 @@ if the results should be filed into a *different* project from the one running t
 | **Test plan id / suite id** | `Reporting:AzureDevOps:TestPlanId` / `TestSuiteId` | `0` means an unplanned run. |
 | **Only mapped tests** | `Reporting:AzureDevOps:OnlyMappedTests` | |
 
-Parameters are a compile-time thing in Azure Pipelines, which is why adding one is an edit to
-`azure-pipelines.yml` and never to the template — and why a **scheduled** run cannot have its own.
+Parameters are resolved at compile time in Azure Pipelines. That is why adding one is an edit to
+`azure-pipelines.yml` and never to the template, and why a **scheduled** run cannot have its own.
 
 ## How a pipeline sets any Precept setting
 
-The table above is not the limit. Every setting Precept has can be set from a pipeline, because the
+The table above is not the limit. Every Precept setting can be set from a pipeline, because the
 last source in the configuration chain is the environment:
 
 ```
@@ -219,29 +220,30 @@ The variable name is the configuration key with `:` written as `__`:
 That table is a selection. [Environment variables](environment-variables.md) is the
 complete list — every setting Precept has, with its default and what it does.
 
-The rule holds for [settings of your own](configuration.md#your-own-settings) too — an `AuthSettings`
+The rule holds for [settings of your own](configuration.md#your-own-settings) too. An `AuthSettings`
 class bound to the `Auth` section reads `PRECEPT_AUTH__CLIENTSECRET`, which is how a client secret
-reaches the suite from a variable group without ever being in the repository. A dictionary's last
-segment is the key, which is what makes `ATTRIBUTES__BUILD` add an attribute named `build`.
+reaches the suite from a variable group without ever being in the repository. For a dictionary, the
+last segment is the key, so `ATTRIBUTES__BUILD` adds an attribute named `build`.
 
-Two things are deliberately *not* settings and so are not spelled this way: `--precept-environment`
+Two things are deliberately *not* settings, so they are not spelled this way. `--precept-environment`
 and `--precept-filter` are command-line options, because they say what this run is rather than how
-the suite behaves. `PRECEPT_ENVIRONMENT` does work as a fallback for the first of them; there is no
-`PRECEPT_FILTER` for the second, and the name would be misleading if there were — `Filter` is the
-section holding `Filter:Include` and `Filter:Exclude`, which is the *other* filter.
+the suite behaves. `PRECEPT_ENVIRONMENT` does work as a fallback for the first. There is no
+`PRECEPT_FILTER` for the second, and the name would be misleading if there were, because `Filter`
+is the section holding `Filter:Include` and `Filter:Exclude`, which is the *other* filter.
 
 **`PRECEPT_` is a namespace with an owner.** The settings loader strips the prefix and binds
-everything after it as a configuration key, so a variable put there is read into the run whether
-you meant it as a setting or not — and one that collides with a real key changes the run silently.
-The job template keeps its own working variables — the filter it was handed, the project path, the
-TRX file name — under `SUITE_*` for that reason, and only the real settings are `PRECEPT_*`. Follow
-the same split in anything you add.
+everything after it as a configuration key. A variable put there is read into the run whether you
+meant it as a setting or not, and one that collides with a real key changes the run silently. The
+job template keeps its own working variables (the filter it was handed, the project path, the TRX
+file name) under `SUITE_*` for that reason, and only real settings are `PRECEPT_*`. Follow the
+same split in anything you add.
 
 **One trap.** An environment variable wins over the overlay whatever its value, and an empty string
-is a value. Setting `PRECEPT_FILTER__EXCLUDE` to nothing does not mean "the pipeline has no opinion"
-— it means "this run excludes nothing", and it will resurrect every test `precept.prod.json` was
-keeping out. The job template sets that variable from inside the run script, only when the
-parameter is non-blank, for exactly this reason. Apply the same care to any variable you add.
+is a value. Setting `PRECEPT_FILTER__EXCLUDE` to nothing does not mean "the pipeline has no
+opinion". It means "this run excludes nothing", and it will bring back every test
+`precept.prod.json` was keeping out. The job template sets that variable from inside the run
+script, only when the parameter is non-blank, for exactly this reason. Take the same care with any
+variable you add.
 
 ## Environments
 
@@ -256,8 +258,8 @@ The environment is resolved once per run, first source to say anything winning:
 | 5 | `"Environment"` in `precept.json` |
 | 6 | `local` |
 
-The pipeline uses (1) so it is in charge whatever a developer's machine or the project file says.
-A name with no overlay is not an error, and the run says so:
+The pipeline uses source 1, so it is in charge whatever a developer's machine or the project file
+says. A name with no overlay is not an error, but the run says so:
 
 ```
 [Precept] Environment 'stage'. Filter excluded 5 of 233 tests.
@@ -265,9 +267,9 @@ A name with no overlay is not an error, and the run says so:
           'precept.json' alone.
 ```
 
-Watch for that line the first time a new environment name is added to the parameter list — it is
+Watch for that line the first time a new environment name is added to the parameter list. It is
 what a typo looks like, and a suite quietly running on defaults against production is the failure
-mode it exists to catch.
+it exists to catch.
 
 `Precept.TestData` follows the same name: `testdata.stage.json` overlays `testdata.json`.
 
@@ -278,8 +280,8 @@ sets by itself.
 
 ## The two filters
 
-Both take the same expression language — `tag` / `name:` / `class:` operands, `and`/`or`/`not`,
-parentheses, `*` and `?` wildcards, quoting for anything with spaces — and they do different jobs.
+Both take the same expression language (`tag`, `name:` and `class:` operands, `and`/`or`/`not`,
+parentheses, `*` and `?` wildcards, quoting for anything with spaces), and they do different jobs.
 
 **`--precept-filter`** selects among the tests a run has. It is the *Filter* parameter, and it is
 what "run the smoke pack against stage" means:
@@ -293,10 +295,10 @@ class:*.PaymentTests
 
 **`Filter:Include` / `Filter:Exclude`** decide which tests the run has at all. What they remove is
 gone before discovery publishes anything: absent from the run, from the report and from a test
-explorer's tree, not reported as skipped, not reachable by the filter above — and when a class
-loses every test it had, its `[BeforeSuite]`/`[AfterSuite]` hooks never run either. That is the
-environment's own policy, and it belongs in `precept.{environment}.json`, with the *Exclude*
-parameter there for a one-off.
+explorer's tree, not reported as skipped, and not reachable by the filter above. When a class
+loses every test it had, its `[BeforeSuite]` and `[AfterSuite]` hooks never run either. That is the
+environment's own policy, and it belongs in `precept.{environment}.json`. The *Exclude* parameter
+is there for a one-off.
 
 The leading `@` restriction is Microsoft.Testing.Platform's, not Precept's: a command-line argument
 beginning with `@` is read as a response file name. Write `smoke and not @slow`, or wrap the whole
@@ -309,15 +311,15 @@ parameter rather than a file nobody wrote.
 is — a whole class by default, or a single test.
 
 The default matters more than it looks. **The Reqnroll generator emits one class per `.feature`
-file**, so a suite of six features never puts more than six units in flight however high the limit,
-and the run is as slow as its longest feature. Precept says so at the start of a run when the gap
-is large enough to matter. Setting the scope to `Test` schedules every scenario individually; what
-you give up is ordering within a feature, and the classes that genuinely need it take
-`[NonParallelizable]`. The full trade-off is in
-[README.md](execution-model.md#why-a-high-maxparallelism-can-look-ignored).
+file**, so a suite of six features never runs more than six units at once however high the limit,
+and the run takes as long as its longest feature. Precept warns at the start of a run when the gap
+is large enough to matter. Setting the scope to `Test` schedules every scenario individually. What
+you give up is ordering within a feature, and the classes that need it take `[NonParallelizable]`.
+The full trade-off is on
+[the execution model page](execution-model.md#why-a-high-maxparallelism-can-look-ignored).
 
-Retries count **reruns**: `0` reruns nothing, `2` means a test may run three times in all. Only hard
-failures are rerun — a skip or an inconclusive verdict will not change. A test that was actually
+Retries count **reruns**: `0` reruns nothing, and `2` means a test may run three times in all.
+Only hard failures are rerun; a skip or an inconclusive verdict will not change. A test that was
 rerun keeps every attempt in its output, each headed by how that attempt ended, so a scenario that
 failed twice and passed on the third does not report one clean green run.
 
@@ -332,18 +334,18 @@ Teams card is the counterweight: the channel hears about a test that only passed
 | `Precept.Reporting.Teams` | One Adaptive Card at the end of a run, listing what failed. |
 | `Precept.Reporting.AzureDevOps` | A test run whose results are filed against the Test Case work items the scenarios name. |
 
-Reporting never touches the execution path: each reporter gets a bounded queue and a pump task of
+Reporting never touches the execution path. Each reporter gets a bounded queue and a pump task of
 its own, so a hung dashboard delays no test and no other reporter. What it costs a run is one
 record and a non-blocking write per test.
 
 The ReportPortal launch description carries a link back to the Azure DevOps build, built from the
-agent's own variables — `BUILD_BUILDID`, `SYSTEM_TEAMFOUNDATIONCOLLECTIONURI`, `SYSTEM_TEAMPROJECT`.
-Nothing to configure: a launch someone opened from a chat message leads back to the pipeline that
-produced it.
+agent's own variables: `BUILD_BUILDID`, `SYSTEM_TEAMFOUNDATIONCOLLECTIONURI` and
+`SYSTEM_TEAMPROJECT`. There is nothing to configure. A launch someone opened from a chat message
+leads back to the pipeline that produced it.
 
 To try a card's layout or fill a dashboard from your own machine, one key in `precept.local.json`
-brings every reporter in — `{ "Reporting": { "CiOnly": false } }` — and from there a missing API key
-*is* an error, because you have just asked that machine to report.
+brings every reporter in: `{ "Reporting": { "CiOnly": false } }`. From there a missing API key *is*
+an error, because you have just asked that machine to report.
 
 ## Azure DevOps test plans
 
@@ -363,11 +365,11 @@ Either files that result against Test Case 41207, which is what makes the work i
 latest automated outcome. A scenario covering two test cases names both and is reported against
 each.
 
-Setting **Test plan id** makes it a *planned* run, and Azure DevOps then accepts a result only when
-it names the **test point** it fills — a test case in a suite, under a configuration. Precept
+Setting **Test plan id** makes it a *planned* run. Azure DevOps then accepts a result only when it
+names the **test point** it fills, which is a test case in a suite under a configuration. Precept
 resolves those points from the ids the scenarios already carry, so there is no mapping file. What a
-planned run cannot hold is a result that fills no slot: a test naming no work item, or naming one
-with no point in the plan, is left out. That is not silent — the count and the reason go into the
+planned run cannot hold is a result that fills no slot. A test naming no work item, or naming one
+with no point in the plan, is left out. That is not silent: the count and the reason go into the
 run's comment:
 
 ```
@@ -375,15 +377,15 @@ Precept run 3f2a…, 240 tests against 'stage'. 12 test(s) named no Test Case wo
 left out of this planned run. 3 result(s) named a Test Case with no test point in plan 412.
 ```
 
-**Test suite id** narrows it. Without one, a test case the plan holds in two suites — or under two
-configurations — is two planned slots and the scenario is reported into each.
+**Test suite id** narrows it. Without one, a test case the plan holds in two suites, or under two
+configurations, is two planned slots, and the scenario is reported into each.
 
-Leave the plan at `0` if that is not what you want: an unplanned run still updates each Test Case's
+Leave the plan at `0` if that is not what you want. An unplanned run still updates each Test Case's
 latest automated outcome, and it keeps the unmapped tests.
 
 A planned result also carries the test case's revision, and that is a *work item* read rather than
-a test one. Precept asks, takes a refusal as the answer and files revision 1 rather than failing
-the run; add `Work Items (read)` to the identity for the real number. Either way the run says which
+a test one. Precept asks, takes a refusal as the answer, and files revision 1 rather than failing
+the run. Add `Work Items (read)` to the identity for the real number. Either way the run says which
 it did.
 
 ## Results, attachments and exit codes
@@ -408,18 +410,18 @@ Exit codes worth knowing:
 | 8 | No test ran. |
 
 Code 8 is the one to think about. A filter that matches nothing, or an overlay `Filter` that
-removes everything, produces it — and it is right that it fails, because a green run of zero tests
-is exactly what a pipeline should never report as success. The template adds a message naming the
-filter, since the platform's own says only that nothing ran.
+removes everything, produces it. It is right that it fails: a green run of zero tests is exactly
+what a pipeline should never report as success. The template adds a message naming the filter,
+since the platform's own message says only that nothing ran.
 
-Add `--minimum-expected-tests 200` after the `--` for a suite whose size you know: it turns "the
+Add `--minimum-expected-tests 200` after the `--` for a suite whose size you know. It turns "the
 filter quietly matched twelve of two hundred tests" into a failure as well.
 
 ## Scheduling a different configuration
 
-A scheduled run takes the parameter *defaults* and nothing else — Azure Pipelines has nowhere to
-put per-schedule values. A nightly that needs a different configuration is therefore a second entry
-file over the same job template, and that is the whole file:
+A scheduled run takes the parameter *defaults* and nothing else, because Azure Pipelines has
+nowhere to put per-schedule values. A nightly that needs a different configuration is therefore a
+second entry file over the same job template. This is the whole file:
 
 ```yaml
 # azure-pipelines.nightly.yml
@@ -458,7 +460,7 @@ The same shape gives a per-PR smoke pipeline: `filter: 'smoke'`, `environment: d
 
 ## Gating a deployment on the suite
 
-Put the test stage after the deployment stage and let the exit code do the work — a job that fails
+Put the test stage after the deployment stage and let the exit code do the work. A job that fails
 fails the stage, and a stage that fails stops the ones after it:
 
 ```yaml
@@ -484,7 +486,7 @@ stages:
 ```
 
 For production, use an Azure DevOps **environment** with an approval check rather than a pipeline
-parameter — a run against `prod` should be something a person signed off, not something anyone with
+parameter. A run against `prod` should be something a person signed off, not something anyone with
 queue permission can select from a dropdown.
 
 ## When it goes wrong
@@ -495,13 +497,13 @@ queue permission can select from a dropdown.
 | `--report-trx` is not a known option | A Precept.TestPlatform older than the release that made the TRX writer one of its dependencies. Upgrade, or reference `Microsoft.Testing.Extensions.TrxReport` in the test project. |
 | The run fails opening a response file named after your tags | The filter starts with `@`. Drop the leading one or wrap the expression in parentheses. |
 | Exit code 8, no tests ran | The filter matched nothing, or the overlay's `Filter` removed everything. |
-| `[Precept] … reporting is CI-only and this run is not on a build agent` | Expected on a laptop. On an agent it means no CI variable was set — a container job without `TF_BUILD`; set `PRECEPT_ISCONTINUOUSINTEGRATION=true`. |
+| `[Precept] … reporting is CI-only and this run is not on a build agent` | Expected on a laptop. On an agent it means no CI variable was set, for example a container job without `TF_BUILD`. Set `PRECEPT_ISCONTINUOUSINTEGRATION=true`. |
 | ReportPortal rejects the key | The variable group name or the variable name does not match, so the literal `$(reportPortalApiKey)` was sent. |
 | Azure DevOps creates the run but refuses the results | The build service identity has no test management rights on the project. |
 | A planned run is missing most of its tests | Those scenarios name no Test Case work item, or the plan holds no point for them. The run's comment says which. |
 | `MaxParallelism` looks ignored | One class per `.feature` file, so the suite has fewer units than the limit. Set `ParallelScope` to `Test`. |
 | A test explorer or IDE ignores the environment | It has nowhere to type a runner argument. Use a build configuration bound to `PreceptEnvironment`, or `testconfig.json`. `.runsettings` is VSTest-only and does nothing here. |
-| Attachments missing from the TRX, artifact present on disk | The path went past 260 characters on a Windows agent. Keep `ArtifactDirectory` short — the template puts it under the agent temp directory. |
+| Attachments missing from the TRX, artifact present on disk | The path went past 260 characters on a Windows agent. Keep `ArtifactDirectory` short; the template puts it under the agent temp directory. |
 | Every scenario discovered twice | A `.feature` file under `bin` was globbed. Precept's targets drop those; check nothing re-added them. |
 
-The full framework reference is [`README.md`](index.md).
+The rest of the documentation starts at [the introduction](index.md).

@@ -330,10 +330,27 @@ internal static class TeamsCard
 
         foreach (var (title, value) in settings.Facts)
         {
-            facts.Add(new { title, value });
+            facts.Add(new { title = FactTitle(title), value = Escape(value) });
         }
 
         return facts;
+    }
+
+    /// <summary>
+    /// A fact set from the environment arrives with the variable's spelling: the binder copies the
+    /// last segment of <c>PRECEPT_REPORTING__TEAMS__FACTS__BUILD</c> as the key, so the card would
+    /// read <c>BUILD</c>. A key with no lowercase letter in it is read as that convention and
+    /// written as a label; one the suite typed in its own case is left as typed.
+    /// </summary>
+    internal static string FactTitle(string key)
+    {
+        if (key.Any(char.IsLower))
+        {
+            return key;
+        }
+
+        var label = key.Replace('_', ' ').Trim().ToLowerInvariant();
+        return label.Length == 0 ? key : char.ToUpperInvariant(label[0]) + label[1..];
     }
 
     /// <summary>The build the run belongs to, taken from the agent rather than from configuration.</summary>
