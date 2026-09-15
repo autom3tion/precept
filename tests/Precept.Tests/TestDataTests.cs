@@ -432,6 +432,47 @@ public class TestDataTests
             DateTime.ParseExact(store.Value(path), "yyyy-MM-dd", CultureInfo.InvariantCulture);
     }
 
+    [Test("A value or a template is read as a typed scalar, invariantly")]
+    public void TypedScalars()
+    {
+        var store = StoreWith(
+            ("t:quantity", "{{random:7-7}}"),
+            ("t:price", "{{decimal:1.50-1.50}}"),
+            ("t:flag", "true"),
+            ("t:when", "{{today:-18y}}"));
+        var today = DateTime.UtcNow.Date;
+
+        // A culture that writes a decimal comma is the one that would break a parse left to the
+        // machine; the conversion must not care where the run happens.
+        var culture = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("de-DE");
+        try
+        {
+            Check.Equal(7, store.Value<int>("t:quantity"), "a value is expanded and then read as an int");
+            Check.Equal(1.50m, store.Value<decimal>("t:price"), "a decimal is read with a point, whatever the machine writes");
+            Check.True(store.Value<bool>("t:flag"), "a bool");
+            Check.Equal(DateOnly.FromDateTime(today.AddYears(-18)), store.Value<DateOnly>("t:when"), "a date token becomes a DateOnly");
+
+            Check.Equal(7, store.Resolve<int>("{{random:7-7}}"), "a template of your own is resolved and then read as an int");
+            Check.Equal(1.50m, store.Resolve<decimal>("{{decimal:1.50-1.50}}"), "invariantly, like a value");
+            Check.Equal(today.AddDays(2), store.Resolve<DateTime>("{{tomorrow:+1d}}"), "a DateTime from a date token");
+            Check.Equal("7 items", store.Resolve<string>("{{random:7-7}} items"), "and a string is the same as Resolve");
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
+
+        Check.Contains(
+            "Template 'Age {{random:7-7}}' resolved to 'Age 7', which is not a valid 'Int32'",
+            Check.Throws<InvalidOperationException>(() => store.Resolve<int>("Age {{random:7-7}}"), "text that is not a number").Message,
+            "the message names the template and what it became, not just the failed parse");
+        Check.Contains(
+            "Test data at 't:quantity' is",
+            Check.Throws<InvalidOperationException>(() => store.Value<Guid>("t:quantity"), "a number is not a guid").Message,
+            "and a value is reported against its path");
+    }
+
     [Test("A backslash keeps the braces literal")]
     public void EscapedBraces()
     {

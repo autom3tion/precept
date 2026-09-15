@@ -412,8 +412,11 @@ internal static partial class TestDataTools
             ```
 
             `TestData.Resolve("buyer-{{unique}}@acme.test")` expands tokens in a string that came from
-            the feature file rather than from a data file. A step argument is never expanded on the
-            step's behalf: the step definition calls `Resolve` on the arguments it wants resolved.
+            the feature file rather than from a data file; `TestData.Resolve<DateOnly>("{{today:-18y}}")`
+            reads the result as a typed value, invariantly, and `TestData.Value<int>("orders:new:quantity")`
+            does the same for a path. A step argument is never expanded on the step's behalf: the step
+            definition calls `Resolve` on the arguments it wants resolved. A custom token memoises a
+            run-wide value with `c.Store.RunScope.Value(name, generate)`.
 
             ## Data the tests have to create
 
@@ -520,6 +523,8 @@ internal static partial class TestDataTools
     }
 
     /// <summary>The name of a <c>{{token}}</c>, up to the colon that starts its argument.</summary>
-    [GeneratedRegex(@"\{\{\s*([A-Za-z0-9_.-]+)")]
+    // A backslash before the braces is the escape for a literal {{, so what follows is text the
+    // system under test will see, not a token anybody has to expand.
+    [GeneratedRegex(@"(?<!\\)\{\{\s*([A-Za-z0-9_.-]+)")]
     private static partial Regex TokenPattern();
 }

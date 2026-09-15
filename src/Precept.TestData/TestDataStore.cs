@@ -185,6 +185,19 @@ public sealed class TestDataStore : IAsyncDisposable
     }
 
     /// <summary>
+    /// One value, by full path, expanded and then read as <typeparamref name="T"/> — an
+    /// <c>int</c>, a <c>decimal</c>, a <c>DateOnly</c>, an enum, anything with a text form.
+    /// </summary>
+    /// <remarks>
+    /// The conversion is invariant, so <c>"1.50"</c> is one and a half on every machine, whatever
+    /// its culture writes for a decimal point.
+    /// </remarks>
+    /// <example>
+    /// <code>var quantity = TestData.Value&lt;int&gt;("orders:new:quantity");</code>
+    /// </example>
+    public T Value<T>(string path) => ConvertScalar<T>(Value(path), $"Test data at '{path}' is");
+
+    /// <summary>
     /// Expands the tokens in a string of your own, without it having to come from a data file.
     /// Handy for turning a Gherkin argument into a dynamic value.
     /// </summary>
@@ -200,6 +213,24 @@ public sealed class TestDataStore : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(template);
         return Tokens.Expand(template, this, depth: 0, CurrentScope());
     }
+
+    /// <summary>
+    /// Expands the tokens in a string of your own and reads the result as <typeparamref name="T"/>,
+    /// for the step argument or table cell that is a number or a date once its token is expanded.
+    /// </summary>
+    /// <remarks>
+    /// This is the step definition's job on purpose: a Gherkin argument reaches its definition
+    /// exactly as the feature file wrote it, so Reqnroll's own conversion of typed parameters and
+    /// tables is never second-guessed, and a step resolves only what it means to. The conversion is
+    /// invariant, like <see cref="Value{T}"/>.
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// var born = TestData.Resolve&lt;DateOnly&gt;(row["birthDate"]);   // | birthDate       |
+    ///                                                              // | {{today:-18y}} |
+    /// </code>
+    /// </example>
+    public T Resolve<T>(string template) => ConvertScalar<T>(Resolve(template), $"Template '{template}' resolved to");
 
     /// <summary>
     /// Creates data in the system under test through the factory registered for
@@ -474,7 +505,7 @@ public sealed class TestDataStore : IAsyncDisposable
         // A leaf: the item is a single value rather than an object, as in a set of plain strings.
         if (section.Value is { } scalar && !section.GetChildren().Any())
         {
-            return ConvertScalar<T>(Tokens.Expand(scalar, this, depth: 0, scope), path);
+            return ConvertScalar<T>(Tokens.Expand(scalar, this, depth: 0, scope), $"Test data at '{path}' is");
         }
 
         // Tokens are expanded on the flattened key/value pairs and rebound from those, so nesting
@@ -492,18 +523,27 @@ public sealed class TestDataStore : IAsyncDisposable
             "parameters match the keys in the data.");
     }
 
-    private static T ConvertScalar<T>(string value, string path)
+    /// <param name="value">The expanded text.</param>
+    /// <param name="subject">
+    /// How the message names where the text came from — <c>Test data at 'x' is</c> or
+    /// <c>Template 'x' resolved to</c> — so a bad value is reported against the file or the step
+    /// that wrote it.
+    /// </param>
+    private static T ConvertScalar<T>(string value, string subject)
     {
         if (typeof(T) == typeof(string))
         {
             return (T)(object)value;
         }
 
+        // The same converter configuration binding uses, so a value reads the same whether it is a
+        // field of a bound object or asked for on its own — and invariant, because a test data file
+        // is written once and read on machines with any culture.
         var converter = TypeDescriptor.GetConverter(typeof(T));
         if (!converter.CanConvertFrom(typeof(string)))
         {
             throw new InvalidOperationException(
-                $"Test data at '{path}' is the single value '{value}', which cannot be read as '{typeof(T).Name}'.");
+                $"{subject} '{value}', which cannot be read as '{typeof(T).Name}': that type has no conversion from text.");
         }
 
         try
@@ -513,7 +553,7 @@ public sealed class TestDataStore : IAsyncDisposable
         catch (Exception ex) when (ex is FormatException or NotSupportedException or ArgumentException)
         {
             throw new InvalidOperationException(
-                $"Test data at '{path}' is '{value}', which is not a valid '{typeof(T).Name}'.", ex);
+                $"{subject} '{value}', which is not a valid '{typeof(T).Name}'.", ex);
         }
     }
 

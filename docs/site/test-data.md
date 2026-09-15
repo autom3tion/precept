@@ -97,7 +97,17 @@ number, an IBAN:
 services.AddPreceptTestData(data => data.AddToken("vin", c => Vin.Generate(c.Argument)));
 ```
 
+The context a token is handed carries its argument, the store, and the scope its value is memoised
+in. `c.Scope` is the running test's, which is how `{{unique}}` stays put for a scenario; `c.Store.RunScope`
+is the whole run's, for a value every test should share — the batch a nightly run files everything
+under, say:
+
+```csharp
+data.AddToken("batch", c => c.Store.RunScope.Value("batch", () => $"NIGHTLY-{DateTime.UtcNow:yyyyMMdd-HHmm}"));
+```
+
 A literal `{{` is written `\{{`, for the value that is itself a template for the system under test.
+In a JSON file that is `"\\{{name}}"`, since JSON escapes the backslash too.
 
 ### Which values hold still
 
@@ -218,3 +228,18 @@ A `When` and a `Then` that both resolve `"Autotest_{{unique}}"` name the same br
 argument reaches its definition exactly as the feature file wrote it, so an `int`, a `DateTime` or a
 table bound to objects goes through Reqnroll's own conversion untouched, and a system under test
 with a `{{` syntax of its own is never surprised.
+
+When the expanded value is a number or a date rather than text, `Resolve<T>` reads it as one — and
+`Value<T>` does the same for a path in a data file:
+
+```csharp
+[When("I register a driver born on {string}")]
+public Task Register(string birthDate) => _api.RegisterAsync(TestData.Resolve<DateOnly>(birthDate));
+// Scenario: When I register a driver born on "{{today:-18y}}"
+
+var quantity = TestData.Value<int>("orders:new:quantity");
+```
+
+The conversion is invariant, so `{{decimal:1.00-99.99}}` reads as a decimal on a machine that writes
+a comma as well as on one that writes a point. Anything with a text form works: numbers, `bool`,
+`Guid`, `DateTime`, `DateOnly`, `TimeSpan`, enums.

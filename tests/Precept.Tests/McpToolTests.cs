@@ -339,7 +339,7 @@ public class McpToolTests
     public async Task TestDataUnknownToken()
     {
         using var project = new McpProject()
-            .File("testdata.json", """{ "vehicles": { "van": { "vin": "{{vin}}", "plate": "{{unqiue}}" } } }""")
+            .File("testdata.json", """{ "vehicles": { "van": { "vin": "{{vin}}", "plate": "{{unqiue}}", "note": "\\{{literal}}" } } }""")
             .File("Startup.cs", """services.AddPreceptTestData(data => data.AddToken("vin", c => Vin.Generate()));""");
 
         var answer = TestDataTools.Render(await project.LoadAsync(), variable: McpProject.Machine());
@@ -347,6 +347,7 @@ public class McpToolTests
         Check.Contains("{{unqiue}} is not a built-in token", answer, "the typo throws when a test reads that value");
         Check.Contains("{{vin}} is not built in; this project registers it", answer, "and the one the project added does not");
         Check.False(answer.Contains("{{unique}} is not", StringComparison.Ordinal), "a built-in token is not questioned");
+        Check.False(answer.Contains("{{literal}}", StringComparison.Ordinal), "and an escaped \\{{ is text for the system under test, not a token");
     }
 
     [Test("A project that never registers the module is told so")]

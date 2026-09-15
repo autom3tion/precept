@@ -38,7 +38,8 @@ repository.
 the same email address on every run stops failing on the second one. `{{unique}}` is the same value
 throughout a scenario, so every step sees what the first one created, and a retry generates a fresh
 one, so a test that failed on a duplicate key stops colliding with itself. `TestData.Resolve`
-expands them in a string that came from a feature file.
+expands them in a string that came from a feature file, and `Resolve<T>` reads the result as a
+number or a date.
 
 The module's types live in the root `Precept` namespace, so a step definition needs no further `using`.
 
