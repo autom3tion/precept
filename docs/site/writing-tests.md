@@ -16,7 +16,7 @@ Scenario Outline: Adding two numbers
 		| -5   | 5     | 0     |
 ```
 
-Step definitions are ordinary Reqnroll `[Binding]` classes. Everything Reqnroll supports — data tables, `ScenarioContext`, constructor injection, hooks — works unchanged. In a project that also uses `Precept.TestData`, a step argument may carry a `{{token}}` — `"Autotest_{{unique}}"` — which the step resolves with `TestData.Resolve`, or which arrives already expanded once `Reqnroll:ExpandTestDataTokens` is on; see [test data from Gherkin](test-data.md#from-gherkin).
+Step definitions are ordinary Reqnroll `[Binding]` classes. Everything Reqnroll supports — data tables, `ScenarioContext`, constructor injection, hooks — works unchanged.
 
 ### Configuring Reqnroll
 
@@ -39,9 +39,8 @@ one with no `reqnroll.json` did. [Every setting](settings-reference.md#every-set
 and the section is overlaid and overridden like any other — with one distinction worth knowing:
 
 - **Runtime keys** — the binding culture, `StopAtFirstError`, the outcome of a missing step, the
-  trace settings, `BindingAssemblies`, `ExpandTestDataTokens` — are read when the first scenario
-  starts, out of the run's real configuration, so `precept.{environment}.json` and
-  `PRECEPT_REQNROLL__*` apply to them.
+  trace settings, `BindingAssemblies` — are read when the first scenario starts, out of the run's
+  real configuration, so `precept.{environment}.json` and `PRECEPT_REQNROLL__*` apply to them.
 - **Build-time keys** — `FeatureLanguage`, `AllowRowTests`, `AddNonParallelizableMarkerForTags`,
   `AllowDebugGeneratedFiles`, `DisableFriendlyTestNames` — shape the generated code, so they are read
   from the project's `precept.json` while the feature files compile. An overlay or a variable cannot

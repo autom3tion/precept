@@ -443,20 +443,6 @@ public class TestDataTests
         Check.Equal(18, value.Length, "and the token after it still expands");
     }
 
-    [Test("The store is registered as the token expander other packages look for")]
-    public void RegisteredAsTokenExpander()
-    {
-        var services = new ServiceCollection();
-        services.AddSingleton(new PreceptSettings());
-        services.AddPreceptTestData();
-        var provider = services.BuildServiceProvider();
-
-        var expander = provider.GetRequiredService<IPreceptTokenExpander>();
-
-        Check.True(ReferenceEquals(expander, provider.GetRequiredService<TestDataStore>()), "one store, under both services");
-        Check.Equal(8, expander.Expand("{{unique}}").Length, "and it expands");
-    }
-
     [Test("Created data is removed when the test ends")]
     public async Task FactoryCleanupRunsWithTheTest()
     {

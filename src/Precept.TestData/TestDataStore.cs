@@ -14,7 +14,7 @@ namespace Precept;
 /// static <see cref="TestData"/> facade; take it by constructor injection in a step definition or
 /// page object when you would rather have it explicit.
 /// </remarks>
-public sealed class TestDataStore : IAsyncDisposable, IPreceptTokenExpander
+public sealed class TestDataStore : IAsyncDisposable
 {
     private static int _instances;
 
@@ -200,13 +200,6 @@ public sealed class TestDataStore : IAsyncDisposable, IPreceptTokenExpander
         ArgumentNullException.ThrowIfNull(template);
         return Tokens.Expand(template, this, depth: 0, CurrentScope());
     }
-
-    /// <inheritdoc />
-    /// <remarks>
-    /// The same as <see cref="Resolve"/>, under the name Core gives it, so that <c>Precept.Reqnroll</c>
-    /// can expand step arguments without a reference to this package.
-    /// </remarks>
-    string IPreceptTokenExpander.Expand(string value) => Resolve(value);
 
     /// <summary>
     /// Creates data in the system under test through the factory registered for

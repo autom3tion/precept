@@ -114,7 +114,7 @@ remembers what it produced under that name for the rest of the scope:
 { "orders": { "new": { "code": "{{digits:6#code}}", "reference": "ORD-{{digits:6#code}}" } } }
 ```
 
-Both fields carry the same six digits, and a step that says `"{{digits:6#code}}"` gets them too.
+Both fields carry the same six digits, and a step that resolves `"{{digits:6#code}}"` gets them too.
 
 Stability is what makes these usable. Within one scenario, `Get<Client>("new")` returns the same
 client every time it is asked, so the `{{unique}}` in the name and the one in the email agree and
@@ -213,18 +213,8 @@ public Task CreateBrand(string name) => _api.CreateBrandAsync(TestData.Resolve(n
 // Scenario: When I create the brand "Autotest_{{unique}}"
 ```
 
-Or let `Precept.Reqnroll` do it for every step at once. With `"Reqnroll": { "ExpandTestDataTokens": true }`
-in `precept.json`, every string argument, doc string and data table cell is expanded before the
-step definition sees it, so the step receives the generated name and never has to resolve anything:
-
-```gherkin
-When I create the brand "Autotest_{{unique}}"
-Then the brand "Autotest_{{unique}}" should be listed
-```
-
-Both steps name the same brand, because `{{unique}}` is stable for the scenario. The setting needs
-`AddPreceptTestData()` to have been called — without the module there is nothing to expand with —
-and it is off by default, so a suite whose system under test has a `{{` syntax of its own is not
-surprised by it. Once it is on, nothing in a step definition needs to call `Resolve`, and a literal
-`{{` is written `\{{`. It is a runtime key, so an overlay can turn it on for one environment only;
-see [configuring Reqnroll](writing-tests.md#configuring-reqnroll).
+A `When` and a `Then` that both resolve `"Autotest_{{unique}}"` name the same brand, because
+`{{unique}}` is stable for the scenario. The step is the one that resolves, deliberately: a step
+argument reaches its definition exactly as the feature file wrote it, so an `int`, a `DateTime` or a
+table bound to objects goes through Reqnroll's own conversion untouched, and a system under test
+with a `{{` syntax of its own is never surprised.

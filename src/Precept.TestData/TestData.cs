@@ -160,10 +160,6 @@ public static class PreceptTestDataServiceCollectionExtensions
             return store;
         });
 
-        // The store under Core's name for it, which is how Precept.Reqnroll finds something to
-        // expand step arguments with without referencing this package.
-        services.AddSingleton<IPreceptTokenExpander>(provider => provider.GetRequiredService<TestDataStore>());
-
         return services;
     }
 }

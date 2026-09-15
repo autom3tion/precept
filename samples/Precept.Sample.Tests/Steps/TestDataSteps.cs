@@ -100,11 +100,11 @@ public class TestDataSteps
         Assert.That(_scenario.Get<TestUser>("driver").Username, "the leased driver")
             .ToBeOneOfAsync(TestData.All<TestUser>("drivers").Select(driver => driver.Username).ToArray());
 
-    // The brand arrives with its {{unique}} already expanded: precept.json turns ExpandTestDataTokens
-    // on, so Precept.Reqnroll runs every string argument and table cell through the test data tokens
-    // and none of these steps resolves anything.
+    // The brand arrives as written in the feature file, {{unique}} and all: a step resolves what it
+    // wants resolved, and nothing between the feature file and the step definition rewrites an
+    // argument on its behalf.
     [When("I note the brand {string}")]
-    public void WhenINoteTheBrand(string brand) => _scenario.Set(brand, "brand");
+    public void WhenINoteTheBrand(string brand) => _scenario.Set(TestData.Resolve(brand), "brand");
 
     [Then("the noted brand should start with {string} and carry a generated suffix")]
     public Task ThenTheBrandWasGenerated(string prefix) =>
@@ -117,7 +117,7 @@ public class TestDataSteps
 
     [Then("the brand {string} should be the noted one")]
     public Task ThenTheBrandIsTheNotedOne(string brand) =>
-        Assert.That(brand, "the brand named in a later step")
+        Assert.That(TestData.Resolve(brand), "the brand named in a later step")
             .Because("{{unique}} is the same value for the whole scenario")
             .ToBeEqualAsync(_scenario.Get<string>("brand"));
 
@@ -126,7 +126,7 @@ public class TestDataSteps
     {
         foreach (var row in brands.Rows)
         {
-            await Assert.That(row["brand"], "a brand from the table").ToBeEqualAsync(_scenario.Get<string>("brand"));
+            await Assert.That(TestData.Resolve(row["brand"]), "a brand from the table").ToBeEqualAsync(_scenario.Get<string>("brand"));
         }
     }
 }
