@@ -1,26 +1,26 @@
 # Every setting
 
-One `precept.json` with every setting Precept ships, each at the value it takes when nothing sets it.
-It is generated from the settings classes themselves, so it is the file *this* version of Precept
-reads — nothing on this page is written by hand.
+This page is one `precept.json` with every setting Precept ships, each at the value it takes when
+nothing sets it. It is generated from the settings classes themselves, so it is the file *this*
+version of Precept reads. Nothing in the generated block is written by hand.
 
 **You are not meant to copy all of it.** Every key here is already its own default, so a file
-containing it changes nothing about a run; the shortest correct `precept.json` is `{}`. Take the
-handful of lines you want to change and leave the rest out, where they cost nothing and cannot go
-stale against a later release. [Configuration](configuration.md#configuration) covers how the file is
-found, overlaid and overridden; this page is the inventory.
+containing all of them changes nothing about a run. The shortest correct `precept.json` is `{}`.
+Take the handful of lines you want to change and leave the rest out, where they cost nothing and
+cannot go stale against a later release. [Configuration](configuration.md#configuration) covers how
+the file is found, overlaid and overridden. This page is the inventory.
 
-Two things worth knowing before reading it:
+Two things to know before reading it:
 
 - **A section is only read if the module that owns it is registered.** A `Web` block in a project
-  that never calls `AddPreceptWeb()` is read by nothing and reports nothing — see
+  that never calls `AddPreceptWeb()` is read by nothing and reports nothing. See
   [where a section comes from](configuration.md#where-a-section-comes-from).
-- **Every key here can also come from the environment**, which is how a pipeline overrides a run and
-  how a credential stays out of source control. `Web:Headless` is `PRECEPT_WEB__HEADLESS`;
+- **Every key here can also come from the environment.** That is how a pipeline overrides a run and
+  how a credential stays out of source control. `Web:Headless` is `PRECEPT_WEB__HEADLESS`.
   [Environment variables](environment-variables.md#environment-variables) is that list.
 
-Comments and trailing commas are allowed in these files — .NET's JSON configuration provider skips
-them — so the annotations below can stay in anything you copy.
+Comments and trailing commas are allowed in these files, because .NET's JSON configuration provider
+skips them, so the annotations below can stay in anything you copy.
 
 <!-- generated: settings -->
 
@@ -597,6 +597,6 @@ them — so the annotations below can stay in anything you copy.
 <!-- /generated -->
 
 Sections of your own go in the same file and are bound the same way, and nothing above reserves a
-name — see [your own settings](configuration.md#your-own-settings). The
+name. See [your own settings](configuration.md#your-own-settings). The
 [JSON schema](configuration.md#completion-in-an-editor) describes everything on this page to an
 editor, so most of it can be discovered by typing rather than by reading.

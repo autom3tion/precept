@@ -1,6 +1,9 @@
 # Filtering
 
-Two filters, one expression language. `--precept-filter` **selects** among the tests a run has; the `Filter` section of `precept.json` decides **which tests the run has at all**.
+Precept has two filters, and they use one expression language:
+
+- `--precept-filter` on the command line **selects** among the tests a run has.
+- The `Filter` section of `precept.json` decides **which tests the run has at all**.
 
 ## Selecting from the command line
 
@@ -10,11 +13,16 @@ dotnet run --project Checkout.Tests -- --precept-filter "(@api or @web) and not 
 dotnet run --project Checkout.Tests -- --precept-filter "name:*checkout*"
 ```
 
-> The value must not **start** with `@`: Microsoft.Testing.Platform reads a leading `@` as a response-file reference and will look for a file by that name. Write `"smoke and not @slow"` or wrap the whole thing in parentheses.
+> The value must not **start** with `@`. Microsoft.Testing.Platform reads a leading `@` as a
+> response-file reference and looks for a file by that name. Write `"smoke and not @slow"`, or wrap
+> the whole expression in parentheses.
 
 ## Removing tests from an environment
 
-Some tests have no business running somewhere: a suite that creates and deletes records, a pack that needs a payment sandbox, browser tests on an agent with no browsers. `[Ignore]` is the wrong tool — it reports them as skipped, they still clutter the report, and they still sit in the test explorer waiting for someone to click Run.
+Some tests have no business running in some environments: a suite that creates and deletes
+records, a pack that needs a payment sandbox, browser tests on an agent with no browsers. `[Ignore]`
+is the wrong tool for that. It reports them as skipped, they still clutter the report, and they still
+sit in the test explorer waiting for someone to click Run.
 
 ```json
 {
@@ -25,15 +33,21 @@ Some tests have no business running somewhere: a suite that creates and deletes 
 }
 ```
 
-A test survives when `Include` is empty or matches it, and `Exclude` is empty or does not. Anything else is gone before discovery reports a thing: not published to the test explorer, not reachable by `--precept-filter`, not reachable by uid from a stale explorer tree, and — when a class loses every test it had — its `[BeforeSuite]` and `[AfterSuite]` hooks never run either.
+A test survives when `Include` is empty or matches it, and `Exclude` is empty or does not match it.
+Anything else is removed before discovery reports anything. It is not published to the test
+explorer, not reachable by `--precept-filter`, and not reachable by uid from a stale explorer tree.
+When a class loses every test it had, its `[BeforeSuite]` and `[AfterSuite]` hooks never run either.
 
-Both are single expressions rather than lists of tags, which is what makes them overridable. `precept.prod.json` replaces the base filter outright, an empty string clears it, and `PRECEPT_FILTER__EXCLUDE` overrides both from CI:
+Both keys are single expressions rather than lists of tags, which is what makes them overridable.
+`precept.prod.json` replaces the base filter outright, an empty string clears it, and
+`PRECEPT_FILTER__EXCLUDE` overrides both from CI:
 
 ```json
 { "Filter": { "Exclude": "wip" } }
 ```
 
-A JSON array could do neither: `IConfiguration` merges arrays element by element across overlays, and an empty one clears nothing.
+A JSON array could do neither: `IConfiguration` merges arrays element by element across overlays,
+and an empty one clears nothing.
 
 ## The expression language
 
@@ -43,9 +57,13 @@ A JSON array could do neither: `IConfiguration` merges arrays element by element
 | `name:Checkout` | the test's display name |
 | `class:LegacyTests` | the declaring class, by name or full name |
 
-Operands combine with `and`, `or`, `not`, parentheses and the `&&`/`||`/`!` spellings; `not` binds tightest, then `and`, then `or`. Matching is case-insensitive throughout and the leading `@` on a tag is optional.
+Operands combine with `and`, `or`, `not` and parentheses. The `&&`, `||` and `!` spellings work
+too. `not` binds tightest, then `and`, then `or`. Matching is case-insensitive throughout, and the
+leading `@` on a tag is optional.
 
-Every operand is a glob — `*` for any run of characters, `?` for one — so a substring match is `name:*checkout*`, and a pattern with no wildcard is an exact match. Wrap anything with spaces in double quotes, which also protects parentheses and operator words:
+Every operand is a glob: `*` matches any run of characters and `?` matches one. A substring match is
+`name:*checkout*`, and a pattern with no wildcard is an exact match. Wrap anything with spaces in
+double quotes, which also protects parentheses and operator words:
 
 ```
 name:"A customer checks out (with a card)"

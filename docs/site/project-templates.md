@@ -1,7 +1,7 @@
 # Project templates
 
-Precept also ships `dotnet new` templates so a suite starts with environment switching, `precept.json`
-overlays and a first test already wired.
+Precept ships `dotnet new` templates, so a new suite starts with environment switching,
+`precept.json` overlays and a first test already in place.
 
 Install them from NuGet:
 
@@ -9,8 +9,7 @@ Install them from NuGet:
 dotnet new install Precept.Templates
 ```
 
-The same command installs a later version over an earlier one, so run it again to pick up templates
-from a new release.
+Run the same command again after a new release. It installs the newer version over the older one.
 
 Create a project:
 
@@ -24,19 +23,23 @@ dotnet new precept-web-reqnroll -n Checkout.Web.Reqnroll.Tests
 
 Each template includes:
 
-- `global.json` set to `Microsoft.Testing.Platform` for `dotnet test` on .NET 10. It is in the right place for a project that is a repository of its own. Inside a larger repository, move its `test` section into the root `global.json`: the SDK reads the file from the directory `dotnet test` is run in, not from the project's, and a nested one also replaces the root's SDK pin for that subtree.
+- `global.json` set to `Microsoft.Testing.Platform`, which `dotnet test` on .NET 10 needs. It is in
+  the right place for a project that is a repository of its own. Inside a larger repository, move
+  its `test` section into the root `global.json`: the SDK reads the file from the directory you run
+  `dotnet test` in, not from the project's, and a nested one also replaces the root's SDK pin for
+  that subtree.
 - `precept.json` with `Environment: local` and web defaults: headless Chromium at a
   [1080p viewport](browsers.md#viewport-size).
-- `precept.staging.json` as an overlay for `staging`, reached with `--precept-environment staging`.
-- A starter test (plain or `.feature` + steps).
+- `precept.staging.json`, an overlay for `staging`, used with `--precept-environment staging`.
+- A starter test, either plain C# or a `.feature` file with its steps.
 
-The templates leave build configurations alone — `Debug` and `Release` as the SDK defines them, and
-nothing bound to `PreceptEnvironment`. How an environment is chosen is yours to decide; see
-[Environments](environments.md#environments) for the ways, including [a configuration per
-environment](environments.md#switching-environments-from-an-ide).
+The templates leave build configurations alone: `Debug` and `Release` as the SDK defines them, and
+nothing bound to `PreceptEnvironment`. How an environment is chosen is up to you. See
+[Environments](environments.md#environments), including
+[a configuration per environment](environments.md#switching-environments-from-an-ide).
 
-`Precept.Web` uses Playwright, and installs the browser it is configured for the first time a launch
-finds nothing to drive — see [Browsers](browsers.md#browsers). To install it up front instead:
+`Precept.Web` uses Playwright. The first time a launch finds no browser to drive, it installs the
+one it is configured for; see [Browsers](browsers.md#browsers). To install it up front instead:
 
 ```bash
 pwsh bin/Debug/net10.0/playwright.ps1 install chromium
