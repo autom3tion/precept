@@ -15,9 +15,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Precept.TestPlatform" Version="0.10.0" />
-    <PackageReference Include="Precept.Reqnroll" Version="0.10.0" />
-    <PackageReference Include="Precept.Web" Version="0.10.0" />
+    <PackageReference Include="Precept.TestPlatform" Version="0.11.0" />
+    <PackageReference Include="Precept.Reqnroll" Version="0.11.0" />
+    <PackageReference Include="Precept.Web" Version="0.11.0" />
   </ItemGroup>
 
 </Project>
