@@ -113,6 +113,21 @@ Four layouts ship. `Variant` picks one, in code, in `precept.json`, or as
 services.AddPreceptTeamsReporting(teams => teams.Variant = PreceptTeamsCardVariant.Pipeline);
 ```
 
+The fact list under the pass rate always names the environment. `Facts` adds rows of your own,
+one per key. A key is shown as written, with one exception: a key with no lowercase letter is
+written as a label, so a fact set from CI as `PRECEPT_REPORTING__TEAMS__FACTS__BUILD` reads
+`Build` on the card rather than `BUILD`.
+
+```json
+{
+  "Reporting": {
+    "Teams": {
+      "Facts": { "Browser": "chromium", "Suite": "Checkout" }
+    }
+  }
+}
+```
+
 **The build the card points at comes from the agent, not from a setting.** `BUILD_BUILDID` and the
 collection and project variables address an Azure DevOps build; `GITHUB_RUN_ID` and the repository
 address a workflow run. The agent already knows those and a test project cannot, so `RunUrl` is

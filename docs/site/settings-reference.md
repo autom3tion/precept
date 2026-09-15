@@ -306,7 +306,9 @@ skips them, so the annotations below can stay in anything you copy.
       "Enabled": true,
 
       // Extra rows for the card's fact list — a build number, a branch, a release. Values usually
-      // come from CI through PRECEPT_REPORTING__TEAMS__FACTS__BUILD.
+      // come from CI through PRECEPT_REPORTING__TEAMS__FACTS__BUILD. A key with no lowercase letter
+      // is written as a label, so that one reads Build; a key typed in its own case is shown as
+      // typed.
       "Facts": {},
 
       // What a screen reader says in place of ImageUrl.
