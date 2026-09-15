@@ -13,9 +13,9 @@
   <!-- Packaging defaults; individual projects opt in with IsPackable. -->
   <PropertyGroup>
     <Product>Precept</Product>
-    <Authors>Precept</Authors>
-    <Company>Precept</Company>
-    <Copyright>Copyright (c) Precept contributors</Copyright>
+    <Authors>autom3tion</Authors>
+    <Company>autom3tion</Company>
+    <Copyright>Copyright (c) autom3tion</Copyright>
     <VersionPrefix>0.10.0</VersionPrefix>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
