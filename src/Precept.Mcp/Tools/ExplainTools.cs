@@ -358,8 +358,9 @@ internal static class ExplainTools
             "Retry attempts and what reaches the report",
             "Each retry attempt gets its own DI scope and its own PreceptTestContext, so on its own only " +
             "the last attempt's log would reach the result — a scenario that failed twice and passed on " +
-            "the third would report one clean green run. PreceptTestExecutor merges the attempts under " +
-            "[Attempt n of m] headers for exactly that reason.\n\n" +
+            "the third would report one clean green run. PreceptTestExecutor merges the attempts for " +
+            "exactly that reason: each block opens with an [Attempt n of m] label and closes with the " +
+            "same label and that attempt's verdict.\n\n" +
             "[Retry(n)] and DefaultRetries count reruns, not runs: 0 means no rerun. The discoverer adds " +
             "the one run every test makes to get MaxAttempts, and attempts is what the executor, the " +
             "banner and PreceptTestReport.Attempts all speak in.",

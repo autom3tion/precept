@@ -142,11 +142,16 @@ internal sealed class PreceptTestExecutor
     }
 
     /// <summary>
-    /// Flattens the attempts into one log, each block headed by which attempt it was and how that
-    /// attempt ended. The header counts against <see cref="PreceptTestCase.MaxAttempts"/> rather
-    /// than the attempts actually made, because "attempt 2 of 5" says a retry budget was left and
-    /// "attempt 2 of 2" says it was not.
+    /// Flattens the attempts into one log, each block opened by which attempt it was and closed by
+    /// how that attempt ended. The label counts against <see cref="PreceptTestCase.MaxAttempts"/>
+    /// rather than the attempts actually made, because "attempt 2 of 5" says a retry budget was left
+    /// and "attempt 2 of 2" says it was not.
     /// </summary>
+    /// <remarks>
+    /// The verdict closes the block rather than heading it. Read top to bottom, a verdict at the top
+    /// put an attempt's failure before the steps that caused it — and straight after the previous
+    /// attempt's last step, where it read as a second error of that attempt.
+    /// </remarks>
     private static List<string> MergeAttemptLogs(PreceptTestCase test, List<PreceptTestResult> attempts)
     {
         var merged = new List<string>();
@@ -154,12 +159,14 @@ internal sealed class PreceptTestExecutor
         for (var i = 0; i < attempts.Count; i++)
         {
             var result = attempts[i];
+            var label = $"[Attempt {i + 1} of {Math.Max(1, test.MaxAttempts)}]";
             var verdict = result.Outcome is PreceptOutcome.Failed
                 ? $"Failed: {result.Failure?.Message ?? "the test failed without an exception"}"
                 : result.Outcome.ToString();
 
-            merged.Add($"[Attempt {i + 1} of {Math.Max(1, test.MaxAttempts)}] {verdict}");
+            merged.Add(label);
             merged.AddRange(result.Messages);
+            merged.Add($"{label} {verdict}");
         }
 
         return merged;

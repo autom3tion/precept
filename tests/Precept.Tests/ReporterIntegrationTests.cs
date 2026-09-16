@@ -182,6 +182,28 @@ public class ReporterIntegrationTests
         Check.Contains("\"level\":\"ERROR\"", log.Body, "and the failure is an error, not a note");
     }
 
+    [Test("Each logged line is stamped later than the one before it, so ReportPortal shows them in order")]
+    public async Task ReportPortalKeepsTheLoggedLinesInOrder()
+    {
+        var http = new FakeHttp();
+        var reporter = new ReportPortalReporter(ReportPortalSettings(), http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(
+            Report("a", PreceptOutcome.Failed) with { Messages = ["Given a basket", "When it is paid", "Then it is empty"] },
+            CancellationToken.None);
+
+        var log = http.Calls.Single(c => c.Path == "/api/v1/acme/log");
+
+        // ReportPortal sorts a test's log by time and keeps no order of its own among equal stamps:
+        // a retried scenario's two hundred lines, all stamped with the test's start, came back with
+        // the second attempt's steps shuffled in among the first's.
+        Check.Contains("\"time\":\"2026-03-04T09:00:00.000Z\",\"level\":\"INFO\",\"message\":\"Given a basket\"", log.Body, "the first line is stamped with the start");
+        Check.Contains("\"time\":\"2026-03-04T09:00:00.001Z\",\"level\":\"INFO\",\"message\":\"When it is paid\"", log.Body, "the next a millisecond later");
+        Check.Contains("\"time\":\"2026-03-04T09:00:00.002Z\",\"level\":\"INFO\",\"message\":\"Then it is empty\"", log.Body, "and so on");
+        Check.Contains("\"time\":\"2026-03-04T09:00:03.000Z\",\"level\":\"ERROR\"", log.Body, "while the failure keeps the end, after every line");
+    }
+
     [Test("Logs go up as the batch multipart the endpoint accepts, not as a JSON array")]
     public async Task ReportPortalSendsLogsAsABatch()
     {
