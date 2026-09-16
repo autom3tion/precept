@@ -44,20 +44,22 @@ and defaults to `0`.
 
 Only hard failures are rerun. A skip or an inconclusive verdict will not change on a rerun.
 
-A test that was rerun keeps every attempt in its output. Each block is headed by the attempt it
-belongs to and how that attempt ended:
+A test that was rerun keeps every attempt in its output. Each block opens with the attempt it
+belongs to and closes with how that attempt ended:
 
 ```
+[Attempt 1 of 3]
+Given the catalogue service is reachable
+When the client requests the catalogue
 [Attempt 1 of 3] Failed: Expected status 200 but received 503.
+[Attempt 2 of 3]
 Given the catalogue service is reachable
 When the client requests the catalogue
 [Attempt 2 of 3] Passed
-Given the catalogue service is reachable
-When the client requests the catalogue
 ```
 
 Without this, a scenario that failed twice and passed on the third would report one clean green
-run. The header appears only when a rerun happened, so a test that passes first time reads as it
+run. The labels appear only when a rerun happened, so a test that passes first time reads as it
 always did. A test's duration covers every attempt, including the `DelayMilliseconds` between them.
 
 The same goes for files. A rerun writes into its own directory under the test's, `attempt-2`,

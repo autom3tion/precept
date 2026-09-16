@@ -373,13 +373,22 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
     /// <summary>The later of two instants, for keeping a child inside its parent's window.</summary>
     private static DateTimeOffset Later(DateTimeOffset left, DateTimeOffset right) => left > right ? left : right;
 
+    private static DateTimeOffset Earlier(DateTimeOffset left, DateTimeOffset right) => left < right ? left : right;
+
     private async Task SendLogsAsync(string itemUuid, PreceptTestReport test, CancellationToken cancellationToken)
     {
         var entries = new List<object>();
 
         if (_settings.LogMessages)
         {
-            entries.AddRange(test.Messages.Select(message => LogEntry(itemUuid, test.StartTime, "INFO", message)));
+            // ReportPortal orders a test's log by time and keeps no order of its own among equal
+            // stamps, so lines that all carried the test's start came back shuffled — a retried
+            // scenario showed the second attempt's steps mixed in among the first's. A line has no
+            // time of its own, so each is stamped a millisecond after the one before it, which is
+            // the resolution ReportPortal reads, and never later than the failure that closes the
+            // log at the test's end.
+            entries.AddRange(test.Messages.Select((message, index) =>
+                LogEntry(itemUuid, Earlier(test.StartTime.AddMilliseconds(index), test.EndTime), "INFO", message)));
         }
 
         if (test.Failure is { } failure)

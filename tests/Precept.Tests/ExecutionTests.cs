@@ -252,6 +252,18 @@ public class ExecutionTests
         Check.Contains("[Attempt 1 of 3] Failed: attempt 1", log, "a failed attempt says why it failed");
         Check.Contains("ran body 1", log, "what the first attempt logged survives its rerun");
         Check.Contains("[Attempt 3 of 3] Passed", log, "the attempt that finally passed is marked too");
+
+        // The verdict closes its block rather than opening it: read top to bottom, a verdict at the
+        // top puts the failure before the steps that caused it and right after the previous
+        // attempt's last line, where it reads as that attempt's second error.
+        var messages = result.Messages.ToList();
+        Check.Equal("[Attempt 1 of 3]", messages[0], "an attempt opens with which attempt it is");
+        Check.True(
+            messages.IndexOf("ran body 1") < messages.IndexOf("[Attempt 1 of 3] Failed: attempt 1"),
+            "and its verdict comes after what it logged");
+        Check.True(
+            messages.IndexOf("[Attempt 1 of 3] Failed: attempt 1") < messages.IndexOf("[Attempt 2 of 3]"),
+            "before the next attempt opens");
     }
 
     [Test("A retried test keeps every attempt's artifacts, each in a directory of its own")]
