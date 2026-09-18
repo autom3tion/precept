@@ -50,6 +50,9 @@ jobs:
       - name: Check the settings schema matches the settings classes
         run: ./eng/schema.sh --check --configuration Release --no-build
 
+      - name: Check the release notes page matches the changelog
+        run: ./eng/release-notes.sh --check
+
       # Not a rendering check so much as a link check: the builder resolves every internal link
       # against the pages and their headings and exits non-zero on one that does not land. A split
       # document rots by exactly that route, and nothing else in the build would notice.

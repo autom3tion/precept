@@ -138,6 +138,7 @@ dotnet test --project tests/Precept.Tests/Precept.Tests.csproj  # the framework'
 eng/pack.sh                                                     # packages into artifacts/packages
 eng/verify-packages.sh                                          # pack + install into an external consumer
 eng/schema.sh                                                   # regenerates the precept.json schema + reference
+eng/release-notes.sh                                            # regenerates the site's release notes from CHANGELOG.md
 ```
 
 `samples/Precept.Sample.Tests` demonstrates the outcome surface and deliberately contains skipped,
@@ -234,10 +235,13 @@ otherwise it is a loud warning rather than a gate.
 1. reads the commits since the last `v*` tag and works out the next version — [`eng/next-version.sh`](eng/next-version.sh);
 2. stops right there if nothing releasable landed, so a docs-only merge costs nothing;
 3. writes the `CHANGELOG.md` entry from those commits — [`eng/changelog.sh`](eng/changelog.sh);
-4. writes the version into `Directory.Build.props`, the `dotnet new` templates and the install
+4. renders that changelog into the site's [release notes](docs/site/release-notes.md) —
+   [`eng/release-notes.sh`](eng/release-notes.sh), which drops the commit and pull request links
+   because the readers of the published site cannot open them;
+5. writes the version into `Directory.Build.props`, the `dotnet new` templates and the install
    snippets in these docs — [`eng/set-version.sh`](eng/set-version.sh);
-5. commits that as `chore(release): vX.Y.Z [skip ci]` and tags it;
-6. runs [`publish-packages`](.github/actions/publish-packages/action.yml) against that tag, which
+6. commits that as `chore(release): vX.Y.Z [skip ci]` and tags it;
+7. runs [`publish-packages`](.github/actions/publish-packages/action.yml) against that tag, which
    tests, packs at that version, verifies the packages install into an external consumer, pushes to
    NuGet.org, and publishes the GitHub release with the changelog entry as its notes.
 
