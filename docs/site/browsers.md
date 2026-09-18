@@ -247,6 +247,46 @@ by them:
 await Assert.That(Browser.Current!.ConsoleErrors).ToBeEmptyAsync();
 ```
 
+## What a test records
+
+A browser test can leave four kinds of file behind. Each one is a setting with the same three
+values:
+
+| Value | What it does |
+| --- | --- |
+| `Never` | Nothing is recorded. |
+| `OnFailure` | Recorded, kept only when the test fails. |
+| `Always` | Recorded, kept whatever the outcome. |
+
+| Setting | Default | The file |
+| --- | --- | --- |
+| `Screenshot` | `OnFailure` | `failure.png`, or `screenshot.png` after a test that passed. |
+| `Trace` | `OnFailure` | `trace.zip`, opened in the [Playwright trace viewer](https://playwright.dev/dotnet/docs/trace-viewer). |
+| `Video` | `Never` | The recording of the whole test. |
+| `Har` | `Never` | `network.har`, the session's network traffic. |
+
+```json
+{
+  "Web": { "Video": "Always", "Har": "OnFailure" }
+}
+```
+
+A recording that has to cover the whole test — the trace, the video, the HAR — runs from the first
+line whenever the value is not `Never`. A failure cannot be recorded from the moment it happens.
+The value decides what becomes of the file at the end, not whether the browser was recording.
+
+Video and HAR are off because the trace already carries both the screen and the requests, and it is
+searchable. Turn the HAR on when the traffic is read somewhere else: by an API team, in a browser's
+own network panel, or by a tool that reads HARs.
+
+`Always` is for a run that is evidence rather than a verdict — a regulated release, or a record of
+what was exercised. Every test then keeps its files, so a large suite costs a large amount of disk,
+and upload time wherever a [reporter](reporting.md) attaches artifacts.
+
+The files land in the test's artifact directory and are listed with its result; see
+[Artifacts and logging](artifacts-and-logging.md). A [named session](#more-than-one-user-in-a-scenario)
+puts its name in the file name, so `alice` and `bob` do not overwrite each other.
+
 ## Files the page produced
 
 A file the page downloads is saved into the test's artifacts and reported with it. Playwright
@@ -257,19 +297,6 @@ export a test just triggered would be gone by the time anyone reads the report. 
 The copy is waited for as the test tears down, for no longer than `TimeoutMilliseconds`. A download
 the server never finishes sending is logged as missing from the artifacts instead of holding the
 test open.
-
-`HarOnFailure` records the session's network traffic and attaches it to a failing test. After a
-passing test the recording is deleted:
-
-```json
-{
-  "Web": { "HarOnFailure": true }
-}
-```
-
-It is off by default, because the Playwright trace already carries the requests for a failure being
-investigated in the trace viewer. A HAR is for a failure being investigated somewhere else: by an
-API team, in a browser's own network panel, or by a tool that reads HARs.
 
 ## A browser somewhere else
 

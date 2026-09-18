@@ -204,7 +204,7 @@ The variable name is the configuration key with `:` written as `__`:
 | --- | --- |
 | `MaxParallelism` | `PRECEPT_MAXPARALLELISM` |
 | `Web:Headless` | `PRECEPT_WEB__HEADLESS` |
-| `Web:VideoOnFailure` | `PRECEPT_WEB__VIDEOONFAILURE` |
+| `Web:Video` | `PRECEPT_WEB__VIDEO` |
 | `Api:BaseUrl` | `PRECEPT_API__BASEURL` |
 | `Api:DefaultHeaders:X-Tenant` | `PRECEPT_API__DEFAULTHEADERS__X-TENANT` |
 | `ConnectionStrings:Default` | `PRECEPT_CONNECTIONSTRINGS__DEFAULT` |

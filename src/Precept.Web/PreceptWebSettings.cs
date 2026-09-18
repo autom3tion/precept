@@ -184,14 +184,46 @@ public sealed class PreceptWebSettings
     /// <summary>Viewport height in pixels. Ignored when <see cref="Resolution"/> names one.</summary>
     public int ViewportHeight { get; set; } = 800;
 
-    /// <summary>Capture a screenshot when a test fails.</summary>
-    public bool ScreenshotOnFailure { get; set; } = true;
+    /// <summary>
+    /// When a screenshot of the page is captured and attached to the test.
+    /// <see cref="PreceptCapture.OnFailure"/> by default.
+    /// </summary>
+    /// <remarks>
+    /// A failure's file is <c>failure.png</c> and a passing test's is <c>screenshot.png</c>, so a
+    /// report is still read by the name of the file.
+    /// </remarks>
+    public PreceptCapture Screenshot { get; set; } = PreceptCapture.OnFailure;
 
-    /// <summary>Record a Playwright trace; attached to the test when it fails.</summary>
-    public bool TraceOnFailure { get; set; } = true;
+    /// <summary>
+    /// When a Playwright trace is recorded and attached to the test.
+    /// <see cref="PreceptCapture.OnFailure"/> by default.
+    /// </summary>
+    /// <remarks>
+    /// Recording costs the same whatever the outcome — the mode decides whether the trace is
+    /// written at the end or thrown away, not whether tracing runs.
+    /// </remarks>
+    public PreceptCapture Trace { get; set; } = PreceptCapture.OnFailure;
 
-    /// <summary>Record a video of each test; attached when it fails.</summary>
-    public bool VideoOnFailure { get; set; }
+    /// <summary>
+    /// When a video of the test is recorded and attached to it.
+    /// <see cref="PreceptCapture.Never"/> by default.
+    /// </summary>
+    /// <remarks>
+    /// Off by default because a video is the largest and least searchable of the recordings, and
+    /// the trace already shows each step with the page as it was.
+    /// </remarks>
+    public PreceptCapture Video { get; set; }
+
+    /// <summary>
+    /// When the session's network traffic is recorded as a HAR file and attached to the test.
+    /// <see cref="PreceptCapture.Never"/> by default.
+    /// </summary>
+    /// <remarks>
+    /// Off by default because the Playwright trace already carries the requests for a failure being
+    /// investigated in the trace viewer. A HAR is for the traffic being read somewhere else — by an
+    /// API team, in a browser's own network panel, or by a tool that reads HARs.
+    /// </remarks>
+    public PreceptCapture Har { get; set; }
 
     /// <summary>
     /// Connect to a browser already running somewhere else, over Playwright's own protocol —
@@ -250,16 +282,6 @@ public sealed class PreceptWebSettings
     /// the server never finishes sending is reported as missing rather than holding the test open.
     /// </remarks>
     public bool SaveDownloads { get; set; } = true;
-
-    /// <summary>
-    /// Record the session's network traffic as a HAR file; attached to the test when it fails.
-    /// </summary>
-    /// <remarks>
-    /// The Playwright trace already carries the requests for a failure being investigated in the
-    /// trace viewer. A HAR is for the failure being investigated somewhere else — by an API team, in
-    /// a browser's own network panel, or by a tool that reads HARs.
-    /// </remarks>
-    public bool HarOnFailure { get; set; }
 
     /// <summary>
     /// How much of what the page writes to the browser console is copied into the test's log.
@@ -815,6 +837,35 @@ public sealed class PreceptWebSettings
         "2160p" or "4k" or "uhd" => (3840, 2160),
         _ => null,
     };
+}
+
+/// <summary>
+/// When one of the browser recordings is kept and attached to the test. Set as
+/// <c>Web:Screenshot</c>, <c>Web:Trace</c>, <c>Web:Video</c> and <c>Web:Har</c>.
+/// </summary>
+/// <remarks>
+/// A recording that has to run for the whole test — the trace, the video, the HAR — is started
+/// whenever the mode is not <see cref="Never"/>, because a failure cannot be recorded from the
+/// moment it happens. The mode then decides what becomes of the file once the test has finished.
+/// </remarks>
+public enum PreceptCapture
+{
+    /// <summary>Never record. Nothing is started, and the test has no file of this kind.</summary>
+    Never,
+
+    /// <summary>
+    /// Record, and keep the file only when the test fails. The default for screenshots and traces:
+    /// a failure is explained by what it left behind, and a green suite leaves nothing to sweep up.
+    /// </summary>
+    OnFailure,
+
+    /// <summary>
+    /// Record, and keep the file whatever the outcome. For a suite whose runs are evidence — a
+    /// regulated release, a demo of what was exercised, a network capture an API team reads — where
+    /// a passing test's files are the point rather than clutter. Every test then carries the file,
+    /// so a large suite is a large amount of disk and, where a reporter uploads artifacts, upload.
+    /// </summary>
+    Always,
 }
 
 /// <summary>

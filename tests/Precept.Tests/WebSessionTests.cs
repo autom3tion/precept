@@ -125,7 +125,31 @@ public class WebSessionTests
         Check.Equal(PreceptConsoleLogging.Errors, settings.ConsoleLogging, "an error is an account of what went wrong; the page's own logging is noise");
         Check.False(settings.FailOnConsoleErrors, "an application with a noisy console is not failed by default");
         Check.False(settings.FailOnPageErrors, "nor one that throws where nobody looks");
-        Check.False(settings.HarOnFailure, "and the trace already carries the requests");
+    }
+
+    [Test("A recording is made for the failure it explains")]
+    public void CaptureDefaults()
+    {
+        var settings = new PreceptWebSettings();
+
+        Check.Equal(PreceptCapture.OnFailure, settings.Screenshot, "a failure is read by what it left behind");
+        Check.Equal(PreceptCapture.OnFailure, settings.Trace, "and by the steps that led to it");
+        Check.Equal(PreceptCapture.Never, settings.Video, "a video is the bulkiest recording and the least searchable");
+        Check.Equal(PreceptCapture.Never, settings.Har, "and the trace already carries the requests");
+    }
+
+    [Test("What a recording mode keeps")]
+    public void CaptureModes()
+    {
+        // The whole point of the middle mode: recording runs for every test, because a failure
+        // cannot be recorded from the moment it happens, and only the failures keep their file.
+        Check.True(BrowserSession.Keeps(PreceptCapture.OnFailure, failed: true), "the failure keeps it");
+        Check.False(BrowserSession.Keeps(PreceptCapture.OnFailure, failed: false), "the test beside it does not");
+
+        Check.True(BrowserSession.Keeps(PreceptCapture.Always, failed: false), "a run kept as evidence keeps every file");
+        Check.True(BrowserSession.Keeps(PreceptCapture.Always, failed: true), "failure or not");
+
+        Check.False(BrowserSession.Keeps(PreceptCapture.Never, failed: true), "and Never means never, even for a failure");
     }
 
     private static string Decorate(string fileName, string session = "") =>

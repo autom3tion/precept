@@ -23,7 +23,10 @@
     "ConsoleLogging": "Errors",
     "FailOnConsoleErrors": false,
     "FailOnPageErrors": false,
-    "HarOnFailure": false
+    "Screenshot": "OnFailure",
+    "Trace": "OnFailure",
+    "Video": "Never",
+    "Har": "Never"
   },
 
   "Filter": {
