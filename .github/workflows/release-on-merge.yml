@@ -78,6 +78,9 @@ jobs:
 
           # The changelog has to be generated before the tag exists — it reads "since the last tag".
           ./eng/changelog.sh "$VERSION" --write
+          # The site's release notes are a view of the changelog, so they are rendered from the entry
+          # that was just written and ship in this same commit.
+          ./eng/release-notes.sh
           ./eng/set-version.sh "$VERSION"
 
           git config user.name  'github-actions[bot]'

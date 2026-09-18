@@ -98,6 +98,10 @@ set is not supported.
 While the major version is 0, a minor release may rename an API or a setting. Plan for a short pass
 over the suite rather than a version bump on its own.
 
+Start with the [release notes](release-notes.md). The entries between the version you reference and
+the one you are moving to say which areas changed, which is where to look hardest. They narrow the
+search rather than end it: an entry names a change, not every line it touched.
+
 After the bump, three things tell you what changed. Work through all of them:
 
 | Check | Finds |

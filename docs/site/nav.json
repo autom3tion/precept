@@ -81,6 +81,7 @@
     {
       "name": "The project",
       "pages": [
+        "release-notes.md",
         "roadmap.md"
       ]
     }

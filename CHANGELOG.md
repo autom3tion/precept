@@ -4,6 +4,11 @@ Every release of Precept. Generated from the commits by [`eng/changelog.sh`](eng
 a version is tagged, so nothing here is written by hand — the entry a release gets is decided by the
 titles of the pull requests that went into it. See [Releasing](README.md#releasing).
 
+This file is also the source of the documentation site's
+[release notes](https://autom3tion.github.io/precept-docs/release-notes.html), rendered into
+`docs/site/release-notes.md` by [`eng/release-notes.sh`](eng/release-notes.sh) — that page drops the
+commit and pull request links, which point at a repository its readers cannot see.
+
 ## [0.11.1](https://github.com/autom3tion/precept/compare/v0.11.0...v0.11.1) — 2026-09-16
 
 ### Fixes
