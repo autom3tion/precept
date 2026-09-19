@@ -108,14 +108,14 @@ public sealed class BrowserSession : IAsyncDisposable
         // it leaves behind rather than a report of how it went.
         if (test is not null)
         {
-            if (settings.VideoOnFailure)
+            if (settings.Video is not PreceptCapture.Never)
             {
                 options.RecordVideoDir = name.Length == 0
                     ? Path.Combine(test.ArtifactDirectory, "video")
                     : Path.Combine(test.ArtifactDirectory, "video", name);
             }
 
-            if (settings.HarOnFailure)
+            if (settings.Har is not PreceptCapture.Never)
             {
                 harPath = test.ArtifactPath(Decorate("network.har", name));
                 options.RecordHarPath = harPath;
@@ -128,7 +128,7 @@ public sealed class BrowserSession : IAsyncDisposable
         context.SetDefaultNavigationTimeout(settings.TimeoutMilliseconds);
 
         string? tracePath = null;
-        if (settings.TraceOnFailure && test is not null)
+        if (settings.Trace is not PreceptCapture.Never && test is not null)
         {
             tracePath = test.ArtifactPath(Decorate("trace.zip", name));
             await context.Tracing.StartAsync(new TracingStartOptions
@@ -346,6 +346,18 @@ public sealed class BrowserSession : IAsyncDisposable
         }
     }
 
+    /// <summary>Whether a recording made under <paramref name="mode"/> is kept by a test that ended this way.</summary>
+    internal static bool Keeps(PreceptCapture mode, bool failed) =>
+        mode is PreceptCapture.Always || (mode is PreceptCapture.OnFailure && failed);
+
+    /// <summary>
+    /// What the teardown screenshot is called. The name says what the file is evidence of, which is
+    /// what a report is read by: a failure.png is the state something broke in, a screenshot.png is
+    /// a record of what was exercised.
+    /// </summary>
+    internal static string ScreenshotFileName(bool failed) =>
+        failed ? "failure.png" : "screenshot.png";
+
     /// <summary>Names a file after the session that produced it, so two sessions do not collide.</summary>
     internal static string Decorate(string fileName, string name) =>
         name.Length == 0
@@ -372,14 +384,16 @@ public sealed class BrowserSession : IAsyncDisposable
 
         try
         {
-            if (failed && _settings.ScreenshotOnFailure)
+            // A session outside a test - one opened from BeforeRunAsync to sign in - has no test
+            // to attach a screenshot to, the way no recording was started for it.
+            if (_test is not null && Keeps(_settings.Screenshot, failed))
             {
-                await CaptureScreenshotAsync("failure.png").ConfigureAwait(false);
+                await CaptureScreenshotAsync(ScreenshotFileName(failed)).ConfigureAwait(false);
             }
         }
         catch (Exception ex)
         {
-            _test?.Log($"Capturing the failure screenshot failed: {ex.Message}");
+            _test?.Log($"Capturing the teardown screenshot failed: {ex.Message}");
         }
 
         try
@@ -416,14 +430,16 @@ public sealed class BrowserSession : IAsyncDisposable
         {
             if (_tracePath is not null)
             {
-                // Stopping with a path writes the trace; without one it is discarded. Only keep
-                // traces for failures, otherwise a large suite fills the disk with noise.
+                // Stopping with a path writes the trace; without one it is discarded, which is how
+                // an OnFailure run of a green suite costs disk for nothing.
+                var keep = Keeps(_settings.Trace, failed);
+
                 await _context.Tracing.StopAsync(new TracingStopOptions
                 {
-                    Path = failed ? _tracePath : null,
+                    Path = keep ? _tracePath : null,
                 }).ConfigureAwait(false);
 
-                if (failed)
+                if (keep)
                 {
                     _test?.AddArtifact(_tracePath, "Playwright trace");
                 }
@@ -434,7 +450,7 @@ public sealed class BrowserSession : IAsyncDisposable
             _test?.Log($"Stopping the Playwright trace failed: {ex.Message}");
         }
 
-        var video = _settings.VideoOnFailure && _test is not null ? Page.Video : null;
+        var video = _settings.Video is not PreceptCapture.Never && _test is not null ? Page.Video : null;
 
         await _context.CloseAsync().ConfigureAwait(false);
 
@@ -443,8 +459,8 @@ public sealed class BrowserSession : IAsyncDisposable
             if (video is not null)
             {
                 // The video file only exists once the context has closed. Playwright writes it
-                // whatever happened, so a passing test's recording is deleted rather than never made.
-                if (failed)
+                // whatever happened, so an unwanted recording is deleted rather than never made.
+                if (Keeps(_settings.Video, failed))
                 {
                     _test?.AddArtifact(await video.PathAsync().ConfigureAwait(false), "Video");
                 }
@@ -463,9 +479,9 @@ public sealed class BrowserSession : IAsyncDisposable
         {
             if (_harPath is not null)
             {
-                // Playwright writes the HAR as the context closes whatever happened, so a passing
-                // test's copy is deleted rather than never written.
-                if (failed)
+                // Playwright writes the HAR as the context closes whatever happened, so an
+                // unwanted copy is deleted rather than never written.
+                if (Keeps(_settings.Har, failed))
                 {
                     _test?.AddArtifact(_harPath, "Network log (HAR)");
                 }

@@ -170,7 +170,7 @@ skips them, so the annotations below can stay in anything you copy.
       // REST API version the calls ask for.
       "ApiVersion": "7.1",
 
-      // Upload each failed test's captured files as attachments of its result.
+      // Upload a test's captured files as attachments of its result.
       "AttachArtifacts": true,
 
       // How many results are sent per call. Results are batched so that a thousand-scenario suite
@@ -492,8 +492,9 @@ skips them, so the annotations below can stay in anything you copy.
     // The position the browser reports, as LATITUDE,LONGITUDE — 51.5074,-0.1278.
     "Geolocation": null,
 
-    // Record the session's network traffic as a HAR file; attached to the test when it fails.
-    "HarOnFailure": false,
+    // When the session's network traffic is recorded as a HAR file and attached to the test. Never
+    // by default. One of: Never, OnFailure, Always.
+    "Har": "Never",
 
     // Run without a visible browser window.
     "Headless": true,
@@ -523,8 +524,9 @@ skips them, so the annotations below can stay in anything you copy.
     // that never downloads anything.
     "SaveDownloads": true,
 
-    // Capture a screenshot when a test fails.
-    "ScreenshotOnFailure": true,
+    // When a screenshot of the page is captured and attached to the test. OnFailure by default. One
+    // of: Never, OnFailure, Always.
+    "Screenshot": "OnFailure",
 
     // Slow each Playwright operation down by this many milliseconds, for debugging.
     "SlowMoMilliseconds": 0,
@@ -541,15 +543,17 @@ skips them, so the annotations below can stay in anything you copy.
     // midnight.
     "TimezoneId": null,
 
-    // Record a Playwright trace; attached to the test when it fails.
-    "TraceOnFailure": true,
+    // When a Playwright trace is recorded and attached to the test. OnFailure by default. One of:
+    // Never, OnFailure, Always.
+    "Trace": "OnFailure",
 
     // The user agent every page reports. Unset leaves the browser's own — and a Device's, which is
     // part of what makes the emulation convincing.
     "UserAgent": null,
 
-    // Record a video of each test; attached when it fails.
-    "VideoOnFailure": false,
+    // When a video of the test is recorded and attached to it. Never by default. One of: Never,
+    // OnFailure, Always.
+    "Video": "Never",
 
     // Viewport height in pixels. Ignored when Resolution names one.
     "ViewportHeight": 800,

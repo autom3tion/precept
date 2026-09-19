@@ -136,9 +136,10 @@ takes.
 | `PRECEPT_WEB__RESOLUTION` | unset | The [viewport as one value](browsers.md#viewport-size): `720p`, `900p`, `1080p`, `1440p`, `2160p`, the aliases `hd`, `fhd`, `qhd`, `uhd`, `4k`, or a pair such as `1366x768`. Decides the viewport outright when set, so a pipeline naming one need not also clear the two numbers below. An unrecognised value fails the run rather than picking a size for you. |
 | `PRECEPT_WEB__VIEWPORTWIDTH` | `1280` | Viewport width in pixels. Used when no resolution is named. |
 | `PRECEPT_WEB__VIEWPORTHEIGHT` | `800` | Viewport height in pixels. Used when no resolution is named. |
-| `PRECEPT_WEB__SCREENSHOTONFAILURE` | `true` | Capture a screenshot when a test fails. |
-| `PRECEPT_WEB__TRACEONFAILURE` | `true` | Record a Playwright trace, attached on failure. |
-| `PRECEPT_WEB__VIDEOONFAILURE` | `false` | Record a video of each test, attached on failure. |
+| `PRECEPT_WEB__SCREENSHOT` | `OnFailure` | When a screenshot is [kept](browsers.md#what-a-test-records): `Never`, `OnFailure` or `Always`. |
+| `PRECEPT_WEB__TRACE` | `OnFailure` | When a Playwright trace is kept. Same three values. |
+| `PRECEPT_WEB__VIDEO` | `Never` | When a video of the test is kept. Same three values. |
+| `PRECEPT_WEB__HAR` | `Never` | When the session's network traffic is kept as a HAR file. Same three values. |
 
 ## Api
 
@@ -291,7 +292,7 @@ From there a missing API key *is* an error, because you have just asked that mac
 | `PRECEPT_REPORTING__AZUREDEVOPS__TESTCASETITLEPATTERN` | `^\s*(?:\[(?<id>\d+)\]\s*)+` | Regular expression with a group named `id`, read from the test's title. Empty reads ids from tags only. |
 | `PRECEPT_REPORTING__AZUREDEVOPS__ONLYMAPPEDTESTS` | `false` | Report only tests that name a Test Case work item. A test plan implies it. |
 | `PRECEPT_REPORTING__AZUREDEVOPS__BATCHSIZE` | `100` | Results per call. |
-| `PRECEPT_REPORTING__AZUREDEVOPS__ATTACHARTIFACTS` | `true` | Upload each failed test's captured files. |
+| `PRECEPT_REPORTING__AZUREDEVOPS__ATTACHARTIFACTS` | `true` | Upload a test's captured files. |
 | `PRECEPT_REPORTING__AZUREDEVOPS__MAXATTACHMENTBYTES` | `8388608` | Largest artifact uploaded. Azure DevOps itself caps an attachment at 100 MB. |
 | `PRECEPT_REPORTING__AZUREDEVOPS__APIVERSION` | `7.1` | REST API version the calls ask for. |
 | `PRECEPT_REPORTING__AZUREDEVOPS__TIMEOUTSECONDS` | `60` | How long any single call may take. |

@@ -172,7 +172,7 @@ public sealed class PreceptAzureDevOpsSettings
     /// </summary>
     public int BatchSize { get; set; } = 100;
 
-    /// <summary>Upload each failed test's captured files as attachments of its result.</summary>
+    /// <summary>Upload a test's captured files as attachments of its result.</summary>
     public bool AttachArtifacts { get; set; } = true;
 
     /// <summary>Largest artifact uploaded, in bytes. Azure DevOps itself caps an attachment at 100 MB.</summary>
