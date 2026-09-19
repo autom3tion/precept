@@ -17,6 +17,14 @@ went into each release rather than prose written afterwards.
 
 <!-- generated: releases -->
 
+## 0.12.0 {#v0-12-0}
+
+Released 2026-09-19.
+
+### Features
+
+- recording modes for screenshots, traces, video and HAR
+
 ## 0.11.1 {#v0-11-1}
 
 Released 2026-09-16.

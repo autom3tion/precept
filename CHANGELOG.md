@@ -9,6 +9,12 @@ This file is also the source of the documentation site's
 `docs/site/release-notes.md` by [`eng/release-notes.sh`](eng/release-notes.sh) — that page drops the
 commit and pull request links, which point at a repository its readers cannot see.
 
+## [0.12.0](https://github.com/autom3tion/precept/compare/v0.11.1...v0.12.0) — 2026-09-19
+
+### Features
+
+- recording modes for screenshots, traces, video and HAR (#30) ([`32ad59e`](https://github.com/autom3tion/precept/commit/32ad59e))
+
 ## [0.11.1](https://github.com/autom3tion/precept/compare/v0.11.0...v0.11.1) — 2026-09-16
 
 ### Fixes
