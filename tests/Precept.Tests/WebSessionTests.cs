@@ -152,6 +152,15 @@ public class WebSessionTests
         Check.False(BrowserSession.Keeps(PreceptCapture.Never, failed: true), "and Never means never, even for a failure");
     }
 
+    [Test("A screenshot is named after what it is evidence of")]
+    public void ScreenshotName()
+    {
+        // A report is read by the file name: failure.png is the state something broke in, and a
+        // passing test's screenshot.png is a record of what was exercised.
+        Check.Equal("failure.png", BrowserSession.ScreenshotFileName(failed: true), "the failure's");
+        Check.Equal("screenshot.png", BrowserSession.ScreenshotFileName(failed: false), "and the record's");
+    }
+
     private static string Decorate(string fileName, string session = "") =>
         BrowserSession.Decorate(fileName, session);
 }

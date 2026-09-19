@@ -346,11 +346,19 @@ public sealed class BrowserSession : IAsyncDisposable
         }
     }
 
-    /// <summary>Names a file after the session that produced it, so two sessions do not collide.</summary>
     /// <summary>Whether a recording made under <paramref name="mode"/> is kept by a test that ended this way.</summary>
     internal static bool Keeps(PreceptCapture mode, bool failed) =>
         mode is PreceptCapture.Always || (mode is PreceptCapture.OnFailure && failed);
 
+    /// <summary>
+    /// What the teardown screenshot is called. The name says what the file is evidence of, which is
+    /// what a report is read by: a failure.png is the state something broke in, a screenshot.png is
+    /// a record of what was exercised.
+    /// </summary>
+    internal static string ScreenshotFileName(bool failed) =>
+        failed ? "failure.png" : "screenshot.png";
+
+    /// <summary>Names a file after the session that produced it, so two sessions do not collide.</summary>
     internal static string Decorate(string fileName, string name) =>
         name.Length == 0
             ? fileName
@@ -376,16 +384,16 @@ public sealed class BrowserSession : IAsyncDisposable
 
         try
         {
-            if (Keeps(_settings.Screenshot, failed))
+            // A session outside a test - one opened from BeforeRunAsync to sign in - has no test
+            // to attach a screenshot to, the way no recording was started for it.
+            if (_test is not null && Keeps(_settings.Screenshot, failed))
             {
-                // The name says what the file is evidence of, which is what a report is read by:
-                // a failure.png is the state something broke in, a screenshot.png is a record.
-                await CaptureScreenshotAsync(failed ? "failure.png" : "screenshot.png").ConfigureAwait(false);
+                await CaptureScreenshotAsync(ScreenshotFileName(failed)).ConfigureAwait(false);
             }
         }
         catch (Exception ex)
         {
-            _test?.Log($"Capturing the failure screenshot failed: {ex.Message}");
+            _test?.Log($"Capturing the teardown screenshot failed: {ex.Message}");
         }
 
         try

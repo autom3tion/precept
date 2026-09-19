@@ -271,17 +271,17 @@ values:
 }
 ```
 
-A recording that has to cover the whole test — the trace, the video, the HAR — runs from the first
-line whenever the value is not `Never`. A failure cannot be recorded from the moment it happens.
-The value decides what becomes of the file at the end, not whether the browser was recording.
+The trace, the video and the HAR have to cover the whole test, so they run from the first line
+whenever the value is not `Never`. A failure cannot be recorded from the moment it happens. The
+value decides what becomes of the file at the end, not whether the browser was recording.
 
 Video and HAR are off because the trace already carries both the screen and the requests, and it is
 searchable. Turn the HAR on when the traffic is read somewhere else: by an API team, in a browser's
 own network panel, or by a tool that reads HARs.
 
-`Always` is for a run that is evidence rather than a verdict — a regulated release, or a record of
-what was exercised. Every test then keeps its files, so a large suite costs a large amount of disk,
-and upload time wherever a [reporter](reporting.md) attaches artifacts.
+`Always` is for a run whose files are the point: a regulated release, or a record of what was
+exercised. Every test then keeps its files, so a large suite costs a large amount of disk, and
+upload time wherever a [reporter](reporting.md) attaches artifacts.
 
 The files land in the test's artifact directory and are listed with its result; see
 [Artifacts and logging](artifacts-and-logging.md). A [named session](#more-than-one-user-in-a-scenario)

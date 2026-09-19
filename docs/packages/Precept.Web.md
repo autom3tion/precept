@@ -1,8 +1,9 @@
 # Precept.Web
 
 Browser automation for Precept, built on [Playwright](https://playwright.dev/dotnet/). Each
-scenario gets an isolated browser context, and a failing test captures a screenshot, a trace and a
-video automatically.
+scenario gets an isolated browser context, and a failing test captures a screenshot and a
+Playwright trace automatically. Video and network recording are
+[a setting away](https://autom3tion.github.io/precept-docs/browsers.html#what-a-test-records).
 
 ```bash
 dotnet add package Precept.Web
