@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Reflection;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Testing.Extensions.TrxReport.Abstractions;
 using Microsoft.Testing.Platform.Capabilities.TestFramework;
 using Microsoft.Testing.Platform.Extensions.Messages;
@@ -8,6 +9,7 @@ using Microsoft.Testing.Platform.Extensions.TestFramework;
 using Microsoft.Testing.Platform.OutputDevice;
 using Microsoft.Testing.Platform.Requests;
 using Microsoft.Testing.Platform.TestHost;
+using Precept.TestPlatform.Dashboard;
 using Precept.TestPlatform.Discovery;
 using Precept.TestPlatform.Execution;
 using Precept.TestPlatform.Reporting;
@@ -31,6 +33,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
     private IReadOnlyList<PreceptTestClass>? _discovered;
     private int _excludedByConfiguration;
     private PreceptReportDispatcher? _reports;
+    private DashboardFeed? _dashboard;
 
     public PreceptTestFramework(
         Assembly testAssembly,
@@ -364,64 +367,79 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         // The run's one clock. Every test runs under its token, so a run that is out of time cuts
         // off what is in flight and reports the rest as not run instead of holding the agent.
         using var deadline = new PreceptRunDeadline(_settings, context.CancellationToken, Debugger.IsAttached);
-        var executor = new PreceptTestExecutor(_services, deadline);
 
         // Materialised because the reporters are told up front how many tests are coming, and a
         // filter chain enumerated twice would discover them twice.
         var selected = Filter(classes, request.Filter).ToArray();
 
-        // The project's run-level setup, here and not at session creation: this is the first point
-        // that knows tests are about to run rather than be listed.
-        var startupFailure = await StartRunAsync(context.CancellationToken).ConfigureAwait(false);
+        _dashboard = StartDashboard(selected.Length);
+        var executor = new PreceptTestExecutor(_services, deadline, observer: _dashboard);
 
-        await StartReportingAsync(selected.Length, context.CancellationToken).ConfigureAwait(false);
-
-        // A setup that failed is reported the way a broken [BeforeSuite] is, only for every test:
-        // each one fails with the hook's exception and nothing runs, not even a class's own hooks,
-        // against an environment the project could not prepare. Thrown instead, it takes the
-        // process down (exit 134) before the session closes — no TRX, nothing to the reporters,
-        // and no AfterRunAsync for whatever the hook managed to start.
-        if (startupFailure is not null)
+        try
         {
-            foreach (var test in selected)
+            // The project's run-level setup, here and not at session creation: this is the first point
+            // that knows tests are about to run rather than be listed.
+            var startupFailure = await StartRunAsync(context.CancellationToken).ConfigureAwait(false);
+
+            await StartReportingAsync(selected.Length, context.CancellationToken).ConfigureAwait(false);
+
+            // A setup that failed is reported the way a broken [BeforeSuite] is, only for every test:
+            // each one fails with the hook's exception and nothing runs, not even a class's own hooks,
+            // against an environment the project could not prepare. Thrown instead, it takes the
+            // process down (exit 134) before the session closes — no TRX, nothing to the reporters,
+            // and no AfterRunAsync for whatever the hook managed to start.
+            if (startupFailure is not null)
             {
-                _reports?.TestStarting(Starting(test));
-                await PublishResultAsync(context, sessionUid, test, NotRunOutcome(startupFailure)).ConfigureAwait(false);
+                foreach (var test in selected)
+                {
+                    var starting = Starting(test);
+                    _reports?.TestStarting(starting);
+                    _dashboard?.TestStarting(starting, test.MaxAttempts);
+                    await PublishResultAsync(context, sessionUid, test, NotRunOutcome(startupFailure)).ConfigureAwait(false);
+                }
+
+                return;
             }
 
-            return;
-        }
+            await new PreceptTestSchedule(_settings).RunAsync(
+                selected,
+                async (testClass, test, setupFailure) =>
+                {
+                    var node = CreateNode(test);
 
-        await new PreceptTestSchedule(_settings).RunAsync(
-            selected,
-            async (testClass, test, setupFailure) =>
+                    node.Properties.Add(InProgressTestNodeStateProperty.CachedInstance);
+                    await context.MessageBus.PublishAsync(this, new TestNodeUpdateMessage(sessionUid, node)).ConfigureAwait(false);
+
+                    var starting = Starting(test);
+                    _reports?.TestStarting(starting);
+                    _dashboard?.TestStarting(starting, test.MaxAttempts);
+
+                    // A broken [BeforeSuite] hook fails every test in the class rather than
+                    // silently letting them run against half-built state. A hook that abandons the feature
+                    // on purpose — an @ignore tag, a pending binding, an environment it cannot test — is
+                    // not a failure, and skips the class instead.
+                    var result = setupFailure is not null
+                        ? SetupOutcome(setupFailure, testClass)
+                        : await executor.RunAsync(test, deadline.Token).ConfigureAwait(false);
+
+                    await PublishResultAsync(context, sessionUid, test, result).ConfigureAwait(false);
+                },
+                deadline.Token).ConfigureAwait(false);
+
+            if (deadline.HasExpired)
             {
-                var node = CreateNode(test);
-
-                node.Properties.Add(InProgressTestNodeStateProperty.CachedInstance);
-                await context.MessageBus.PublishAsync(this, new TestNodeUpdateMessage(sessionUid, node)).ConfigureAwait(false);
-
-                _reports?.TestStarting(Starting(test));
-
-                // A broken [BeforeSuite] hook fails every test in the class rather than
-                // silently letting them run against half-built state. A hook that abandons the feature
-                // on purpose — an @ignore tag, a pending binding, an environment it cannot test — is
-                // not a failure, and skips the class instead.
-                var result = setupFailure is not null
-                    ? SetupOutcome(setupFailure, testClass)
-                    : await executor.RunAsync(test, deadline.Token).ConfigureAwait(false);
-
-                await PublishResultAsync(context, sessionUid, test, result).ConfigureAwait(false);
-            },
-            deadline.Token).ConfigureAwait(false);
-
-        if (deadline.HasExpired)
+                await ReportAsync(
+                    $"[Precept] The run exceeded its {_settings.RunTimeoutMinutes} minute limit (RunTimeoutMinutes). " +
+                    "Tests still running were cut off and the rest were not run; each is reported as failed with that reason.",
+                    PreceptReportSeverity.Error,
+                    context.CancellationToken).ConfigureAwait(false);
+            }
+        }
+        finally
         {
-            await ReportAsync(
-                $"[Precept] The run exceeded its {_settings.RunTimeoutMinutes} minute limit (RunTimeoutMinutes). " +
-                "Tests still running were cut off and the rest were not run; each is reported as failed with that reason.",
-                PreceptReportSeverity.Error,
-                context.CancellationToken).ConfigureAwait(false);
+            // Here and not at session close: the platform may send several run requests in one
+            // session, and each is a run of its own on the dashboard.
+            await CompleteDashboardAsync().ConfigureAwait(false);
         }
     }
 
@@ -472,7 +490,12 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
 
         // After the platform has the verdict, and never awaited: handing a result to the reporters
         // is a record and a non-blocking write per reporter, whatever the destination costs.
-        _reports?.TestFinished(BuildReport(test, result));
+        if (_reports is not null || _dashboard is not null)
+        {
+            var report = BuildReport(test, result);
+            _reports?.TestFinished(report);
+            _dashboard?.TestFinished(report, test.MaxAttempts);
+        }
     }
 
     /// <summary>
@@ -548,6 +571,43 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
                 new FormattedTextOutputDeviceData(
                     $"[Precept] Reporting to {string.Join(", ", _reports.ReporterNames)} (run {_reports.RunId})."),
                 cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Starts looking for a local dashboard, for a run and never for a discovery request. A run on a
+    /// build agent, or with <c>Dashboard:Enabled</c> false, gets no feed at all.
+    /// </summary>
+    private DashboardFeed? StartDashboard(int testCount)
+    {
+        var feed = DashboardFeed.Create(
+            _settings,
+            _testAssembly.GetName().Name ?? "tests",
+            testCount,
+            ReportAsync,
+            _services.GetService<LiveViewRegistry>());
+
+        feed?.Start();
+        return feed;
+    }
+
+    private async Task CompleteDashboardAsync()
+    {
+        if (_dashboard is not { } feed)
+        {
+            return;
+        }
+
+        _dashboard = null;
+
+        try
+        {
+            await feed.CompleteAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            await ReportAsync($"[Precept] Closing the dashboard feed failed: {ex.Message}", PreceptReportSeverity.Warning, CancellationToken.None)
+                .ConfigureAwait(false);
         }
     }
 
