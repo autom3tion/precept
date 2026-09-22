@@ -1,0 +1,469 @@
+using System.Collections.Concurrent;
+using System.Reflection;
+using Precept.Dashboard;
+using Precept.TestPlatform.Execution;
+using Precept.TestPlatform.Reporting;
+
+namespace Precept.TestPlatform.Dashboard;
+
+internal delegate Task<IDashboardTransport> DashboardConnector(DashboardAddress address, CancellationToken cancellationToken);
+
+/// <summary>
+/// Streams one run to a local dashboard, if one is running. The framework and the executor call it
+/// on test threads; every such call is a dictionary update and a non-blocking write. One background
+/// loop does the rest: looking for the dashboard, and sending new log lines twice a second.
+/// </summary>
+/// <remarks>
+/// Deliberately not an <see cref="IPreceptReporter"/>. The reporting pipeline does not exist when
+/// <c>Reporting:Enabled</c> is false, which would switch this off with it; a reporter's events do not
+/// carry the <see cref="PreceptTestContext"/> the live log is read from; and every event would be
+/// queued twice.
+/// </remarks>
+internal sealed class DashboardFeed : ITestAttemptObserver
+{
+    public static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
+    public static readonly TimeSpan LogInterval = TimeSpan.FromMilliseconds(500);
+    public static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(2);
+    public static readonly TimeSpan ShutdownGrace = TimeSpan.FromSeconds(2);
+
+    // The limits keep every message far below DashboardProtocol.MaxMessageBytes, which the dashboard
+    // treats as a broken peer. A test that logs faster than the live view can carry falls behind in
+    // it, and its verdict still arrives with the log's end.
+    public const int MaxLogLines = 5_000;
+    public const int MaxLineLength = 4_000;
+    public const int MaxLinesPerTick = 1_000;
+    public const int MaxLogChars = 1_000_000;
+
+    private readonly Lock _gate = new();
+    private readonly HelloMessage _hello;
+    private readonly DashboardLocator _locator;
+    private readonly DashboardConnector _connect;
+    private readonly PreceptReportDiagnostic _diagnostic;
+    private readonly LiveViewRegistry? _registry;
+    private readonly Dictionary<string, DashboardTestRow> _tests = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, RunningAttempt> _running = new(StringComparer.Ordinal);
+    private readonly CancellationTokenSource _stop = new();
+
+    private DashboardConnection? _connection;
+    private Task? _loop;
+    private bool _refused;
+    private int _passed;
+    private int _failed;
+    private int _skipped;
+    private int _inconclusive;
+
+    internal DashboardFeed(
+        HelloMessage hello,
+        DashboardLocator locator,
+        DashboardConnector connect,
+        PreceptReportDiagnostic diagnostic,
+        LiveViewRegistry? registry = null)
+    {
+        _hello = hello;
+        _locator = locator;
+        _connect = connect;
+        _diagnostic = diagnostic;
+        _registry = registry;
+    }
+
+    /// <summary>A feed for this run, or <see langword="null"/> on a build agent or when switched off.</summary>
+    public static DashboardFeed? Create(
+        PreceptSettings settings,
+        string assemblyName,
+        int testCount,
+        PreceptReportDiagnostic diagnostic,
+        LiveViewRegistry? registry)
+    {
+        if (settings.IsContinuousIntegration || !settings.Dashboard.Enabled)
+        {
+            return null;
+        }
+
+        var hello = new HelloMessage
+        {
+            Protocol = DashboardProtocol.Version,
+            PreceptVersion = typeof(DashboardFeed).Assembly
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "",
+            RunId = Guid.NewGuid().ToString("N"),
+            Assembly = assemblyName,
+            Environment = settings.Environment,
+            Pid = System.Environment.ProcessId,
+            TestCount = testCount,
+            MaxParallelism = settings.MaxParallelism > 0 ? settings.MaxParallelism : System.Environment.ProcessorCount,
+            StartTime = DateTimeOffset.UtcNow,
+        };
+
+        return new DashboardFeed(
+            hello,
+            new DashboardLocator(DashboardAddressFile.ResolvePath()),
+            WebSocketTransport.ConnectAsync,
+            diagnostic,
+            registry);
+    }
+
+    public bool IsConnected => Volatile.Read(ref _connection) is not null;
+
+    public void Start() => _loop = Task.Run(LoopAsync);
+
+    public void TestStarting(PreceptTestStarting test, int maxAttempts)
+    {
+        var row = new DashboardTestRow
+        {
+            TestId = test.TestId,
+            DisplayName = test.DisplayName,
+            ClassName = test.ClassName,
+            State = DashboardTestState.Running,
+            MaxAttempts = maxAttempts,
+        };
+
+        Publish(row, new TestStartingMessage
+        {
+            TestId = test.TestId,
+            DisplayName = test.DisplayName,
+            ClassName = test.ClassName,
+            SuiteName = test.SuiteName,
+            StartTime = test.StartTime,
+            Categories = test.Categories,
+            MaxAttempts = maxAttempts,
+        });
+    }
+
+    public void AttemptStarted(PreceptTestContext context)
+    {
+        _running[context.TestId] = new RunningAttempt(context);
+
+        if (context.Attempt == 1)
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            if (_tests.TryGetValue(context.TestId, out var row))
+            {
+                _tests[context.TestId] = row with { Attempt = context.Attempt };
+            }
+
+            _connection?.Post(new AttemptStartingMessage { TestId = context.TestId, Attempt = context.Attempt });
+        }
+    }
+
+    // The attempt's last lines reach the page in testFinished, which carries the whole merged log;
+    // reading them here would race the loop over the same attempt.
+    public void AttemptEnded(PreceptTestContext context) => _running.TryRemove(context.TestId, out _);
+
+    public void TestFinished(PreceptTestReport report, int maxAttempts)
+    {
+        _running.TryRemove(report.TestId, out _);
+
+        switch (report.Outcome)
+        {
+            case PreceptOutcome.Passed:
+                Interlocked.Increment(ref _passed);
+                break;
+            case PreceptOutcome.Skipped:
+                Interlocked.Increment(ref _skipped);
+                break;
+            case PreceptOutcome.Inconclusive:
+                Interlocked.Increment(ref _inconclusive);
+                break;
+            default:
+                Interlocked.Increment(ref _failed);
+                break;
+        }
+
+        var durationMs = (long)report.Duration.TotalMilliseconds;
+        var row = new DashboardTestRow
+        {
+            TestId = report.TestId,
+            DisplayName = report.DisplayName,
+            ClassName = report.ClassName,
+            State = DashboardTestState.Finished,
+            Outcome = report.Outcome,
+            DurationMs = durationMs,
+            Attempt = report.Attempts,
+            MaxAttempts = maxAttempts,
+        };
+
+        Publish(row, new TestFinishedMessage
+        {
+            TestId = report.TestId,
+            DisplayName = report.DisplayName,
+            ClassName = report.ClassName,
+            Outcome = report.Outcome,
+            StartTime = report.StartTime,
+            EndTime = report.EndTime,
+            DurationMs = durationMs,
+            Attempts = report.Attempts,
+            MaxAttempts = maxAttempts,
+            SkipReason = report.SkipReason,
+            Failure = report.Failure is { } failure
+                ? new DashboardFailure { Type = failure.GetType().FullName ?? failure.GetType().Name, Message = failure.Message, StackTrace = failure.StackTrace }
+                : null,
+            Messages = Trim(report.Messages),
+            Artifacts = [.. report.Artifacts.Select(a => new DashboardArtifact { Path = Path.GetFullPath(a.Path), Description = a.Description })],
+        });
+    }
+
+    public async Task CompleteAsync()
+    {
+        await _stop.CancelAsync().ConfigureAwait(false);
+        if (_loop is not null)
+        {
+            await _loop.ConfigureAwait(false);
+        }
+
+        DashboardConnection? connection;
+        lock (_gate)
+        {
+            connection = _connection;
+            _connection = null;
+        }
+
+        _registry?.Connect(null);
+
+        if (connection is null)
+        {
+            return;
+        }
+
+        FlushLogs(connection);
+        connection.Post(new RunFinishedMessage
+        {
+            EndTime = DateTimeOffset.UtcNow,
+            Passed = _passed,
+            Failed = _failed,
+            Skipped = _skipped,
+            Inconclusive = _inconclusive,
+        });
+
+        await connection.CompleteAsync(ShutdownGrace).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// One pass of the loop: notice a lost connection, look for a dashboard, or send new log lines.
+    /// Internal so the tests can drive it without waiting on the clock.
+    /// </summary>
+    internal async Task TickAsync()
+    {
+        try
+        {
+            var connection = Volatile.Read(ref _connection);
+
+            if (connection is { Closed.IsCompleted: true })
+            {
+                lock (_gate)
+                {
+                    _connection = null;
+                }
+
+                _registry?.Connect(null);
+                _locator.Forget();
+                await connection.DisposeAsync().ConfigureAwait(false);
+                connection = null;
+            }
+
+            if (connection is not null)
+            {
+                FlushLogs(connection);
+                return;
+            }
+
+            if (!_refused && _locator.Poll() is { } address)
+            {
+                await ConnectAsync(address).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            // Nothing the dashboard does may reach a test. Say so once and stop looking.
+            _refused = true;
+            await _diagnostic($"[Precept] Stopped streaming to the dashboard: {ex.Message}", PreceptReportSeverity.Warning, CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+    }
+
+    private async Task LoopAsync()
+    {
+        while (!_stop.IsCancellationRequested)
+        {
+            await TickAsync().ConfigureAwait(false);
+
+            try
+            {
+                await Task.Delay(IsConnected ? LogInterval : PollInterval, _stop.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
+    }
+
+    private async Task ConnectAsync(DashboardAddress address)
+    {
+        IDashboardTransport transport;
+        try
+        {
+            transport = await _connect(address, _stop.Token).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Announced but not answering: a dashboard starting up or shutting down. The file changes
+            // when the next one starts, and that is when to try again.
+            return;
+        }
+
+        var handshake = await DashboardConnection
+            .OpenAsync(transport, _hello with { Token = address.Token }, HandshakeTimeout, _stop.Token)
+            .ConfigureAwait(false);
+
+        if (handshake.Rejection is { } rejection)
+        {
+            _refused = true;
+            await _diagnostic(Refusal(address, rejection), PreceptReportSeverity.Warning, CancellationToken.None).ConfigureAwait(false);
+            return;
+        }
+
+        if (handshake.Connection is not { } connection)
+        {
+            return;
+        }
+
+        // Under the gate so no test event lands between the snapshot and the connection going live:
+        // the page must never see a test finish before it has seen it start.
+        lock (_gate)
+        {
+            _connection = connection;
+            connection.Post(BuildSnapshot());
+        }
+
+        _registry?.Connect(Post);
+
+        await _diagnostic($"[Precept] Streaming this run to the dashboard at {address.PageUrl}", PreceptReportSeverity.Information, CancellationToken.None)
+            .ConfigureAwait(false);
+    }
+
+    private string Refusal(DashboardAddress address, RejectedMessage rejection)
+    {
+        if (rejection.Reason != "protocol")
+        {
+            return $"[Precept] The dashboard at {address.PageUrl} refused this run ({rejection.Reason}). The run carries on without it.";
+        }
+
+        var fix = rejection.Protocol < _hello.Protocol
+            ? "Update the tool: dotnet tool update --global Precept.Dashboard."
+            : "Update this project's Precept packages.";
+
+        return $"[Precept] The dashboard at {address.PageUrl} speaks protocol {rejection.Protocol} and this run speaks {_hello.Protocol}. " +
+               $"{fix} The run carries on without it.";
+    }
+
+    private void Post(DashboardMessage message)
+    {
+        lock (_gate)
+        {
+            _connection?.Post(message);
+        }
+    }
+
+    private void Publish(DashboardTestRow row, DashboardMessage message)
+    {
+        lock (_gate)
+        {
+            _tests[row.TestId] = row;
+            _connection?.Post(message);
+        }
+    }
+
+    /// <summary>Called with the gate held, from the loop.</summary>
+    private SnapshotMessage BuildSnapshot()
+    {
+        var logs = new List<DashboardLogEntry>();
+        foreach (var attempt in _running.Values)
+        {
+            // A new dashboard has seen none of it.
+            attempt.Sent = 0;
+            if (attempt.Take() is { } entry)
+            {
+                logs.Add(entry);
+            }
+        }
+
+        return new SnapshotMessage
+        {
+            Tests = [.. _tests.Values],
+            Logs = logs,
+            Sessions = _registry?.Attached ?? [],
+        };
+    }
+
+    private void FlushLogs(DashboardConnection connection)
+    {
+        List<DashboardLogEntry>? entries = null;
+        foreach (var attempt in _running.Values)
+        {
+            if (attempt.Take() is { } entry)
+            {
+                (entries ??= []).Add(entry);
+            }
+        }
+
+        if (entries is not null)
+        {
+            connection.Post(new LogMessage { Entries = entries });
+        }
+    }
+
+    internal static string Cut(string line) =>
+        line.Length <= MaxLineLength ? line : string.Concat(line.AsSpan(0, MaxLineLength), "…");
+
+    /// <summary>The end of a log, within the limits, with a first line saying what was left out.</summary>
+    private static IReadOnlyList<string> Trim(IReadOnlyList<string> messages)
+    {
+        var kept = new List<string>();
+        var chars = 0;
+
+        for (var i = messages.Count - 1; i >= 0 && kept.Count < MaxLogLines; i--)
+        {
+            var line = Cut(messages[i]);
+            if (chars + line.Length > MaxLogChars)
+            {
+                break;
+            }
+
+            chars += line.Length;
+            kept.Add(line);
+        }
+
+        kept.Reverse();
+
+        if (kept.Count < messages.Count)
+        {
+            kept.Insert(0, $"[Precept] The first {messages.Count - kept.Count} lines were trimmed for the dashboard. The TRX has the whole log.");
+        }
+
+        return kept;
+    }
+
+    private sealed class RunningAttempt(PreceptTestContext context)
+    {
+        /// <summary>Only ever touched from the loop.</summary>
+        public int Sent;
+
+        public DashboardLogEntry? Take()
+        {
+            if (context.MessageCount <= Sent)
+            {
+                return null;
+            }
+
+            var lines = context.Messages.Skip(Sent).Take(MaxLinesPerTick).ToArray();
+            Sent += lines.Length;
+
+            return lines.Length == 0
+                ? null
+                : new DashboardLogEntry { TestId = context.TestId, Attempt = context.Attempt, Lines = [.. lines.Select(Cut)] };
+        }
+    }
+}
