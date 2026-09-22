@@ -116,6 +116,12 @@ public sealed class PreceptTestContext
     /// <summary>Diagnostic lines recorded during the test, surfaced in the test report on failure.</summary>
     public IReadOnlyCollection<string> Messages => _messages.ToArray();
 
+    /// <summary>
+    /// How many lines have been logged, without copying them. The dashboard feed reads a running
+    /// test's log twice a second and copies it only when this has moved.
+    /// </summary>
+    internal int MessageCount => _messages.Count;
+
     /// <summary>Writes a diagnostic line into the test's log.</summary>
     public void Log(string message) => _messages.Enqueue(message);
 

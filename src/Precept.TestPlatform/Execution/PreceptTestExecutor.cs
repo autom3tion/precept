@@ -36,6 +36,7 @@ internal sealed class PreceptTestExecutor
     private readonly IServiceProvider _services;
     private readonly PreceptRunDeadline? _deadline;
     private readonly Func<bool> _debuggerAttached;
+    private readonly ITestAttemptObserver? _observer;
 
     /// <param name="services">The run's root container; every attempt gets a scope of it.</param>
     /// <param name="deadline">
@@ -46,11 +47,17 @@ internal sealed class PreceptTestExecutor
     /// Whether a debugger is attached, asked once per attempt. A parameter rather than a read of
     /// <see cref="Debugger.IsAttached"/> so the rule can be tested from a process that has none.
     /// </param>
-    public PreceptTestExecutor(IServiceProvider services, PreceptRunDeadline? deadline = null, Func<bool>? debuggerAttached = null)
+    /// <param name="observer">Told about each attempt as it starts and ends — the dashboard feed, when there is one.</param>
+    public PreceptTestExecutor(
+        IServiceProvider services,
+        PreceptRunDeadline? deadline = null,
+        Func<bool>? debuggerAttached = null,
+        ITestAttemptObserver? observer = null)
     {
         _services = services;
         _deadline = deadline;
         _debuggerAttached = debuggerAttached ?? (static () => Debugger.IsAttached);
+        _observer = observer;
     }
 
     /// <summary>Runs the class-level <c>[BeforeSuite]</c> hook, if present.</summary>
@@ -211,6 +218,8 @@ internal sealed class PreceptTestExecutor
 
         using var scope = PreceptTestContext.Enter(context);
 
+        _observer?.AttemptStarted(context);
+
         object? instance = null;
         Exception? failure = null;
         var outcome = PreceptOutcome.Passed;
@@ -296,6 +305,8 @@ internal sealed class PreceptTestExecutor
         // Last, once every module has written what it is going to write: a directory that was
         // asked for and never used is removed, so a passing test leaves no empty folder behind.
         context.DiscardEmptyArtifactDirectory();
+
+        _observer?.AttemptEnded(context);
 
         return new PreceptTestResult
         {
