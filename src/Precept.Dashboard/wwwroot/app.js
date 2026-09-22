@@ -111,14 +111,18 @@ function renderSessions() {
   const list = document.getElementById("sessions");
   const items = [...state.sessions.entries()].filter(([, s]) => s.view).reverse().map(([id, s]) => {
     const c = counts(s);
-    return el("li", { class: "item" + (id === state.selectedSession ? " selected" : ""), onclick: () => { state.selectedSession = id; state.selectedTest = null; queueRender(); } },
-      el("div", {}, s.view.assembly),
-      el("div", { class: "sub" }, `${s.view.environment} · ${new Date(s.view.startTime).toLocaleTimeString()} · ${s.view.status}`),
-      el("div", { class: "counts" },
-        el("span", { class: "passed-text" }, `${c.passed} passed`),
-        el("span", { class: "failed-text" }, `${c.failed} failed`),
-        el("span", {}, `${c.running} running`),
-        el("span", { class: "faint" }, `${c.pending} to go`)));
+    const selected = id === state.selectedSession;
+    return el("li", {},
+      el("button", { type: "button", class: "item" + (selected ? " selected" : ""), "aria-pressed": selected ? "true" : "false",
+          onclick: () => { state.selectedSession = id; state.selectedTest = null; queueRender(); } },
+        el("div", {}, s.view.assembly),
+        el("div", { class: "sub" }, `${s.view.environment} · ${new Date(s.view.startTime).toLocaleTimeString()} · ${s.view.status}`),
+        el("div", { class: "counts" },
+          el("span", { class: "passed-text" }, `${c.passed} passed`),
+          el("span", { class: "failed-text" }, `${c.failed} failed`),
+          el("span", { class: "skipped-text" }, `${c.skipped} skipped`),
+          el("span", {}, `${c.running} running`),
+          el("span", { class: "faint" }, `${c.pending} to go`))));
   });
   list.replaceChildren(...(items.length ? items : [el("li", { class: "faint" }, "No runs yet. Start a test run and it appears here.")]));
 }
@@ -157,10 +161,13 @@ function row(t, showLastLine) {
   if (t.maxAttempts > 1) facts.push(`attempt ${t.attempt} of ${t.maxAttempts}`);
   if (t.state === "finished") facts.push(`${t.durationMs} ms`);
   const last = showLastLine && t.live.length ? t.live[t.live.length - 1].line : null;
-  return el("li", { class: "item" + (t.id === state.selectedTest ? " selected" : ""), onclick: () => { state.selectedTest = t.id; queueRender(); } },
-    el("div", {}, el("span", { class: `dot ${status}` }), t.name),
-    facts.length ? el("div", { class: "sub" }, facts.join(" · ")) : null,
-    last ? el("div", { class: "sub" }, last) : null);
+  const selected = t.id === state.selectedTest;
+  return el("li", {},
+    el("button", { type: "button", class: "item" + (selected ? " selected" : ""), "aria-pressed": selected ? "true" : "false",
+        onclick: () => { state.selectedTest = t.id; queueRender(); } },
+      el("div", {}, el("span", { class: `dot ${status}` }), t.name),
+      facts.length ? el("div", { class: "sub" }, facts.join(" · ")) : null,
+      last ? el("div", { class: "sub" }, last) : null));
 }
 
 function renderDetail() {

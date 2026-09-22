@@ -23,9 +23,10 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var
 .pane { border-right: 1px solid var(--line); overflow: auto; padding: 12px 16px; min-height: 0; }
 .pane h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-faint); margin: 0 0 8px; }
 .list { list-style: none; margin: 0; padding: 0; }
-.item { padding: 8px 10px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; }
+.item { display: block; width: 100%; text-align: left; padding: 8px 10px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; background: none; color: inherit; font: inherit; }
 .item:hover { background: var(--bg-soft); }
 .item.selected { border-color: var(--brand); background: var(--bg-soft); }
+.item:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .item .sub { color: var(--text-soft); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .counts { display: flex; gap: 10px; font-size: 12px; }
 .group { margin: 12px 0 4px; font-size: 12px; color: var(--text-faint); overflow-wrap: anywhere; }
