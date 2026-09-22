@@ -194,9 +194,9 @@ function renderDetail() {
 
   if (f?.artifacts?.length) {
     nodes.push(el("h4", {}, "Artifacts"));
-    nodes.push(el("ul", { class: "artifacts" }, f.artifacts.map(a =>
+    nodes.push(el("ul", { class: "artifacts" }, f.artifacts.map((a, i) =>
       el("li", {}, el("span", {}, a.description), el("code", {}, a.path),
-        el("button", { onclick: () => navigator.clipboard?.writeText(a.path) }, "Copy path")))));
+        el("button", { "data-key": `copy:${t.id}:${i}`, onclick: () => navigator.clipboard?.writeText(a.path) }, "Copy path")))));
   }
   host.replaceChildren(...nodes);
 }
@@ -213,20 +213,21 @@ function liveLog(t) {
   return out;
 }
 
-// replaceChildren tears down and rebuilds every row button on each render, which would otherwise
-// drop keyboard focus back to <body> on the next message of a live run. The row's data-key survives
-// the rebuild, so focus can be found again by identity rather than by position in the list.
+// replaceChildren tears down and rebuilds every focusable element on each render, which would
+// otherwise drop keyboard focus back to <body> on the next message of a live run. A stable data-key
+// survives the rebuild, so focus can be found again by identity rather than by position in the list.
+// Any element can carry one — row buttons and the detail pane's per-artifact "Copy path" buttons —
+// so this looks at data-key itself rather than at what kind of element it is on.
 function focusedItemKey() {
-  const active = document.activeElement;
-  return active && active.classList.contains("item") ? active.dataset.key : null;
+  return document.activeElement?.dataset.key ?? null;
 }
 
 function restoreFocus(key) {
   if (!key) return;
-  for (const button of document.querySelectorAll(".item")) {
-    if (button.dataset.key === key) { button.focus({ preventScroll: true }); return; }
+  for (const element of document.querySelectorAll("[data-key]")) {
+    if (element.dataset.key === key) { element.focus({ preventScroll: true }); return; }
   }
-  // The focused row is gone from this render (e.g. its session was removed); leave focus where it fell.
+  // The focused element is gone from this render (e.g. its session was removed); leave focus where it fell.
 }
 
 function queueRender() {
