@@ -4,3 +4,7 @@ using System.Runtime.CompilerServices;
 // the outcome — without those becoming part of the public API that test authors see.
 [assembly: InternalsVisibleTo("Precept.TestPlatform")]
 [assembly: InternalsVisibleTo("Precept.Tests")]
+
+// The dashboard tool compiles against the same protocol records as the runner, so the two cannot
+// drift apart; the protocol is not part of the API a test author sees.
+[assembly: InternalsVisibleTo("Precept.Dashboard")]
