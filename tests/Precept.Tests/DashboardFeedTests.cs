@@ -295,7 +295,52 @@ public class DashboardFeedTests
         var stopwatch = Stopwatch.StartNew();
         await harness.Feed.CompleteAsync();
 
-        Check.True(stopwatch.Elapsed < DashboardFeed.ShutdownGrace + TimeSpan.FromSeconds(1), $"the run ended after {stopwatch.ElapsedMilliseconds} ms");
+        // The grace period plus the one-second socket close is the real bound; the second second is slack.
+        Check.True(stopwatch.Elapsed < DashboardFeed.ShutdownGrace + TimeSpan.FromSeconds(2), $"the run ended after {stopwatch.ElapsedMilliseconds} ms");
+    }
+
+    [Test("A dashboard that closed the handshake is tried again on a later poll")]
+    public async Task FailedHandshakeIsRetried()
+    {
+        var closing = new FakeTransport();
+        closing.Reply(null);
+        var harness = new Harness(closing, Harness.Welcoming());
+
+        harness.Announce();
+        await harness.Feed.TickAsync();
+        Check.False(harness.Feed.IsConnected, "the first handshake got no answer");
+
+        await harness.Feed.TickAsync();
+        Check.Equal(2, harness.Connects, "the unchanged file was tried again");
+        Check.True(harness.Feed.IsConnected, "and the second handshake was welcomed");
+        await harness.Feed.CompleteAsync();
+    }
+
+    [Test("A dashboard that never answers is tried three times, then left alone until its file changes")]
+    public async Task FailedHandshakesStopAfterThree()
+    {
+        static FakeTransport Closing()
+        {
+            var transport = new FakeTransport();
+            transport.Reply(null);
+            return transport;
+        }
+
+        var harness = new Harness(Closing(), Closing(), Closing(), Closing());
+
+        harness.Announce();
+        for (var i = 0; i < 6; i++)
+        {
+            await harness.Feed.TickAsync();
+        }
+
+        Check.Equal(DashboardFeed.MaxFailedConnects, harness.Connects, "no fourth try while the file is unchanged");
+        Check.Equal(0, harness.Lines.Count, "failed tries print nothing");
+
+        File.SetLastWriteTimeUtc(harness.Path, DateTime.UtcNow.AddMinutes(1));
+        await harness.Feed.TickAsync();
+        Check.Equal(DashboardFeed.MaxFailedConnects + 1, harness.Connects, "a changed file is tried again");
+        await harness.Feed.CompleteAsync();
     }
 
     [Test("A lost dashboard is looked for again")]
@@ -342,5 +387,22 @@ public class DashboardFeedTests
         // Further calls from test threads are no-ops now, not further throws.
         harness.Feed.TestFinished(Report("b", PreceptOutcome.Passed), maxAttempts: 1);
         await harness.Feed.CompleteAsync();
+    }
+
+    [Test("A feed broken after the loop's last tick ends the connection without a summary")]
+    public async Task BrokenJustBeforeTheEnd()
+    {
+        var harness = new Harness();
+        await harness.ConnectAsync();
+
+        var broken = Report("a", PreceptOutcome.Passed) with { Artifacts = [new PreceptArtifact("", "bad")] };
+        harness.Feed.TestFinished(broken, maxAttempts: 1);
+
+        // No tick in between: the break is noticed by CompleteAsync or not at all.
+        await harness.Feed.CompleteAsync();
+
+        Check.False(harness.Current.Sent.OfType<RunFinishedMessage>().Any(), "a broken feed sends no run summary");
+        Check.Equal(1, harness.Lines.Count(l => l.Contains("Stopped streaming", StringComparison.Ordinal)), "the console is told once");
+        Check.True(harness.Current.Disposed, "the socket is closed");
     }
 }

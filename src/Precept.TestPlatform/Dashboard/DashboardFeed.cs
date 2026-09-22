@@ -46,6 +46,10 @@ internal sealed class DashboardFeed : ITestAttemptObserver
 
     private const int MaxSnapshotRowsPerMessage = 1_000;
 
+    // A dashboard that answers neither the connect nor the handshake is usually starting or stopping,
+    // so the same file is tried again on later polls. Three tries bound what a wedged one costs.
+    internal const int MaxFailedConnects = 3;
+
     private readonly Lock _gate = new();
     private readonly HelloMessage _hello;
     private readonly DashboardLocator _locator;
@@ -62,6 +66,7 @@ internal sealed class DashboardFeed : ITestAttemptObserver
     private volatile bool _broken;
     private volatile string? _brokenReason;
     private bool _brokenHandled;
+    private int _failedConnects;
     private int _passed;
     private int _failed;
     private int _skipped;
@@ -303,6 +308,15 @@ internal sealed class DashboardFeed : ITestAttemptObserver
             await _loop.ConfigureAwait(false);
         }
 
+        // A test thread can break the feed after the loop's last tick. The loop is gone, so the break
+        // is handled here: the connection is ended with its one line, and no summary follows it.
+        if (_broken && !_brokenHandled)
+        {
+            _brokenHandled = true;
+            await EndConnectionAsync(_brokenReason ?? "unknown error").ConfigureAwait(false);
+            return;
+        }
+
         DashboardConnection? connection;
         lock (_gate)
         {
@@ -451,8 +465,8 @@ internal sealed class DashboardFeed : ITestAttemptObserver
         }
         catch (Exception)
         {
-            // Announced but not answering: a dashboard starting up or shutting down. The file changes
-            // when the next one starts, and that is when to try again.
+            // Announced but not answering: a dashboard starting up or shutting down.
+            ConnectFailed();
             return;
         }
 
@@ -469,6 +483,7 @@ internal sealed class DashboardFeed : ITestAttemptObserver
 
         if (handshake.Connection is not { } connection)
         {
+            ConnectFailed();
             return;
         }
 
@@ -487,6 +502,18 @@ internal sealed class DashboardFeed : ITestAttemptObserver
 
         await _diagnostic($"[Precept] Streaming this run to the dashboard at {address.PageUrl}", PreceptReportSeverity.Information, CancellationToken.None)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Offers the same file again on the next poll, up to <see cref="MaxFailedConnects"/> failures
+    /// in the run. After that only a changed file is tried. A rejection never comes here: it is final.
+    /// </summary>
+    private void ConnectFailed()
+    {
+        if (++_failedConnects < MaxFailedConnects)
+        {
+            _locator.Forget();
+        }
     }
 
     private string Refusal(DashboardAddress address, RejectedMessage rejection)

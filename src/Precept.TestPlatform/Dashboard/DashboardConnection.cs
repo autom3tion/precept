@@ -35,7 +35,10 @@ internal sealed class DashboardConnection : IAsyncDisposable
     /// <summary>Messages that did not fit, over the connection's life.</summary>
     public int Dropped => Volatile.Read(ref _droppedTotal);
 
-    /// <summary>Completes once nothing more can be sent: the dashboard went away, or the run ended.</summary>
+    /// <summary>
+    /// Completes once nothing more can be sent: the dashboard went away, or the run ended. A lost
+    /// dashboard is noticed on the next send, not the moment its socket drops.
+    /// </summary>
     public Task Closed => _pump;
 
     public static async Task<DashboardHandshake> OpenAsync(
@@ -97,8 +100,9 @@ internal sealed class DashboardConnection : IAsyncDisposable
     }
 
     /// <summary>
-    /// Sends what is queued, for at most <paramref name="grace"/>, then closes. A run's end waits no
-    /// longer than that for a dashboard, however slowly it is reading.
+    /// Sends what is queued, for at most <paramref name="grace"/>, then closes the socket, which takes
+    /// at most one more second. A run's end waits no longer than the two together for a dashboard,
+    /// however slowly it is reading.
     /// </summary>
     public async Task CompleteAsync(TimeSpan grace)
     {
