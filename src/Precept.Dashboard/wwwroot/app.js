@@ -114,6 +114,7 @@ function renderSessions() {
     const selected = id === state.selectedSession;
     return el("li", {},
       el("button", { type: "button", class: "item" + (selected ? " selected" : ""), "aria-pressed": selected ? "true" : "false",
+          "data-key": `session:${id}`,
           onclick: () => { state.selectedSession = id; state.selectedTest = null; queueRender(); } },
         el("div", {}, s.view.assembly),
         el("div", { class: "sub" }, `${s.view.environment} · ${new Date(s.view.startTime).toLocaleTimeString()} · ${s.view.status}`),
@@ -164,6 +165,7 @@ function row(t, showLastLine) {
   const selected = t.id === state.selectedTest;
   return el("li", {},
     el("button", { type: "button", class: "item" + (selected ? " selected" : ""), "aria-pressed": selected ? "true" : "false",
+        "data-key": `test:${t.id}`,
         onclick: () => { state.selectedTest = t.id; queueRender(); } },
       el("div", {}, el("span", { class: `dot ${status}` }), t.name),
       facts.length ? el("div", { class: "sub" }, facts.join(" · ")) : null,
@@ -211,10 +213,33 @@ function liveLog(t) {
   return out;
 }
 
+// replaceChildren tears down and rebuilds every row button on each render, which would otherwise
+// drop keyboard focus back to <body> on the next message of a live run. The row's data-key survives
+// the rebuild, so focus can be found again by identity rather than by position in the list.
+function focusedItemKey() {
+  const active = document.activeElement;
+  return active && active.classList.contains("item") ? active.dataset.key : null;
+}
+
+function restoreFocus(key) {
+  if (!key) return;
+  for (const button of document.querySelectorAll(".item")) {
+    if (button.dataset.key === key) { button.focus({ preventScroll: true }); return; }
+  }
+  // The focused row is gone from this render (e.g. its session was removed); leave focus where it fell.
+}
+
 function queueRender() {
   if (renderQueued) return;
   renderQueued = true;
-  requestAnimationFrame(() => { renderQueued = false; renderSessions(); renderTests(); renderDetail(); });
+  requestAnimationFrame(() => {
+    renderQueued = false;
+    const focusedKey = focusedItemKey();
+    renderSessions();
+    renderTests();
+    renderDetail();
+    restoreFocus(focusedKey);
+  });
 }
 
 function connect() {
