@@ -26,6 +26,13 @@ dotnet run --project Checkout.Tests -- --report-trx                          # T
 
 Combine with `and`, `or`, `not`, parentheses; matching is case-insensitive; quote anything with spaces. **The value must not start with `@`** — the platform reads a leading `@` as a response file. Write `"smoke and not @slow"` or wrap it in parentheses.
 
+## Watching a run
+
+`dotnet tool install --global Precept.Dashboard`, then `precept-dashboard`, serves a page on
+`127.0.0.1` that shows local runs live: tests as they start and finish, retries, and each test's
+log as it is written. Runs connect on their own and never on CI. `"Dashboard": { "Enabled": false }`
+in `precept.json` stops a project from looking. It needs no code in the test project.
+
 ## Rules
 
 1. Parallelism is per class by default, and a Gherkin feature is one class; if a high `MaxParallelism` changes nothing, that is why. `ParallelScope: Test` schedules scenarios individually.

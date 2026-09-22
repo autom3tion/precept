@@ -29,6 +29,10 @@
     "Har": "Never"
   },
 
+  "Dashboard": {
+    "Enabled": true
+  },
+
   "Filter": {
     "Include": "",
     "Exclude": ""

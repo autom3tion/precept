@@ -46,6 +46,10 @@
     "DisableFriendlyTestNames": false
   },
 
+  "Dashboard": {
+    "Enabled": true
+  },
+
   "Filter": {
     "Include": "",
     "Exclude": ""

@@ -92,6 +92,13 @@ skips them, so the annotations below can stay in anything you copy.
     "TimeoutMilliseconds": 5000
   },
 
+  // Whether a local run streams itself to a running dashboard. See PreceptDashboardSettings.
+  "Dashboard": {
+    // Looks for a running dashboard and streams the run to it. With no dashboard running, looking
+    // costs one file check every two seconds.
+    "Enabled": true
+  },
+
   // How the files module behaves, bound from the Files section of precept.json.
   "Files": {
     // Record every file the module writes during a test as an artifact of that test, so it reaches
