@@ -51,6 +51,22 @@ internal sealed class DashboardServer : IAsyncDisposable
         // known to anyone until the address file below is written.
         var boundPort = 0;
 
+        // Refuses every request before any endpoint sees it, browser or run alike. Without this, a
+        // page on another origin can rebind its hostname to 127.0.0.1 and the Host header alone would
+        // pass every other check here: the origin check only looks at the Origin header, and a rebound
+        // request still carries this dashboard's own port.
+        app.Use(async (context, requestNext) =>
+        {
+            var host = context.Request.Headers.Host.ToString();
+            if (host != $"127.0.0.1:{boundPort}" && host != $"localhost:{boundPort}")
+            {
+                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                return;
+            }
+
+            await requestNext(context);
+        });
+
         app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(15) });
         app.Map("/runs", context => RunEndpoint.HandleAsync(context, token, store, hub, stopping));
         app.Map("/ui", context => hub.HandleAsync(context, boundPort));

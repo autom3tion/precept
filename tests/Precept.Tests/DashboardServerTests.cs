@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -158,6 +159,32 @@ public class DashboardServerTests
         Check.Contains("\"kind\":\"message\"", seen.ToString(), "then gets its messages");
     }
 
+    [Test("A run's last messages are not lost when it disposes its socket right away")]
+    public async Task LastMessagesSurviveAnImmediateDispose()
+    {
+        var file = TempFile();
+        await using var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
+        var feed = Feed(file, []);
+
+        await feed.TickAsync();
+        feed.TestStarting(Starting("a"), 1);
+        feed.TestFinished(Report("a", PreceptOutcome.Passed), 1);
+
+        // No delay: CompleteAsync posts runFinished and disposes the transport back to back, the way
+        // a real run's process exit does. The dashboard must still have read everything by the time
+        // the run's own await returns.
+        await feed.CompleteAsync();
+
+        await Eventually.Until(() => Views(server).Any(v => v.Status == SessionStatus.Finished), "the run is shown as finished");
+
+        lock (server.Store.Gate)
+        {
+            var kinds = server.Store.Sessions.Single().Messages
+                .Select(m => JsonDocument.Parse(m.Json).RootElement.GetProperty("type").GetString());
+            Check.Equal("snapshot,testStarting,testFinished,runFinished", string.Join(",", kinds), "nothing sent before disposal was lost");
+        }
+    }
+
     [Test("The sessions endpoint lists the runs")]
     public async Task SessionsEndpoint()
     {
@@ -167,5 +194,18 @@ public class DashboardServerTests
         var body = await http.GetStringAsync($"http://127.0.0.1:{server.Address.Port}/api/sessions");
 
         Check.Equal("[]", body, "no runs yet");
+    }
+
+    [Test("A request rebound to another host is refused before any endpoint runs")]
+    public async Task RehoundRequestIsRefused()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
+        using var http = new HttpClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{server.Address.Port}/api/sessions");
+        request.Headers.Host = $"evil.example:{server.Address.Port}";
+
+        var response = await http.SendAsync(request);
+
+        Check.Equal(HttpStatusCode.BadRequest, response.StatusCode, "a rebound Host is refused, whatever endpoint it names");
     }
 }

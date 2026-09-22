@@ -28,7 +28,7 @@ internal static class RunEndpoint
         }
 
         using var socket = await context.WebSockets.AcceptWebSocketAsync();
-        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, stopping);
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stopping);
 
         HelloMessage hello;
         try

@@ -61,10 +61,14 @@ internal sealed class WebSocketTransport : IDashboardTransport
             {
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
 
-                // Half-closing and disposing right away lets the OS tear down the connection before
-                // the dashboard has read everything already handed to it: an abortive reset can still
-                // discard bytes that SendAsync already reported as sent. Waiting for the dashboard's own
-                // close frame means it has drained the socket first, so nothing already sent is lost.
+                // A full close handshake, not just a half-close: the dashboard reads this side's close
+                // frame, replies with its own, and only then is the socket disposed. The dashboard's
+                // read loop is linked to ApplicationStopping only (not RequestAborted), specifically so
+                // that this frame arriving does not cancel a receive it is still draining — a receive
+                // Kestrel cancels on RequestAborted throws through ManagedWebSocket before delivering
+                // whatever was already sitting, fully framed, in its input pipe. Waiting here for the
+                // reply is table stakes for a well-behaved WebSocket close; the message-loss bug this
+                // was first written to guard against was the read-loop cancellation, fixed on that side.
                 await _socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "run finished", timeout.Token).ConfigureAwait(false);
 
                 var drain = new byte[256];
