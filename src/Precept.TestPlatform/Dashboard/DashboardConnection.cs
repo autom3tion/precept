@@ -51,14 +51,28 @@ internal sealed class DashboardConnection : IAsyncDisposable
         {
             await transport.SendAsync(hello, linked.Token).ConfigureAwait(false);
 
-            switch (await transport.ReceiveAsync(linked.Token).ConfigureAwait(false))
+            while (true)
             {
-                case WelcomeMessage:
-                    return new DashboardHandshake(new DashboardConnection(transport), null);
+                var message = await transport.ReceiveAsync(linked.Token).ConfigureAwait(false);
 
-                case RejectedMessage rejected:
+                if (message is null)
+                {
+                    break;
+                }
+
+                if (message is WelcomeMessage)
+                {
+                    return new DashboardHandshake(new DashboardConnection(transport), null);
+                }
+
+                if (message is RejectedMessage rejected)
+                {
                     await transport.DisposeAsync().ConfigureAwait(false);
                     return new DashboardHandshake(null, rejected);
+                }
+
+                // Anything else is a message from a newer protocol this side does not know yet; the
+                // compatibility rule is to ignore it, not to give up on the handshake.
             }
         }
         catch (Exception)

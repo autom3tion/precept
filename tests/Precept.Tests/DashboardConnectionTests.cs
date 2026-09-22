@@ -29,6 +29,19 @@ public class DashboardConnectionTests
         await connection.DisposeAsync();
     }
 
+    [Test("An unknown message before welcome does not abandon the handshake")]
+    public async Task UnknownMessageBeforeWelcomeIsIgnored()
+    {
+        var transport = new FakeTransport();
+        transport.Reply(new DashboardMessage());
+        transport.Reply(new WelcomeMessage { Protocol = DashboardProtocol.Version });
+
+        var handshake = await DashboardConnection.OpenAsync(transport, Hello, Timeout, CancellationToken.None);
+
+        Check.True(handshake.Connection is not null, "welcome still arrives, just after the unknown message");
+        await handshake.Connection!.DisposeAsync();
+    }
+
     [Test("A rejected run is told why and holds no connection")]
     public async Task Rejected()
     {
