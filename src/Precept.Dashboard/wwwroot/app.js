@@ -4,6 +4,10 @@
 
 const state = { sessions: new Map(), selectedSession: null, selectedTest: null };
 let renderQueued = false;
+// Bumped whenever a message touches a test. One counter for the whole page, so a test rebuilt after
+// a reconnect can never repeat a version the detail pane already showed.
+let version = 0;
+let renderedDetail = null;
 
 function el(tag, props, ...children) {
   const node = document.createElement(tag);
@@ -31,9 +35,11 @@ function session(id) {
 function test(s, id, fields) {
   let t = s.tests.get(id);
   if (!t) {
-    t = { id, name: id, className: "", state: "running", outcome: null, attempt: 1, maxAttempts: 1, durationMs: 0, live: [], final: null, browsers: new Set() };
+    t = { id, name: id, className: "", state: "running", outcome: null, attempt: 1, maxAttempts: 1, durationMs: 0, live: [], final: null, browsers: new Set(), version: 0 };
     s.tests.set(id, t);
   }
+  // Only apply() comes here, so every call is a change the detail pane may need to show.
+  t.version = ++version;
   return Object.assign(t, fields || {});
 }
 
@@ -44,6 +50,9 @@ function apply(s, m) {
         test(s, row.testId, { name: row.displayName, className: row.className, state: row.state, outcome: row.outcome ?? null,
           attempt: row.attempt, maxAttempts: row.maxAttempts, durationMs: row.durationMs });
       }
+      // A snapshot's log is a running test's log from its start: a run that reconnected sends it
+      // again, so it replaces what the page has rather than adding to it.
+      for (const id of new Set((m.logs || []).map(entry => entry.testId))) test(s, id, { live: [] });
       for (const entry of m.logs || []) addLines(s, entry);
       for (const live of m.sessions || []) test(s, live.testId).browsers.add(live.session);
       break;
@@ -57,8 +66,9 @@ function apply(s, m) {
       for (const entry of m.entries || []) addLines(s, entry);
       break;
     case "testFinished":
+      // The verdict carries the whole log, so the live lines are only a copy of it now.
       test(s, m.testId, { name: m.displayName, className: m.className, state: "finished", outcome: m.outcome,
-        attempt: m.attempts, maxAttempts: m.maxAttempts, durationMs: m.durationMs, final: m });
+        attempt: m.attempts, maxAttempts: m.maxAttempts, durationMs: m.durationMs, final: m, live: [] });
       break;
     case "liveSessionAttached":
       test(s, m.testId).browsers.add(m.session);
@@ -172,9 +182,14 @@ function row(t, showLastLine) {
       last ? el("div", { class: "sub" }, last) : null));
 }
 
+// Rebuilt only when what it shows changed: a rebuild on every message of a live run would clear any
+// text the reader is selecting in the log.
 function renderDetail() {
   const host = document.getElementById("detail");
   const t = state.sessions.get(state.selectedSession)?.tests.get(state.selectedTest);
+  const key = `${state.selectedSession}|${state.selectedTest}|${t?.version ?? "none"}`;
+  if (key === renderedDetail) return;
+  renderedDetail = key;
   if (!t) { host.replaceChildren(el("p", { class: "faint" }, "Pick a test to see its log.")); return; }
 
   const nodes = [el("h3", {}, t.name), el("div", { class: "faint" }, t.className)];
@@ -189,8 +204,13 @@ function renderDetail() {
   }
 
   nodes.push(el("h4", {}, t.state === "running" ? "Log (live)" : "Log"));
-  const lines = f ? f.messages : liveLog(t);
-  nodes.push(el("pre", {}, lines.length ? lines.join("\n") : "Nothing logged yet."));
+  if (t.state === "finished" && !f) {
+    // Known only from a snapshot row: the run sent the verdict before this dashboard was listening.
+    nodes.push(el("p", { class: "faint" }, "This test finished before the dashboard connected. Its log is in the run's TRX report."));
+  } else {
+    const lines = f ? f.messages : liveLog(t);
+    nodes.push(el("pre", {}, lines.length ? lines.join("\n") : "Nothing logged yet."));
+  }
 
   if (f?.artifacts?.length) {
     nodes.push(el("h4", {}, "Artifacts"));

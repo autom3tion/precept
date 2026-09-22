@@ -84,4 +84,42 @@ public class SessionStoreTests
             Check.Equal(1, session.Messages.Count, "the test events survive");
         }
     }
+
+    [Test("A run that reconnects starts a new connection generation")]
+    public void ReconnectBumpsTheGeneration()
+    {
+        var store = new SessionStore();
+        var evicted = new List<string>();
+
+        lock (store.Gate)
+        {
+            var first = store.Open(Hello(1), SessionStatus.Running, null, evicted).Generation;
+            var second = store.Open(Hello(1), SessionStatus.Running, null, evicted).Generation;
+
+            Check.True(second > first, "the newer connection owns the session");
+        }
+    }
+
+    [Test("Finishing a run drops its live log batches and keeps everything else in order")]
+    public void FinishDropsLiveLogs()
+    {
+        var store = new SessionStore();
+        var evicted = new List<string>();
+
+        lock (store.Gate)
+        {
+            var session = store.Open(Hello(1), SessionStatus.Running, null, evicted);
+            store.Append(session, "\"start\""u8.ToArray(), isLog: false);
+            store.Append(session, "\"log\""u8.ToArray(), isLog: true);
+            store.Append(session, "\"finished\""u8.ToArray(), isLog: false);
+            store.Append(session, "\"end\""u8.ToArray(), isLog: false);
+            store.Finish(session);
+
+            Check.Equal(SessionStatus.Finished, session.Status, "the run is finished");
+            Check.Equal(
+                "\"start\",\"finished\",\"end\"",
+                string.Join(",", session.Messages.Select(m => System.Text.Encoding.UTF8.GetString(m.Json))),
+                "only the live log went");
+        }
+    }
 }

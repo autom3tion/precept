@@ -231,6 +231,73 @@ public class DashboardServerTests
         }
     }
 
+    [Test("A finished run keeps its verdicts and drops the live log batches they repeat")]
+    public async Task FinishedRunDropsLiveLogs()
+    {
+        var file = TempFile();
+        await using var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
+        var feed = Feed(file, []);
+        await feed.TickAsync();
+
+        var context = Context("a");
+        feed.TestStarting(Starting("a"), 1);
+        feed.AttemptStarted(context);
+        context.Log("one");
+        await feed.TickAsync();
+        await Eventually.Until(() => Kinds(server).Contains("log"), "the live log reached the dashboard");
+
+        feed.TestFinished(Report("a", PreceptOutcome.Passed, ["one"]), 1);
+        feed.TestStarting(Starting("b"), 1);
+        feed.TestFinished(Report("b", PreceptOutcome.Failed), 1);
+        await feed.CompleteAsync();
+        await Eventually.Until(() => Views(server).Any(v => v.Status == SessionStatus.Finished), "the run finished");
+
+        Check.Equal(
+            "snapshot,testStarting,testFinished,testStarting,testFinished,runFinished",
+            string.Join(",", Kinds(server)),
+            "no live log is kept, every verdict is, and the order holds");
+    }
+
+    [Test("A run that reconnects under the same run id stays running while the new connection is open")]
+    public async Task ReconnectKeepsTheSessionRunning()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
+        var hello = new HelloMessage { RunId = "same", Assembly = "Acme.Tests", Protocol = DashboardProtocol.Version, Token = server.Address.Token };
+
+        using var first = await JoinAsync(server, hello);
+        using var second = await JoinAsync(server, hello);
+
+        // A clean close: the dashboard answers it, and its handler for the first socket then ends.
+        await first.CloseAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
+        await Task.Delay(300);
+
+        Check.Equal(SessionStatus.Running, Views(server).Single().Status, "the old connection's end does not hide the new one");
+
+        await second.CloseAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
+        await Eventually.Until(() => Views(server).Single().Status == SessionStatus.Disconnected, "the current connection's end still counts");
+    }
+
+    private static async Task<ClientWebSocket> JoinAsync(DashboardServer server, HelloMessage hello)
+    {
+        var socket = new ClientWebSocket();
+        await socket.ConnectAsync(server.Address.RunsUri, CancellationToken.None);
+        await WebSocketText.SendAsync(socket, DashboardProtocol.Serialize(hello), CancellationToken.None);
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var reply = await WebSocketText.ReceiveAsync(socket, DashboardProtocol.MaxMessageBytes, timeout.Token);
+        Check.True(reply is not null && DashboardProtocol.Deserialize(reply) is WelcomeMessage, "the dashboard welcomed the run");
+        return socket;
+    }
+
+    private static string[] Kinds(DashboardServer server)
+    {
+        lock (server.Store.Gate)
+        {
+            return [.. server.Store.Sessions.Single().Messages
+                .Select(m => JsonDocument.Parse(m.Json).RootElement.GetProperty("type").GetString() ?? "")];
+        }
+    }
+
     [Test("The sessions endpoint lists the runs")]
     public async Task SessionsEndpoint()
     {

@@ -55,23 +55,30 @@ internal static class RunEndpoint
             return;
         }
 
-        if (hello.Protocol != DashboardProtocol.Version)
-        {
-            var fix = hello.Protocol > DashboardProtocol.Version
-                ? "Update the tool: dotnet tool update --global Precept.Dashboard."
-                : "Update the project's Precept packages.";
-
-            Open(store, hub, hello with { Token = "" }, SessionStatus.Rejected,
-                $"This run speaks dashboard protocol {hello.Protocol} and this dashboard speaks {DashboardProtocol.Version}. {fix}");
-            await RejectAsync(socket, new RejectedMessage { Reason = "protocol", Protocol = DashboardProtocol.Version }, lifetime.Token);
-            return;
-        }
-
-        await WebSocketText.SendAsync(socket, DashboardProtocol.Serialize(new WelcomeMessage { Protocol = DashboardProtocol.Version }), lifetime.Token);
-        var session = Open(store, hub, hello with { Token = "" }, SessionStatus.Running, null);
-
+        // Everything from the first Open on is guarded: a session left Running by an exception
+        // would show a run that is not streaming as live until the dashboard stops.
+        DashboardSession? session = null;
+        long generation = 0;
+        var detail = "The run stopped streaming before it finished.";
         try
         {
+            if (hello.Protocol != DashboardProtocol.Version)
+            {
+                var fix = hello.Protocol > DashboardProtocol.Version
+                    ? "Update the tool: dotnet tool update --global Precept.Dashboard."
+                    : "Update the project's Precept packages.";
+
+                Open(store, hub, hello with { Token = "" }, SessionStatus.Rejected,
+                    $"This run speaks dashboard protocol {hello.Protocol} and this dashboard speaks {DashboardProtocol.Version}. {fix}",
+                    ref session, ref generation);
+                await RejectAsync(socket, new RejectedMessage { Reason = "protocol", Protocol = DashboardProtocol.Version }, lifetime.Token);
+                return;
+            }
+
+            await WebSocketText.SendAsync(socket, DashboardProtocol.Serialize(new WelcomeMessage { Protocol = DashboardProtocol.Version }), lifetime.Token);
+            Open(store, hub, hello with { Token = "" }, SessionStatus.Running, null, ref session, ref generation);
+            var running = session!;
+
             while (await WebSocketText.ReceiveAsync(socket, DashboardProtocol.MaxMessageBytes, lifetime.Token) is { } bytes)
             {
                 // Only what parses is stored: the page embeds it verbatim, so it must be JSON.
@@ -82,17 +89,17 @@ internal static class RunEndpoint
 
                 lock (store.Gate)
                 {
-                    if (store.Append(session, bytes, message is LogMessage))
+                    if (store.Append(running, bytes, message is LogMessage))
                     {
-                        hub.Broadcast(UiMessages.Session(session.View()));
+                        hub.Broadcast(UiMessages.Session(running.View()));
                     }
 
-                    hub.Broadcast(UiMessages.Message(session.Id, bytes));
+                    hub.Broadcast(UiMessages.Message(running.Id, bytes));
 
                     if (message is RunFinishedMessage)
                     {
-                        session.Status = SessionStatus.Finished;
-                        hub.Broadcast(UiMessages.Session(session.View()));
+                        store.Finish(running);
+                        hub.Broadcast(UiMessages.Session(running.View()));
                     }
                 }
             }
@@ -106,34 +113,49 @@ internal static class RunEndpoint
         {
             // The run exited, crashed, or the dashboard is stopping.
         }
+        catch (Exception ex)
+        {
+            detail = ex.Message;
+        }
         finally
         {
-            lock (store.Gate)
+            if (session is not null)
             {
-                if (session.Status == SessionStatus.Running)
+                lock (store.Gate)
                 {
-                    session.Status = SessionStatus.Disconnected;
-                    session.Detail = "The run stopped streaming before it finished.";
-                    hub.Broadcast(UiMessages.Session(session.View()));
+                    // A newer connection under the same run id owns the session now; this one's
+                    // end says nothing about whether the run is still streaming.
+                    if (session.Generation == generation && session.Status == SessionStatus.Running)
+                    {
+                        session.Status = SessionStatus.Disconnected;
+                        session.Detail = detail;
+                        hub.Broadcast(UiMessages.Session(session.View()));
+                    }
                 }
             }
         }
     }
 
-    private static DashboardSession Open(SessionStore store, UiHub hub, HelloMessage hello, SessionStatus status, string? detail)
+    /// <summary>
+    /// Opens the session and hands it back through <paramref name="opened"/> before broadcasting, so
+    /// a broadcast that throws still leaves the handler holding the session it must close.
+    /// </summary>
+    private static void Open(
+        SessionStore store, UiHub hub, HelloMessage hello, SessionStatus status, string? detail,
+        ref DashboardSession? opened, ref long generation)
     {
         lock (store.Gate)
         {
             var evicted = new List<string>();
-            var session = store.Open(hello, status, detail, evicted);
+            opened = store.Open(hello, status, detail, evicted);
+            generation = opened.Generation;
 
             foreach (var id in evicted)
             {
                 hub.Broadcast(UiMessages.Removed(id));
             }
 
-            hub.Broadcast(UiMessages.Session(session.View()));
-            return session;
+            hub.Broadcast(UiMessages.Session(opened.View()));
         }
     }
 

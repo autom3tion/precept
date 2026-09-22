@@ -34,6 +34,13 @@ internal sealed class DashboardSession(HelloMessage hello)
 
     public bool Truncated { get; set; }
 
+    /// <summary>
+    /// Bumped by every <see cref="SessionStore.Open"/>. A run that reconnects under the same run id
+    /// gets the same session, so the old connection's handler must not mark it disconnected once a
+    /// newer connection owns it.
+    /// </summary>
+    public long Generation { get; set; }
+
     /// <summary>The run's messages exactly as it sent them, replayed to a page that opens later.</summary>
     public List<(bool IsLog, byte[] Json)> Messages { get; } = [];
 
@@ -86,6 +93,7 @@ internal sealed class SessionStore
 
         session.Status = status;
         session.Detail = detail;
+        session.Generation++;
 
         while (_sessions.Count > MaxSessions && _sessions.FindIndex(s => s.Status != SessionStatus.Running) is var index and >= 0)
         {
@@ -94,6 +102,16 @@ internal sealed class SessionStore
         }
 
         return session;
+    }
+
+    /// <summary>
+    /// Marks a run finished and drops its live log batches. Every finished test's message already
+    /// carries its whole log, so the batches only repeat it; a page opening later reads it once.
+    /// </summary>
+    public void Finish(DashboardSession session)
+    {
+        session.Status = SessionStatus.Finished;
+        session.Messages.RemoveAll(m => m.IsLog);
     }
 
     /// <summary>Records one message; <see langword="true"/> when this append trimmed the session.</summary>
