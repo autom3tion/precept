@@ -1,7 +1,132 @@
+using System.ComponentModel;
+using System.Diagnostics;
+
 namespace Precept.Dashboard;
 
 internal static class DashboardCommand
 {
-    public static Task<int> RunAsync(string[] args, TextWriter output, string? addressFile, CancellationToken cancellationToken) =>
-        Task.FromResult(0);
+    private const string Help = """
+        Usage: precept-dashboard [options]
+
+        Serves a live view of local Precept runs on http://127.0.0.1. Runs find it on their own.
+
+        Options:
+          --port <n>      Listen on this port instead of a free one.
+          --no-browser    Do not open the page in a browser.
+          --version       Print the version and exit.
+          -h, --help      Print this help and exit.
+        """;
+
+    public static async Task<int> RunAsync(string[] args, TextWriter output, string? addressFile, CancellationToken cancellationToken)
+    {
+        var port = 0;
+        var openBrowser = true;
+
+        for (var i = 0; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "--version":
+                    await output.WriteLineAsync(DashboardServer.Version);
+                    return 0;
+
+                case "-h" or "--help":
+                    await output.WriteLineAsync(Help);
+                    return 0;
+
+                case "--no-browser":
+                    openBrowser = false;
+                    break;
+
+                case "--port" when i + 1 < args.Length && int.TryParse(args[i + 1], out var requested) && requested is >= 0 and <= 65535:
+                    port = requested;
+                    i++;
+                    break;
+
+                default:
+                    await output.WriteLineAsync($"Unknown or incomplete argument '{args[i]}'.{Environment.NewLine}{Environment.NewLine}{Help}");
+                    return 2;
+            }
+        }
+
+        var file = addressFile ?? DashboardAddressFile.ResolvePath();
+
+        // The pid alone is not proof: a crashed dashboard's pid can belong to anything by now. A
+        // dashboard that answers on its port is.
+        if (DashboardAddressFile.TryRead(file) is { } running && await AnswersAsync(running, cancellationToken))
+        {
+            await output.WriteLineAsync($"A Precept dashboard is already running at {running.PageUrl}");
+            if (openBrowser)
+            {
+                OpenBrowser(running.PageUrl);
+            }
+
+            return 0;
+        }
+
+        DashboardServer server;
+        try
+        {
+            server = await DashboardServer.StartAsync(port, file, cancellationToken);
+        }
+        catch (IOException ex) when (port != 0 && ex.InnerException is System.Net.Sockets.SocketException)
+        {
+            await output.WriteLineAsync($"Port {port} is already in use. Leave out --port to use a free one.");
+            return 1;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await output.WriteLineAsync(
+                $"The dashboard could not write {file}: {ex.Message}{Environment.NewLine}" +
+                $"Set {DashboardAddressFile.PathVariable} to a file you can write, in this shell and in the one that runs the tests.");
+            return 1;
+        }
+
+        await using (server)
+        {
+            await output.WriteLineAsync($"Precept dashboard {DashboardServer.Version} is running at {server.Address.PageUrl}");
+            await output.WriteLineAsync("Local Precept runs will find it on their own. Press Ctrl+C to stop.");
+
+            if (openBrowser)
+            {
+                OpenBrowser(server.Address.PageUrl);
+            }
+
+            try
+            {
+                await server.WaitForShutdownAsync(cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }
+
+        return 0;
+    }
+
+    private static async Task<bool> AnswersAsync(DashboardAddress address, CancellationToken cancellationToken)
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(1) };
+        try
+        {
+            using var response = await http.GetAsync($"{address.PageUrl}api/sessions", cancellationToken);
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            return false;
+        }
+    }
+
+    private static void OpenBrowser(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or PlatformNotSupportedException)
+        {
+            // A machine with no browser to open. The address is printed above.
+        }
+    }
 }

@@ -245,6 +245,48 @@ while IFS= read -r line; do
 	fi
 done <<<"$handshake"
 
+# Precept.Dashboard is the second tool. Starting it and asking it for its sessions is the cheapest
+# proof that the ASP.NET Core runtime, the embedded page and the command name survived packing.
+echo
+echo "==> Installing Precept.Dashboard as a tool"
+dotnet tool install Precept.Dashboard \
+	--tool-path "$tool_path" \
+	--add-source "$repo_root/artifacts/packages" \
+	${tool_args[@]+"${tool_args[@]}"}
+
+echo
+echo "==> Checking that the dashboard starts and answers"
+dashboard_file="$tool_path/dashboard.json"
+PRECEPT_DASHBOARD_FILE="$dashboard_file" "$tool_path/precept-dashboard" --no-browser >/dev/null &
+dashboard_pid=$!
+
+for _ in $(seq 1 50); do
+	[[ -f "$dashboard_file" ]] && break
+	sleep 0.2
+done
+
+if [[ ! -f "$dashboard_file" ]]; then
+	echo "FAILED: precept-dashboard did not announce itself in $dashboard_file." >&2
+	kill "$dashboard_pid" 2>/dev/null || true
+	exit 1
+fi
+
+dashboard_port="$(sed -E 's/.*"port":([0-9]+).*/\1/' "$dashboard_file")"
+sessions="$(curl -fsS "http://127.0.0.1:$dashboard_port/api/sessions" || true)"
+page="$(curl -fsS "http://127.0.0.1:$dashboard_port/" || true)"
+kill "$dashboard_pid" 2>/dev/null || true
+wait "$dashboard_pid" 2>/dev/null || true
+
+if [[ "$sessions" != "[]" ]]; then
+	echo "FAILED: precept-dashboard did not answer /api/sessions (got: $sessions)." >&2
+	exit 1
+fi
+
+if ! grep -q "app.js" <<<"$page"; then
+	echo "FAILED: precept-dashboard did not serve its page; the embedded files are missing from the package." >&2
+	exit 1
+fi
+
 rm -rf "$tool_path"
 
 echo
