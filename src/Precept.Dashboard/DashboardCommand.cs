@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using Microsoft.AspNetCore.Connections;
 
 namespace Precept.Dashboard;
 
@@ -69,9 +70,11 @@ internal static class DashboardCommand
         {
             server = await DashboardServer.StartAsync(port, file, cancellationToken);
         }
-        catch (IOException ex) when (port != 0 && ex.InnerException is System.Net.Sockets.SocketException)
+        catch (Exception ex) when (IsAddressInUse(ex))
         {
-            await output.WriteLineAsync($"Port {port} is already in use. Leave out --port to use a free one.");
+            await output.WriteLineAsync(port != 0
+                ? $"Port {port} is already in use. Leave out --port to use a free one."
+                : $"The dashboard could not listen on a loopback port: {ex.Message}");
             return 1;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -102,6 +105,21 @@ internal static class DashboardCommand
         }
 
         return 0;
+    }
+
+    // Kestrel wraps a taken port as IOException -> AddressInUseException -> SocketException, not a
+    // bare SocketException, so the check has to walk the chain rather than look at InnerException.
+    private static bool IsAddressInUse(Exception ex)
+    {
+        for (var current = ex; current is not null; current = current.InnerException)
+        {
+            if (current is AddressInUseException)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static async Task<bool> AnswersAsync(DashboardAddress address, CancellationToken cancellationToken)

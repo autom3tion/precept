@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using Precept.Dashboard;
 
 namespace Precept.Tests;
@@ -61,6 +63,23 @@ public class DashboardCommandTests
 
         Check.Equal(0, await run, "it ran and stopped cleanly");
         Check.False(File.Exists(file), "and cleaned up after itself");
+    }
+
+    [Test("A taken --port is reported, not mistaken for an unwritable address file")]
+    public async Task PortAlreadyInUse()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var takenPort = ((IPEndPoint)listener.LocalEndpoint).Port;
+
+        var file = TempFile();
+        var output = new StringWriter();
+
+        var code = await DashboardCommand.RunAsync(["--port", takenPort.ToString(), "--no-browser"], output, file, CancellationToken.None);
+
+        Check.Equal(1, code, "it cannot start");
+        Check.Contains("already in use", output.ToString(), "the message names the real cause");
+        Check.False(File.Exists(file), "and never announced itself");
     }
 
     [Test("A dashboard that cannot write its address file says how to fix it")]
