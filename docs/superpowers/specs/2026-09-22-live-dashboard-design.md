@@ -97,6 +97,7 @@ Messages from the run to the dashboard:
 | `hello` | `token`, `protocol`, `preceptVersion`, `runId`, `assembly`, `environment`, `pid`, `testCount`, `maxParallelism` |
 | `snapshot` | One row per test known so far: `testId`, `displayName`, `className`, `state`, `outcome`, `duration`, `attempt`; the running tests' live sessions |
 | `testStarting` | The fields of `PreceptTestStarting`, plus `attempt` and `maxAttempts` |
+| `attemptStarting` | `testId`, `attempt`: a retry has begun |
 | `log` | A batch: `[{ testId, attempt, lines[] }]` |
 | `liveSessionAttached` | `testId`, `session` (the browser session name, empty for the default), `browser` (`chromium`, `firefox`, `webkit`) |
 | `liveSessionDetached` | `testId`, `session` |
@@ -163,10 +164,14 @@ public sealed record PreceptFrame(ReadOnlyMemory<byte> Jpeg, int Width, int Heig
 - **`DashboardConnection`** owns the socket, the handshake and the send queue. It sends `snapshot`
   when it connects after the first test has started. If the dashboard goes away, it stops all
   streams, discards its queue and hands control back to the locator.
-- **`DashboardReporter`** is a built-in `IPreceptReporter`. It receives test starting, test
-  finished, run starting and run finished through the existing dispatcher, and passes them to the
-  connection. It keeps the compact per-test table the snapshot needs (id, name, class, state,
-  outcome, duration, attempt). It keeps no logs.
+- **`DashboardFeed`** is called by `PreceptTestFramework` at the same points as the reporting
+  dispatcher (test starting, test finished, end of the run), and by the executor when each attempt
+  starts and ends. It is deliberately *not* an `IPreceptReporter`: the dispatcher does not exist
+  when `Reporting:Enabled` is false, which would switch the dashboard off with it; a reporter's
+  events do not carry the test's `PreceptTestContext`, which the live log reads; and a reporter's
+  events would be queued twice. Every call is a dictionary update and a `TryWrite`. The feed keeps
+  the compact per-test table the snapshot needs (id, name, class, state, outcome, duration,
+  attempt). It keeps no logs.
 - **`LiveViewRegistry`** implements `IPreceptLiveView` and is registered as a singleton by
   `AddPrecept`. It maps `(testId, session)` to a source and starts and stops sources on `watch` and
   `unwatch`.
