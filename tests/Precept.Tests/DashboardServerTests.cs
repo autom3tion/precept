@@ -1,0 +1,171 @@
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using Precept.Dashboard;
+using Precept.TestPlatform.Dashboard;
+using static Precept.Tests.DashboardTestData;
+
+namespace Precept.Tests;
+
+/// <summary>The real tool, in process on a free port, with a real feed streaming to it.</summary>
+[TestSuite("Dashboard server")]
+[TestCategory("unit")]
+public class DashboardServerTests
+{
+    private static string TempFile() =>
+        Path.Combine(Directory.CreateTempSubdirectory("precept-server").FullName, "dashboard.json");
+
+    private static DashboardFeed Feed(string addressFile, List<string> lines, int protocol = DashboardProtocol.Version) =>
+        new(
+            new HelloMessage { RunId = Guid.NewGuid().ToString("N"), Assembly = "Acme.Tests", Protocol = protocol },
+            new DashboardLocator(addressFile),
+            WebSocketTransport.ConnectAsync,
+            (line, _, _) =>
+            {
+                lock (lines)
+                {
+                    lines.Add(line);
+                }
+
+                return Task.CompletedTask;
+            });
+
+    private static SessionView[] Views(DashboardServer server)
+    {
+        lock (server.Store.Gate)
+        {
+            return [.. server.Store.Sessions.Select(s => s.View())];
+        }
+    }
+
+    [Test("The dashboard announces itself, and withdraws when it stops")]
+    public async Task AnnouncesItself()
+    {
+        var file = TempFile();
+        var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
+
+        Check.Equal(server.Address, DashboardAddressFile.TryRead(file), "the file names this dashboard");
+        Check.True(server.Address.Port > 0, "a real port was bound");
+
+        await server.DisposeAsync();
+        Check.False(File.Exists(file), "a stopped dashboard leaves no file");
+    }
+
+    [Test("A run streams its tests to the dashboard")]
+    public async Task RunStreams()
+    {
+        var file = TempFile();
+        await using var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
+        var feed = Feed(file, []);
+
+        await feed.TickAsync();
+        feed.TestStarting(Starting("a"), 1);
+        feed.TestFinished(Report("a", PreceptOutcome.Failed), 1);
+        await feed.CompleteAsync();
+
+        await Eventually.Until(() => Views(server).Any(v => v.Status == SessionStatus.Finished), "the run is shown as finished");
+
+        lock (server.Store.Gate)
+        {
+            var kinds = server.Store.Sessions.Single().Messages
+                .Select(m => JsonDocument.Parse(m.Json).RootElement.GetProperty("type").GetString());
+            Check.Equal("snapshot,testStarting,testFinished,runFinished", string.Join(",", kinds), "every message arrived, in order");
+        }
+    }
+
+    [Test("A run with the wrong token is refused and not shown")]
+    public async Task WrongTokenIsRefused()
+    {
+        var file = TempFile();
+        await using var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
+
+        var forged = TempFile();
+        DashboardAddressFile.Write(forged, server.Address with { Token = "guessed" });
+        var lines = new List<string>();
+        var feed = Feed(forged, lines);
+
+        await feed.TickAsync();
+
+        Check.False(feed.IsConnected, "no stream without the token");
+        Check.True(lines.Any(l => l.Contains("refused", StringComparison.Ordinal)), "the run says it was refused");
+        Check.Equal(0, Views(server).Length, "the page shows nothing for it");
+    }
+
+    [Test("A run speaking a newer protocol is refused, and the page says which side to update")]
+    public async Task NewerProtocolIsShown()
+    {
+        var file = TempFile();
+        await using var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
+        var lines = new List<string>();
+        var feed = Feed(file, lines, protocol: DashboardProtocol.Version + 1);
+
+        await feed.TickAsync();
+
+        var view = Views(server).Single();
+        Check.Equal(SessionStatus.Rejected, view.Status, "the run is shown as refused");
+        Check.Contains("dotnet tool update", view.Detail ?? "", "the page says to update the tool");
+        Check.True(lines.Any(l => l.Contains("dotnet tool update", StringComparison.Ordinal)), "and so does the run's console");
+    }
+
+    [Test("Another site in the same browser cannot open the page socket")]
+    public async Task ForeignOriginIsRefused()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
+        using var socket = new ClientWebSocket();
+        socket.Options.SetRequestHeader("Origin", "http://evil.example");
+
+        await Check.ThrowsAsync<WebSocketException>(
+            () => socket.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Address.Port}/ui"), CancellationToken.None),
+            "the stream shows whatever the application under test shows");
+    }
+
+    [Test("A browser page cannot pretend to be a run")]
+    public async Task BrowserCannotBeARun()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
+        using var socket = new ClientWebSocket();
+        socket.Options.SetRequestHeader("Origin", $"http://127.0.0.1:{server.Address.Port}");
+
+        await Check.ThrowsAsync<WebSocketException>(
+            () => socket.ConnectAsync(server.Address.RunsUri, CancellationToken.None),
+            "runs never carry an Origin, browsers always do");
+    }
+
+    [Test("A page that opens late is replayed what it missed")]
+    public async Task LatePageIsReplayed()
+    {
+        var file = TempFile();
+        await using var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
+        var feed = Feed(file, []);
+        await feed.TickAsync();
+        feed.TestFinished(Report("a", PreceptOutcome.Passed), 1);
+        await feed.CompleteAsync();
+        await Eventually.Until(() => Views(server).Any(v => v.Status == SessionStatus.Finished), "the run finished");
+
+        using var page = new ClientWebSocket();
+        page.Options.SetRequestHeader("Origin", $"http://127.0.0.1:{server.Address.Port}");
+        await page.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Address.Port}/ui"), CancellationToken.None);
+
+        var seen = new StringBuilder();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (!seen.ToString().Contains("\"testFinished\"", StringComparison.Ordinal))
+        {
+            var message = await WebSocketText.ReceiveAsync(page, DashboardProtocol.MaxMessageBytes, timeout.Token);
+            seen.Append(Encoding.UTF8.GetString(message!)).Append('\n');
+        }
+
+        Check.Contains("\"kind\":\"session\"", seen.ToString(), "the page learns about the run first");
+        Check.Contains("\"kind\":\"message\"", seen.ToString(), "then gets its messages");
+    }
+
+    [Test("The sessions endpoint lists the runs")]
+    public async Task SessionsEndpoint()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
+        using var http = new HttpClient();
+
+        var body = await http.GetStringAsync($"http://127.0.0.1:{server.Address.Port}/api/sessions");
+
+        Check.Equal("[]", body, "no runs yet");
+    }
+}
