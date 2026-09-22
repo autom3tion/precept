@@ -28,7 +28,9 @@ internal static class DashboardAddressFile
 
         return string.IsNullOrWhiteSpace(overridden)
             ? Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile), ".precept", "dashboard.json")
-            : overridden;
+            // Made absolute once, here: the dashboard and a run usually start in different
+            // directories, and a relative path would name a different file for each of them.
+            : Path.GetFullPath(overridden);
     }
 
     /// <summary>

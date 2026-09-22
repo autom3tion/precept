@@ -76,9 +76,14 @@ public class DashboardAddressFileTests
     public void PathCanBeOverridden()
     {
         Check.Equal(
-            "/elsewhere/dashboard.json",
+            Path.GetFullPath("/elsewhere/dashboard.json"),
             DashboardAddressFile.ResolvePath(name => name == DashboardAddressFile.PathVariable ? "/elsewhere/dashboard.json" : null),
             "the variable wins");
+
+        Check.Equal(
+            Path.Combine(System.Environment.CurrentDirectory, "relative", "dashboard.json"),
+            DashboardAddressFile.ResolvePath(name => name == DashboardAddressFile.PathVariable ? Path.Combine("relative", "dashboard.json") : null),
+            "a relative path is made absolute, so it names one file wherever the process started");
 
         Check.True(
             DashboardAddressFile.ResolvePath(_ => null).EndsWith(Path.Combine(".precept", "dashboard.json"), StringComparison.Ordinal),

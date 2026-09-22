@@ -96,6 +96,17 @@ public class DashboardCommandTests
 
         try
         {
+            // Root writes through a read-only directory, which leaves nothing here to check.
+            var probe = Path.Combine(directory, "probe");
+            try
+            {
+                File.WriteAllText(probe, "");
+                return;
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+
             var code = await DashboardCommand.RunAsync(["--no-browser"], output, Path.Combine(directory, "dashboard.json"), CancellationToken.None);
 
             Check.Equal(1, code, "it cannot start");
