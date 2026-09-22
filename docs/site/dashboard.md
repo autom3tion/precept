@@ -1,8 +1,8 @@
 # Watching a run
 
 `precept-dashboard` is a page on your own machine that shows local test runs as they happen. You can
-run a large suite headless, so no browser windows take over your desktop, and still see what it is
-doing.
+run a large suite headless and still follow which tests are running and what they log. The page does
+not show the browser a test drives.
 
 The page shows each run's tests as they start and finish, their outcome and retries, and each
 test's log as it is written.
@@ -86,8 +86,8 @@ because it is served on loopback without a password.
 
 The page shows whatever your tests log, including any test credentials they print.
 
-To keep the file somewhere else, set `PRECEPT_DASHBOARD_FILE` to a path. Set it both where you start
-the dashboard and where you run the tests.
+To keep the file somewhere else, set `PRECEPT_DASHBOARD_FILE` to an absolute path. Set it both where
+you start the dashboard and where you run the tests.
 
 ## When a run does not appear
 

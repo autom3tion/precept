@@ -1,6 +1,6 @@
 # Live dashboard — design
 
-Status: approved design, not yet built. Date: 2026-09-22.
+Status: Phase 1 (tool and events) built; phases 2–4 not yet built. Date: 2026-09-22.
 
 ## Summary
 

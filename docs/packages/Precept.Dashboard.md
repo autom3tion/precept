@@ -1,7 +1,8 @@
 # Precept.Dashboard
 
 A page on your own machine that shows local Precept runs as they happen: each test as it starts and
-finishes, its retries, and its log as it is written. Run your suite headless and still watch it.
+finishes, its retries, and its log as it is written. Run your suite headless and still follow its
+tests and their logs.
 
 This is a **tool**, not a library. Nothing in your test code references it.
 
