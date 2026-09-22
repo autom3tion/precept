@@ -1,1 +1,21 @@
-<!doctype html><title>Precept dashboard</title><script src="/app.js" defer></script>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Precept dashboard</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="bar">
+    <strong>Precept</strong> <span class="faint">dashboard</span>
+    <span id="connection" class="pill">connecting…</span>
+  </header>
+  <main class="panes">
+    <section class="pane" aria-label="Runs"><h2>Runs</h2><ol id="sessions" class="list"></ol></section>
+    <section class="pane" aria-label="Tests"><h2 id="tests-title">Tests</h2><div id="tests"></div></section>
+    <section class="pane detail" aria-label="Test detail"><div id="detail"><p class="faint">Pick a test to see its log.</p></div></section>
+  </main>
+</body>
+</html>

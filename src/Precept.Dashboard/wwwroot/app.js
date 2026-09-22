@@ -1,0 +1,229 @@
+// The dashboard page. Every string that came from a test is written with textContent: test names,
+// logs and failures can contain markup, and this page must show it rather than run it.
+"use strict";
+
+const state = { sessions: new Map(), selectedSession: null, selectedTest: null };
+let renderQueued = false;
+
+function el(tag, props, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props || {})) {
+    if (key === "class") node.className = value;
+    else if (key === "onclick") node.addEventListener("click", value);
+    else node.setAttribute(key, value);
+  }
+  for (const child of children.flat()) {
+    if (child == null) continue;
+    node.append(typeof child === "string" ? document.createTextNode(child) : child);
+  }
+  return node;
+}
+
+function session(id) {
+  let s = state.sessions.get(id);
+  if (!s) {
+    s = { view: null, tests: new Map(), dropped: 0, summary: null };
+    state.sessions.set(id, s);
+  }
+  return s;
+}
+
+function test(s, id, fields) {
+  let t = s.tests.get(id);
+  if (!t) {
+    t = { id, name: id, className: "", state: "running", outcome: null, attempt: 1, maxAttempts: 1, durationMs: 0, live: [], final: null, browsers: new Set() };
+    s.tests.set(id, t);
+  }
+  return Object.assign(t, fields || {});
+}
+
+function apply(s, m) {
+  switch (m.type) {
+    case "snapshot":
+      for (const row of m.tests || []) {
+        test(s, row.testId, { name: row.displayName, className: row.className, state: row.state, outcome: row.outcome ?? null,
+          attempt: row.attempt, maxAttempts: row.maxAttempts, durationMs: row.durationMs });
+      }
+      for (const entry of m.logs || []) addLines(s, entry);
+      for (const live of m.sessions || []) test(s, live.testId).browsers.add(live.session);
+      break;
+    case "testStarting":
+      test(s, m.testId, { name: m.displayName, className: m.className, state: "running", outcome: null, attempt: 1, maxAttempts: m.maxAttempts, live: [], final: null });
+      break;
+    case "attemptStarting":
+      test(s, m.testId, { attempt: m.attempt });
+      break;
+    case "log":
+      for (const entry of m.entries || []) addLines(s, entry);
+      break;
+    case "testFinished":
+      test(s, m.testId, { name: m.displayName, className: m.className, state: "finished", outcome: m.outcome,
+        attempt: m.attempts, maxAttempts: m.maxAttempts, durationMs: m.durationMs, final: m });
+      break;
+    case "liveSessionAttached":
+      test(s, m.testId).browsers.add(m.session);
+      break;
+    case "liveSessionDetached":
+      test(s, m.testId).browsers.delete(m.session);
+      break;
+    case "dropped":
+      s.dropped += m.count;
+      break;
+    case "runFinished":
+      s.summary = m;
+      break;
+    // Anything else is from a newer run; ignoring it is the protocol's rule.
+  }
+}
+
+function addLines(s, entry) {
+  const t = test(s, entry.testId);
+  for (const line of entry.lines || []) t.live.push({ attempt: entry.attempt, line });
+}
+
+function onMessage(data) {
+  const m = JSON.parse(data);
+  if (m.kind === "session") {
+    session(m.session.id).view = m.session;
+    if (!state.selectedSession) state.selectedSession = m.session.id;
+  } else if (m.kind === "removed") {
+    state.sessions.delete(m.id);
+    if (state.selectedSession === m.id) state.selectedSession = null;
+  } else if (m.kind === "message") {
+    apply(session(m.session), m.message);
+  }
+  queueRender();
+}
+
+function counts(s) {
+  const c = { passed: 0, failed: 0, skipped: 0, running: 0 };
+  for (const t of s.tests.values()) {
+    if (t.state === "running") c.running++;
+    else if (t.outcome === "passed") c.passed++;
+    else if (t.outcome === "failed") c.failed++;
+    else c.skipped++;
+  }
+  c.pending = Math.max(0, (s.view?.testCount ?? 0) - s.tests.size);
+  return c;
+}
+
+function renderSessions() {
+  const list = document.getElementById("sessions");
+  const items = [...state.sessions.entries()].filter(([, s]) => s.view).reverse().map(([id, s]) => {
+    const c = counts(s);
+    return el("li", { class: "item" + (id === state.selectedSession ? " selected" : ""), onclick: () => { state.selectedSession = id; state.selectedTest = null; queueRender(); } },
+      el("div", {}, s.view.assembly),
+      el("div", { class: "sub" }, `${s.view.environment} · ${new Date(s.view.startTime).toLocaleTimeString()} · ${s.view.status}`),
+      el("div", { class: "counts" },
+        el("span", { class: "passed-text" }, `${c.passed} passed`),
+        el("span", { class: "failed-text" }, `${c.failed} failed`),
+        el("span", {}, `${c.running} running`),
+        el("span", { class: "faint" }, `${c.pending} to go`)));
+  });
+  list.replaceChildren(...(items.length ? items : [el("li", { class: "faint" }, "No runs yet. Start a test run and it appears here.")]));
+}
+
+function renderTests() {
+  const host = document.getElementById("tests");
+  const s = state.sessions.get(state.selectedSession);
+  if (!s) { host.replaceChildren(); return; }
+
+  const nodes = [];
+  if (s.view?.status === "rejected" || s.view?.status === "disconnected") nodes.push(el("div", { class: "notice bad" }, s.view.detail ?? ""));
+  if (s.view?.truncated) nodes.push(el("div", { class: "notice" }, "This run was long, so earlier live log lines were trimmed. Finished tests still show their whole log."));
+  if (s.dropped > 0) nodes.push(el("div", { class: "notice" }, `${s.dropped} events were missed because the dashboard fell behind.`));
+
+  const all = [...s.tests.values()];
+  const running = all.filter(t => t.state === "running");
+  if (running.length) {
+    nodes.push(el("div", { class: "group" }, "Running"));
+    nodes.push(el("ol", { class: "list" }, running.map(t => row(t, true))));
+  }
+  const byClass = new Map();
+  for (const t of all.filter(t => t.state !== "running")) {
+    if (!byClass.has(t.className)) byClass.set(t.className, []);
+    byClass.get(t.className).push(t);
+  }
+  for (const [className, tests] of byClass) {
+    nodes.push(el("div", { class: "group" }, className));
+    nodes.push(el("ol", { class: "list" }, tests.map(t => row(t, false))));
+  }
+  host.replaceChildren(...nodes);
+}
+
+function row(t, showLastLine) {
+  const status = t.state === "running" ? "running" : (t.outcome ?? "skipped");
+  const facts = [];
+  if (t.maxAttempts > 1) facts.push(`attempt ${t.attempt} of ${t.maxAttempts}`);
+  if (t.state === "finished") facts.push(`${t.durationMs} ms`);
+  const last = showLastLine && t.live.length ? t.live[t.live.length - 1].line : null;
+  return el("li", { class: "item" + (t.id === state.selectedTest ? " selected" : ""), onclick: () => { state.selectedTest = t.id; queueRender(); } },
+    el("div", {}, el("span", { class: `dot ${status}` }), t.name),
+    facts.length ? el("div", { class: "sub" }, facts.join(" · ")) : null,
+    last ? el("div", { class: "sub" }, last) : null);
+}
+
+function renderDetail() {
+  const host = document.getElementById("detail");
+  const t = state.sessions.get(state.selectedSession)?.tests.get(state.selectedTest);
+  if (!t) { host.replaceChildren(el("p", { class: "faint" }, "Pick a test to see its log.")); return; }
+
+  const nodes = [el("h3", {}, t.name), el("div", { class: "faint" }, t.className)];
+  if (t.maxAttempts > 1) nodes.push(el("div", {}, `Attempt ${t.attempt} of ${t.maxAttempts}`));
+
+  const f = t.final;
+  if (f?.failure) {
+    nodes.push(el("h4", {}, "Failure"));
+    nodes.push(el("pre", {}, `${f.failure.type}: ${f.failure.message}${f.failure.stackTrace ? "\n\n" + f.failure.stackTrace : ""}`));
+  } else if (f?.skipReason) {
+    nodes.push(el("div", { class: "notice" }, f.skipReason));
+  }
+
+  nodes.push(el("h4", {}, t.state === "running" ? "Log (live)" : "Log"));
+  const lines = f ? f.messages : liveLog(t);
+  nodes.push(el("pre", {}, lines.length ? lines.join("\n") : "Nothing logged yet."));
+
+  if (f?.artifacts?.length) {
+    nodes.push(el("h4", {}, "Artifacts"));
+    nodes.push(el("ul", { class: "artifacts" }, f.artifacts.map(a =>
+      el("li", {}, el("span", {}, a.description), el("code", {}, a.path),
+        el("button", { onclick: () => navigator.clipboard?.writeText(a.path) }, "Copy path")))));
+  }
+  host.replaceChildren(...nodes);
+}
+
+// The same shape the finished log has, so a retried test reads the same before and after it ends.
+function liveLog(t) {
+  if (t.maxAttempts <= 1) return t.live.map(l => l.line);
+  const out = [];
+  let current = 0;
+  for (const { attempt, line } of t.live) {
+    if (attempt !== current) { out.push(`[Attempt ${attempt} of ${t.maxAttempts}]`); current = attempt; }
+    out.push(line);
+  }
+  return out;
+}
+
+function queueRender() {
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(() => { renderQueued = false; renderSessions(); renderTests(); renderDetail(); });
+}
+
+function connect() {
+  const pill = document.getElementById("connection");
+  const socket = new WebSocket(`ws://${location.host}/ui`);
+  socket.onopen = () => { pill.textContent = "live"; pill.className = "pill live"; };
+  socket.onmessage = e => onMessage(e.data);
+  socket.onclose = () => {
+    pill.textContent = "reconnecting…";
+    pill.className = "pill";
+    // The dashboard replays everything on connect, so the old view is thrown away rather than merged.
+    state.sessions.clear();
+    queueRender();
+    setTimeout(connect, 1000);
+  };
+}
+
+connect();
+queueRender();
