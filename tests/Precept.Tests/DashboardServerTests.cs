@@ -159,6 +159,52 @@ public class DashboardServerTests
         Check.Contains("\"kind\":\"message\"", seen.ToString(), "then gets its messages");
     }
 
+    [Test("A run streams while a page is open, through the feed's own loop")]
+    public async Task RunStreamsToAnOpenPage()
+    {
+        var file = TempFile();
+        await using var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
+
+        // The page first: every earlier test opened it after the run, so no broadcast ever reached a
+        // page and a broadcast that threw went unnoticed.
+        using var page = new ClientWebSocket();
+        page.Options.SetRequestHeader("Origin", $"http://127.0.0.1:{server.Address.Port}");
+        await page.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Address.Port}/ui"), CancellationToken.None);
+
+        var lines = new List<string>();
+        var feed = Feed(file, lines);
+        feed.Start();
+        await Eventually.Until(() => feed.IsConnected, "the loop finds the dashboard");
+
+        feed.TestStarting(Starting("a"), 1);
+        feed.TestFinished(Report("a", PreceptOutcome.Passed), 1);
+        await feed.CompleteAsync();
+
+        await Eventually.Until(() => Views(server).Any(v => v.Status == SessionStatus.Finished), "the run is shown as finished");
+
+        lock (server.Store.Gate)
+        {
+            var kinds = server.Store.Sessions.Single().Messages
+                .Select(m => JsonDocument.Parse(m.Json).RootElement.GetProperty("type").GetString());
+            Check.Equal("snapshot,testStarting,testFinished,runFinished", string.Join(",", kinds), "every message was stored");
+        }
+
+        lock (lines)
+        {
+            Check.Equal(1, lines.Count(l => l.Contains("Streaming", StringComparison.Ordinal)), "the run connected once");
+        }
+
+        var seen = new StringBuilder();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (!seen.ToString().Contains("\"runFinished\"", StringComparison.Ordinal))
+        {
+            var message = await WebSocketText.ReceiveAsync(page, DashboardProtocol.MaxMessageBytes, timeout.Token);
+            seen.Append(Encoding.UTF8.GetString(message!)).Append('\n');
+        }
+
+        Check.Contains("\"testFinished\"", seen.ToString(), "the open page was sent the run live");
+    }
+
     [Test("A run's last messages are not lost when it disposes its socket right away")]
     public async Task LastMessagesSurviveAnImmediateDispose()
     {

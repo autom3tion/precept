@@ -68,7 +68,10 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
 
     private sealed class UiClient(WebSocket socket)
     {
-        private readonly Channel<byte[]> _queue = Channel.CreateUnbounded<byte[]>(new UnboundedChannelOptions { SingleReader = true });
+        // Not SingleReader, although there is one reader: that variant cannot count, and Enqueue
+        // reads Count to find a page that has fallen behind. It threw NotSupportedException inside
+        // every broadcast, so a run that connected while a page was open never got past its hello.
+        private readonly Channel<byte[]> _queue = Channel.CreateUnbounded<byte[]>();
         private readonly CancellationTokenSource _abandon = new();
         private int _replayed;
 
