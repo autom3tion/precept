@@ -9,6 +9,7 @@
     <Project Path="src/Precept.Api/Precept.Api.csproj" />
     <Project Path="src/Precept.Containers/Precept.Containers.csproj" />
     <Project Path="src/Precept.Core/Precept.Core.csproj" />
+    <Project Path="src/Precept.Dashboard/Precept.Dashboard.csproj" />
     <Project Path="src/Precept.Data/Precept.Data.csproj" />
     <Project Path="src/Precept.Files/Precept.Files.csproj" />
     <Project Path="src/Precept.Grpc/Precept.Grpc.csproj" />

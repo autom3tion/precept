@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Precept.Dashboard</RootNamespace>
+
+    <IsPackable>true</IsPackable>
+    <PackageId>Precept.Dashboard</PackageId>
+    <Description>A local dashboard for Precept runs: every test as it starts and finishes, and its log as it is written. Start it with `precept-dashboard`; local runs find it on their own.</Description>
+
+    <!--
+      A tool package, like Precept.Mcp: nothing in a test project references it. It runs on the
+      machine next to the suite and the suite finds it, so installing it globally is the whole setup.
+    -->
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>precept-dashboard</ToolCommandName>
+
+    <PackageTags>$(PackageTags);dashboard;live;monitoring</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Kestrel and WebSockets come with the shared framework every .NET SDK installs; no package needed. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Precept.Core/Precept.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Embedded rather than copied, so the tool is one assembly and cannot serve a stale page from disk. -->
+    <EmbeddedResource Include="wwwroot/*" LogicalName="wwwroot/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>
