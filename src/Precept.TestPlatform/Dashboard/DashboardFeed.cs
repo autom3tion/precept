@@ -32,7 +32,19 @@ internal sealed class DashboardFeed : ITestAttemptObserver
     public const int MaxLogLines = 5_000;
     public const int MaxLineLength = 4_000;
     public const int MaxLinesPerTick = 1_000;
-    public const int MaxLogChars = 1_000_000;
+    public const int MaxLogChars = 256_000;
+
+    // Chars are the wrong unit for MaxMessageBytes, which is a byte budget on the serialized message,
+    // but a per-message character budget shared across every attempt's lines keeps a LogMessage (or a
+    // snapshot's log section) an order of magnitude under the byte limit even with non-ASCII text and
+    // the relaxed JSON encoder's occasional multi-byte escape.
+    public const int MaxBatchChars = 256_000;
+
+    // A failure's message or stack trace can be arbitrarily large (a diffed payload, a huge stack of
+    // async frames) and is not covered by MaxLogChars, which only bounds the test's logged lines.
+    public const int MaxFailureFieldChars = 16_000;
+
+    private const int MaxSnapshotRowsPerMessage = 1_000;
 
     private readonly Lock _gate = new();
     private readonly HelloMessage _hello;
@@ -47,6 +59,9 @@ internal sealed class DashboardFeed : ITestAttemptObserver
     private DashboardConnection? _connection;
     private Task? _loop;
     private bool _refused;
+    private volatile bool _broken;
+    private volatile string? _brokenReason;
+    private bool _brokenHandled;
     private int _passed;
     private int _failed;
     private int _skipped;
@@ -107,102 +122,177 @@ internal sealed class DashboardFeed : ITestAttemptObserver
 
     public void TestStarting(PreceptTestStarting test, int maxAttempts)
     {
-        var row = new DashboardTestRow
-        {
-            TestId = test.TestId,
-            DisplayName = test.DisplayName,
-            ClassName = test.ClassName,
-            State = DashboardTestState.Running,
-            MaxAttempts = maxAttempts,
-        };
-
-        Publish(row, new TestStartingMessage
-        {
-            TestId = test.TestId,
-            DisplayName = test.DisplayName,
-            ClassName = test.ClassName,
-            SuiteName = test.SuiteName,
-            StartTime = test.StartTime,
-            Categories = test.Categories,
-            MaxAttempts = maxAttempts,
-        });
-    }
-
-    public void AttemptStarted(PreceptTestContext context)
-    {
-        _running[context.TestId] = new RunningAttempt(context);
-
-        if (context.Attempt == 1)
+        if (_broken)
         {
             return;
         }
 
-        lock (_gate)
+        try
         {
-            if (_tests.TryGetValue(context.TestId, out var row))
+            var row = new DashboardTestRow
             {
-                _tests[context.TestId] = row with { Attempt = context.Attempt };
+                TestId = test.TestId,
+                DisplayName = test.DisplayName,
+                ClassName = test.ClassName,
+                State = DashboardTestState.Running,
+                MaxAttempts = maxAttempts,
+            };
+
+            Publish(row, new TestStartingMessage
+            {
+                TestId = test.TestId,
+                DisplayName = test.DisplayName,
+                ClassName = test.ClassName,
+                SuiteName = test.SuiteName,
+                StartTime = test.StartTime,
+                Categories = test.Categories,
+                MaxAttempts = maxAttempts,
+            });
+        }
+        catch (Exception ex)
+        {
+            MarkBroken(ex);
+        }
+    }
+
+    public void AttemptStarted(PreceptTestContext context)
+    {
+        if (_broken)
+        {
+            return;
+        }
+
+        try
+        {
+            _running[context.TestId] = new RunningAttempt(context);
+
+            if (context.Attempt == 1)
+            {
+                return;
             }
 
-            _connection?.Post(new AttemptStartingMessage { TestId = context.TestId, Attempt = context.Attempt });
+            lock (_gate)
+            {
+                if (_tests.TryGetValue(context.TestId, out var row))
+                {
+                    _tests[context.TestId] = row with { Attempt = context.Attempt };
+                }
+
+                _connection?.Post(new AttemptStartingMessage { TestId = context.TestId, Attempt = context.Attempt });
+            }
+        }
+        catch (Exception ex)
+        {
+            MarkBroken(ex);
         }
     }
 
     // The attempt's last lines reach the page in testFinished, which carries the whole merged log;
     // reading them here would race the loop over the same attempt.
-    public void AttemptEnded(PreceptTestContext context) => _running.TryRemove(context.TestId, out _);
+    public void AttemptEnded(PreceptTestContext context)
+    {
+        if (_broken)
+        {
+            return;
+        }
+
+        try
+        {
+            _running.TryRemove(context.TestId, out _);
+        }
+        catch (Exception ex)
+        {
+            MarkBroken(ex);
+        }
+    }
 
     public void TestFinished(PreceptTestReport report, int maxAttempts)
     {
-        _running.TryRemove(report.TestId, out _);
-
-        switch (report.Outcome)
+        if (_broken)
         {
-            case PreceptOutcome.Passed:
-                Interlocked.Increment(ref _passed);
-                break;
-            case PreceptOutcome.Skipped:
-                Interlocked.Increment(ref _skipped);
-                break;
-            case PreceptOutcome.Inconclusive:
-                Interlocked.Increment(ref _inconclusive);
-                break;
-            default:
-                Interlocked.Increment(ref _failed);
-                break;
+            return;
         }
 
-        var durationMs = (long)report.Duration.TotalMilliseconds;
-        var row = new DashboardTestRow
+        try
         {
-            TestId = report.TestId,
-            DisplayName = report.DisplayName,
-            ClassName = report.ClassName,
-            State = DashboardTestState.Finished,
-            Outcome = report.Outcome,
-            DurationMs = durationMs,
-            Attempt = report.Attempts,
-            MaxAttempts = maxAttempts,
-        };
+            _running.TryRemove(report.TestId, out _);
 
-        Publish(row, new TestFinishedMessage
+            switch (report.Outcome)
+            {
+                case PreceptOutcome.Passed:
+                    Interlocked.Increment(ref _passed);
+                    break;
+                case PreceptOutcome.Skipped:
+                    Interlocked.Increment(ref _skipped);
+                    break;
+                case PreceptOutcome.Inconclusive:
+                    Interlocked.Increment(ref _inconclusive);
+                    break;
+                default:
+                    Interlocked.Increment(ref _failed);
+                    break;
+            }
+
+            var durationMs = (long)report.Duration.TotalMilliseconds;
+            var row = new DashboardTestRow
+            {
+                TestId = report.TestId,
+                DisplayName = report.DisplayName,
+                ClassName = report.ClassName,
+                State = DashboardTestState.Finished,
+                Outcome = report.Outcome,
+                DurationMs = durationMs,
+                Attempt = report.Attempts,
+                MaxAttempts = maxAttempts,
+            };
+
+            // The row is kept whether or not a dashboard is connected — a run with none pays only for
+            // this dictionary update. Trimming the log, cutting the failure and resolving artifact
+            // paths are real work, so they happen only when there is somewhere to send the result of
+            // doing it: the connection is read here, under the same gate as the dictionary write, and
+            // the message is built and posted outside the lock once it is known to be worth building.
+            DashboardConnection? connection;
+            lock (_gate)
+            {
+                _tests[row.TestId] = row;
+                connection = _connection;
+            }
+
+            if (connection is null)
+            {
+                return;
+            }
+
+            var message = new TestFinishedMessage
+            {
+                TestId = report.TestId,
+                DisplayName = report.DisplayName,
+                ClassName = report.ClassName,
+                Outcome = report.Outcome,
+                StartTime = report.StartTime,
+                EndTime = report.EndTime,
+                DurationMs = durationMs,
+                Attempts = report.Attempts,
+                MaxAttempts = maxAttempts,
+                SkipReason = report.SkipReason,
+                Failure = report.Failure is { } failure
+                    ? new DashboardFailure
+                    {
+                        Type = failure.GetType().FullName ?? failure.GetType().Name,
+                        Message = Cut(failure.Message, MaxFailureFieldChars),
+                        StackTrace = failure.StackTrace is { } trace ? Cut(trace, MaxFailureFieldChars) : null,
+                    }
+                    : null,
+                Messages = Trim(report.Messages),
+                Artifacts = [.. report.Artifacts.Select(a => new DashboardArtifact { Path = Path.GetFullPath(a.Path), Description = a.Description })],
+            };
+
+            connection.Post(message);
+        }
+        catch (Exception ex)
         {
-            TestId = report.TestId,
-            DisplayName = report.DisplayName,
-            ClassName = report.ClassName,
-            Outcome = report.Outcome,
-            StartTime = report.StartTime,
-            EndTime = report.EndTime,
-            DurationMs = durationMs,
-            Attempts = report.Attempts,
-            MaxAttempts = maxAttempts,
-            SkipReason = report.SkipReason,
-            Failure = report.Failure is { } failure
-                ? new DashboardFailure { Type = failure.GetType().FullName ?? failure.GetType().Name, Message = failure.Message, StackTrace = failure.StackTrace }
-                : null,
-            Messages = Trim(report.Messages),
-            Artifacts = [.. report.Artifacts.Select(a => new DashboardArtifact { Path = Path.GetFullPath(a.Path), Description = a.Description })],
-        });
+            MarkBroken(ex);
+        }
     }
 
     public async Task CompleteAsync()
@@ -241,11 +331,22 @@ internal sealed class DashboardFeed : ITestAttemptObserver
     }
 
     /// <summary>
-    /// One pass of the loop: notice a lost connection, look for a dashboard, or send new log lines.
-    /// Internal so the tests can drive it without waiting on the clock.
+    /// One pass of the loop: notice a broken feed or a lost connection, look for a dashboard, or send
+    /// new log lines. Internal so the tests can drive it without waiting on the clock.
     /// </summary>
     internal async Task TickAsync()
     {
+        if (_broken)
+        {
+            if (!_brokenHandled)
+            {
+                _brokenHandled = true;
+                await EndConnectionAsync(_brokenReason ?? "unknown error").ConfigureAwait(false);
+            }
+
+            return;
+        }
+
         try
         {
             var connection = Volatile.Read(ref _connection);
@@ -276,11 +377,52 @@ internal sealed class DashboardFeed : ITestAttemptObserver
         }
         catch (Exception ex)
         {
-            // Nothing the dashboard does may reach a test. Say so once and stop looking.
+            // Nothing the dashboard does may reach a test. Say so once, close whatever connection is
+            // open, and stop looking.
             _refused = true;
-            await _diagnostic($"[Precept] Stopped streaming to the dashboard: {ex.Message}", PreceptReportSeverity.Warning, CancellationToken.None)
+            await EndConnectionAsync(ex.Message).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Closes the connection, if any, tells the registry nobody is listening any more, and reports
+    /// why — used both when a test thread breaks the feed and when the loop itself fails. Never lets
+    /// the diagnostic sink's own failure escape, because this already runs from a catch block.
+    /// </summary>
+    private async Task EndConnectionAsync(string reason)
+    {
+        DashboardConnection? connection;
+        lock (_gate)
+        {
+            connection = _connection;
+            _connection = null;
+        }
+
+        _registry?.Connect(null);
+
+        if (connection is not null)
+        {
+            _locator.Forget();
+            await connection.DisposeAsync().ConfigureAwait(false);
+        }
+
+        try
+        {
+            await _diagnostic($"[Precept] Stopped streaming to the dashboard: {reason}", PreceptReportSeverity.Warning, CancellationToken.None)
                 .ConfigureAwait(false);
         }
+        catch (Exception)
+        {
+            // A broken diagnostic sink must not take the loop down with it.
+        }
+    }
+
+    private void MarkBroken(Exception ex)
+    {
+        // Written before the volatile flag, which is a release fence: a thread that observes _broken
+        // true is guaranteed to observe this reason too.
+        _brokenReason = ex.Message;
+        _broken = true;
     }
 
     private async Task LoopAsync()
@@ -335,7 +477,10 @@ internal sealed class DashboardFeed : ITestAttemptObserver
         lock (_gate)
         {
             _connection = connection;
-            connection.Post(BuildSnapshot());
+            foreach (var chunk in BuildSnapshot())
+            {
+                connection.Post(chunk);
+            }
         }
 
         _registry?.Connect(Post);
@@ -376,34 +521,62 @@ internal sealed class DashboardFeed : ITestAttemptObserver
         }
     }
 
-    /// <summary>Called with the gate held, from the loop.</summary>
-    private SnapshotMessage BuildSnapshot()
+    /// <summary>
+    /// A late joiner's catch-up, as one or more messages: the page applies each as an upsert, so
+    /// splitting the test rows into chunks costs nothing on the page and keeps any one message well
+    /// under the dashboard's size limit even for a run with tens of thousands of tests. The running
+    /// logs and the live sessions are not test rows — they go with the first chunk only. Called with
+    /// the gate held, from the loop.
+    /// </summary>
+    private IEnumerable<SnapshotMessage> BuildSnapshot()
     {
         var logs = new List<DashboardLogEntry>();
+        var budget = MaxBatchChars;
         foreach (var attempt in _running.Values)
         {
             // A new dashboard has seen none of it.
             attempt.Sent = 0;
-            if (attempt.Take() is { } entry)
+
+            if (budget > 0 && attempt.Take(ref budget) is { } entry)
             {
                 logs.Add(entry);
             }
         }
 
-        return new SnapshotMessage
+        var sessions = _registry?.Attached ?? [];
+        var rows = _tests.Values.ToArray();
+
+        if (rows.Length == 0)
         {
-            Tests = [.. _tests.Values],
-            Logs = logs,
-            Sessions = _registry?.Attached ?? [],
-        };
+            yield return new SnapshotMessage { Tests = [], Logs = logs, Sessions = sessions };
+            yield break;
+        }
+
+        for (var offset = 0; offset < rows.Length; offset += MaxSnapshotRowsPerMessage)
+        {
+            var count = Math.Min(MaxSnapshotRowsPerMessage, rows.Length - offset);
+            yield return new SnapshotMessage
+            {
+                Tests = new ArraySegment<DashboardTestRow>(rows, offset, count),
+                Logs = offset == 0 ? logs : [],
+                Sessions = offset == 0 ? sessions : [],
+            };
+        }
     }
 
     private void FlushLogs(DashboardConnection connection)
     {
         List<DashboardLogEntry>? entries = null;
+        var budget = MaxBatchChars;
+
         foreach (var attempt in _running.Values)
         {
-            if (attempt.Take() is { } entry)
+            if (budget <= 0)
+            {
+                break;
+            }
+
+            if (attempt.Take(ref budget) is { } entry)
             {
                 (entries ??= []).Add(entry);
             }
@@ -415,8 +588,8 @@ internal sealed class DashboardFeed : ITestAttemptObserver
         }
     }
 
-    internal static string Cut(string line) =>
-        line.Length <= MaxLineLength ? line : string.Concat(line.AsSpan(0, MaxLineLength), "…");
+    internal static string Cut(string line, int maxLength = MaxLineLength) =>
+        line.Length <= maxLength ? line : string.Concat(line.AsSpan(0, maxLength), "…");
 
     /// <summary>The end of a log, within the limits, with a first line saying what was left out.</summary>
     private static IReadOnlyList<string> Trim(IReadOnlyList<string> messages)
@@ -451,19 +624,47 @@ internal sealed class DashboardFeed : ITestAttemptObserver
         /// <summary>Only ever touched from the loop.</summary>
         public int Sent;
 
-        public DashboardLogEntry? Take()
+        /// <summary>
+        /// Takes up to <see cref="MaxLinesPerTick"/> lines, but stops early once <paramref name="charBudget"/>
+        /// — shared with whatever else is going into the same message — runs out. What is left unsent
+        /// stays unsent: <see cref="Sent"/> only advances past what was actually taken, so the rest goes
+        /// out on a later tick with a fresh budget. The first line of a batch always goes out even if it
+        /// alone exceeds the budget, so one very long line cannot stall an attempt forever.
+        /// </summary>
+        public DashboardLogEntry? Take(ref int charBudget)
         {
-            if (context.MessageCount <= Sent)
+            if (charBudget <= 0 || context.MessageCount <= Sent)
             {
                 return null;
             }
 
-            var lines = context.Messages.Skip(Sent).Take(MaxLinesPerTick).ToArray();
-            Sent += lines.Length;
+            var lines = new List<string>();
 
-            return lines.Length == 0
-                ? null
-                : new DashboardLogEntry { TestId = context.TestId, Attempt = context.Attempt, Lines = [.. lines.Select(Cut)] };
+            foreach (var raw in context.Messages.Skip(Sent).Take(MaxLinesPerTick))
+            {
+                var line = Cut(raw);
+
+                if (lines.Count > 0 && line.Length > charBudget)
+                {
+                    break;
+                }
+
+                lines.Add(line);
+                charBudget -= line.Length;
+
+                if (charBudget <= 0)
+                {
+                    break;
+                }
+            }
+
+            if (lines.Count == 0)
+            {
+                return null;
+            }
+
+            Sent += lines.Count;
+            return new DashboardLogEntry { TestId = context.TestId, Attempt = context.Attempt, Lines = lines };
         }
     }
 }

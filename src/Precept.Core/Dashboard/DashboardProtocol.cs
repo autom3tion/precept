@@ -1,3 +1,4 @@
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -23,6 +24,13 @@ internal static class DashboardProtocol
         AllowOutOfOrderMetadataProperties = true,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+
+        // The default encoder escapes every non-ASCII character and `< > & ' +` as \uXXXX (6 bytes
+        // each), which turns a log line into several times its own length of wire bytes and pushes
+        // ordinary Cyrillic or HTML-shaped test output well past MaxMessageBytes. Safe to relax here:
+        // both ends are Precept's own code, the page reads a message with JSON.parse and writes any
+        // text into the DOM with textContent, never by concatenating it into HTML or a script.
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
     public static byte[] Serialize(DashboardMessage message) => JsonSerializer.SerializeToUtf8Bytes(message, Json);

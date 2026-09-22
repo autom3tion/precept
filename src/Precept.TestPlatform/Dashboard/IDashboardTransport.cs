@@ -33,8 +33,17 @@ internal sealed class WebSocketTransport : IDashboardTransport
         }
     }
 
-    public Task SendAsync(DashboardMessage message, CancellationToken cancellationToken) =>
-        WebSocketText.SendAsync(_socket, DashboardProtocol.Serialize(message), cancellationToken);
+    public Task SendAsync(DashboardMessage message, CancellationToken cancellationToken)
+    {
+        var bytes = DashboardProtocol.Serialize(message);
+
+        // A safety net behind the feed's own budgets: better to silently drop one oversized message
+        // than to send it and have the dashboard close the connection over it, which would only start
+        // a reconnect-and-resend loop of the same message.
+        return bytes.Length > DashboardProtocol.MaxMessageBytes
+            ? Task.CompletedTask
+            : WebSocketText.SendAsync(_socket, bytes, cancellationToken);
+    }
 
     public async Task<DashboardMessage?> ReceiveAsync(CancellationToken cancellationToken)
     {

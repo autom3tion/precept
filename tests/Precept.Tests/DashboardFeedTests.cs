@@ -171,6 +171,71 @@ public class DashboardFeedTests
         Check.True(finished.Messages[0].Contains("trimmed", StringComparison.Ordinal), "the page is told the log was cut");
     }
 
+    [Test("Non-ASCII runaway logs from several attempts stay well under the dashboard's message limit")]
+    public async Task LargeNonAsciiLogsStayUnderTheLimit()
+    {
+        var harness = new Harness();
+        var a = Context("a");
+        var b = Context("b");
+        harness.Feed.AttemptStarted(a);
+        harness.Feed.AttemptStarted(b);
+        await harness.ConnectAsync();
+
+        // Cyrillic and the characters the default encoder escapes as \uXXXX, long enough that a
+        // handful of lines already approach MaxLineLength — the case the byte/char mismatch missed.
+        var line = new string('Ы', 2_000) + "<script>&'+" + new string('я', 2_000);
+        for (var i = 0; i < 3_000; i++)
+        {
+            a.Log(line);
+            b.Log(line);
+        }
+
+        for (var i = 0; i < 20; i++)
+        {
+            await harness.Feed.TickAsync();
+        }
+
+        harness.Feed.TestFinished(Report("a", PreceptOutcome.Passed, [.. Enumerable.Repeat(line, 6_000)]), maxAttempts: 1);
+        harness.Feed.TestFinished(Report("b", PreceptOutcome.Passed, [.. Enumerable.Repeat(line, 6_000)]), maxAttempts: 1);
+        await harness.Feed.CompleteAsync();
+
+        var limit = DashboardProtocol.MaxMessageBytes / 4;
+
+        foreach (var message in harness.Current.Sent.OfType<LogMessage>())
+        {
+            var bytes = DashboardProtocol.Serialize(message).Length;
+            Check.True(bytes < limit, $"a log batch serializes to {bytes} bytes, under a quarter of the limit");
+        }
+
+        foreach (var message in harness.Current.Sent.OfType<TestFinishedMessage>())
+        {
+            var bytes = DashboardProtocol.Serialize(message).Length;
+            Check.True(bytes < limit, $"a verdict serializes to {bytes} bytes, under a quarter of the limit");
+        }
+    }
+
+    [Test("A late join into a big run sends the snapshot as several chunks")]
+    public async Task LargeSnapshotIsChunked()
+    {
+        var harness = new Harness();
+
+        for (var i = 0; i < 2_500; i++)
+        {
+            var id = $"t{i}";
+            harness.Feed.TestStarting(Starting(id), maxAttempts: 1);
+            harness.Feed.TestFinished(Report(id, PreceptOutcome.Passed), maxAttempts: 1);
+        }
+
+        await harness.ConnectAsync();
+        await Eventually.Until(() => harness.Current.Sent.OfType<SnapshotMessage>().Count() >= 3, "the snapshot arrives in chunks");
+
+        var chunks = harness.Current.Sent.OfType<SnapshotMessage>().ToList();
+        Check.Equal(3, chunks.Count, "2500 rows split into chunks of at most 1000");
+        Check.True(chunks.All(c => c.Tests.Count <= 1_000), "no chunk exceeds the row limit");
+        Check.Equal(2_500, chunks.Sum(c => c.Tests.Count), "every row arrives, just spread across messages");
+        await harness.Feed.CompleteAsync();
+    }
+
     [Test("A refused run says why once and stops looking")]
     public async Task RefusalIsFinal()
     {
@@ -255,6 +320,27 @@ public class DashboardFeedTests
 
         Check.Equal(2, harness.Connects, "the same dashboard file is tried again after a loss");
         Check.True(harness.Feed.IsConnected, "and the run is streaming again");
+        await harness.Feed.CompleteAsync();
+    }
+
+    [Test("A test-thread failure breaks the feed, not the run, and is reported once")]
+    public async Task ATestThreadFailureEndsTheConnection()
+    {
+        var harness = new Harness();
+        await harness.ConnectAsync();
+
+        // Path.GetFullPath("") throws ArgumentException — a broken artifact a module recorded, not
+        // anything the feed itself does wrong. TestFinished must not let that reach the executor.
+        var broken = Report("a", PreceptOutcome.Passed) with { Artifacts = [new PreceptArtifact("", "bad")] };
+
+        harness.Feed.TestFinished(broken, maxAttempts: 1);
+        await harness.Feed.TickAsync();
+
+        Check.False(harness.Feed.IsConnected, "a broken feed stops streaming rather than keep failing");
+        Check.Equal(1, harness.Lines.Count(l => l.Contains("Stopped streaming", StringComparison.Ordinal)), "the console is told once");
+
+        // Further calls from test threads are no-ops now, not further throws.
+        harness.Feed.TestFinished(Report("b", PreceptOutcome.Passed), maxAttempts: 1);
         await harness.Feed.CompleteAsync();
     }
 }
