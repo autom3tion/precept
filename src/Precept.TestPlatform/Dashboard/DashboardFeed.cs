@@ -196,6 +196,15 @@ internal sealed class DashboardFeed : ITestAttemptObserver
     // reading them here would race the loop over the same attempt.
     public void AttemptEnded(PreceptTestContext context)
     {
+        try
+        {
+            _registry?.EndTest(context.TestId);
+        }
+        catch (Exception)
+        {
+            // The registry never throws by design; this keeps a bug in it away from the executor.
+        }
+
         if (_broken)
         {
             return;
@@ -208,6 +217,30 @@ internal sealed class DashboardFeed : ITestAttemptObserver
         catch (Exception ex)
         {
             MarkBroken(ex);
+        }
+    }
+
+    /// <summary>The registry's view of the current connection: events through the feed's gate, frames straight to the socket's slots.</summary>
+    private sealed class LiveViewSink(DashboardFeed feed, DashboardConnection connection) : ILiveViewSink
+    {
+        public void Post(DashboardMessage message) => feed.Post(message);
+
+        public Task OfferFrame(uint streamId, byte[] frame) => connection.OfferFrame(streamId, frame);
+
+        public void DropFrames(uint streamId) => connection.DropFrames(streamId);
+
+        public void Warn(string message) => _ = feed.WarnAsync(message);
+    }
+
+    private async Task WarnAsync(string message)
+    {
+        try
+        {
+            await _diagnostic(message, PreceptReportSeverity.Warning, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // A broken diagnostic sink must not take a frame source down with it.
         }
     }
 
@@ -487,18 +520,23 @@ internal sealed class DashboardFeed : ITestAttemptObserver
             return;
         }
 
-        // Under the gate so no test event lands between the snapshot and the connection going live:
-        // the page must never see a test finish before it has seen it start.
+        // Under the gate so no test event lands between the snapshot and the connection going live: the
+        // page must never see a test finish before it has seen it start. The registry is connected first,
+        // inside the same gate: an Attach that runs concurrently either saw no sink yet — and is in the
+        // snapshot built below — or saw this one and posts through the gate, after the snapshot.
         lock (_gate)
         {
             _connection = connection;
+            _registry?.Connect(new LiveViewSink(this, connection));
             foreach (var chunk in BuildSnapshot())
             {
                 connection.Post(chunk);
             }
         }
 
-        _registry?.Connect(Post);
+        // Only now: the dashboard sends the current watches right after welcome, and the registry must be
+        // connected to act on them.
+        connection.StartReceiving(message => _registry?.Handle(message));
 
         await _diagnostic($"[Precept] Streaming this run to the dashboard at {address.PageUrl}", PreceptReportSeverity.Information, CancellationToken.None)
             .ConfigureAwait(false);

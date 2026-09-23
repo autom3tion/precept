@@ -13,9 +13,20 @@ public class DashboardFeedTests
     private sealed class Harness
     {
         public Harness(params FakeTransport[] transports)
+            : this((LiveViewRegistry?)null, transports.AsEnumerable())
         {
+        }
+
+        public Harness(LiveViewRegistry registry, params FakeTransport[] transports)
+            : this(registry, transports.AsEnumerable())
+        {
+        }
+
+        private Harness(LiveViewRegistry? registry, IEnumerable<FakeTransport> transports)
+        {
+            var list = transports.ToArray();
             Path = System.IO.Path.Combine(Directory.CreateTempSubdirectory("precept-feed").FullName, "dashboard.json");
-            Transports = new Queue<FakeTransport>(transports.Length == 0 ? [Welcoming()] : transports);
+            Transports = new Queue<FakeTransport>(list.Length == 0 ? [Welcoming()] : list);
 
             Feed = new DashboardFeed(
                 new HelloMessage { RunId = "run", Protocol = DashboardProtocol.Version },
@@ -34,7 +45,8 @@ public class DashboardFeedTests
                     }
 
                     return Task.CompletedTask;
-                });
+                },
+                registry);
         }
 
         public string Path { get; }
@@ -404,5 +416,60 @@ public class DashboardFeedTests
         Check.False(harness.Current.Sent.OfType<RunFinishedMessage>().Any(), "a broken feed sends no run summary");
         Check.Equal(1, harness.Lines.Count(l => l.Contains("Stopped streaming", StringComparison.Ordinal)), "the console is told once");
         Check.True(harness.Current.Disposed, "the socket is closed");
+    }
+
+    [Test("A watch from the dashboard starts the source, and its frames go to the socket")]
+    public async Task WatchStreamsFrames()
+    {
+        var registry = new LiveViewRegistry();
+        var harness = new Harness(registry);
+        var source = new FakeFrameSource();
+        registry.Attach(Context("a"), "", "chromium", source);
+        await harness.ConnectAsync();
+
+        harness.Current.Reply(new WatchMessage { TestId = "a", Session = "", Mode = DashboardStreamMode.Full });
+        await Eventually.Until(() => source.OnFrame is not null, "the source started");
+        await source.OnFrame!(FakeFrameSource.Frame(7));
+
+        await Eventually.Until(() => harness.Current.Frames.Count == 1, "the frame was sent");
+        Check.Equal((byte)7, harness.Current.Frames[0][^1], "the image followed the header");
+        Check.True(harness.Current.Sent.OfType<SnapshotMessage>().First().Sessions.Single() is { TestId: "a", Kind: "chromium" }, "the snapshot listed the session");
+        await harness.Feed.CompleteAsync();
+        Check.Equal(1, source.Stops, "the run's end stops the source");
+    }
+
+    [Test("An attach racing the connect is never lost")]
+    public async Task AttachRaceIsClosed()
+    {
+        for (var round = 0; round < 200; round++)
+        {
+            var registry = new LiveViewRegistry();
+            var harness = new Harness(registry);
+            harness.Announce();
+
+            var attach = Task.Run(() => registry.Attach(Context("a"), "", "chromium", new FakeFrameSource()));
+            await harness.Feed.TickAsync();
+            await attach;
+
+            await Eventually.Until(
+                () => harness.Current.Sent.OfType<SnapshotMessage>().Any(s => s.Sessions.Any(x => x.TestId == "a"))
+                    || harness.Current.Sent.OfType<LiveSessionAttachedMessage>().Any(m => m.TestId == "a"),
+                $"round {round}: the session reached the dashboard one way or the other");
+            await harness.Feed.CompleteAsync();
+        }
+    }
+
+    [Test("An attempt that ends takes its live sessions with it")]
+    public async Task AttemptEndedDetaches()
+    {
+        var registry = new LiveViewRegistry();
+        var harness = new Harness(registry);
+        var context = Context("a");
+        registry.Attach(context, "", "chromium", new FakeFrameSource());
+
+        harness.Feed.AttemptStarted(context);
+        harness.Feed.AttemptEnded(context);
+
+        Check.Equal(0, registry.Attached.Count, "nothing is left for a finished attempt");
     }
 }

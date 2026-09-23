@@ -1,16 +1,33 @@
-using System.Collections.Concurrent;
 using Precept.Dashboard;
 
 namespace Precept.TestPlatform.Dashboard;
 
 /// <summary>
-/// The runner's <see cref="IPreceptLiveView"/>. It remembers what is attached and tells a connected
-/// dashboard. Starting and stopping sources arrives with the first frame source, in the phase after this one.
+/// The runner's <see cref="IPreceptLiveView"/>. It remembers what is attached, tells a connected
+/// dashboard, and starts a source only while the dashboard is watching it.
 /// </summary>
+/// <remarks>
+/// Its lock is never held while calling out — not into the sink, which takes the feed's gate, and not
+/// into a source. The feed takes its gate and then this lock (in <see cref="Connect"/> and
+/// <see cref="Attached"/>), so calling the sink with this lock held could deadlock.
+/// </remarks>
 internal sealed class LiveViewRegistry : IPreceptLiveView
 {
-    private readonly ConcurrentDictionary<(string TestId, string Name), Attachment> _attached = new();
-    private volatile Action<DashboardMessage>? _publish;
+    private readonly Lock _gate = new();
+    private readonly Dictionary<(string TestId, string Name), Attachment> _attached = [];
+    private readonly Dictionary<(string TestId, string Name), Stream> _streams = [];
+    private readonly Func<TimeSpan, CancellationToken, Task> _delay;
+
+    private ILiveViewSink? _sink;
+    private uint _nextStreamId;
+    private int _warned;
+
+    public LiveViewRegistry()
+        : this(Task.Delay)
+    {
+    }
+
+    internal LiveViewRegistry(Func<TimeSpan, CancellationToken, Task> delay) => _delay = delay;
 
     public IDisposable Attach(PreceptTestContext test, string name, string kind, IPreceptFrameSource source)
     {
@@ -18,23 +35,285 @@ internal sealed class LiveViewRegistry : IPreceptLiveView
         ArgumentNullException.ThrowIfNull(source);
 
         var attachment = new Attachment(this, test.TestId, name ?? "", kind ?? "", source);
-        _attached[(attachment.TestId, attachment.Name)] = attachment;
-        _publish?.Invoke(new LiveSessionAttachedMessage { TestId = attachment.TestId, Session = attachment.Name, Kind = attachment.Kind });
+        ILiveViewSink? sink;
+        lock (_gate)
+        {
+            _attached[(attachment.TestId, attachment.Name)] = attachment;
+            sink = _sink;
+        }
 
+        sink?.Post(new LiveSessionAttachedMessage { TestId = attachment.TestId, Session = attachment.Name, Kind = attachment.Kind });
         return attachment;
     }
 
-    internal IReadOnlyList<DashboardLiveSession> Attached =>
-        [.. _attached.Values.Select(a => new DashboardLiveSession { TestId = a.TestId, Session = a.Name, Kind = a.Kind })];
+    internal IReadOnlyList<DashboardLiveSession> Attached
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _attached.Values.Select(a => new DashboardLiveSession { TestId = a.TestId, Session = a.Name, Kind = a.Kind })];
+            }
+        }
+    }
 
-    /// <summary>Where to announce attachments from now on; <see langword="null"/> when no dashboard is connected.</summary>
-    internal void Connect(Action<DashboardMessage>? publish) => _publish = publish;
+    /// <summary>
+    /// Where to announce attachments and send frames from now on; <see langword="null"/> when the
+    /// dashboard went away, which stops every stream — nobody is left to watch them.
+    /// </summary>
+    internal void Connect(ILiveViewSink? sink)
+    {
+        List<Stream> stopped;
+        lock (_gate)
+        {
+            _sink = sink;
+            stopped = [.. _streams.Values];
+            _streams.Clear();
+        }
+
+        foreach (var stream in stopped)
+        {
+            Halt(stream);
+        }
+    }
+
+    /// <summary>A command from the dashboard. Unknown ones are ignored, as the protocol says.</summary>
+    internal void Handle(DashboardMessage command)
+    {
+        switch (command)
+        {
+            case WatchMessage watch:
+                Watch(watch.TestId, watch.Session, watch.Mode);
+                break;
+            case UnwatchMessage { All: true }:
+                UnwatchAll();
+                break;
+            case UnwatchMessage unwatch:
+                Unwatch(unwatch.TestId, unwatch.Session);
+                break;
+        }
+    }
+
+    internal void Watch(string testId, string session, string mode)
+    {
+        Stream? started = null;
+        Stream? replaced = null;
+        ILiveViewSink? sink;
+
+        lock (_gate)
+        {
+            sink = _sink;
+            var key = (testId ?? "", session ?? "");
+            if (sink is null || !_attached.TryGetValue(key, out var attachment) || LiveViewModes.RequestFor(mode, attachment.Kind) is not { } request)
+            {
+                return;
+            }
+
+            if (_streams.TryGetValue(key, out var current))
+            {
+                if (current.Mode == mode)
+                {
+                    return;
+                }
+
+                replaced = current;
+            }
+
+            started = new Stream(++_nextStreamId, attachment, mode, request, sink);
+            _streams[key] = started;
+        }
+
+        if (replaced is not null)
+        {
+            End(replaced, "mode changed");
+        }
+
+        sink.Post(new StreamStartedMessage { StreamId = started.Id, TestId = started.Attachment.TestId, Session = started.Attachment.Name, Mode = mode });
+        _ = RunAsync(started);
+    }
+
+    internal void Unwatch(string testId, string session)
+    {
+        Stream? stream;
+        lock (_gate)
+        {
+            _streams.Remove((testId ?? "", session ?? ""), out stream);
+        }
+
+        if (stream is not null)
+        {
+            End(stream, "unwatched");
+        }
+    }
+
+    internal void UnwatchAll()
+    {
+        List<Stream> streams;
+        lock (_gate)
+        {
+            streams = [.. _streams.Values];
+            _streams.Clear();
+        }
+
+        foreach (var stream in streams)
+        {
+            End(stream, "unwatched");
+        }
+    }
+
+    /// <summary>
+    /// Called when an attempt ends. A module disposes its attachment itself; this catches one that did
+    /// not, so a finished test's page is never left streaming or listed as live.
+    /// </summary>
+    internal void EndTest(string testId)
+    {
+        List<Attachment> detached;
+        List<Stream> ended = [];
+        ILiveViewSink? sink;
+
+        lock (_gate)
+        {
+            sink = _sink;
+            detached = [.. _attached.Values.Where(a => a.TestId == testId)];
+            foreach (var attachment in detached)
+            {
+                _attached.Remove((attachment.TestId, attachment.Name));
+                if (_streams.Remove((attachment.TestId, attachment.Name), out var stream))
+                {
+                    ended.Add(stream);
+                }
+            }
+        }
+
+        foreach (var stream in ended)
+        {
+            End(stream, "test ended");
+        }
+
+        foreach (var attachment in detached)
+        {
+            sink?.Post(new LiveSessionDetachedMessage { TestId = attachment.TestId, Session = attachment.Name });
+        }
+    }
 
     private void Detach(Attachment attachment)
     {
-        if (_attached.TryRemove(KeyValuePair.Create((attachment.TestId, attachment.Name), attachment)))
+        var key = (attachment.TestId, attachment.Name);
+        Stream? stream = null;
+        ILiveViewSink? sink;
+
+        lock (_gate)
         {
-            _publish?.Invoke(new LiveSessionDetachedMessage { TestId = attachment.TestId, Session = attachment.Name });
+            sink = _sink;
+            if (!_attached.TryGetValue(key, out var current) || current != attachment)
+            {
+                return;
+            }
+
+            _attached.Remove(key);
+            if (_streams.TryGetValue(key, out var watched) && watched.Attachment == attachment)
+            {
+                _streams.Remove(key);
+                stream = watched;
+            }
+        }
+
+        if (stream is not null)
+        {
+            End(stream, "session ended");
+        }
+
+        sink?.Post(new LiveSessionDetachedMessage { TestId = attachment.TestId, Session = attachment.Name });
+    }
+
+    /// <summary>Stops a stream the dashboard should hear about.</summary>
+    private void End(Stream stream, string reason)
+    {
+        Halt(stream);
+        stream.Sink.Post(new StreamEndedMessage { StreamId = stream.Id, TestId = stream.Attachment.TestId, Session = stream.Attachment.Name, Reason = reason });
+    }
+
+    /// <summary>
+    /// Stops a stream without a word: cancels its start, empties its slot, and stops the source in the
+    /// background. Never awaited by the caller — a test disposing its session must not wait on CDP.
+    /// </summary>
+    private static void Halt(Stream stream)
+    {
+        if (!stream.TryStop())
+        {
+            return;
+        }
+
+        stream.Sink.DropFrames(stream.Id);
+        _ = StopSourceAsync(stream.Attachment.Source);
+    }
+
+    private static async Task StopSourceAsync(IPreceptFrameSource source)
+    {
+        try
+        {
+            await source.StopAsync().ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // The page is closing or closed; there is nothing left to stop.
+        }
+    }
+
+    private async Task RunAsync(Stream stream)
+    {
+        try
+        {
+            await Task.Yield();
+            await stream.Attachment.Source.StartAsync(stream.Request, frame => OnFrameAsync(stream, frame), stream.Stopping).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stream.Stopping.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            bool current;
+            lock (_gate)
+            {
+                var key = (stream.Attachment.TestId, stream.Attachment.Name);
+                current = _streams.TryGetValue(key, out var s) && s == stream && _streams.Remove(key);
+            }
+
+            if (current)
+            {
+                End(stream, $"error: {ex.Message}");
+            }
+
+            if (Interlocked.Exchange(ref _warned, 1) == 0)
+            {
+                stream.Sink.Warn($"[Precept] A live view for the dashboard failed and was stopped: {ex.Message}");
+            }
+        }
+    }
+
+    private async ValueTask OnFrameAsync(Stream stream, PreceptFrame frame)
+    {
+        if (stream.Stopping.IsCancellationRequested)
+        {
+            return;
+        }
+
+        var header = new DashboardFrameHeader(
+            stream.Id,
+            stream.NextSequence(),
+            (ushort)Math.Clamp(frame.Width, 0, ushort.MaxValue),
+            (ushort)Math.Clamp(frame.Height, 0, ushort.MaxValue),
+            frame.Timestamp.ToUnixTimeMilliseconds());
+
+        try
+        {
+            await Task.WhenAll(
+                stream.Sink.OfferFrame(stream.Id, DashboardFrameHeader.Encode(header, frame.Jpeg.Span)),
+                _delay(stream.Interval, stream.Stopping)).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Stopped while pacing; the source learns it from StopAsync, not from here.
         }
     }
 
@@ -49,5 +328,39 @@ internal sealed class LiveViewRegistry : IPreceptLiveView
         public IPreceptFrameSource Source { get; } = source;
 
         public void Dispose() => registry.Detach(this);
+    }
+
+    private sealed class Stream(uint id, Attachment attachment, string mode, PreceptFrameRequest request, ILiveViewSink sink)
+    {
+        private readonly CancellationTokenSource _stop = new();
+        private int _stopped;
+        private uint _sequence;
+
+        public uint Id { get; } = id;
+
+        public Attachment Attachment { get; } = attachment;
+
+        public string Mode { get; } = mode;
+
+        public PreceptFrameRequest Request { get; } = request;
+
+        public ILiveViewSink Sink { get; } = sink;
+
+        public TimeSpan Interval { get; } = TimeSpan.FromSeconds(1 / Math.Max(0.1, request.MaxFramesPerSecond));
+
+        public CancellationToken Stopping => _stop.Token;
+
+        public uint NextSequence() => Interlocked.Increment(ref _sequence);
+
+        public bool TryStop()
+        {
+            if (Interlocked.Exchange(ref _stopped, 1) != 0)
+            {
+                return false;
+            }
+
+            _stop.Cancel();
+            return true;
+        }
     }
 }

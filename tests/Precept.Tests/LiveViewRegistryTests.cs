@@ -8,37 +8,255 @@ namespace Precept.Tests;
 [TestCategory("unit")]
 public class LiveViewRegistryTests
 {
-    private sealed class NoFrames : IPreceptFrameSource
+    private static (LiveViewRegistry Registry, FakeSink Sink) Connected(Func<TimeSpan, CancellationToken, Task>? delay = null)
     {
-        public Task StartAsync(PreceptFrameRequest request, Func<PreceptFrame, ValueTask> onFrame, CancellationToken cancellationToken) => Task.CompletedTask;
-
-        public Task StopAsync() => Task.CompletedTask;
+        var registry = delay is null ? new LiveViewRegistry(static (_, _) => Task.CompletedTask) : new LiveViewRegistry(delay);
+        var sink = new FakeSink();
+        registry.Connect(sink);
+        return (registry, sink);
     }
 
-    [Test("Attaching with nobody watching records the source and says nothing")]
+    [Test("Attaching with nobody watching records the source and starts nothing")]
     public void AttachIsQuietWhenUnwatched()
     {
         var registry = new LiveViewRegistry();
+        var source = new FakeFrameSource();
 
-        using var handle = registry.Attach(Context("a"), "", "chromium", new NoFrames());
+        using var handle = registry.Attach(Context("a"), "", "chromium", source);
 
         Check.Equal(1, registry.Attached.Count, "the source is remembered for a dashboard that joins later");
+        Check.Equal(0, source.Starts, "no dashboard, no frames");
     }
 
     [Test("A connected dashboard is told when a source comes and goes")]
     public void AttachAndDetachArePublished()
     {
-        var registry = new LiveViewRegistry();
-        var published = new List<DashboardMessage>();
-        registry.Connect(published.Add);
+        var (registry, sink) = Connected();
 
-        var handle = registry.Attach(Context("a"), "admin", "chromium", new NoFrames());
+        var handle = registry.Attach(Context("a"), "admin", "chromium", new FakeFrameSource());
         handle.Dispose();
         handle.Dispose();
 
-        Check.True(published[0] is LiveSessionAttachedMessage { TestId: "a", Session: "admin", Kind: "chromium" }, "attach is announced");
-        Check.True(published[1] is LiveSessionDetachedMessage { TestId: "a", Session: "admin" }, "detach is announced");
-        Check.Equal(2, published.Count, "disposing twice detaches once");
-        Check.Equal(0, registry.Attached.Count, "nothing is left behind");
+        Check.True(sink.Posted[0] is LiveSessionAttachedMessage { TestId: "a", Session: "admin", Kind: "chromium" }, "attach is announced");
+        Check.True(sink.Posted[1] is LiveSessionDetachedMessage { TestId: "a", Session: "admin" }, "detach is announced");
+        Check.Equal(2, sink.Posted.Count, "disposing twice detaches once");
+    }
+
+    [Test("A thumbnail watch starts the source small and slow")]
+    public async Task ThumbWatchStartsSource()
+    {
+        var (registry, sink) = Connected();
+        var source = new FakeFrameSource();
+        registry.Attach(Context("a"), "", "chromium", source);
+
+        registry.Handle(new WatchMessage { TestId = "a", Session = "", Mode = DashboardStreamMode.Thumb });
+
+        await Eventually.Until(() => source.Starts == 1, "the source was started");
+        Check.Equal(new PreceptFrameRequest(320, 40, 1), source.Request!, "the spec's thumbnail mode");
+        Check.True(sink.Posted.OfType<StreamStartedMessage>().Single() is { TestId: "a", Mode: "thumb", StreamId: > 0 }, "the stream is announced");
+    }
+
+    [Test("A full watch on Chromium asks for 1280 pixels at fifteen frames a second")]
+    public async Task FullWatchRequest()
+    {
+        var (registry, _) = Connected();
+        var source = new FakeFrameSource();
+        registry.Attach(Context("a"), "", "chromium", source);
+
+        registry.Watch("a", "", DashboardStreamMode.Full);
+
+        await Eventually.Until(() => source.Starts == 1, "started");
+        Check.Equal(new PreceptFrameRequest(1280, 70, 15), source.Request!, "the spec's full mode");
+    }
+
+    [Test("Thumbnails are not asked of engines that cannot screencast")]
+    public void NoThumbForFirefox()
+    {
+        var (registry, sink) = Connected();
+        var source = new FakeFrameSource();
+        registry.Attach(Context("a"), "", "firefox", source);
+
+        registry.Watch("a", "", DashboardStreamMode.Thumb);
+
+        Check.Equal(0, source.Starts, "firefox has no cheap way to make a thumbnail");
+        Check.False(sink.Posted.OfType<StreamStartedMessage>().Any(), "and no stream is announced");
+    }
+
+    [Test("Watching an unknown session, or in an unknown mode, is ignored")]
+    public void UnknownWatchIgnored()
+    {
+        var (registry, sink) = Connected();
+        var source = new FakeFrameSource();
+        registry.Attach(Context("a"), "", "chromium", source);
+
+        registry.Watch("b", "", DashboardStreamMode.Full);
+        registry.Watch("a", "", "cinema");
+
+        Check.Equal(0, source.Starts, "nothing started");
+        Check.Equal(1, sink.Posted.Count, "only the attach was said");
+    }
+
+    [Test("Watching again in the same mode keeps the stream; a new mode restarts it")]
+    public async Task ModeChangeRestarts()
+    {
+        var (registry, sink) = Connected();
+        var source = new FakeFrameSource();
+        registry.Attach(Context("a"), "", "chromium", source);
+
+        registry.Watch("a", "", DashboardStreamMode.Thumb);
+        registry.Watch("a", "", DashboardStreamMode.Thumb);
+        await Eventually.Until(() => source.Starts == 1, "started once");
+
+        registry.Watch("a", "", DashboardStreamMode.Full);
+
+        await Eventually.Until(() => source.Starts == 2 && source.Stops == 1, "stopped, then started in the new mode");
+        var started = sink.Posted.OfType<StreamStartedMessage>().ToArray();
+        Check.Equal(2, started.Length, "two streams");
+        Check.True(started[1].StreamId != started[0].StreamId, "each with its own id");
+        Check.True(sink.Posted.OfType<StreamEndedMessage>().Single() is { Reason: "mode changed" }, "the first one ended with a reason");
+    }
+
+    [Test("Unwatching stops the source and drops its unsent frame")]
+    public async Task UnwatchStops()
+    {
+        var (registry, sink) = Connected();
+        var source = new FakeFrameSource();
+        registry.Attach(Context("a"), "", "chromium", source);
+        registry.Watch("a", "", DashboardStreamMode.Full);
+        await Eventually.Until(() => source.Starts == 1, "started");
+        var id = sink.Posted.OfType<StreamStartedMessage>().Single().StreamId;
+
+        registry.Handle(new UnwatchMessage { TestId = "a", Session = "" });
+
+        await Eventually.Until(() => source.Stops == 1, "stopped");
+        Check.True(source.Token.IsCancellationRequested, "a start still in progress is told to give up");
+        Check.Equal(id, sink.Dropped.Single(), "the slot is emptied");
+        Check.True(sink.Posted.OfType<StreamEndedMessage>().Single() is { Reason: "unwatched" }, "the page is told why");
+    }
+
+    [Test("Unwatching everything stops every stream")]
+    public async Task UnwatchAllStops()
+    {
+        var (registry, _) = Connected();
+        var one = new FakeFrameSource();
+        var two = new FakeFrameSource();
+        registry.Attach(Context("a"), "", "chromium", one);
+        registry.Attach(Context("b"), "", "chromium", two);
+        registry.Watch("a", "", DashboardStreamMode.Thumb);
+        registry.Watch("b", "", DashboardStreamMode.Thumb);
+        await Eventually.Until(() => one.Starts == 1 && two.Starts == 1, "both started");
+
+        registry.Handle(new UnwatchMessage { All = true });
+
+        await Eventually.Until(() => one.Stops == 1 && two.Stops == 1, "both stopped");
+    }
+
+    [Test("A session closed while watched ends its stream")]
+    public async Task DetachEndsStream()
+    {
+        var (registry, sink) = Connected();
+        var source = new FakeFrameSource();
+        var handle = registry.Attach(Context("a"), "", "chromium", source);
+        registry.Watch("a", "", DashboardStreamMode.Full);
+        await Eventually.Until(() => source.Starts == 1, "started");
+
+        handle.Dispose();
+
+        await Eventually.Until(() => source.Stops == 1, "stopped without the test waiting on it");
+        Check.True(sink.Posted.OfType<StreamEndedMessage>().Single() is { Reason: "session ended" }, "the page can say the session ended");
+    }
+
+    [Test("A test that ends takes its sessions and streams with it")]
+    public async Task EndTestCleansUp()
+    {
+        var (registry, sink) = Connected();
+        var source = new FakeFrameSource();
+        registry.Attach(Context("a"), "", "chromium", source);
+        registry.Attach(Context("b"), "", "chromium", new FakeFrameSource());
+        registry.Watch("a", "", DashboardStreamMode.Thumb);
+        await Eventually.Until(() => source.Starts == 1, "started");
+
+        registry.EndTest("a");
+
+        await Eventually.Until(() => source.Stops == 1, "stopped");
+        Check.Equal("b", registry.Attached.Single().TestId, "only the other test's session is left");
+        Check.True(sink.Posted.OfType<LiveSessionDetachedMessage>().Single() is { TestId: "a" }, "the page is told it went");
+    }
+
+    [Test("A lost dashboard stops every source")]
+    public async Task DisconnectStops()
+    {
+        var (registry, _) = Connected();
+        var source = new FakeFrameSource();
+        registry.Attach(Context("a"), "", "chromium", source);
+        registry.Watch("a", "", DashboardStreamMode.Thumb);
+        await Eventually.Until(() => source.Starts == 1, "started");
+
+        registry.Connect(null);
+
+        await Eventually.Until(() => source.Stops == 1, "nobody can be watching any more");
+        registry.Watch("a", "", DashboardStreamMode.Thumb);
+        Check.Equal(1, source.Starts, "a watch with no dashboard does nothing");
+    }
+
+    [Test("A frame is acknowledged only after it was sent and the interval passed")]
+    public async Task FramePacing()
+    {
+        var interval = new TaskCompletionSource();
+        TimeSpan asked = default;
+        var (registry, sink) = Connected((delay, _) => { asked = delay; return interval.Task; });
+        var source = new FakeFrameSource();
+        registry.Attach(Context("a"), "", "chromium", source);
+        registry.Watch("a", "", DashboardStreamMode.Thumb);
+        await Eventually.Until(() => source.OnFrame is not null, "started");
+        sink.Sent = new TaskCompletionSource();
+
+        var delivered = source.OnFrame!(FakeFrameSource.Frame()).AsTask();
+
+        Check.Equal(TimeSpan.FromSeconds(1), asked, "one frame a second for a thumbnail");
+        Check.False(delivered.IsCompleted, "waits for the send");
+        sink.Sent.SetResult();
+        await Task.Delay(20);
+        Check.False(delivered.IsCompleted, "and still for the interval");
+        interval.SetResult();
+        await delivered.WaitAsync(TimeSpan.FromSeconds(5));
+
+        var (stream, frame) = sink.Frames.Single();
+        Check.True(DashboardFrameHeader.TryRead(frame, out var header), "the frame carries a header");
+        Check.Equal(stream, header.StreamId, "for its stream");
+        Check.Equal(1u, header.Sequence, "numbered from one");
+        Check.Equal((ushort)320, header.Width, "with its size");
+    }
+
+    [Test("Frames after a stream stopped are not sent")]
+    public async Task FramesAfterStopIgnored()
+    {
+        var (registry, sink) = Connected();
+        var source = new FakeFrameSource();
+        registry.Attach(Context("a"), "", "chromium", source);
+        registry.Watch("a", "", DashboardStreamMode.Thumb);
+        await Eventually.Until(() => source.OnFrame is not null, "started");
+
+        registry.Unwatch("a", "");
+        await source.OnFrame!(FakeFrameSource.Frame());
+
+        Check.Equal(0, sink.Frames.Count, "a late frame from a stopped source goes nowhere");
+    }
+
+    [Test("A source that fails ends its stream, is reported once, and nothing else")]
+    public async Task SourceFailureContained()
+    {
+        var (registry, sink) = Connected();
+        var one = new FakeFrameSource { FailStart = new InvalidOperationException("CDP said no") };
+        var two = new FakeFrameSource { FailStart = new InvalidOperationException("CDP said no again") };
+        registry.Attach(Context("a"), "", "chromium", one);
+        registry.Attach(Context("b"), "", "chromium", two);
+
+        registry.Watch("a", "", DashboardStreamMode.Thumb);
+        registry.Watch("b", "", DashboardStreamMode.Thumb);
+
+        await Eventually.Until(() => sink.Posted.OfType<StreamEndedMessage>().Count() == 2, "both streams ended");
+        Check.True(sink.Posted.OfType<StreamEndedMessage>().All(m => m.Reason.StartsWith("error: ", StringComparison.Ordinal)), "with the error as the reason");
+        Check.Equal(1, sink.Warnings.Count, "the run's output gets one line, not one per stream");
     }
 }

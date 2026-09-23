@@ -83,6 +83,79 @@ internal sealed class FakeTransport : IDashboardTransport
     }
 }
 
+internal sealed class FakeSink : ILiveViewSink
+{
+    private readonly ConcurrentQueue<DashboardMessage> _posted = new();
+    private readonly ConcurrentQueue<(uint Stream, byte[] Frame)> _frames = new();
+    private readonly ConcurrentQueue<uint> _dropped = new();
+    private readonly ConcurrentQueue<string> _warnings = new();
+
+    public IReadOnlyList<DashboardMessage> Posted => [.. _posted];
+
+    public IReadOnlyList<(uint Stream, byte[] Frame)> Frames => [.. _frames];
+
+    public IReadOnlyList<uint> Dropped => [.. _dropped];
+
+    public IReadOnlyList<string> Warnings => [.. _warnings];
+
+    /// <summary>What <see cref="OfferFrame"/> returns; completed unless a test holds it open.</summary>
+    public TaskCompletionSource Sent { get; set; } = Completed();
+
+    public void Post(DashboardMessage message) => _posted.Enqueue(message);
+
+    public Task OfferFrame(uint streamId, byte[] frame)
+    {
+        _frames.Enqueue((streamId, frame));
+        return Sent.Task;
+    }
+
+    public void DropFrames(uint streamId) => _dropped.Enqueue(streamId);
+
+    public void Warn(string message) => _warnings.Enqueue(message);
+
+    private static TaskCompletionSource Completed()
+    {
+        var done = new TaskCompletionSource();
+        done.SetResult();
+        return done;
+    }
+}
+
+internal sealed class FakeFrameSource : IPreceptFrameSource
+{
+    private int _starts;
+    private int _stops;
+
+    public int Starts => Volatile.Read(ref _starts);
+
+    public int Stops => Volatile.Read(ref _stops);
+
+    public PreceptFrameRequest? Request { get; private set; }
+
+    public Func<PreceptFrame, ValueTask>? OnFrame { get; private set; }
+
+    public CancellationToken Token { get; private set; }
+
+    public Exception? FailStart { get; set; }
+
+    public Task StartAsync(PreceptFrameRequest request, Func<PreceptFrame, ValueTask> onFrame, CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _starts);
+        Request = request;
+        OnFrame = onFrame;
+        Token = cancellationToken;
+        return FailStart is { } failure ? Task.FromException(failure) : Task.CompletedTask;
+    }
+
+    public Task StopAsync()
+    {
+        Interlocked.Increment(ref _stops);
+        return Task.CompletedTask;
+    }
+
+    public static PreceptFrame Frame(byte marker = 1) => new(new byte[] { 0xFF, 0xD8, marker }, 320, 180, DateTimeOffset.UnixEpoch);
+}
+
 internal static class Eventually
 {
     /// <summary>Waits up to five seconds for a pump on another thread to catch up.</summary>
