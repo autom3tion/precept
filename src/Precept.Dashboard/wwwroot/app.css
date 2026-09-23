@@ -1,6 +1,7 @@
-/* Graphite. Dark is the default look; the light mode mirrors it. */
+/* Graphite. Dark is the default look; the light mode mirrors it. A visitor's own choice, stored by
+   theme.js under data-theme, overrides whatever the OS prefers in either direction. */
 :root {
-  color-scheme: dark light;
+  color-scheme: dark;
   --bg: #101115; --bg-1: #14151a; --bg-2: #1b1d24;
   --line: #22242c; --line-2: #2a2d36;
   --text: #e7e8ee; --muted: #8b8e9c;
@@ -12,8 +13,12 @@
   --shadow: 0 8px 24px #0008; --fast: 140ms;
   --tok-kw: #9aa6ff; --tok-str: #86efac; --tok-cm: #6b6f7e; --tok-attr: #f0c878; --tok-num: #f9a8d4; --code-bg: #0c0d10;
 }
+/* The light tokens are needed under two different selectors - the OS preference and the explicit
+   choice - so they are listed twice rather than shared: a custom property set outside a media query
+   cannot be read back inside one to build the query's own condition. */
 @media (prefers-color-scheme: light) {
-  :root {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
     --bg: #f7f7f9; --bg-1: #ffffff; --bg-2: #eef0f4;
     --line: #e2e3e8; --line-2: #d4d6de;
     --text: #1c1d22; --muted: #5d6070;
@@ -22,6 +27,16 @@
     --shadow: 0 8px 24px #0002;
     --tok-kw: #4f5bd5; --tok-str: #15803d; --tok-cm: #7a7d8c; --tok-attr: #a16207; --tok-num: #be185d; --code-bg: #f7f7f9;
   }
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f7f7f9; --bg-1: #ffffff; --bg-2: #eef0f4;
+  --line: #e2e3e8; --line-2: #d4d6de;
+  --text: #1c1d22; --muted: #5d6070;
+  --accent: #4f5bd5; --accent-soft: #4f5bd522; --accent-ink: #ffffff;
+  --pass: #15803d; --fail: #b91c1c; --skip: #a16207; --idle: #c9cbd3;
+  --shadow: 0 8px 24px #0002;
+  --tok-kw: #4f5bd5; --tok-str: #15803d; --tok-cm: #7a7d8c; --tok-attr: #a16207; --tok-num: #be185d; --code-bg: #f7f7f9;
 }
 @media (prefers-reduced-motion: reduce) { :root { --fast: 0ms; } }
 
@@ -140,6 +155,14 @@ body.offline .btn:not(.keep-online), body.offline .icon-btn:not(.keep-online), b
 .pill.live { color: var(--pass); }
 .pill.live::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .bar .pill + .icon-btn { margin-left: -8px; }
+.theme svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.theme .moon { display: none; }
+:root[data-theme="dark"] .theme .sun { display: none; }
+:root[data-theme="dark"] .theme .moon { display: block; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .theme .sun { display: none; }
+  :root:not([data-theme="light"]) .theme .moon { display: block; }
+}
 .menu { position: absolute; top: calc(100% + 4px); right: 12px; z-index: 40; min-width: 240px; padding: 8px; background: var(--bg-1); border: 1px solid var(--line-2); border-radius: var(--r-card); box-shadow: var(--shadow); animation: rise-in var(--fast) ease-out; }
 .menu-title { padding: 4px 8px 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .menu a { display: block; padding: 6px 8px; border-radius: var(--r-control); color: var(--text); text-decoration: none; }

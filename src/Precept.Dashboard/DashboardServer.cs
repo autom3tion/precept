@@ -33,6 +33,7 @@ internal sealed class DashboardServer : IAsyncDisposable
         "/folders.js",
         "/highlight.js",
         "/projects.js",
+        "/theme.js",
         "/ui.js",
         "/icon.svg",
         "/icon.png",

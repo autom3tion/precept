@@ -41,6 +41,9 @@ whatever handles `.html` files gets it. Leave the dashboard running, then
 run your tests as usual. Your test project needs no changes: a local run looks for the dashboard and
 connects to it.
 
+The sun and moon button in the top bar switches between light and dark. Your choice is remembered
+in this browser.
+
 The dashboard answers only to the host and port in the link. It refuses any other hostname for the
 same machine.
 

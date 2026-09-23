@@ -17,6 +17,7 @@ internal static class StaticAssets
         ("/folders.js", "wwwroot/folders.js", "text/javascript; charset=utf-8"),
         ("/highlight.js", "wwwroot/highlight.js", "text/javascript; charset=utf-8"),
         ("/projects.js", "wwwroot/projects.js", "text/javascript; charset=utf-8"),
+        ("/theme.js", "wwwroot/theme.js", "text/javascript; charset=utf-8"),
         ("/ui.js", "wwwroot/ui.js", "text/javascript; charset=utf-8"),
         ("/icon.svg", "wwwroot/icon.svg", "image/svg+xml"),
         ("/icon.png", "wwwroot/icon.png", "image/png"),
