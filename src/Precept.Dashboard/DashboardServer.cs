@@ -16,6 +16,20 @@ namespace Precept.Dashboard;
 
 internal sealed class DashboardServer : IAsyncDisposable
 {
+    // New routes are private by default: only what is listed here answers without the cookie.
+    // Endpoint routing folds "/ui/" onto the same handler as "/ui", so a middleware that compared
+    // the path against "/ui" let a trailing slash through with no cookie at all - matching this
+    // list instead of the other way round means an unlisted route, present or future, is closed
+    // until someone opens it on purpose.
+    private static readonly HashSet<string> PublicPaths = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "/runs", // its own token
+        "/", // the key exchange, or the locked page
+        "/app.css", // what locked.html and index.html both load
+        "/app.js",
+        "/projects.js", // Task 7's file; static code holds no data
+    };
+
     private readonly WebApplication _app;
     private readonly string _addressFile;
 
@@ -69,12 +83,13 @@ internal sealed class DashboardServer : IAsyncDisposable
         });
 
         // The dashboard builds and runs code as its user; loopback is reachable by every account on
-        // the machine, so /ui and every /api route need the cookie the key exchange sets, not just
-        // the Origin check above. /runs is unchanged: a run authenticates with its own token.
+        // the machine, so every route needs the cookie the key exchange sets, except the public
+        // ones above - checked here, before routing, so a path routing would fold onto a private
+        // endpoint (a trailing slash on "/ui", different casing) never reaches it uncounted.
         app.Use(async (context, requestNext) =>
         {
-            var path = context.Request.Path;
-            if ((path == "/ui" || path.StartsWithSegments("/api")) && !PageKey.Allows(context, key))
+            var path = context.Request.Path.Value ?? "/";
+            if (!PublicPaths.Contains(path) && !PageKey.Allows(context, key))
             {
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 return;

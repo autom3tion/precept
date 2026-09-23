@@ -13,8 +13,10 @@ internal sealed record DashboardAddress(int Port, string Token, int Protocol, in
     [JsonIgnore]
     public string PageUrl => $"http://127.0.0.1:{Port}/";
 
+    // An older dashboard's address file carries no key, since Key deserializes empty when the
+    // property is missing; there is then nothing to exchange, so the plain page URL is right.
     [JsonIgnore]
-    public string PageUrlWithKey => $"http://127.0.0.1:{Port}/?key={Key}";
+    public string PageUrlWithKey => string.IsNullOrEmpty(Key) ? PageUrl : $"http://127.0.0.1:{Port}/?key={Key}";
 }
 
 /// <summary>

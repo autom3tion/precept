@@ -65,4 +65,56 @@ public class DashboardPageKeyTests
         Check.Equal(server.Address.Key, DashboardAddressFile.TryRead(file)!.Key, "the key is in the owner-only file");
         Check.True(server.Address.Key.Length >= 40, "and it is long enough not to be guessed");
     }
+
+    [Test("A trailing slash on /ui does not skip the key check")]
+    public async Task TrailingSlashOnUiIsRefused()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
+        using var socket = new ClientWebSocket();
+        socket.Options.SetRequestHeader("Origin", $"http://127.0.0.1:{server.Address.Port}");
+
+        await Check.ThrowsAsync<WebSocketException>(
+            () => socket.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Address.Port}/ui/"), CancellationToken.None),
+            "routing folding /ui/ onto /ui must not fold away the cookie check too");
+    }
+
+    [Test("An unlisted path is refused without the cookie, whatever it is called")]
+    public async Task UnlistedPathIsRefused()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
+        using var http = new HttpClient();
+
+        var madeUp = await http.GetAsync($"{server.Address.PageUrl}anything");
+        Check.Equal(HttpStatusCode.Unauthorized, madeUp.StatusCode, "a route nobody declared public is still private");
+
+        var almostApi = await http.GetAsync($"{server.Address.PageUrl}api2");
+        Check.Equal(HttpStatusCode.Unauthorized, almostApi.StatusCode, "a near miss on a real route is not the real route");
+    }
+
+    [Test("A wrong key is not exchanged for a cookie")]
+    public async Task WrongKeyIsNotExchanged()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
+        using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+
+        var response = await http.GetAsync($"http://127.0.0.1:{server.Address.Port}/?key=guessed");
+
+        Check.Equal(HttpStatusCode.OK, response.StatusCode, "no redirect for a key that does not match");
+        Check.False(response.Headers.Contains("Set-Cookie"), "and no cookie is set for it");
+        var body = await response.Content.ReadAsStringAsync();
+        Check.Contains("Open the link", body, "the locked page is served instead");
+    }
+
+    [Test("The locked page carries the same protective headers as every other asset")]
+    public async Task LockedPageCarriesHeaders()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
+        using var http = new HttpClient();
+
+        var response = await http.GetAsync(server.Address.PageUrl);
+
+        Check.True(response.Headers.TryGetValues("Content-Security-Policy", out _), "CSP applies before the cookie exists too");
+        Check.True(response.Headers.TryGetValues("X-Content-Type-Options", out var sniff), "nosniff too");
+        Check.Contains("nosniff", string.Join(",", sniff!), "specifically nosniff");
+    }
 }

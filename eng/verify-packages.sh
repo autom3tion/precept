@@ -274,8 +274,14 @@ fi
 dashboard_port="$(sed -E 's/.*"port":([0-9]+).*/\1/' "$dashboard_file")"
 dashboard_key="$(sed -E 's/.*"key":"([^"]+)".*/\1/' "$dashboard_file")"
 
-# Without the key: the page must refuse, proving the cookie check made it into the packed tool too.
-locked_page="$(curl -fsS "http://127.0.0.1:$dashboard_port/" || true)"
+# Without the key: the page must refuse, proving the cookie check made it into the packed tool
+# too. Asserted positively and the request itself must succeed - a failed or empty curl must not
+# read as "locked".
+if ! locked_page="$(curl -fsS "http://127.0.0.1:$dashboard_port/")"; then
+	echo "FAILED: precept-dashboard did not answer / without the key." >&2
+	kill "$dashboard_pid" 2>/dev/null || true
+	exit 1
+fi
 
 # With the key, as a browser presents it once the link precept-dashboard prints is opened.
 sessions="$(curl -fsS -b "precept_dashboard=$dashboard_key" "http://127.0.0.1:$dashboard_port/api/sessions" || true)"
@@ -283,8 +289,8 @@ page="$(curl -fsS -b "precept_dashboard=$dashboard_key" "http://127.0.0.1:$dashb
 kill "$dashboard_pid" 2>/dev/null || true
 wait "$dashboard_pid" 2>/dev/null || true
 
-if grep -q "app.js" <<<"$locked_page"; then
-	echo "FAILED: precept-dashboard served its page without the key." >&2
+if ! grep -q "Open the link" <<<"$locked_page"; then
+	echo "FAILED: precept-dashboard did not serve the locked page without the key (got: $locked_page)." >&2
 	exit 1
 fi
 
