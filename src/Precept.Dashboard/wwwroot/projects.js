@@ -27,11 +27,25 @@
   // The project whose view sent openProject; cleared on leaving it, so coming back asks again.
   let requested = null;
   let view = null;
-  // How many tests a launch was asked to run, by launch id. A launch message does not say, so the count
-  // is remembered from the click (pending, per project) and matched to the launch the click started.
-  // Kept across reconnects: the replay brings the launch back, not what it was asked to run.
-  const selections = new Map();
+  // Per project, the run bar of its latest launch: what the launch was asked to run and whether the
+  // reader closed the bar. A launch message says neither, so both come from the click (pending, per
+  // project) and are matched to the launch the click started, by launch id. Kept across reconnects:
+  // the replay brings the launch back, not what it was asked to run.
+  const runBar = new Map();
   const pending = new Map();
+  // The project this page last asked to run, and the one whose launch it still has to announce. Every
+  // page hears every launch and refusal; only the page that clicked says anything about them.
+  let lastAsked = null;
+  let pendingToast = null;
+  // A toast's "Open live run" clicked before the run connected: it waits for the link rather than
+  // open an empty view.
+  let openWhenLinked = null;
+  // Launches the reader asked to stop, so their Stop stays busy until the launch says it ended.
+  const stopping = new Set();
+  // When each project's listing started, for the first-open screen's clock. A reconnect restarts it.
+  const busySince = new Map();
+  // Refresh pressed and the listing not yet under way: the button answers the click at once.
+  const refreshing = new Set();
   // Launches that have been running for a while without a run connecting back.
   const unlinked = new Set();
   const noRunIdAfterMs = 10000;
@@ -86,6 +100,10 @@
         break;
       case "launchRefused":
         state.refused.set(m.id, m.reason);
+        if (lastAsked === m.id && pending.has(m.id)) {
+          ui.toast({ text: `The run was not started. ${m.reason}`, kind: "error" });
+          if (pendingToast === m.id) pendingToast = null;
+        }
         pending.delete(m.id);
         changed(m.id);
         break;
@@ -96,7 +114,9 @@
     // Only a listing that a build just produced opens the output by itself; one replayed after a
     // reconnect would reopen a panel the reader had closed.
     const fromBuild = state.busy.has(m.id);
+    refreshing.delete(m.id);
     if (m.busy) {
+      if (!fromBuild) busySince.set(m.id, Date.now());
       // The previous listing stays on screen until the new one replaces it.
       state.busy.add(m.id);
     } else {
@@ -134,14 +154,25 @@
     const launch = m.launch;
     state.launches.set(m.id, launch);
     if (previous?.id !== launch.id) {
-      // A new launch: the previous one's statuses and refusal give way to it.
+      // A new launch: the previous one's statuses and refusal give way to it. A replay after a reconnect
+      // is not new to the run bar, which keeps what it was asked to run and whether it was closed.
       state.refused.delete(m.id);
-      if (previous) selections.delete(previous.id);
-      if (pending.has(m.id)) {
-        selections.set(launch.id, pending.get(m.id));
-        pending.delete(m.id);
+      if (runBar.get(m.id)?.launchId !== launch.id) {
+        const asked = pending.get(m.id);
+        runBar.set(m.id, { launchId: launch.id, scope: asked?.scope ?? null, total: asked?.total ?? null, dismissed: false, endedAt: null });
+      }
+      pending.delete(m.id);
+      if (pendingToast === m.id) {
+        pendingToast = null;
+        launchToast(m.id, launch);
       }
     }
+    if (previous?.id === launch.id && isActive(previous) && !isActive(launch)) {
+      const bar = runBar.get(m.id);
+      if (bar?.launchId === launch.id) bar.endedAt = Date.now();
+    }
+    if (!isActive(launch)) stopping.delete(launch.id);
+    if (openWhenLinked?.launchId === launch.id) followLink(launch);
     if (launch.state === "running" && !launch.runId) {
       setTimeout(() => {
         const current = state.launches.get(m.id);
@@ -172,6 +203,67 @@
   }
 
   function linkedRun(launch) { return launch?.runId ? live.sessions.get(launch.runId) : undefined; }
+
+  function openLiveRun(runId) {
+    live.selectedSession = runId;
+    live.selectedTest = null;
+    live.selectedBrowser = null;
+    navigate("#/live");
+  }
+
+  function scopeOf(bar) { return bar?.scope ?? "Tests"; }
+
+  function launchToast(id, launch) {
+    const bar = runBar.get(id);
+    const total = bar?.total;
+    const counted = total != null ? ` · ${total} test${total === 1 ? "" : "s"}` : "";
+    const toast = ui.toast({
+      text: `▶ ${scopeOf(bar)} launched${counted}`,
+      action: {
+        label: "Open live run →",
+        onClick: () => {
+          const current = state.launches.get(id);
+          if (current?.id === launch.id && current.runId) { openLiveRun(current.runId); return true; }
+          if (current?.id === launch.id && isActive(current)) {
+            toast.keep();
+            ui.busy(toast.action, true);
+            openWhenLinked = { launchId: launch.id, toast };
+            return false;
+          }
+          noLiveRun();
+          return true;
+        },
+      },
+    });
+  }
+
+  // Called on every change to the launch a toast is waiting on.
+  function followLink(launch) {
+    const waiting = openWhenLinked;
+    if (launch.runId) {
+      openWhenLinked = null;
+      waiting.toast.close();
+      openLiveRun(launch.runId);
+    } else if (!isActive(launch)) {
+      openWhenLinked = null;
+      waiting.toast.close();
+      noLiveRun();
+    }
+  }
+
+  function noLiveRun() {
+    ui.toast({ text: "There is no live run to open: the run never connected to the dashboard. Output shows everything." });
+  }
+
+  function stop(id, launch) {
+    stopping.add(launch.id);
+    send({ kind: "stop", id });
+    queueRender();
+  }
+
+  // Selecting a row belongs to the detail panel, which is not here yet; a click on a row's body is
+  // routed through this so the panel has one place to take it over.
+  function onRowSelect(projectId, testId) { }
 
   function liveTest(projectId, testId) { return linkedRun(state.launches.get(projectId))?.tests.get(testId); }
 
@@ -211,7 +303,8 @@
     const run = linkedRun(launch);
     let finished = 0;
     for (const t of run?.tests.values() ?? []) if (t.state === "finished") finished++;
-    const selected = selections.get(launch.id) ?? run?.view?.testCount;
+    const bar = runBar.get(launch.projectId);
+    const selected = (bar?.launchId === launch.id ? bar.total : null) ?? run?.view?.testCount;
     return selected
       ? { text: `Running ${finished} / ${selected}`, fraction: finished / selected }
       : { text: `Running ${finished}`, fraction: null };
@@ -230,6 +323,10 @@
     state.refused.clear();
     // A click whose launch the old connection never announced has nothing left to match.
     pending.clear();
+    pendingToast = null;
+    lastAsked = null;
+    refreshing.clear();
+    busySince.clear();
     openOutput.clear();
     for (const id of [...changes.keys()]) changed(id);
     for (const id of [...outputGeneration.keys()]) outputGeneration.set(id, outputGeneration.get(id) + 1);
@@ -394,17 +491,30 @@
       id,
       title: el("span", { class: "pv-title" }),
       environment: el("span", { class: "pv-env" }),
-      refresh: el("button", { type: "button", class: "btn", "data-key": "refresh-project", onclick: () => send({ kind: "refreshProject", id }) }, "Refresh"),
-      runAll: el("button", { type: "button", class: "btn primary", "data-key": "run-all",
-        onclick: () => isActive(state.launches.get(id)) ? send({ kind: "stop", id }) : runAll(id) }, "Run all"),
+      filter,
+      refresh: el("button", { type: "button", class: "btn", "data-key": "refresh-project", onclick: () => refresh(id) }, "Refresh"),
+      runAll: el("button", { type: "button", class: "btn primary", "data-key": "run-all", onclick: () => runAll(id) }, "Run all"),
+      bar: el("div", { class: "pv-runbar", hidden: "" }),
       status: el("div", { class: "pv-status" }),
+      first: el("div", { class: "pv-first", hidden: "" }),
+      firstLine: el("div", { class: "pv-first-line" }),
+      firstClock: el("span", { class: "pv-clock" }),
       suites: el("nav", { class: "pv-suites", "aria-label": "Suites" }),
       tests: el("section", { class: "pv-tests", "aria-label": "Tests" }),
       summary: el("span", { class: "pv-last" }),
       pre: el("pre", { class: "pv-log" }),
-      details: null, headKey: null, panesKey: null, outputGeneration: null, outputShown: 0,
+      body: null, details: null, headKey: null, panesKey: null, barKey: null, barClock: null, outputGeneration: null, outputShown: 0,
     };
-    v.details = el("details", { class: "pv-output" }, el("summary", {}, el("span", { class: "pv-output-label" }, "Output"), v.summary), v.pre);
+    v.body = el("div", { class: "pv-body" }, v.suites, v.tests);
+    v.details = el("details", { class: "pv-output drawer" }, el("summary", {}, el("span", { class: "pv-output-label" }, "Output"), v.summary), v.pre);
+    // One step, not a build step and a listing step: the SDK localizes its output, so the page cannot
+    // tell from it where one ends and the other begins.
+    v.first.append(el("div", { class: "pv-first-box" },
+      el("div", { class: "pv-first-title" }, "Building and listing tests…"),
+      labelled(ui.progress(null), "Building and listing tests"),
+      el("div", { class: "pv-first-meta" }, v.firstClock, " · ",
+        el("button", { type: "button", class: "link-btn", "data-key": "first-show-output", onclick: () => showOutput(v) }, "Show output")),
+      v.firstLine));
     // A closed panel has no height to keep scrolled, so it opens at the top of the log; the end is what
     // the summary line promised.
     v.details.addEventListener("toggle", () => { if (v.details.open) v.pre.scrollTop = v.pre.scrollHeight; });
@@ -414,8 +524,10 @@
         el("button", { type: "button", class: "back", "data-key": "back", onclick: () => navigate("#/projects") }, "← Projects"),
         v.title,
         el("div", { class: "pv-actions" }, v.environment, filter, v.refresh, v.runAll)),
+      v.bar,
       v.status,
-      el("div", { class: "pv-body" }, v.suites, v.tests),
+      v.first,
+      v.body,
       v.details));
 
     const listing = state.listings.get(id);
@@ -429,7 +541,8 @@
     const chosen = environmentOf(p);
     const count = listing?.tests.length ?? p.testCount;
     const active = isActive(state.launches.get(p.id));
-    const key = JSON.stringify([nameOf(p), p.facts?.preceptVersion ?? listing?.preceptVersion, envs, p.facts?.defaultEnvironment, chosen, count, state.busy.has(p.id), !!p.facts, active, canRun(p)]);
+    const listingNow = state.busy.has(p.id) || refreshing.has(p.id);
+    const key = JSON.stringify([nameOf(p), p.facts?.preceptVersion ?? listing?.preceptVersion, envs, p.facts?.defaultEnvironment, chosen, count, listingNow, !!p.facts, active, canRun(p)]);
     if (key === v.headKey) return;
     v.headKey = key;
 
@@ -447,18 +560,29 @@
       v.environment.replaceChildren();
     }
 
-    // The dashboard drops a second listing while one runs, skips one while the project's tests run, and
-    // a project it could not inspect cannot be built.
-    if (state.busy.has(p.id) || !p.facts || active) v.refresh.setAttribute("disabled", "");
-    else v.refresh.removeAttribute("disabled");
-    if (active) {
-      v.runAll.textContent = "■ Stop";
-      v.runAll.removeAttribute("disabled");
-    } else {
-      v.runAll.textContent = count != null ? `▶ Run all ${count}` : "▶ Run all";
-      if (canRun(p)) v.runAll.removeAttribute("disabled");
-      else v.runAll.setAttribute("disabled", "");
-    }
+    // The dashboard skips a listing while the project's tests run, and a project it could not inspect
+    // cannot be built. Out of busy first, so the reason it is disabled is decided afresh each time.
+    ui.busy(v.refresh, false);
+    v.refresh.disabled = !p.facts || active;
+    ui.busy(v.refresh, listingNow);
+    // Stop lives in the run bar while a launch is active, so this button only ever starts one.
+    v.runAll.textContent = count != null ? `▶ Run all ${count}` : "▶ Run all";
+    v.runAll.disabled = !canRun(p);
+  }
+
+  function refresh(id) {
+    refreshing.add(id);
+    if (view?.id === id) ui.busy(view.refresh, true);
+    send({ kind: "refreshProject", id });
+    // The dashboard answers a refresh it skips with nothing, so the click's own busy look cannot wait on it.
+    setTimeout(() => { if (refreshing.delete(id)) queueRender(); }, 3000);
+    queueRender();
+  }
+
+  function showOutput(v) {
+    v.details.open = true;
+    v.pre.scrollTop = v.pre.scrollHeight;
+    v.details.scrollIntoView({ block: "nearest" });
   }
 
   // The dashboard refuses a run while the project is listed, not ready, or already running.
@@ -466,7 +590,7 @@
     return p.state === "ready" && !!p.facts && !state.busy.has(p.id) && !isActive(state.launches.get(p.id));
   }
 
-  function run(id, command, selected) {
+  function run(id, command, asked) {
     const p = state.projects.get(id);
     if (!p || !canRun(p)) return;
     // Only the reader's own pick is sent: environmentOf falls back to the first environment for the
@@ -474,7 +598,9 @@
     const picked = state.environment.get(id);
     const environment = picked !== undefined && picked === environmentOf(p) && picked !== p.facts.defaultEnvironment ? picked : null;
     state.refused.delete(id);
-    pending.set(id, selected);
+    pending.set(id, asked);
+    lastAsked = id;
+    pendingToast = id;
     send({ kind: "run", id, environment, ...command });
     changed(id);
     queueRender();
@@ -482,16 +608,16 @@
 
   function runAll(id) {
     const count = state.listings.get(id)?.tests.length ?? state.projects.get(id)?.testCount;
-    run(id, { scope: "all" }, count);
+    run(id, { scope: "all" }, { scope: "All tests", total: count ?? null });
   }
 
   function runSuite(id, suite) {
     const className = suite.classNames[0];
     const count = (state.listings.get(id)?.tests ?? []).filter(t => t.className === className).length;
-    run(id, { scope: "suite", className }, count);
+    run(id, { scope: "suite", className }, { scope: suite.name, total: count });
   }
 
-  function runTest(id, test) { run(id, { scope: "tests", testIds: [test.id] }, 1); }
+  function runTest(id, test) { run(id, { scope: "tests", testIds: [test.id] }, { scope: test.name, total: 1 }); }
 
   function suiteRunButton(p, suite, props, label) {
     const several = suite.classNames.length > 1;
@@ -510,7 +636,8 @@
     } else if (p.state === "inspecting") {
       nodes.push(progress("Inspecting the project…"));
     }
-    if (state.busy.has(p.id)) nodes.push(progress("Building and listing…"));
+    // The first listing has the first-open screen to itself; a later one runs over the list it replaces.
+    if (state.busy.has(p.id) && listing) nodes.push(progress("Building and listing…"));
     if (listing?.note) nodes.push(el("div", { class: listing.fromLastGoodBuild ? "notice warn" : "notice" }, listing.note));
     const refused = state.refused.get(p.id);
     if (refused) nodes.push(el("div", { class: "notice bad" }, `The run was not started. ${refused}`));
@@ -523,6 +650,117 @@
     v.status.replaceChildren(...nodes);
   }
 
+  function labelled(node, label) { node.setAttribute("aria-label", label); return node; }
+
+  // A duration that is over: "4.2 s", "38 s", "2 min 05 s".
+  function duration(ms) {
+    const s = Math.max(0, ms) / 1000;
+    if (s < 10) return `${s.toFixed(1)} s`;
+    if (s < 60) return `${Math.round(s)} s`;
+    const m = Math.floor(s / 60);
+    return m < 60 ? `${m} min ${String(Math.floor(s % 60)).padStart(2, "0")} s` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
+  }
+
+  // A clock that is still going, in whole seconds so it ticks rather than flickers: "0:07", "12:40".
+  function clock(ms) {
+    const s = Math.floor(Math.max(0, ms) / 1000);
+    const m = Math.floor(s / 60);
+    const rest = `${String(s % 60).padStart(2, "0")}`;
+    return m < 60 ? `${m}:${rest}` : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${rest}`;
+  }
+
+  // The run's own time when it said it finished; else from the launch to when this page saw it end,
+  // which a launch replayed after a reconnect does not have.
+  function runTime(launch, bar, run) {
+    if (run?.summary?.endTime && run.view?.startTime) return Date.parse(run.summary.endTime) - Date.parse(run.view.startTime);
+    if (bar?.endedAt) return bar.endedAt - Date.parse(launch.startedAt);
+    return null;
+  }
+
+  function countParts(c) {
+    const parts = [];
+    if (c.passed) parts.push(el("span", { class: "passed-text" }, `${c.passed} passed`));
+    if (c.failed) parts.push(el("span", { class: "failed-text" }, `${c.failed} failed`));
+    if (c.skipped) parts.push(el("span", { class: "skipped-text" }, `${c.skipped} skipped`));
+    return parts;
+  }
+
+  // Its own key, apart from the panes': the bar changes with the launch and the counts, and the clock
+  // ticks without a render at all, so neither a log line nor a second going by rebuilds it.
+  function renderRunBar(v, p) {
+    const launch = state.launches.get(p.id);
+    const stored = runBar.get(p.id);
+    const bar = launch && stored?.launchId === launch.id ? stored : null;
+    const run = linkedRun(launch);
+    const c = run ? counts(run) : null;
+    const key = launch ? JSON.stringify([launch.id, launch.state, launch.runId ?? null, launch.reason ?? null, launch.exitCode ?? null,
+      bar?.scope ?? null, bar?.total ?? null, bar?.dismissed ?? false, bar?.endedAt ?? null, unlinked.has(launch.id), stopping.has(launch.id),
+      c && [c.passed, c.failed, c.skipped, c.running], run?.view?.testCount ?? null, run?.summary?.endTime ?? null]) : null;
+    if (key === v.barKey) return;
+    v.barKey = key;
+    v.barClock = null;
+    if (!launch || bar?.dismissed) {
+      v.bar.hidden = true;
+      v.bar.replaceChildren();
+      return;
+    }
+
+    const scope = el("span", { class: "rb-scope" }, scopeOf(bar));
+    const openRun = () => el("button", { type: "button", class: "btn ghost", "data-key": "bar-open-run", onclick: () => openLiveRun(launch.runId) }, "Open live run →");
+    const close = () => el("button", { type: "button", class: "icon-btn keep-online", "data-key": "bar-close", "aria-label": "Close the run bar",
+      onclick: () => {
+        runBar.set(p.id, { ...(bar ?? { launchId: launch.id, scope: null, total: null, endedAt: null }), dismissed: true });
+        queueRender();
+      } }, "✕");
+    let tone = "active";
+    const nodes = [];
+
+    if (isActive(launch)) {
+      const stopButton = el("button", { type: "button", class: "btn ghost", "data-key": "bar-stop", onclick: () => { ui.busy(stopButton, true); stop(p.id, launch); } }, "■ Stop");
+      if (stopping.has(launch.id)) ui.busy(stopButton, true);
+      v.barClock = el("span", { class: "rb-clock", title: "Elapsed" });
+      let phase, fraction = null;
+      if (launch.state === "building") phase = "Building…";
+      else if (!run) phase = unlinked.has(launch.id) ? "Running" : "Starting…";
+      else ({ text: phase, fraction } = launchProgress(launch));
+      nodes.push(el("span", { class: "dot running" }), scope, el("span", { class: "rb-phase" }, phase), labelled(ui.progress(fraction), "Run progress"));
+      if (c) nodes.push(el("span", { class: "rb-counts" }, countParts(c)));
+      nodes.push(v.barClock, el("span", { class: "rb-actions" }, stopButton, run ? openRun() : null));
+    } else if (launch.state === "finished") {
+      const failedExit = !run && !!launch.exitCode;
+      tone = c?.failed || failedExit ? "failed" : c?.skipped ? "skipped" : c?.passed ? "passed" : "neutral";
+      const summary = [el("span", { class: "rb-verdict" }, "Finished")];
+      if (c) for (const part of countParts(c)) summary.push(" · ", part);
+      if (failedExit) summary.push(" · ", el("span", { class: "failed-text" }, `exit code ${launch.exitCode}`));
+      const took = runTime(launch, bar, run);
+      if (took != null) summary.push(" · ", el("span", { class: "rb-time" }, duration(took)));
+      nodes.push(el("span", { class: `dot ${tone === "neutral" ? "idle" : tone}` }), scope, el("span", { class: "rb-summary" }, summary),
+        el("span", { class: "rb-actions" }, launch.runId ? openRun() : null, close()));
+    } else if (launch.state === "failed") {
+      tone = "failed";
+      nodes.push(el("span", { class: "dot failed" }), scope, el("span", { class: "rb-reason" }, launch.reason ?? "The run could not be started."),
+        el("span", { class: "rb-actions" },
+          el("button", { type: "button", class: "btn ghost keep-online", "data-key": "bar-show-output", onclick: () => showOutput(v) }, "Show output"),
+          close()));
+    } else {
+      tone = "neutral";
+      nodes.push(el("span", { class: "dot stopped" }), scope, el("span", { class: "rb-phase" }, "Stopped"),
+        el("span", { class: "rb-actions" }, close()));
+    }
+
+    v.bar.className = `pv-runbar ${tone}`;
+    v.bar.replaceChildren(...nodes);
+    v.bar.hidden = false;
+    tick(v);
+  }
+
+  // Once a second, only the clocks' text: nothing else about the view changes with time.
+  function tick(v) {
+    const launch = state.launches.get(v.id);
+    if (v.barClock && launch) v.barClock.textContent = clock(Date.now() - Date.parse(launch.startedAt));
+    if (!v.first.hidden) v.firstClock.textContent = clock(Date.now() - (busySince.get(v.id) ?? Date.now()));
+  }
+
   function renderPanes(v, p) {
     const listing = state.listings.get(p.id);
     const filter = state.filter.trim().toLowerCase();
@@ -532,6 +770,9 @@
     if (key === v.panesKey) return;
     v.panesKey = key;
     renderStatus(v, p);
+    const first = !listing && state.busy.has(p.id);
+    v.first.hidden = !first;
+    v.body.hidden = first;
 
     const all = suitesOf(listing);
     const suites = filter
@@ -599,11 +840,13 @@
     }
     const props = { type: "button", class: "btn ghost pv-run", "data-key": `run-test:${t.id}`, "aria-label": `Run ${t.name}`, onclick: () => runTest(p.id, t) };
     if (!canRun(p)) props.disabled = "";
-    return el("li", { class: "pv-row" },
+    const row = el("li", { class: "pv-row" },
       dot(status),
       el("span", { class: "pv-main" }, el("span", { class: "pv-name" }, t.name), facts, where),
       el("span", { class: "pv-ran" }, outcome),
       el("button", props, "▶"));
+    row.addEventListener("click", e => { if (!e.target.closest("button, a")) onRowSelect(p.id, t.id); });
+    return row;
   }
 
   // Appended rather than rewritten, like the live log, so a growing build log keeps its scroll and selection.
@@ -620,6 +863,7 @@
     v.outputGeneration = generation;
     v.outputShown = lines.length;
     v.summary.textContent = lines.length ? lines[lines.length - 1] : "No output yet";
+    v.firstLine.textContent = lines.length ? lines[lines.length - 1] : "";
     if (atBottom) pre.scrollTop = pre.scrollHeight;
 
     if (openOutput.delete(id)) v.details.open = true;
@@ -645,8 +889,10 @@
     }
 
     renderHead(view, p);
+    renderRunBar(view, p);
     renderPanes(view, p);
     renderOutput(view, id);
+    tick(view);
   }
 
   function render() {
@@ -677,6 +923,19 @@
 
   // "2 h ago" has to move on while the page sits open.
   setInterval(() => { if (route().tab === "projects") queueRender(); }, 60000);
+  setInterval(() => { if (view && route().projectId === view.id) tick(view); }, 1000);
+
+  // "/" is the filter's shortcut, as in most lists on the web; typed into a field, it is only a slash.
+  document.addEventListener("keydown", e => {
+    if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+    if (!view || route().projectId !== view.id || !view.filter.isConnected) return;
+    const active = document.activeElement;
+    if (active?.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']")) return;
+    if (document.querySelector(".dialog-backdrop")) return;
+    e.preventDefault();
+    view.filter.focus();
+    view.filter.select();
+  });
 
   window.projects = { onMessage, render, reset, count: () => state.projects.size, launches: state.launches, statusOf, ago };
 })(state);

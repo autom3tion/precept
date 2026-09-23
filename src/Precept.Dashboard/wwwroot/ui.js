@@ -4,15 +4,19 @@ window.ui = (() => {
   // Two live regions: a toast is announced once, by the region it lands in, and an error interrupts.
   const region = kind => document.getElementById(kind === "error" ? "toast-alerts" : "toast-status");
 
+  // An action that returns false keeps the toast open: its result is still on the way, and the
+  // caller shows that on the returned button and closes the toast once it arrives.
   function toast({ text, kind = "info", action = null, sticky = kind === "error" }) {
-    const close = () => { node.classList.add("leaving"); setTimeout(() => node.remove(), 160); };
+    let timer = null;
+    const close = () => { clearTimeout(timer); node.classList.add("leaving"); setTimeout(() => node.remove(), 160); };
+    const button = action ? el("button", { class: "btn ghost", type: "button", onclick: () => { if (action.onClick() !== false) close(); } }, action.label) : null;
     const node = el("div", { class: `toast ${kind}` },
       el("span", { class: "toast-text" }, text),
-      action ? el("button", { class: "btn ghost", type: "button", onclick: () => { action.onClick(); close(); } }, action.label) : null,
+      button,
       el("button", { class: "icon-btn keep-online", type: "button", "aria-label": "Dismiss", onclick: close }, "✕"));
     region(kind).append(node);
-    if (!sticky) setTimeout(close, 5000);
-    return { close };
+    if (!sticky) timer = setTimeout(close, 5000);
+    return { close, keep: () => clearTimeout(timer), action: button };
   }
 
   // Open dialogs, innermost last. Only the top one takes keys; closing one hands focus back down.

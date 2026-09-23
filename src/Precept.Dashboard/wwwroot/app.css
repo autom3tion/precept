@@ -283,6 +283,11 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .pv-suite-row .btn.pv-run:not(:disabled):hover, .pv-row .btn.pv-run:not(:disabled):hover { border-color: var(--line-2); }
 .pv-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 4px 8px; border-radius: var(--r-control); transition: background var(--fast); }
 .pv-row:hover { background: var(--bg-2); }
+/* A row's ▶ shows where the pointer or the focus is; a touch screen has no hover to reveal it with. */
+.pv-row .btn.pv-run { opacity: 0; }
+.pv-row:hover .btn.pv-run, .pv-row:focus-within .btn.pv-run { opacity: 1; }
+.pv-row:hover .btn.pv-run:disabled, .pv-row:focus-within .btn.pv-run:disabled { opacity: .5; }
+@media (hover: none) { .pv-row .btn.pv-run { opacity: 1; } .pv-row .btn.pv-run:disabled { opacity: .5; } }
 .pv-row .dot { margin-right: 0; }
 .pv-ran { display: flex; gap: 8px; align-items: baseline; font-size: 12px; white-space: nowrap; }
 .pv-log-link { text-decoration: none; }
@@ -292,6 +297,9 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line-2); border-radius: 4px; padding: 0 5px; }
 .pv-where { font: 11px var(--mono); color: var(--muted); }
 .pv-output { border-top: 1px solid var(--line); margin: 0 -16px; padding: 8px 16px; background: var(--bg-1); }
+/* Sticky rather than fixed: on a wide screen the view does not scroll and it already sits at the
+   bottom; on a narrow one the page scrolls as a whole and the drawer has to stay in reach. */
+.drawer { position: sticky; bottom: 0; z-index: 5; }
 .pv-output summary { display: flex; gap: 8px; cursor: pointer; font-size: 12px; color: var(--muted); list-style: none; }
 .pv-output summary::-webkit-details-marker { display: none; }
 .pv-output summary::before { content: "▸"; }
@@ -299,6 +307,41 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .pv-output-label { flex: none; color: var(--text); font-weight: 500; }
 .pv-last { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-family: var(--mono); }
 .pv-log { max-height: 35vh; margin: 8px 0 4px; }
+
+/* The run bar: the latest launch, from "Building…" to its summary. */
+.pv-runbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; padding: 8px 8px 8px 12px; border-radius: var(--r-card); font-size: 13px;
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg-1)); border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line)); animation: rise-in var(--fast) ease-out; }
+.pv-runbar.passed { background: color-mix(in srgb, var(--pass) 7%, var(--bg-1)); border-color: color-mix(in srgb, var(--pass) 30%, var(--line)); }
+.pv-runbar.failed { background: color-mix(in srgb, var(--fail) 7%, var(--bg-1)); border-color: color-mix(in srgb, var(--fail) 32%, var(--line)); }
+.pv-runbar.skipped { background: color-mix(in srgb, var(--skip) 7%, var(--bg-1)); border-color: color-mix(in srgb, var(--skip) 30%, var(--line)); }
+.pv-runbar.neutral { background: var(--bg-1); border-color: var(--line-2); }
+.pv-runbar .dot { margin-right: 0; }
+.rb-scope { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.rb-phase { color: var(--muted); white-space: nowrap; }
+.pv-runbar .progress { flex: 1 1 120px; min-width: 80px; height: 4px; }
+.pv-runbar .progress > i { transition: width var(--fast); }
+.rb-counts { display: flex; gap: 10px; font-size: 12px; white-space: nowrap; }
+.rb-counts:empty { display: none; }
+.rb-clock, .rb-time { font-variant-numeric: tabular-nums; }
+.rb-clock { font-size: 12px; color: var(--muted); }
+.rb-summary { min-width: 0; }
+.rb-verdict { font-weight: 500; }
+.pv-runbar.passed .rb-verdict { color: var(--pass); }
+.pv-runbar.failed .rb-verdict { color: var(--fail); }
+.pv-runbar.skipped .rb-verdict { color: var(--skip); }
+.rb-reason { color: var(--fail); min-width: 0; overflow-wrap: anywhere; }
+.rb-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.pv-runbar .btn { height: 26px; padding: 0 10px; font-size: 12px; }
+.pv-runbar .icon-btn { width: 26px; height: 26px; font-size: 12px; }
+
+/* First open: nothing listed yet, so the whole body waits on the first build. */
+.pv-first { flex: 1; display: grid; place-items: center; padding: 32px 16px; }
+.pv-first-box { width: min(440px, 100%); display: flex; flex-direction: column; gap: 8px; padding: 20px; text-align: center; background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--r-card); }
+.pv-first-title { font-size: 15px; font-weight: 600; }
+.pv-first-meta { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pv-first-line { font: 12px var(--mono); color: var(--muted); min-height: 1.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-btn { color: var(--accent); font-size: inherit; }
+.link-btn:hover { text-decoration: underline; }
 
 @media (max-width: 900px) {
   /* The tabs take a row of their own, so the connection state and the menu stay on screen. */
