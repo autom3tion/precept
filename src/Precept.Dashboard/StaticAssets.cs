@@ -15,6 +15,10 @@ internal static class StaticAssets
         ("/folders.js", "wwwroot/folders.js", "text/javascript; charset=utf-8"),
         ("/projects.js", "wwwroot/projects.js", "text/javascript; charset=utf-8"),
         ("/ui.js", "wwwroot/ui.js", "text/javascript; charset=utf-8"),
+        ("/icon.svg", "wwwroot/icon.svg", "image/svg+xml"),
+        ("/icon.png", "wwwroot/icon.png", "image/png"),
+        // Browsers request this by default whatever the page declares; serving it avoids a 404 in the console.
+        ("/favicon.ico", "wwwroot/icon.png", "image/png"),
     ];
 
     // The page shows test output, which can contain anything. The policy is the second line of

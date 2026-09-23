@@ -32,6 +32,9 @@
   <ItemGroup>
     <!-- Embedded rather than copied, so the tool is one assembly and cannot serve a stale page from disk. -->
     <EmbeddedResource Include="wwwroot/*" LogicalName="wwwroot/%(Filename)%(Extension)" />
+    <!-- Linked at the repository's assets, not copied into wwwroot, so the logo has one source. -->
+    <EmbeddedResource Include="../../assets/precept-icon.svg" LogicalName="wwwroot/icon.svg" />
+    <EmbeddedResource Include="../../assets/precept-icon.png" LogicalName="wwwroot/icon.png" />
   </ItemGroup>
 
 </Project>
