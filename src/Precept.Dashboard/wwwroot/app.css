@@ -103,8 +103,66 @@ button { font: inherit; font-size: 12px; background: none; border: 1px solid var
 .back { color: var(--brand); text-decoration: none; font-size: 13px; }
 .back:hover { text-decoration: underline; }
 .project-title { font-size: 18px; margin: 12px 0 2px; }
+.notice.warn { color: var(--skip); }
+
+/* Project view. Full height, with the suites, the tests and the output log each scrolling on their own. */
+.projects.project-mode { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
+.project-mode #projects { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.project-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.pv-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.back { border: 0; padding: 0; }
+.pv-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pv-title .project-title { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.pv-actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pv-actions button { padding: 4px 10px; }
+.pv-actions button:not(:disabled):hover { color: var(--text); border-color: var(--brand); }
+.pv-actions select, .pv-filter, .pv-suite-select { font: inherit; font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; min-width: 0; }
+.pv-filter { width: 180px; }
+.pv-actions select:focus-visible, .pv-filter:focus-visible, .pv-suite-select:focus-visible, .pv-suite:focus-visible, .back:focus-visible, .pv-output summary:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+button.primary { background: var(--brand); border-color: var(--brand); color: var(--bg); font-weight: 600; }
+button:disabled { opacity: .55; cursor: default; }
+.pv-busy { display: flex; flex-direction: column; gap: 6px; }
+.pv-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(180px, 260px) minmax(0, 1fr); }
+.pv-suites { overflow: auto; padding: 8px 8px 8px 0; border-right: 1px solid var(--line); }
+.pv-suite { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; font-size: 13px; color: var(--text-soft); border: 0; border-radius: 6px; padding: 6px 8px; }
+.pv-suite:hover { background: var(--bg-soft); color: var(--text); }
+.pv-suite.selected { background: var(--bg-soft); color: var(--text); box-shadow: inset 2px 0 0 var(--brand); }
+.pv-suite-name { overflow-wrap: anywhere; }
+.pv-suite .n { margin-left: auto; font-size: 11px; color: var(--text-faint); }
+.pv-tests { overflow: auto; padding: 8px 0 8px 12px; min-width: 0; }
+.pv-suite-select { display: none; width: 100%; margin-bottom: 8px; }
+.pv-suite-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin: 4px 8px 6px; }
+.pv-suite-head h3 { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.pv-class { font: 11.5px var(--mono); overflow-wrap: anywhere; }
+.pv-suite-head .pv-run { margin-left: auto; }
+.pv-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; gap: 8px; padding: 5px 8px; border-radius: 6px; }
+.pv-row:hover { background: var(--bg-soft); }
+.pv-row .dot { margin-right: 0; }
+.pv-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.pv-name { overflow-wrap: anywhere; min-width: 0; }
+.tag { font-size: 10.5px; color: var(--text-faint); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
+.pv-where { font: 11px var(--mono); color: var(--text-faint); }
+.pv-row .pv-run { color: var(--brand); padding: 0 7px; }
+.pv-output { border-top: 1px solid var(--line); margin: 0 -16px; padding: 6px 16px; }
+.pv-output summary { display: flex; gap: 8px; cursor: pointer; font-size: 12px; color: var(--text-soft); list-style: none; }
+.pv-output summary::-webkit-details-marker { display: none; }
+.pv-output summary::before { content: "▸"; }
+.pv-output[open] summary::before { content: "▾"; }
+.pv-output-label { flex: none; color: var(--text); }
+.pv-last { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-family: var(--mono); }
+.pv-log { max-height: 35vh; margin: 6px 0 4px; }
 @media (max-width: 900px) {
   .grid { grid-template-columns: minmax(0, 1fr); }
+  .projects.project-mode { overflow: auto; }
+  /* The page scrolls as a whole, and the output still sits at the bottom of a short list. */
+  .project-mode #projects { flex: none; min-height: 100%; }
+  .pv-body { flex: 1 0 auto; }
+  .pv-actions { margin-left: 0; width: 100%; }
+  .pv-filter { flex: 1 1 140px; width: auto; }
+  .pv-body { grid-template-columns: minmax(0, 1fr); }
+  .pv-suites { display: none; }
+  .pv-suite-select { display: block; }
+  .pv-tests { overflow: visible; padding-left: 0; }
   .brand-sub { display: none; }
   .bar { flex-wrap: wrap; }
   .bar .tabs { margin-left: 4px; }
