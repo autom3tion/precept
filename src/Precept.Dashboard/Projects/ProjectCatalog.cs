@@ -63,7 +63,7 @@ internal sealed class ProjectCatalog(
         {
             lock (_gate)
             {
-                return [.. _entries.Values.Where(e => !e.Removed).OrderBy(e => e.Path, StringComparer.Ordinal).Select(e => e.View())];
+                return [.. _entries.Values.Where(e => e.Listed).OrderBy(e => e.Path, StringComparer.Ordinal).Select(e => e.View())];
             }
         }
     }
@@ -80,7 +80,7 @@ internal sealed class ProjectCatalog(
     {
         lock (_gate)
         {
-            return _entries.Values.FirstOrDefault(e => e.Id == id && !e.Removed)?.View();
+            return _entries.Values.FirstOrDefault(e => e.Id == id && e.Listed)?.View();
         }
     }
 
@@ -186,7 +186,10 @@ internal sealed class ProjectCatalog(
                     !_folders.Any(folder => IsUnder(entry.Path, folder)))
                 {
                     _entries.Remove(entry.Path);
-                    dropped.Add(entry.Id);
+                    if (entry.Listed)
+                    {
+                        dropped.Add(entry.Id);
+                    }
                 }
             }
         }
@@ -212,7 +215,7 @@ internal sealed class ProjectCatalog(
                 if (!File.Exists(entry.Path))
                 {
                     _entries.Remove(entry.Path);
-                    if (!entry.Removed)
+                    if (entry.Listed)
                     {
                         dropped.Add(entry.Id);
                     }
@@ -233,7 +236,7 @@ internal sealed class ProjectCatalog(
     {
         lock (_gate)
         {
-            var entry = _entries.Values.FirstOrDefault(e => e.Id == id && !e.Removed);
+            var entry = _entries.Values.FirstOrDefault(e => e.Id == id && e.Listed);
             if (entry is null)
             {
                 return;
@@ -292,7 +295,7 @@ internal sealed class ProjectCatalog(
             }
 
             entry.LastRun = run;
-            view = entry.Removed ? null : entry.View();
+            view = entry.Listed ? entry.View() : null;
         }
 
         Save();
@@ -307,7 +310,7 @@ internal sealed class ProjectCatalog(
         ProjectView view;
         lock (_gate)
         {
-            var entry = _entries.Values.FirstOrDefault(e => e.Id == id && !e.Removed);
+            var entry = _entries.Values.FirstOrDefault(e => e.Id == id && e.Listed);
             if (entry is null)
             {
                 return;
@@ -382,7 +385,7 @@ internal sealed class ProjectCatalog(
 
     private void StartInspection(Entry entry, DateTime stamp)
     {
-        ProjectView view;
+        ProjectView? view;
         lock (_gate)
         {
             if (entry.Busy || entry.Removed)
@@ -392,10 +395,17 @@ internal sealed class ProjectCatalog(
 
             entry.Busy = true;
             entry.State = Inspecting;
-            view = entry.View();
+
+            // A project already found not to be a test project is looked at again quietly: its files
+            // changed, but until the new verdict it is still not one, and the page has no card for it.
+            view = entry.NotATest ? null : entry.View();
         }
 
-        Changed(view);
+        if (view is not null)
+        {
+            Changed(view);
+        }
+
         _ = Task.Run(() => InspectAsync(entry, stamp));
     }
 
@@ -432,26 +442,43 @@ internal sealed class ProjectCatalog(
         }
 
         ProjectView? view;
+        bool wasListed;
+        bool nowListed;
         lock (_gate)
         {
+            var current = _entries.TryGetValue(entry.Path, out var live) && ReferenceEquals(live, entry);
+            wasListed = current && entry.Listed;
             entry.Busy = false;
             entry.State = facts is null ? Failed : Ready;
             entry.Error = error;
-            entry.Facts = facts ?? entry.Facts;
+            entry.NotATest = facts is { IsTestProject: false };
+            entry.Facts = entry.NotATest ? null : facts ?? entry.Facts;
 
             // An error or an unrestored project is not a result worth keeping: the fix (a restore, a
             // repaired SDK) may touch none of the files the stamp watches, so the next refresh asks again.
-            entry.Stamp = facts is { PreceptVersion: not null }
+            // A project that is not a test project is: without this, every refresh would evaluate it again.
+            entry.Stamp = facts is { PreceptVersion: not null } or { IsTestProject: false }
                 ? entry.Stamp is { } seen && seen > stamp ? seen : stamp
                 : null;
 
-            var current = _entries.TryGetValue(entry.Path, out var live) && ReferenceEquals(live, entry);
-            view = current && !entry.Removed ? entry.View() : null;
+            nowListed = current && entry.Listed;
+            view = nowListed ? entry.View() : null;
+        }
+
+        if (wasListed != nowListed)
+        {
+            // It joins or leaves the saved list, which holds only the projects the page shows.
+            Save();
         }
 
         if (view is not null)
         {
             Changed(view);
+        }
+        else if (wasListed && entry.NotATest)
+        {
+            // Dropped the way a folder's other projects are never shown: no error card, no note.
+            Removed(entry.Id);
         }
     }
 
@@ -470,6 +497,7 @@ internal sealed class ProjectCatalog(
                 data = new CatalogData(
                     [.. _folders],
                     [.. _entries.Values
+                        .Where(e => !e.NotATest || e.Removed)
                         .OrderBy(e => e.Path, StringComparer.Ordinal)
                         .Select(e => new CatalogEntry(e.Path, e.Source, e.Removed, e.LastRun))]);
             }
@@ -574,6 +602,12 @@ internal sealed class ProjectCatalog(
         public ProjectSource Source { get; } = source;
 
         public bool Removed { get; set; }
+
+        /// <summary>Inspected and found not to be a test project: kept only so it is not inspected again.</summary>
+        public bool NotATest { get; set; }
+
+        /// <summary>Whether the page shows a card for it.</summary>
+        public bool Listed => !Removed && !NotATest;
 
         public LastRun? LastRun { get; set; }
 

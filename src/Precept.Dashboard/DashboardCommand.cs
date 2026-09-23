@@ -19,8 +19,15 @@ internal static class DashboardCommand
           -h, --help      Print this help and exit.
         """;
 
-    public static async Task<int> RunAsync(string[] args, TextWriter output, string? addressFile, CancellationToken cancellationToken)
+    // open: opens a file in the browser. The tests pass their own, to see what would be opened.
+    public static async Task<int> RunAsync(
+        string[] args,
+        TextWriter output,
+        string? addressFile,
+        CancellationToken cancellationToken,
+        Action<string>? open = null)
     {
+        open ??= OpenBrowser;
         var port = 0;
         var openBrowser = true;
 
@@ -60,7 +67,18 @@ internal static class DashboardCommand
             await output.WriteLineAsync($"A Precept dashboard is already running at {running.PageUrlWithKey}");
             if (openBrowser)
             {
-                OpenBrowser(running.PageUrlWithKey);
+                // Written again rather than trusted to be there: it is the running dashboard's, and
+                // may be from before a crash. Same address, so rewriting it changes nothing for it.
+                var openFile = BrowserOpenFile.PathBeside(file);
+                try
+                {
+                    BrowserOpenFile.Write(openFile, running);
+                    open(openFile);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Nothing to open without it; the link is printed above.
+                }
             }
 
             return 0;
@@ -93,7 +111,7 @@ internal static class DashboardCommand
 
             if (openBrowser)
             {
-                OpenBrowser(server.Address.PageUrlWithKey);
+                open(server.OpenFile);
             }
 
             try
@@ -128,8 +146,8 @@ internal static class DashboardCommand
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(1) };
         try
         {
-            // No cookie is sent here, so a running dashboard answers 401, not 200 - which still
-            // proves something is listening on the port and answering as a dashboard would.
+            // No key is sent here, so a running dashboard answers 401, not 200 - which still proves
+            // something is listening on the port and answering as a dashboard would.
             using var response = await http.GetAsync($"{address.PageUrl}api/sessions", cancellationToken);
             return response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.Unauthorized;
         }
@@ -139,11 +157,13 @@ internal static class DashboardCommand
         }
     }
 
-    private static void OpenBrowser(string url)
+    // A file, never the keyed link: whatever opens the browser, and the browser it starts, keeps
+    // what it was given in its arguments, where every account on the machine can read it.
+    private static void OpenBrowser(string file)
     {
         try
         {
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose();
+            Process.Start(new ProcessStartInfo(file) { UseShellExecute = true })?.Dispose();
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or PlatformNotSupportedException)
         {

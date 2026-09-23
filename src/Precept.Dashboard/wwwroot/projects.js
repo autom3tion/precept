@@ -138,6 +138,11 @@
         queueRender();
       }, noRunIdAfterMs);
     }
+    // An app that ran and ended without a run linking to it never will; waiting out the timer above
+    // would leave the tests showing idle dots with no reason. A build that failed or was stopped ran
+    // no app, so it has nothing to explain.
+    const ranApp = launch.state === "finished" || (previous?.id === launch.id && previous.state === "running");
+    if (!isActive(launch) && !launch.runId && ranApp) unlinked.add(launch.id);
     // Only a launch this page saw end opens the output: one replayed after a reconnect would reopen a
     // panel the reader had closed.
     if (previous?.id === launch.id && isActive(previous) && !isActive(launch) && launchNeedsOutput(launch)) openOutput.add(m.id);

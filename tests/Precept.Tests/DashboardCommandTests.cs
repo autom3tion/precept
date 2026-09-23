@@ -46,6 +46,46 @@ public class DashboardCommandTests
         Check.Contains(first.Address.PageUrlWithKey, output.ToString(), "the running one's address, with the key, is printed");
     }
 
+    [Test("The browser is opened on the owner-only file, never on the keyed link")]
+    public async Task OpensTheFileNotTheLink()
+    {
+        var file = TempFile();
+        var opened = new List<string>();
+        using var stop = new CancellationTokenSource();
+
+        var run = DashboardCommand.RunAsync([], new StringWriter(), file, stop.Token, open: path => { lock (opened) { opened.Add(path); } });
+        await Eventually.Until(() => { lock (opened) { return opened.Count == 1; } }, "the browser was opened");
+        var key = DashboardAddressFile.TryRead(file)!.Key;
+        string target;
+        lock (opened)
+        {
+            target = opened[0];
+        }
+
+        Check.False(target.Contains(key, StringComparison.Ordinal), "the key is not on the command line, where any account can read it");
+        Check.Equal(Path.Combine(Path.GetDirectoryName(file)!, "dashboard-open.html"), target, "the file beside the address file is");
+        Check.Contains(key, await File.ReadAllTextAsync(target), "and it carries the key instead");
+
+        await stop.CancelAsync();
+        Check.Equal(0, await run, "it stopped cleanly");
+        Check.False(File.Exists(target), "and took the file with it");
+    }
+
+    [Test("A second start opens the running dashboard through the file too")]
+    public async Task SecondInstanceOpensTheFile()
+    {
+        var file = TempFile();
+        await using var first = await DashboardServer.StartAsync(0, file, CancellationToken.None);
+        File.Delete(first.OpenFile);
+        var opened = new List<string>();
+
+        var code = await DashboardCommand.RunAsync([], new StringWriter(), file, CancellationToken.None, open: opened.Add);
+
+        Check.Equal(0, code, "not an error");
+        Check.Equal(first.OpenFile, opened.Single(), "the file is opened, not the link");
+        Check.Contains(first.Address.Key, await File.ReadAllTextAsync(first.OpenFile), "written again for the running dashboard");
+    }
+
     [Test("A file left by a crashed dashboard, whose pid is now someone else's, does not stop a new one")]
     public async Task StaleFileWithAReusedPid()
     {

@@ -398,4 +398,78 @@ public class ProjectCatalogTests
         Check.Equal("local,prod,staging", string.Join(",", facts.Environments), "default first, then the overlays");
         Check.Equal("Acme.Tests", facts.Name, "the assembly name");
     }
+
+    [Test("A folder drops a project that is not a test project, quietly, and does not inspect it again")]
+    public async Task NonTestProjectIsDropped()
+    {
+        var root = Root();
+        var tests = Project(root, "Acme.Tests/Acme.Tests.csproj");
+        var library = Project(root, "Acme.Steps/Acme.Steps.csproj");
+        var calls = new StrongBox<int>();
+        var removed = new List<string>();
+        var (catalog, changes) = Catalog(Root(), (path, ct) =>
+        {
+            Interlocked.Increment(ref calls.Value);
+            return path == library
+                ? Task.FromResult(ProjectFacts.NotATestProject("Acme.Steps"))
+                : Facts(path, ct);
+        }, removed);
+        await catalog.StartAsync(CancellationToken.None);
+        await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
+        await Eventually.Until(() => calls.Value == 2 && catalog.Projects.All(p => p.State == ProjectCatalog.Ready), "both inspected");
+
+        Check.Equal(tests, catalog.Projects.Single().Path, "only the test project is listed");
+        Check.False(catalog.Projects.Any(p => p.State == ProjectCatalog.Failed), "and the other is no error card");
+        Check.Equal(ProjectInspector.IdFor(library), removed.Single(), "its inspecting card was taken off the page");
+        Check.True(catalog.Find(ProjectInspector.IdFor(library)) is null, "and it cannot be run");
+
+        int LibraryCards()
+        {
+            lock (changes)
+            {
+                return changes.Count(v => v.Path == library);
+            }
+        }
+
+        var cards = LibraryCards();
+        await catalog.RefreshAsync(CancellationToken.None);
+        await Task.Delay(100);
+        Check.Equal(2, calls.Value, "the verdict is kept until its files change");
+        Check.Equal(cards, LibraryCards(), "and a refresh shows no card for it");
+    }
+
+    [Test("A library, and an executable that is not a test app, are not test projects; a test app is")]
+    public async Task InspectorTellsTestProjects()
+    {
+        var root = Root();
+
+        async Task<ProjectFacts> Inspect(string name, bool restored, params (string Name, string Value)[] properties)
+        {
+            var project = Project(root, $"{name}/{name}.csproj");
+            if (restored)
+            {
+                Directory.CreateDirectory(Path.Combine(root.FullName, name, "obj"));
+                File.WriteAllText(Path.Combine(root.FullName, name, "obj", "project.assets.json"), "{}");
+            }
+
+            var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["AssemblyName"] = name, ["TargetFramework"] = "net10.0" };
+            foreach (var (key, value) in properties)
+            {
+                values[key] = value;
+            }
+
+            return await ProjectInspector.InspectAsync(project, CancellationToken.None, evaluate: (_, _) =>
+                Task.FromResult(new Precept.Tooling.Projects.ProjectEvaluation(true, values, ["Precept.TestPlatform"])));
+        }
+
+        var library = await Inspect("Acme.Steps", restored: true, ("OutputType", "Library"));
+        var tool = await Inspect("Acme.Mcp", restored: true, ("OutputType", "Exe"), ("IsTestingPlatformApplication", "false"));
+        var app = await Inspect("Acme.Tests", restored: true, ("OutputType", "Exe"), ("IsTestingPlatformApplication", "true"));
+        var unrestored = await Inspect("Acme.Fresh", restored: false, ("OutputType", "Library"));
+
+        Check.False(library.IsTestProject, "a library has no tests to run");
+        Check.False(tool.IsTestProject, "nor has an exe that says it is no test app");
+        Check.True(app.IsTestProject, "a test exe does");
+        Check.True(unrestored.IsTestProject, "an unrestored project is kept: it reads as a library until its packages are restored");
+    }
 }

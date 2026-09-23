@@ -274,33 +274,43 @@ fi
 dashboard_port="$(sed -E 's/.*"port":([0-9]+).*/\1/' "$dashboard_file")"
 dashboard_key="$(sed -E 's/.*"key":"([^"]+)".*/\1/' "$dashboard_file")"
 
-# Without the key: the page must refuse, proving the cookie check made it into the packed tool
-# too. Asserted positively and the request itself must succeed - a failed or empty curl must not
-# read as "locked".
-if ! locked_page="$(curl -fsS "http://127.0.0.1:$dashboard_port/")"; then
-	echo "FAILED: precept-dashboard did not answer / without the key." >&2
+# The shell is public: it reads its key from its own address, so / must answer without one and
+# carry the locked message for when it has none. Asserted positively - a failed or empty curl must
+# not read as "locked".
+if ! page="$(curl -fsS "http://127.0.0.1:$dashboard_port/")"; then
+	echo "FAILED: precept-dashboard did not answer / ." >&2
 	kill "$dashboard_pid" 2>/dev/null || true
 	exit 1
 fi
 
-# With the key, as a browser presents it once the link precept-dashboard prints is opened.
-sessions="$(curl -fsS -b "precept_dashboard=$dashboard_key" "http://127.0.0.1:$dashboard_port/api/sessions" || true)"
-page="$(curl -fsS -b "precept_dashboard=$dashboard_key" "http://127.0.0.1:$dashboard_port/" || true)"
+# Without the key the page socket and the api must refuse, proving the key check made it into the
+# packed tool too; with it, as the page presents it, the api answers.
+ui_without_key="$(curl -sS -o /dev/null -w '%{http_code}' \
+	-H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
+	-H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H "Origin: http://127.0.0.1:$dashboard_port" \
+	"http://127.0.0.1:$dashboard_port/ui" || true)"
+api_without_key="$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:$dashboard_port/api/sessions" || true)"
+sessions="$(curl -fsS -H "X-Precept-Key: $dashboard_key" "http://127.0.0.1:$dashboard_port/api/sessions" || true)"
 kill "$dashboard_pid" 2>/dev/null || true
 wait "$dashboard_pid" 2>/dev/null || true
 
-if ! grep -q "Open the link" <<<"$locked_page"; then
-	echo "FAILED: precept-dashboard did not serve the locked page without the key (got: $locked_page)." >&2
+if ! grep -q "app.js" <<<"$page"; then
+	echo "FAILED: precept-dashboard did not serve its page; the embedded files are missing from the package." >&2
+	exit 1
+fi
+
+if ! grep -q "Open the link" <<<"$page"; then
+	echo "FAILED: precept-dashboard's page has no locked message for a browser without the key." >&2
+	exit 1
+fi
+
+if [[ "$ui_without_key" != "401" || "$api_without_key" != "401" ]]; then
+	echo "FAILED: precept-dashboard let a request without the key in (/ui: $ui_without_key, /api/sessions: $api_without_key)." >&2
 	exit 1
 fi
 
 if [[ "$sessions" != "[]" ]]; then
-	echo "FAILED: precept-dashboard did not answer /api/sessions (got: $sessions)." >&2
-	exit 1
-fi
-
-if ! grep -q "app.js" <<<"$page"; then
-	echo "FAILED: precept-dashboard did not serve its page; the embedded files are missing from the package." >&2
+	echo "FAILED: precept-dashboard did not answer /api/sessions with the key (got: $sessions)." >&2
 	exit 1
 fi
 

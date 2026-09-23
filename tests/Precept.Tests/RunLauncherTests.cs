@@ -275,6 +275,23 @@ public class RunLauncherTests
         Check.True(Saw(changes, c => c.RunId == "run-42"), "and is told");
     }
 
+    [Test("A child run that inherits the launch id does not take the launch from the run that connected first")]
+    public async Task FirstRunKeepsTheLaunch()
+    {
+        var (launcher, runner, _) = Launcher();
+        launcher.Start(new RunRequest("p1", null, "all", null, null));
+        await Eventually.Until(() => runner.Started.Count == 1, "building");
+        runner.Started[0].Process.Exit(0);
+        await Eventually.Until(() => runner.Started.Count == 2, "running");
+        var launchId = runner.Started[1].Spec.Environment["PRECEPT_DASHBOARD_LAUNCH"];
+
+        launcher.OnRunConnected(launchId, "run-42");
+        launcher.OnRunConnected(launchId, "child-run");
+        launcher.OnRunConnected(launchId, "run-42");
+
+        Check.Equal("run-42", launcher.Current("p1")!.RunId!, "the page keeps following the run it asked for");
+    }
+
     [Test("Closing the dashboard stops what it started")]
     public async Task StopAllOnShutdown()
     {
@@ -381,6 +398,73 @@ public class RunLauncherTests
         finally
         {
             home.Delete(recursive: true);
+        }
+    }
+
+    [Test("Removing a project, its folder, or its project file stops the project's launch")]
+    public async Task RemovalStopsTheLaunch()
+    {
+        foreach (var removal in new[] { "project", "folder", "file" })
+        {
+            var home = Directory.CreateTempSubdirectory("precept-launcher");
+            try
+            {
+                var folder = Directory.CreateDirectory(Path.Combine(home.FullName, "src")).FullName;
+                var project = Path.Combine(folder, "Acme.Tests.csproj");
+                File.WriteAllText(project, "<Project><ItemGroup><PackageReference Include=\"Precept.TestPlatform\" /></ItemGroup></Project>");
+
+                // The same wiring the server makes: the catalog's removals go through the hub.
+                ProjectsHub? hub = null;
+                var catalog = new ProjectCatalog(
+                    Path.Combine(home.FullName, CatalogFile.FileName),
+                    (_, _) => Task.FromResult(Ready.Facts!),
+                    _ => { },
+                    id => hub!.ProjectRemoved(id));
+                var runner = new HeldRunner();
+                var sent = new List<byte[]>();
+                hub = new ProjectsHub(catalog, b => { lock (sent) { sent.Add(b); } }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, "/home/me/.precept/dashboard.json");
+
+                await hub.HandleAsync(new UiCommand("addFolder", null, null, null, null, folder, null), CancellationToken.None);
+                await Eventually.Until(() => catalog.Projects.SingleOrDefault()?.State == ProjectCatalog.Ready, "the project is inspected");
+                var id = catalog.Projects.Single().Id;
+                await hub.HandleAsync(new UiCommand("run", null, null, null, null, null, id) { Scope = "all" }, CancellationToken.None);
+                await Eventually.Until(() => runner.Started.Count == 1, "the launch builds");
+
+                switch (removal)
+                {
+                    case "project":
+                        await hub.HandleAsync(new UiCommand("removeProject", null, null, null, null, null, id), CancellationToken.None);
+                        break;
+                    case "folder":
+                        await hub.HandleAsync(new UiCommand("removeFolder", null, null, null, null, folder, null), CancellationToken.None);
+                        break;
+                    default:
+                        File.Delete(project);
+                        await hub.HandleAsync(new UiCommand("refresh", null, null, null, null, null, null), CancellationToken.None);
+                        break;
+                }
+
+                Check.True(runner.Started[0].Process.Killed, $"removing the {removal} killed the build");
+                Check.True(Messages(sent).Any(m => m.GetProperty("kind").GetString() == "projectRemoved"), $"and the page was told the {removal} went");
+                await Eventually.Until(
+                    () => Messages(sent).Any(m => m.GetProperty("kind").GetString() == "launch" &&
+                                                  m.GetProperty("launch").GetProperty("state").GetString() == RunLauncher.Stopped),
+                    $"the launch ended as stopped after removing the {removal}");
+
+                hub.KillProcesses();
+            }
+            finally
+            {
+                home.Delete(recursive: true);
+            }
+        }
+
+        static List<JsonElement> Messages(List<byte[]> sent)
+        {
+            lock (sent)
+            {
+                return [.. sent.Select(b => JsonDocument.Parse(b).RootElement)];
+            }
         }
     }
 

@@ -5,10 +5,11 @@ namespace Precept.Dashboard;
 
 internal static class StaticAssets
 {
-    // "/" is not in here: it needs the key exchange and the locked/unlocked choice below, not a
-    // fixed file. The stylesheet and the scripts stay public - they hold no data.
+    // All public: the shell holds no data. The page reads its key from its own address, keeps it,
+    // and shows the locked message itself until it has one the dashboard accepts.
     private static readonly (string Route, string Resource, string ContentType)[] Files =
     [
+        ("/", "wwwroot/index.html", "text/html; charset=utf-8"),
         ("/app.css", "wwwroot/app.css", "text/css; charset=utf-8"),
         ("/app.js", "wwwroot/app.js", "text/javascript; charset=utf-8"),
         ("/projects.js", "wwwroot/projects.js", "text/javascript; charset=utf-8"),
@@ -19,7 +20,7 @@ internal static class StaticAssets
     private const string ContentSecurityPolicy =
         "default-src 'self'; img-src 'self' blob: data:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; frame-ancestors 'none'";
 
-    public static void Map(WebApplication app, string key)
+    public static void Map(WebApplication app)
     {
         foreach (var (route, resource, contentType) in Files)
         {
@@ -30,26 +31,6 @@ internal static class StaticAssets
 
             app.MapGet(route, (HttpContext context) => WithHeaders(context, Results.Bytes(content, contentType)));
         }
-
-        var index = Read("wwwroot/index.html");
-        var locked = Read("wwwroot/locked.html");
-
-        app.MapGet("/", (HttpContext context) =>
-        {
-            if (PageKey.Exchange(context, key) is { } redirect)
-            {
-                return redirect;
-            }
-
-            if (PageKey.Allows(context, key) && index is not null)
-            {
-                return WithHeaders(context, Results.Bytes(index, "text/html; charset=utf-8"));
-            }
-
-            return locked is null
-                ? Results.NotFound()
-                : WithHeaders(context, Results.Bytes(locked, "text/html; charset=utf-8"));
-        });
     }
 
     private static IResult WithHeaders(HttpContext context, IResult result)
@@ -57,6 +38,10 @@ internal static class StaticAssets
         context.Response.Headers.CacheControl = "no-store";
         context.Response.Headers.ContentSecurityPolicy = ContentSecurityPolicy;
         context.Response.Headers.XContentTypeOptions = "nosniff";
+
+        // The page is opened with its key in the address, for the moment before it takes it out;
+        // nothing it loads may carry that address along in a Referer.
+        context.Response.Headers["Referrer-Policy"] = "no-referrer";
         return result;
     }
 

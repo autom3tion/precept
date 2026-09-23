@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Precept.Tooling.Projects;
 
@@ -12,7 +13,12 @@ internal sealed record ProjectFacts(
     string DefaultEnvironmentOrigin,
     IReadOnlyList<string> Environments,
     string TargetPath,
-    IReadOnlyList<string> TargetFrameworks);
+    IReadOnlyList<string> TargetFrameworks,
+    [property: JsonIgnore] bool IsTestProject = true)
+{
+    /// <summary>The verdict on a project that builds but has no tests to run; the catalog lists none of these.</summary>
+    public static ProjectFacts NotATestProject(string name) => new(name, null, "", "", [], "", [], IsTestProject: false);
+}
 
 internal delegate Task<ProjectFacts> ProjectInspect(string projectPath, CancellationToken ct);
 
@@ -43,6 +49,11 @@ internal static partial class ProjectInspector
             ? assembly
             : Path.GetFileNameWithoutExtension(context.ProjectFile.Name);
 
+        if (!IsTestProject(context))
+        {
+            return ProjectFacts.NotATestProject(name);
+        }
+
         var environment = EnvironmentResolution.Resolve(context, variable: variable);
         var defaultName = environment.Value!;
 
@@ -54,6 +65,29 @@ internal static partial class ProjectInspector
             Environments(context, defaultName),
             context.TargetPath,
             context.TargetFrameworks);
+    }
+
+    /// <summary>
+    /// Whether the project is a test app the dashboard can run. The scan picks every project that
+    /// mentions Precept.TestPlatform, which also finds a library of shared steps and a tool such as
+    /// the MCP server; neither has a test to run.
+    /// </summary>
+    internal static bool IsTestProject(ProjectContext context)
+    {
+        if (string.Equals(context.Property("IsTestingPlatformApplication"), "false", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        // Before restore the package's props are not imported, and they are what make a test project
+        // an Exe: unrestored, a test project reads as a library. It is kept until restore can tell;
+        // restore's output is in the catalog's stamp, so the question is asked again then.
+        if (!File.Exists(Path.Combine(context.Directory.FullName, "obj", "project.assets.json")))
+        {
+            return true;
+        }
+
+        return string.Equals(context.Property("OutputType"), "Exe", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

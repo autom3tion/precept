@@ -18,8 +18,7 @@ var key = addressDoc.RootElement.GetProperty("key").GetString();
 
 using var socket = new ClientWebSocket();
 socket.Options.SetRequestHeader("Origin", $"http://127.0.0.1:{port}");
-socket.Options.SetRequestHeader("Cookie", $"precept_dashboard={key}");
-await socket.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/ui"), CancellationToken.None);
+await socket.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/ui?key={Uri.EscapeDataString(key ?? "")}"), CancellationToken.None);
 
 var buffer = new byte[1 << 20];
 var frames = 0;

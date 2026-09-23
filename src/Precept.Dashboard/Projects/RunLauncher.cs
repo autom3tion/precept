@@ -150,14 +150,18 @@ internal sealed class RunLauncher(
         process?.Kill();
     }
 
-    /// <summary>A run said hello with a launch id: the page follows that run's session from here.</summary>
+    /// <summary>A run said hello with a launch id: the page follows that run's session from here, unless another run got there first.</summary>
     public void OnRunConnected(string launchId, string runId)
     {
         Launch? found;
         lock (_gate)
         {
             found = _launches.Values.FirstOrDefault(launch => launch.Id == launchId);
-            if (found is null)
+
+            // The first run to connect is the launch's. A test that starts a Precept run of its own
+            // passes the launch variable on to it, and that child must not take the page's view away
+            // from the run the user asked for.
+            if (found is null || found.RunId is not null)
             {
                 return;
             }

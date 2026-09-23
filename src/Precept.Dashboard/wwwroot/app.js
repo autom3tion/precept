@@ -455,13 +455,71 @@ function queueRender() {
   });
 }
 
+// The key precept-dashboard put in the link. Kept in localStorage, which only this origin can read,
+// port included: a cookie would be sent to every other service on 127.0.0.1 as well. Taken out of
+// the address at once, so it is not left on screen or in history.
+const keyName = "precept-dashboard-key";
+let pageKey = null;
+let locked = false;
+
+function readStoredKey() {
+  try { return localStorage.getItem(keyName); } catch { return null; }
+}
+
+function takeKey() {
+  const params = new URLSearchParams(location.search);
+  const fromAddress = params.get("key");
+  if (fromAddress !== null) {
+    params.delete("key");
+    const rest = params.toString();
+    history.replaceState(history.state, "", location.pathname + (rest ? `?${rest}` : "") + location.hash);
+    if (fromAddress) {
+      // Without storage (a private window that refuses it) the key still works for this tab.
+      try { localStorage.setItem(keyName, fromAddress); } catch { }
+      return fromAddress;
+    }
+  }
+  return readStoredKey();
+}
+
+function showLocked() {
+  locked = true;
+  document.getElementById("app").hidden = true;
+  document.getElementById("views").hidden = true;
+  document.getElementById("connection").hidden = true;
+  document.getElementById("locked").hidden = false;
+}
+
+function unlock(key) {
+  pageKey = key;
+  locked = false;
+  document.getElementById("locked").hidden = true;
+  document.getElementById("app").hidden = false;
+  document.getElementById("views").hidden = false;
+  document.getElementById("connection").hidden = false;
+  connect();
+  queueRender();
+}
+
+// A browser does not say why a socket would not open. A dashboard that is down fails this request
+// too, and is retried; one that answers 401 has a different key (it restarted on the same port), and
+// retrying would only show "reconnecting…" for ever.
+async function keyRefused() {
+  try {
+    const response = await fetch("/api/key", { headers: { "X-Precept-Key": pageKey }, cache: "no-store" });
+    return response.status === 401;
+  } catch {
+    return false;
+  }
+}
+
 function connect() {
   const pill = document.getElementById("connection");
-  socket = new WebSocket(`ws://${location.host}/ui`);
+  socket = new WebSocket(`ws://${location.host}/ui?key=${encodeURIComponent(pageKey)}`);
   socket.binaryType = "arraybuffer";
   socket.onopen = () => { pill.textContent = "live"; pill.className = "pill live"; queueRender(); };
   socket.onmessage = e => (typeof e.data === "string" ? onMessage(e.data) : onFrame(e.data));
-  socket.onclose = () => {
+  socket.onclose = async () => {
     pill.textContent = "reconnecting…";
     pill.className = "pill";
     // The dashboard replays everything on connect, so the old view is thrown away rather than merged.
@@ -473,13 +531,25 @@ function connect() {
     // Until the new connection's replay ends, a project missing from the catalog is only not back yet.
     replayed = false;
     queueRender();
+    if (await keyRefused()) {
+      // Only if it is still this tab's key: another tab may have stored a newer one meanwhile.
+      try { if (localStorage.getItem(keyName) === pageKey) localStorage.removeItem(keyName); } catch { }
+      showLocked();
+      return;
+    }
     setTimeout(connect, 1000);
   };
 }
 
+// Opening the new link in another tab stores its key; a locked tab takes it up from there.
+window.addEventListener("storage", e => {
+  if (locked && e.key === keyName && e.newValue) unlock(e.newValue);
+});
+
 // Deferred scripts all run before DOMContentLoaded, so by then projects.js has defined window.projects
 // and no message the replay sends it can arrive first and be lost.
 document.addEventListener("DOMContentLoaded", () => {
-  connect();
-  queueRender();
+  const key = takeKey();
+  if (key) unlock(key);
+  else showLocked();
 });

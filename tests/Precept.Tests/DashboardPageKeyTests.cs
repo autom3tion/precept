@@ -11,49 +11,99 @@ public class DashboardPageKeyTests
     private static string TempFile() =>
         Path.Combine(Directory.CreateTempSubdirectory("precept-key").FullName, "dashboard.json");
 
-    [Test("The link with the key sets the cookie and comes back without the key in the address")]
-    public async Task KeyBecomesCookie()
+    private static ClientWebSocket PageSocket(DashboardServer server)
+    {
+        var socket = new ClientWebSocket();
+        socket.Options.SetRequestHeader("Origin", $"http://127.0.0.1:{server.Address.Port}");
+        socket.Options.CollectHttpResponseDetails = true;
+        return socket;
+    }
+
+    [Test("The page shell is public, and neither the bare link nor the keyed one sets a cookie")]
+    public async Task ShellIsPublicAndCookieFree()
     {
         await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
         using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 
-        var response = await http.GetAsync(server.Address.PageUrlWithKey);
+        foreach (var url in new[] { server.Address.PageUrl, server.Address.PageUrlWithKey })
+        {
+            var response = await http.GetAsync(url);
 
-        Check.Equal(HttpStatusCode.Redirect, response.StatusCode, "redirected");
-        Check.Equal("/", response.Headers.Location!.OriginalString, "to the page without the key");
-        var cookie = string.Join(";", response.Headers.GetValues("Set-Cookie"));
-        Check.Contains("precept_dashboard=", cookie, "the cookie is set");
-        Check.Contains("httponly", cookie.ToLowerInvariant(), "out of scripts' reach");
-        Check.Contains("samesite=strict", cookie.ToLowerInvariant(), "and never sent by another site");
+            Check.Equal(HttpStatusCode.OK, response.StatusCode, $"{url} is served, not redirected");
+            Check.False(response.Headers.Contains("Set-Cookie"), "no cookie: one would reach every other port on 127.0.0.1");
+            var body = await response.Content.ReadAsStringAsync();
+            Check.Contains("app.js", body, "the page's script is served, which reads the key itself");
+            Check.Contains("Open the link", body, "and the page carries the locked message for when it has none");
+            Check.False(body.Contains(server.Address.Key, StringComparison.Ordinal), "the key is never written into the page");
+        }
     }
 
-    [Test("Without the key, the page socket and the api are refused")]
+    [Test("Without the key, the page socket and the api are refused with 401")]
     public async Task NoKeyNoAccess()
     {
         await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
-        using var socket = new ClientWebSocket();
-        socket.Options.SetRequestHeader("Origin", $"http://127.0.0.1:{server.Address.Port}");
+        using var socket = PageSocket(server);
 
         await Check.ThrowsAsync<WebSocketException>(
             () => socket.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Address.Port}/ui"), CancellationToken.None),
             "another user on this machine cannot start anything");
+        Check.Equal(HttpStatusCode.Unauthorized, socket.HttpStatusCode, "refused before the upgrade");
 
         using var http = new HttpClient();
-        var api = await http.GetAsync($"{server.Address.PageUrl}api/sessions");
-        Check.Equal(HttpStatusCode.Unauthorized, api.StatusCode, "nor read the runs");
-
-        var page = await http.GetStringAsync(server.Address.PageUrl);
-        Check.Contains("Open the link", page, "the page says how to get in");
+        Check.Equal(HttpStatusCode.Unauthorized, (await http.GetAsync($"{server.Address.PageUrl}api/sessions")).StatusCode, "nor read the runs");
+        Check.Equal(HttpStatusCode.Unauthorized, (await http.GetAsync($"{server.Address.PageUrl}api/key")).StatusCode, "nor pass the page's key check");
     }
 
-    [Test("With the cookie, the page socket opens")]
-    public async Task CookieOpensSocket()
+    [Test("A key that is not this dashboard's is refused on the socket, and the page's check says so")]
+    public async Task WrongKeyIsRefused()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
+        using var socket = PageSocket(server);
+
+        await Check.ThrowsAsync<WebSocketException>(
+            () => socket.ConnectAsync(DashboardTestPage.UiUri(server, key: "an-older-dashboards-key"), CancellationToken.None),
+            "a page holding a restarted dashboard's old key is not let in");
+        Check.Equal(HttpStatusCode.Unauthorized, socket.HttpStatusCode, "and is refused with 401");
+
+        // The page cannot see a handshake's status, so this is what it asks to tell a refusal from a
+        // dashboard that is down: 401 here, and it shows the locked message instead of retrying.
+        using var wrong = new HttpClient();
+        wrong.DefaultRequestHeaders.Add(PageKey.Header, "an-older-dashboards-key");
+        Check.Equal(HttpStatusCode.Unauthorized, (await wrong.GetAsync($"{server.Address.PageUrl}api/key")).StatusCode, "the old key is refused");
+
+        using var right = DashboardTestPage.Http(server);
+        Check.Equal(HttpStatusCode.NoContent, (await right.GetAsync($"{server.Address.PageUrl}api/key")).StatusCode, "the current key is not");
+    }
+
+    [Test("With the key in its address, the page socket opens")]
+    public async Task KeyOpensSocket()
     {
         await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
 
         using var page = await DashboardTestPage.OpenAsync(server);
 
         Check.Equal(WebSocketState.Open, page.State, "the page is in");
+    }
+
+    [Test("The key in an address counts only on the page socket")]
+    public async Task QueryKeyOnlyOnTheSocket()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
+        using var http = new HttpClient();
+
+        var response = await http.GetAsync($"{server.Address.PageUrl}api/sessions?key={server.Address.Key}");
+
+        Check.Equal(HttpStatusCode.Unauthorized, response.StatusCode, "an api request presents it in a header, where history never keeps it");
+    }
+
+    [Test("Keys are compared whole, and an empty one never matches")]
+    public void KeyComparison()
+    {
+        Check.True(PageKey.Matches("abc", "abc"), "the same key");
+        Check.False(PageKey.Matches("abd", "abc"), "one character off");
+        Check.False(PageKey.Matches("ab", "abc"), "a prefix");
+        Check.False(PageKey.Matches("", ""), "an empty key presented to a dashboard with none");
+        Check.False(PageKey.Matches(null, "abc"), "nothing presented");
     }
 
     [Test("The address file carries the key so a second start can print the full link")]
@@ -70,15 +120,14 @@ public class DashboardPageKeyTests
     public async Task TrailingSlashOnUiIsRefused()
     {
         await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
-        using var socket = new ClientWebSocket();
-        socket.Options.SetRequestHeader("Origin", $"http://127.0.0.1:{server.Address.Port}");
+        using var socket = PageSocket(server);
 
         await Check.ThrowsAsync<WebSocketException>(
             () => socket.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Address.Port}/ui/"), CancellationToken.None),
-            "routing folding /ui/ onto /ui must not fold away the cookie check too");
+            "routing folding /ui/ onto /ui must not fold away the key check too");
     }
 
-    [Test("An unlisted path is refused without the cookie, whatever it is called")]
+    [Test("An unlisted path is refused without the key, whatever it is called")]
     public async Task UnlistedPathIsRefused()
     {
         await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
@@ -91,30 +140,55 @@ public class DashboardPageKeyTests
         Check.Equal(HttpStatusCode.Unauthorized, almostApi.StatusCode, "a near miss on a real route is not the real route");
     }
 
-    [Test("A wrong key is not exchanged for a cookie")]
-    public async Task WrongKeyIsNotExchanged()
-    {
-        await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
-        using var http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
-
-        var response = await http.GetAsync($"http://127.0.0.1:{server.Address.Port}/?key=guessed");
-
-        Check.Equal(HttpStatusCode.OK, response.StatusCode, "no redirect for a key that does not match");
-        Check.False(response.Headers.Contains("Set-Cookie"), "and no cookie is set for it");
-        var body = await response.Content.ReadAsStringAsync();
-        Check.Contains("Open the link", body, "the locked page is served instead");
-    }
-
-    [Test("The locked page carries the same protective headers as every other asset")]
-    public async Task LockedPageCarriesHeaders()
+    [Test("The page carries the same protective headers as every other asset, and sends no referrer")]
+    public async Task PageCarriesHeaders()
     {
         await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
         using var http = new HttpClient();
 
-        var response = await http.GetAsync(server.Address.PageUrl);
+        var response = await http.GetAsync(server.Address.PageUrlWithKey);
 
-        Check.True(response.Headers.TryGetValues("Content-Security-Policy", out _), "CSP applies before the cookie exists too");
+        Check.True(response.Headers.TryGetValues("Content-Security-Policy", out _), "CSP applies");
         Check.True(response.Headers.TryGetValues("X-Content-Type-Options", out var sniff), "nosniff too");
         Check.Contains("nosniff", string.Join(",", sniff!), "specifically nosniff");
+        Check.True(response.Headers.TryGetValues("Referrer-Policy", out var referrer), "a referrer policy");
+        Check.Equal("no-referrer", string.Join(",", referrer!), "the keyed address never leaves in a Referer");
+    }
+
+    [Test("The file the browser is opened on is owner-only, forwards to the keyed link, and goes with the dashboard")]
+    public async Task OpenFileIsOwnerOnlyAndRemoved()
+    {
+        var file = TempFile();
+        var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
+        var open = server.OpenFile;
+
+        Check.Equal(Path.Combine(Path.GetDirectoryName(file)!, "dashboard-open.html"), open, "beside the address file");
+        var html = await File.ReadAllTextAsync(open);
+        Check.Contains($"location.replace(\"{server.Address.PageUrlWithKey}\")", html, "it sends the browser on to the keyed link");
+        if (!OperatingSystem.IsWindows())
+        {
+            Check.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(open), "readable by its owner only");
+        }
+
+        await server.DisposeAsync();
+
+        Check.False(File.Exists(open), "deleted on shutdown");
+    }
+
+    [Test("A dashboard that stops leaves a newer dashboard's open file alone")]
+    public async Task OpenFileOfANewerDashboardIsKept()
+    {
+        var file = TempFile();
+        var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
+
+        // What a second dashboard, started with the same file, leaves behind it.
+        var newer = new DashboardAddress(1, "t", DashboardProtocol.Version, System.Environment.ProcessId + 1, "v", "newer-key");
+        DashboardAddressFile.Write(file, newer);
+        BrowserOpenFile.Write(server.OpenFile, newer);
+
+        await server.DisposeAsync();
+
+        Check.True(File.Exists(server.OpenFile), "the file is the newer dashboard's now");
+        Check.Contains("newer-key", await File.ReadAllTextAsync(server.OpenFile), "and still says so");
     }
 }

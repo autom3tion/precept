@@ -114,10 +114,9 @@ public class DashboardServerTests
         await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
         using var socket = new ClientWebSocket();
         socket.Options.SetRequestHeader("Origin", "http://evil.example");
-        socket.Options.SetRequestHeader("Cookie", $"{PageKey.CookieName}={server.Address.Key}");
 
         await Check.ThrowsAsync<WebSocketException>(
-            () => socket.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Address.Port}/ui"), CancellationToken.None),
+            () => socket.ConnectAsync(DashboardTestPage.UiUri(server), CancellationToken.None),
             "the stream shows whatever the application under test shows");
     }
 

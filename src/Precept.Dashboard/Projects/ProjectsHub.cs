@@ -333,6 +333,16 @@ internal sealed class ProjectsHub
     }
 
     /// <summary>
+    /// The catalog dropped a project: the user removed it or its folder, or its project file is gone.
+    /// Its launch is stopped with it, because the card that held the Stop button is gone from the page.
+    /// </summary>
+    public void ProjectRemoved(string id)
+    {
+        _launcher.Stop(id);
+        _broadcast(UiMessages.ProjectRemoved(id));
+    }
+
+    /// <summary>
     /// A run that connects is a project the catalog now knows, whether or not any folder covers it; one
     /// the dashboard launched is linked to its launch, so the page can follow it.
     /// </summary>

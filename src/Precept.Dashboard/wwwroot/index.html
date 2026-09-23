@@ -11,13 +11,19 @@
 <body>
   <header class="bar">
     <strong>Precept</strong> <span class="faint brand-sub">dashboard</span>
-    <nav class="tabs" aria-label="Views">
+    <nav id="views" class="tabs" aria-label="Views">
       <a id="tab-projects" href="#/projects" aria-current="page">Projects</a>
       <a id="tab-live" href="#/live">Live runs <span id="live-count" class="count" hidden></span></a>
     </nav>
     <span id="connection" class="pill">connecting…</span>
   </header>
-  <main>
+  <main id="locked" class="panes" hidden>
+    <section class="pane" aria-label="Locked">
+      <h2>Precept dashboard</h2>
+      <p>Open the link <code>precept-dashboard</code> printed. It includes a key that only you can read.</p>
+    </section>
+  </main>
+  <main id="app">
     <section id="view-projects" class="projects" aria-label="Projects">
       <div id="projects-toolbar" class="toolbar">
         <input id="project-search" type="search" placeholder="Search by name or path" aria-label="Search projects" autocomplete="off">

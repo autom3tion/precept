@@ -7,23 +7,25 @@ using Precept.TestPlatform.Dashboard;
 
 namespace Precept.Tests;
 
-/// <summary>Opens the dashboard the way a browser that already has the cookie would.</summary>
+/// <summary>Opens the dashboard the way a page that holds the key does.</summary>
 internal static class DashboardTestPage
 {
     public static async Task<ClientWebSocket> OpenAsync(DashboardServer server)
     {
         var page = new ClientWebSocket();
         page.Options.SetRequestHeader("Origin", $"http://127.0.0.1:{server.Address.Port}");
-        page.Options.SetRequestHeader("Cookie", $"{PageKey.CookieName}={server.Address.Key}");
-        await page.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Address.Port}/ui"), CancellationToken.None);
+        await page.ConnectAsync(UiUri(server), CancellationToken.None);
         return page;
     }
 
+    /// <summary>The page socket's address, with the key as the page presents it.</summary>
+    public static Uri UiUri(DashboardServer server, string? key = null) =>
+        new($"ws://127.0.0.1:{server.Address.Port}/ui?key={Uri.EscapeDataString(key ?? server.Address.Key)}");
+
     public static HttpClient Http(DashboardServer server)
     {
-        var handler = new HttpClientHandler { UseCookies = false };
-        var http = new HttpClient(handler);
-        http.DefaultRequestHeaders.Add("Cookie", $"{PageKey.CookieName}={server.Address.Key}");
+        var http = new HttpClient();
+        http.DefaultRequestHeaders.Add(PageKey.Header, server.Address.Key);
         return http;
     }
 }

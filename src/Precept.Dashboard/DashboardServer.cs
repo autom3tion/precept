@@ -17,18 +17,18 @@ namespace Precept.Dashboard;
 
 internal sealed class DashboardServer : IAsyncDisposable
 {
-    // New routes are private by default: only what is listed here answers without the cookie.
+    // New routes are private by default: only what is listed here answers without the key.
     // Endpoint routing folds "/ui/" onto the same handler as "/ui", so a middleware that compared
-    // the path against "/ui" let a trailing slash through with no cookie at all - matching this
+    // the path against "/ui" let a trailing slash through with no key at all - matching this
     // list instead of the other way round means an unlisted route, present or future, is closed
     // until someone opens it on purpose.
     private static readonly HashSet<string> PublicPaths = new(StringComparer.OrdinalIgnoreCase)
     {
         "/runs", // its own token
-        "/", // the key exchange, or the locked page
-        "/app.css", // what locked.html and index.html both load
+        "/", // the page shell: it holds no data, and shows the locked message until it has a key
+        "/app.css",
         "/app.js",
-        "/projects.js", // Task 7's file; static code holds no data
+        "/projects.js",
     };
 
     private readonly WebApplication _app;
@@ -42,6 +42,7 @@ internal sealed class DashboardServer : IAsyncDisposable
         _addressFile = addressFile;
         Address = address;
         Store = store;
+        OpenFile = BrowserOpenFile.PathBeside(addressFile);
     }
 
     public static string Version =>
@@ -50,6 +51,9 @@ internal sealed class DashboardServer : IAsyncDisposable
     public DashboardAddress Address { get; }
 
     public SessionStore Store { get; }
+
+    /// <summary>The owner-only page that forwards a browser to the keyed link; see <see cref="BrowserOpenFile"/>.</summary>
+    public string OpenFile { get; }
 
     /// <summary>Starts on <paramref name="port"/> (0 for any free one) and announces itself in <paramref name="addressFile"/>.</summary>
     public static async Task<DashboardServer> StartAsync(int port, string addressFile, CancellationToken cancellationToken)
@@ -64,6 +68,9 @@ internal sealed class DashboardServer : IAsyncDisposable
         var key = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
         var store = new SessionStore();
         var hub = new UiHub(store, stopping);
+
+        // Assigned right below, before the catalog is started: nothing can remove a project until then.
+        ProjectsHub? projects = null;
 
         // The lambda, not hub.Broadcast directly: a broadcast the catalog raises is not already under
         // the gate the way a broadcast from inside the socket loops is, and every page broadcast needs
@@ -81,9 +88,9 @@ internal sealed class DashboardServer : IAsyncDisposable
             CatalogFile.PathBeside(addressFile),
             (projectPath, ct) => ProjectInspector.InspectAsync(projectPath, ct),
             changed: view => broadcastProjects(UiMessages.Project(view)),
-            removed: id => broadcastProjects(UiMessages.ProjectRemoved(id)));
+            removed: id => projects!.ProjectRemoved(id));
         var lister = new TestLister(new ProcessRunner(), () => Path.Combine(Path.GetTempPath(), $"precept-tests-{Guid.NewGuid():N}.json"));
-        var projects = new ProjectsHub(catalog, broadcastProjects, lister, store.Gate, new ProcessRunner(), addressFile);
+        projects = new ProjectsHub(catalog, broadcastProjects, lister, store.Gate, new ProcessRunner(), addressFile);
         hub.Projects = projects;
 
         // Assigned once Kestrel has bound. Nothing can request /ui before then: the port is not
@@ -107,9 +114,9 @@ internal sealed class DashboardServer : IAsyncDisposable
         });
 
         // The dashboard builds and runs code as its user; loopback is reachable by every account on
-        // the machine, so every route needs the cookie the key exchange sets, except the public
-        // ones above - checked here, before routing, so a path routing would fold onto a private
-        // endpoint (a trailing slash on "/ui", different casing) never reaches it uncounted.
+        // the machine, so every route needs the key, except the public ones above - checked here,
+        // before routing, so a path routing would fold onto a private endpoint (a trailing slash on
+        // "/ui", different casing) never reaches it uncounted.
         app.Use(async (context, requestNext) =>
         {
             var path = context.Request.Path.Value ?? "/";
@@ -135,7 +142,12 @@ internal sealed class DashboardServer : IAsyncDisposable
 
             return Results.Json(views, DashboardProtocol.Json);
         });
-        StaticAssets.Map(app, key);
+
+        // A browser cannot read why a WebSocket handshake failed, so a page whose socket will not open
+        // asks here: a refusal means its key is not this dashboard's (one restarted on the same port
+        // has a new key), and the page stops retrying and says how to get in.
+        app.MapGet("/api/key", () => Results.NoContent());
+        StaticAssets.Map(app);
 
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
 
@@ -147,9 +159,12 @@ internal sealed class DashboardServer : IAsyncDisposable
         try
         {
             DashboardAddressFile.Write(addressFile, address);
+            BrowserOpenFile.Write(BrowserOpenFile.PathBeside(addressFile), address);
         }
         catch
         {
+            // The open file may be what failed, after the address file was already announced.
+            DashboardAddressFile.Delete(addressFile, Environment.ProcessId);
             await app.StopAsync(CancellationToken.None).ConfigureAwait(false);
             await app.DisposeAsync().ConfigureAwait(false);
             throw;
@@ -182,7 +197,14 @@ internal sealed class DashboardServer : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        // The file goes first, so no run tries to connect to a dashboard that is on its way out.
+        // The files go first, so no run tries to connect to a dashboard that is on its way out. The
+        // open file is checked against the address file, which says whether a newer dashboard has
+        // taken both over since.
+        if (DashboardAddressFile.TryRead(_addressFile, _ => true) is { } current && current.Pid == Environment.ProcessId)
+        {
+            BrowserOpenFile.Delete(OpenFile);
+        }
+
         DashboardAddressFile.Delete(_addressFile, Environment.ProcessId);
 
         // Before the stop, so a launched run is killed while its socket is still open rather than left

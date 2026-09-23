@@ -31,6 +31,12 @@ internal delegate Task<ProjectEvaluation> ProjectEvaluator(FileInfo projectFile,
 internal static class MsBuildEvaluator
 {
     /// <summary>
+    /// How long one evaluation may take. Evaluation runs the project's own props and property
+    /// functions, and one that hangs must not hold a dashboard card, or an MCP answer, for ever.
+    /// </summary>
+    public static readonly TimeSpan Limit = TimeSpan.FromMinutes(2);
+
+    /// <summary>
     /// Reads properties and items out of MSBuild rather than out of the XML, so that a value set in
     /// a <c>Directory.Build.props</c>, behind a <c>Condition</c>, or by an imported package's own
     /// build files is the value reported. <c>-getProperty</c> evaluates without restoring or
@@ -40,8 +46,6 @@ internal static class MsBuildEvaluator
     {
         var start = new ProcessStartInfo("dotnet")
         {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
             WorkingDirectory = projectFile.Directory!.FullName,
         };
 
@@ -52,23 +56,67 @@ internal static class MsBuildEvaluator
 
         try
         {
-            using var process = Process.Start(start)
-                ?? throw new InvalidOperationException("could not start dotnet");
+            var result = await RunAsync(start, Limit, ct);
+            if (result is not { } finished)
+            {
+                return ProjectEvaluation.Failed(
+                    $"MSBuild did not finish evaluating the project within {(int)Limit.TotalMinutes} minutes and was stopped, " +
+                    "so checks that need evaluated values were skipped.");
+            }
 
-            var stdout = await process.StandardOutput.ReadToEndAsync(ct);
-            var stderr = await process.StandardError.ReadToEndAsync(ct);
-            await process.WaitForExitAsync(ct);
-
-            return process.ExitCode == 0
-                ? Parse(stdout)
+            return finished.ExitCode == 0
+                ? Parse(finished.Output)
                 : ProjectEvaluation.Failed(
                     "MSBuild evaluation failed, so checks that need evaluated values were skipped: " +
-                    FirstLine(stderr + stdout));
+                    FirstLine(finished.Error + finished.Output));
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return ProjectEvaluation.Failed(
                 $"MSBuild could not be run, so checks that need evaluated values were skipped: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Runs a process to its end and returns what it wrote, or null when it ran past
+    /// <paramref name="limit"/>. Its whole tree is killed on the limit and on cancellation.
+    /// </summary>
+    /// <remarks>
+    /// Both streams are read at once: reading one to its end first deadlocks as soon as the process
+    /// fills the other's pipe and blocks writing to it.
+    /// </remarks>
+    internal static async Task<(int ExitCode, string Output, string Error)?> RunAsync(ProcessStartInfo start, TimeSpan limit, CancellationToken ct)
+    {
+        start.RedirectStandardOutput = true;
+        start.RedirectStandardError = true;
+
+        using var process = Process.Start(start)
+            ?? throw new InvalidOperationException($"could not start {start.FileName}");
+
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        bounded.CancelAfter(limit);
+
+        var output = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
+        var error = process.StandardError.ReadToEndAsync(CancellationToken.None);
+
+        try
+        {
+            await process.WaitForExitAsync(bounded.Token);
+            return (process.ExitCode, await output.WaitAsync(bounded.Token), await error.WaitAsync(bounded.Token));
+        }
+        catch (OperationCanceledException)
+        {
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+            {
+                // Already gone.
+            }
+
+            ct.ThrowIfCancellationRequested();
+            return null;
         }
     }
 
