@@ -30,6 +30,14 @@ internal sealed class ProjectsHub
     // One preview per page: a new preview for a page cancels whatever that page had running.
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _previews = new();
 
+    // A page that closed while a previewFolder command was already past its Task.Yield (see
+    // UiHub.Command) must not have that command start a search nobody will read. Entries are consumed
+    // by the next previewFolder that checks them, and pruned by age, so a page whose Guid nothing ever
+    // asks about again does not sit here forever.
+    private readonly ConcurrentDictionary<Guid, long> _closedPages = new();
+
+    private const long ClosedPageTombstoneMs = 30_000;
+
     // addressFile is this dashboard's own, which every launched run is pointed at.
     public ProjectsHub(ProjectCatalog catalog, Action<byte[]> broadcast, TestLister lister, Lock gate, IProcessRunner runner, string addressFile)
     {
@@ -181,39 +189,71 @@ internal sealed class ProjectsHub
     /// </summary>
     private async Task PreviewAsync(UiPage page, string previewId, string? path, CancellationToken ct)
     {
-        var mine = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        if (_previews.TryGetValue(page.Id, out var old))
+        if (_closedPages.TryRemove(page.Id, out _))
         {
-            await old.CancelAsync();
-        }
-        _previews[page.Id] = mine;
-        if (string.IsNullOrEmpty(path))
-        {
+            // A previewFolder already past its Task.Yield when the page closed; consuming the tombstone
+            // here, rather than only reading it, is what keeps the table bounded, since a page's Guid is
+            // never reused and nothing else would ever remove it.
             return;
         }
 
-        var batch = new List<PreviewedProject>();
-        var lastSent = Environment.TickCount64;
-        void Flush()
+        var mine = CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+        // Swapped in one atomic step. Two previewFolder commands for the same page can run concurrently
+        // (the second dispatched before the first's Task.Yield returns), and reading the old CTS,
+        // awaiting its cancellation, then writing the new one left a window where a third command could
+        // read a CTS that was about to be replaced anyway, cancel it a second time, or race the first
+        // command's own finally to dispose it.
+        CancellationTokenSource? old = null;
+        _previews.AddOrUpdate(page.Id, mine, (_, existing) => { old = existing; return mine; });
+
+        if (old is not null)
         {
-            List<PreviewedProject> send;
-            lock (batch)
+            try
             {
-                if (batch.Count == 0) return;
-                send = [.. batch];
-                batch.Clear();
+                old.Cancel();
             }
-            page.Send(UiMessages.FolderPreviewFound(previewId, send));
-            lastSent = Environment.TickCount64;
+            catch (ObjectDisposedException)
+            {
+                // The superseded preview already finished and disposed its own token; nothing to cancel.
+            }
         }
 
         try
         {
+            // PageClosed can land in the gap between the tombstone check above and the swap just made.
+            if (_closedPages.TryRemove(page.Id, out _) || string.IsNullOrEmpty(path))
+            {
+                return;
+            }
+
+            var batch = new List<PreviewedProject>();
+            var lastSent = Environment.TickCount64;
+            void Flush()
+            {
+                List<PreviewedProject> send;
+                lock (batch)
+                {
+                    if (batch.Count == 0) return;
+                    send = [.. batch];
+                    batch.Clear();
+                }
+                page.Send(UiMessages.FolderPreviewFound(previewId, send));
+                lastSent = Environment.TickCount64;
+            }
+
+            // Checked on every folder read, not only every find: a folder with one early match and a
+            // long empty tail must not hold that match back until the scan ends.
+            void MaybeFlush()
+            {
+                if (Environment.TickCount64 - lastSent >= 150) Flush();
+            }
+
             var result = await FolderBrowser.PreviewAsync(path, found =>
             {
                 lock (batch) batch.Add(found);
-                if (Environment.TickCount64 - lastSent >= 150) Flush();
-            }, mine.Token);
+                MaybeFlush();
+            }, mine.Token, onFolder: _ => MaybeFlush());
             Flush();
             page.Send(UiMessages.FolderPreviewDone(previewId, result));
         }
@@ -228,12 +268,38 @@ internal sealed class ProjectsHub
         }
     }
 
-    /// <summary>A page's preview search is abandoned when the page itself disconnects.</summary>
+    private void PruneClosedPages()
+    {
+        var cutoff = Environment.TickCount64 - ClosedPageTombstoneMs;
+        foreach (var (page, at) in _closedPages)
+        {
+            if (at < cutoff)
+            {
+                _closedPages.TryRemove(new KeyValuePair<Guid, long>(page, at));
+            }
+        }
+    }
+
+    /// <summary>
+    /// A page's preview search is abandoned when the page itself disconnects. Never throws: it runs from
+    /// <c>UiHub</c>'s connection cleanup, where an exception would stop that page's watches from being
+    /// cleared.
+    /// </summary>
     public void PageClosed(Guid page)
     {
+        _closedPages[page] = Environment.TickCount64;
+        PruneClosedPages();
+
         if (_previews.TryRemove(page, out var preview))
         {
-            preview.Cancel();
+            try
+            {
+                preview.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // The preview finished and disposed its own token between the TryRemove above and here.
+            }
         }
     }
 

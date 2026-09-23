@@ -91,6 +91,50 @@ public class FolderBrowserTests
         Check.Equal<string?>(null, result.Problem, "a folder that isn't there is not a problem while typing");
     }
 
+    [Test("Suggest reports a problem when the folder cannot be listed")]
+    public void SuggestUnreadable()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var locked = Root().CreateSubdirectory("locked");
+        File.SetUnixFileMode(locked.FullName, UnixFileMode.None);
+        try
+        {
+            var result = FolderBrowser.Suggest(Path.Combine(locked.FullName, "x"));
+
+            Check.Equal("Can't read this folder.", result.Problem, "no permission to list it");
+        }
+        finally
+        {
+            File.SetUnixFileMode(locked.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [Test("The preview reports a problem when the folder cannot be read")]
+    public async Task PreviewUnreadable()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var locked = Root().CreateSubdirectory("locked");
+        File.SetUnixFileMode(locked.FullName, UnixFileMode.None);
+        try
+        {
+            var result = await FolderBrowser.PreviewAsync(locked.FullName, _ => { }, CancellationToken.None);
+
+            Check.Equal("Can't read this folder.", result.Problem, "the probe cannot enumerate it");
+        }
+        finally
+        {
+            File.SetUnixFileMode(locked.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
     [Test("The preview streams each candidate project and reports the total")]
     public async Task PreviewStreams()
     {

@@ -13,6 +13,16 @@ internal static class FolderBrowser
 {
     public const int MaxSuggestions = 50;
 
+    /// <summary>
+    /// Set only by a test, called synchronously right before a found candidate reaches
+    /// <see cref="PreviewAsync(string, Action{PreviewedProject}, CancellationToken, string?, Action{int}?)"/>'s
+    /// own callback. Its only use is holding a preview's scan open — until released or the preview's own
+    /// token is cancelled — so a test can prove a scan really stops, rather than merely finishing fast
+    /// enough that nothing could tell the difference. Never set in production, and filtered by the
+    /// caller on the folder under test so an unrelated preview running at the same time is unaffected.
+    /// </summary>
+    internal static Action<string, CancellationToken>? TestFoundHook { get; set; }
+
     private static readonly EnumerationOptions Options = new()
     {
         AttributesToSkip = FileAttributes.Hidden | FileAttributes.ReparsePoint,
@@ -53,7 +63,7 @@ internal static class FolderBrowser
         }
     }
 
-    public static Task<FolderPreview> PreviewAsync(string path, Action<PreviewedProject> onFound, CancellationToken ct, string? home = null)
+    public static Task<FolderPreview> PreviewAsync(string path, Action<PreviewedProject> onFound, CancellationToken ct, string? home = null, Action<int>? onFolder = null)
     {
         ct.ThrowIfCancellationRequested();
         var full = ProjectCatalog.ExpandHome(path, home);
@@ -82,9 +92,10 @@ internal static class FolderBrowser
         return Task.Run(() =>
         {
             var count = 0;
-            var scan = ProjectScanner.Scan(full, ct, onFound: file =>
+            var scan = ProjectScanner.Scan(full, ct, onFolder: onFolder, onFound: file =>
             {
                 count++;
+                TestFoundHook?.Invoke(file, ct);
                 var folder = Path.GetRelativePath(full, Path.GetDirectoryName(file)!);
                 onFound(new PreviewedProject(Path.GetFileNameWithoutExtension(file), folder));
             });

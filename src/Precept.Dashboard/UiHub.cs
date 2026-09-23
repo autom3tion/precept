@@ -108,11 +108,14 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
         finally
         {
             _clients.TryRemove(client.Id, out _);
-            Projects?.PageClosed(client.Id);
             lock (store.Gate)
             {
                 Apply(_board.Clear(client.Id));
             }
+
+            // After the watches are cleared: PageClosed never throws, but a page's cleanup must not
+            // depend on that promise holding forever.
+            Projects?.PageClosed(client.Id);
         }
     }
 
