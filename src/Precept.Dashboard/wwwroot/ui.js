@@ -1,23 +1,54 @@
 "use strict";
 // Shared feedback pieces. Every node is built with el() from app.js, so no text is ever parsed as HTML.
 window.ui = (() => {
-  const region = () => document.getElementById("toasts");
+  // Two live regions: a toast is announced once, by the region it lands in, and an error interrupts.
+  const region = kind => document.getElementById(kind === "error" ? "toast-alerts" : "toast-status");
 
   function toast({ text, kind = "info", action = null, sticky = kind === "error" }) {
     const close = () => { node.classList.add("leaving"); setTimeout(() => node.remove(), 160); };
-    const node = el("div", { class: `toast ${kind}`, role: kind === "error" ? "alert" : "status" },
+    const node = el("div", { class: `toast ${kind}` },
       el("span", { class: "toast-text" }, text),
       action ? el("button", { class: "btn ghost", type: "button", onclick: () => { action.onClick(); close(); } }, action.label) : null,
-      el("button", { class: "icon-btn", type: "button", "aria-label": "Dismiss", onclick: close }, "✕"));
-    region().append(node);
+      el("button", { class: "icon-btn keep-online", type: "button", "aria-label": "Dismiss", onclick: close }, "✕"));
+    region(kind).append(node);
     if (!sticky) setTimeout(close, 5000);
     return { close };
   }
 
+  // Open dialogs, innermost last. Only the top one takes keys; closing one hands focus back down.
+  const stack = [];
+  const focusableSelector = "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex='0']";
+
+  function initialFocus(box) {
+    for (const selector of ["input:not([disabled])", "button.primary:not([disabled])", "button:not([disabled])"]) {
+      const found = box.querySelector(selector);
+      if (found) return found;
+    }
+    return box;
+  }
+
+  function trapTab(box, e) {
+    const focusable = [...box.querySelectorAll(focusableSelector)];
+    if (focusable.length === 0) { e.preventDefault(); box.focus(); return; }
+    const first = focusable[0], last = focusable.at(-1);
+    if (!box.contains(document.activeElement)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+    else if (e.shiftKey && (document.activeElement === first || document.activeElement === box)) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+
+  // Focus that escaped every dialog (a click on the backdrop, a removed button) never reaches a
+  // dialog's own handler, so the page catches it here and pulls it back into the top one.
+  document.addEventListener("keydown", e => {
+    const top = stack.at(-1);
+    if (!top || top.box.contains(document.activeElement)) return;
+    if (e.key === "Escape") { e.preventDefault(); top.close(); }
+    else if (e.key === "Tab") trapTab(top.box, e);
+  });
+
   function dialog({ title, subtitle = null, body, actions }) {
     const opener = document.activeElement;
     const foot = el("div", { class: "dialog-foot" });
-    const box = el("div", { class: "dialog", role: "dialog", "aria-modal": "true", "aria-label": title },
+    const box = el("div", { class: "dialog", role: "dialog", "aria-modal": "true", "aria-label": title, tabindex: "-1" },
       el("div", { class: "dialog-head" }, el("h2", {}, title), subtitle ? el("p", { class: "muted" }, subtitle) : null),
       el("div", { class: "dialog-body" }, body), foot);
     const backdrop = el("div", { class: "dialog-backdrop" }, box);
@@ -26,34 +57,49 @@ window.ui = (() => {
       foot.replaceChildren();
       buttons.clear();
       for (const a of list) {
-        const b = el("button", { class: `btn ${a.kind || "ghost"}`, type: "button", onclick: a.onClick }, a.label);
+        const kind = a.kind || "ghost";
+        // Cancel still has to work while the dashboard is unreachable.
+        const b = el("button", { class: `btn ${kind}${kind === "ghost" ? " keep-online" : ""}`, type: "button", onclick: a.onClick }, a.label);
         if (a.disabled) b.disabled = true;
         buttons.set(a.label, b);
         foot.append(b);
       }
     }
-    function close() { document.removeEventListener("keydown", onKey, true); backdrop.remove(); opener?.focus?.(); }
-    function onKey(e) {
-      if (e.key === "Escape") { e.preventDefault(); close(); return; }
-      if (e.key !== "Tab") return;
-      const focusable = [...box.querySelectorAll("button:not([disabled]), input, select, textarea, a[href], [tabindex='0']")];
-      if (focusable.length === 0) return;
-      const first = focusable[0], last = focusable.at(-1);
-      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    const entry = { box, close };
+    function close() {
+      const at = stack.indexOf(entry);
+      if (at < 0) return;
+      stack.splice(at, 1);
+      backdrop.remove();
+      if (opener?.isConnected && opener !== document.body) opener.focus();
+      else if (stack.length) stack.at(-1).box.focus();
+      else document.activeElement?.blur?.();
     }
+    // Bubbling, on the dialog itself: a widget inside (a suggestion list) can take Esc first and stop it.
+    backdrop.addEventListener("keydown", e => {
+      if (stack.at(-1) !== entry) return;
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+      else if (e.key === "Tab") { e.stopPropagation(); trapTab(box, e); }
+    });
     setActions(actions);
-    document.addEventListener("keydown", onKey, true);
     backdrop.addEventListener("mousedown", e => { if (e.target === backdrop) close(); });
+    stack.push(entry);
     document.body.append(backdrop);
-    (box.querySelector("input, button.primary, button") || box).focus();
+    initialFocus(box).focus();
     return { close, el: box, setActions, setBusy: (label, on) => { const b = buttons.get(label); if (b) busy(b, on); } };
   }
 
+  // Restores what the button was before, so a button disabled for its own reason stays disabled.
   function busy(button, on) {
-    button.toggleAttribute("aria-busy", on);
+    const isBusy = button.getAttribute("aria-busy") === "true";
+    if (on && !isBusy) {
+      button.dataset.wasDisabled = button.disabled ? "true" : "false";
+      button.disabled = true;
+    } else if (!on && isBusy) {
+      button.disabled = button.dataset.wasDisabled === "true";
+      delete button.dataset.wasDisabled;
+    }
     button.setAttribute("aria-busy", on ? "true" : "false");
-    button.disabled = on;
     const existing = button.querySelector(".spinner");
     if (on && !existing) button.prepend(spinner());
     if (!on && existing) existing.remove();
@@ -79,6 +125,14 @@ window.ui = (() => {
     node.replaceChildren(...(text == null ? [] : [spinner(), el("span", {}, text)]));
     document.body.classList.toggle("offline", text != null);
   }
+
+  // pointer-events only stops the mouse. Enter and Space on a focused button, and Enter in a form,
+  // all arrive as a click, so one capturing check stops every way of firing an action offline.
+  const offlineControls = ".btn:not(.keep-online), .icon-btn:not(.keep-online), .chip-x";
+  document.addEventListener("click", e => {
+    if (!document.body.classList.contains("offline")) return;
+    if (e.target instanceof Element && e.target.closest(offlineControls)) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
 
   return { toast, dialog, busy, spinner, progress, banner };
 })();

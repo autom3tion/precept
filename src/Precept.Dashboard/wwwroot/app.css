@@ -54,7 +54,7 @@ pre { background: var(--bg); border: 1px solid var(--line); padding: 10px 12px; 
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: var(--r-control); color: var(--muted); font-size: 15px; line-height: 1; transition: background var(--fast), color var(--fast); }
 .icon-btn:not(:disabled):hover, .icon-btn[aria-expanded=true] { background: var(--bg-2); color: var(--text); }
 /* While the dashboard is unreachable nothing an action sends would arrive. */
-body.offline .btn:not(.keep-online) { pointer-events: none; opacity: .5; }
+body.offline .btn:not(.keep-online), body.offline .icon-btn:not(.keep-online), body.offline .chip-x { pointer-events: none; opacity: .5; }
 
 /* Chips, dots, counts */
 .chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 18px; padding: 0 8px; border-radius: 999px; background: var(--bg-2); color: var(--muted); border: 1px solid var(--line-2); max-width: 100%; white-space: nowrap; }
@@ -115,6 +115,9 @@ body.offline .btn:not(.keep-online) { pointer-events: none; opacity: .5; }
 
 /* Toasts */
 .toasts { position: fixed; right: 16px; bottom: 16px; z-index: 60; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
+.toasts { gap: 0; }
+.toast-stack { display: flex; flex-direction: column; align-items: inherit; gap: 8px; }
+.toast-stack:not(:empty) + .toast-stack:not(:empty) { margin-top: 8px; }
 .toast { pointer-events: auto; display: flex; align-items: center; gap: 8px; max-width: 420px; padding: 6px 6px 6px 12px; font-size: 13px; background: var(--bg-2); color: var(--text); border: 1px solid var(--line-2); border-radius: var(--r-card); box-shadow: var(--shadow); animation: rise-in var(--fast) ease-out; transition: opacity var(--fast), transform var(--fast); }
 .toast-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .toast.success { box-shadow: inset 3px 0 0 var(--pass), var(--shadow); }
