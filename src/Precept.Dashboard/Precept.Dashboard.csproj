@@ -26,6 +26,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../Precept.Core/Precept.Core.csproj" />
+    <ProjectReference Include="../Precept.Tooling/Precept.Tooling.csproj" />
   </ItemGroup>
 
   <ItemGroup>
