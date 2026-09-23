@@ -40,11 +40,6 @@ internal sealed class ProjectsHub
     private bool _foldersDirty;
     private bool _foldersTimerRunning;
 
-    // The note of the last folder command, kept only while some folder is still searching, so that
-    // search's progress broadcasts keep showing it instead of blanking it. Cleared, under _foldersGate,
-    // once nothing is searching. Never replayed: a note answers the command of a page that was open when
-    // it was sent, and a page that connects later would show it as news, on every reload.
-    private string? _lastNote;
     private static readonly TimeSpan FoldersInterval = TimeSpan.FromMilliseconds(200);
 
     // One preview per page: a new preview for a page cancels whatever that page had running.
@@ -599,7 +594,6 @@ internal sealed class ProjectsHub
             var views = _catalog.FolderViews;
             if (views.All(v => v.Searching is null))
             {
-                _lastNote = null;
                 _foldersDirty = false;
                 _foldersSentAt = Environment.TickCount64;
                 _broadcast(UiMessages.Folders(views, null));
@@ -610,7 +604,7 @@ internal sealed class ProjectsHub
             if (elapsed >= FoldersInterval.TotalMilliseconds && !_foldersTimerRunning)
             {
                 _foldersSentAt = Environment.TickCount64;
-                _broadcast(UiMessages.Folders(views, _lastNote));
+                _broadcast(UiMessages.Folders(views, null));
                 return;
             }
 
@@ -625,18 +619,17 @@ internal sealed class ProjectsHub
 
     /// <summary>
     /// Sends the folders message at once, bypassing the throttle: a page command finished, and its
-    /// answer (or refusal) is the note the reader asked for. The note is kept for the progress
-    /// broadcasts only while a search is still running; with nothing searching there are none to carry it.
+    /// answer (or refusal) is the note the reader asked for. Only this message carries it: a progress
+    /// message sent later is about a search, possibly another folder's, and a note repeated there, or
+    /// replayed to a page that connects later, would read as news about something it never answered.
     /// </summary>
     private void BroadcastFolders(string? note)
     {
         lock (_foldersGate)
         {
-            var views = _catalog.FolderViews;
-            _lastNote = views.Any(v => v.Searching is not null) ? note : null;
             _foldersDirty = false;
             _foldersSentAt = Environment.TickCount64;
-            _broadcast(UiMessages.Folders(views, note));
+            _broadcast(UiMessages.Folders(_catalog.FolderViews, note));
         }
     }
 
@@ -671,7 +664,7 @@ internal sealed class ProjectsHub
 
             _foldersDirty = false;
             _foldersSentAt = Environment.TickCount64;
-            _broadcast(UiMessages.Folders(_catalog.FolderViews, _lastNote));
+            _broadcast(UiMessages.Folders(_catalog.FolderViews, null));
         }
     }
 

@@ -386,6 +386,12 @@ internal sealed class ProjectCatalog(
     }
 
     /// <summary>
+    /// Called on the scan's own thread once a folder is marked as searching, before it is read. Tests
+    /// hold a search open here, since a real scan of a small folder ends before a throttle window does.
+    /// </summary>
+    internal Action<string, CancellationToken>? SearchStartedHook { get; set; }
+
+    /// <summary>
     /// Scans one folder with its progress tracked in <see cref="_folderState"/> and broadcast through
     /// <see cref="FoldersChanged"/>: searching before the scan starts, updated as it reads folders and
     /// finds projects, merged into the catalog once the scan itself is done, and only then - in a
@@ -394,12 +400,6 @@ internal sealed class ProjectCatalog(
     /// is over reads its project count right then, and a count that still excludes what the search just
     /// found would be a wrong answer dressed as a right one.
     /// </summary>
-    /// <summary>
-    /// Called on the scan's own thread once a folder is marked as searching, before it is read. Tests
-    /// hold a search open here, since a real scan of a small folder ends before a throttle window does.
-    /// </summary>
-    internal Action<string, CancellationToken>? SearchStartedHook { get; set; }
-
     private async Task<ScanResult> ScanTrackedAsync(string folder, CancellationToken ct)
     {
         StartSearch(folder);
