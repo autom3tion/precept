@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Net.WebSockets;
+using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.AspNetCore.Http;
 
@@ -11,7 +13,12 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
     /// <summary>How far a page may fall behind live traffic before it is closed and left to reconnect.</summary>
     public const int MaxBacklog = 20_000;
 
+    /// <summary>A page's own commands are tiny; anything past this is a broken page, closed to reconnect.</summary>
+    public const int MaxCommandBytes = 4096;
+
     private readonly ConcurrentDictionary<Guid, UiClient> _clients = new();
+    private readonly WatchBoard _board = new();
+    private readonly Dictionary<string, RunLink> _runs = new(StringComparer.Ordinal);
 
     public async Task HandleAsync(HttpContext context, int port)
     {
@@ -28,7 +35,7 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
         }
 
         using var socket = await context.WebSockets.AcceptWebSocketAsync();
-        var client = new UiClient(socket);
+        var client = new UiClient(socket, this);
 
         // Replay and registration under the gate: a run's next message is either in the replay or
         // in the broadcast, never both and never neither.
@@ -50,10 +57,32 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, stopping);
             await client.RunAsync(linked.Token);
+
+            // Both of the client's loops have stopped by now, so answering the close is a single send
+            // on the socket. A page that sent a broken command left the read half undrained, and the
+            // close attempt below then fails and is swallowed — the page sees an abrupt disconnect
+            // rather than a clean close, which is fine: either way it knows to reconnect.
+            await CloseGracefullyAsync(socket);
         }
         finally
         {
             _clients.TryRemove(client.Id, out _);
+            lock (store.Gate)
+            {
+                Apply(_board.Clear(client.Id));
+            }
+        }
+    }
+
+    private static async Task CloseGracefullyAsync(WebSocket socket)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+            await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, timeout.Token);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or WebSocketException or TimeoutException)
+        {
         }
     }
 
@@ -66,12 +95,125 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
         }
     }
 
-    private sealed class UiClient(WebSocket socket)
+    /// <summary>A run is live: remember how to reach it, and tell it what the pages already watch in it.</summary>
+    public void RunConnected(string run, RunLink link)
+    {
+        lock (store.Gate)
+        {
+            _runs[run] = link;
+            foreach (var (key, mode) in _board.ForRun(run))
+            {
+                link.Send(new WatchMessage { TestId = key.TestId, Session = key.Session, Mode = mode });
+            }
+        }
+    }
+
+    public void RunDisconnected(string run, RunLink link)
+    {
+        lock (store.Gate)
+        {
+            // A newer connection under the same run id owns the entry now.
+            if (_runs.TryGetValue(run, out var current) && current == link)
+            {
+                _runs.Remove(run);
+            }
+        }
+    }
+
+    /// <summary>Sends a run's frame to the pages watching its session. A frame for an unknown stream is dropped.</summary>
+    public void ForwardFrame(RunLink link, byte[] frame)
+    {
+        if (!DashboardFrameHeader.TryRead(frame, out var header))
+        {
+            return;
+        }
+
+        lock (store.Gate)
+        {
+            if (!link.Streams.TryGetValue(header.StreamId, out var target))
+            {
+                return;
+            }
+
+            var watchers = _board.Watchers(new WatchKey(link.Run, target.TestId, target.Session));
+            if (watchers.Count == 0)
+            {
+                return;
+            }
+
+            var payload = UiMessages.Frame(link.Run, target.TestId, target.Session, frame);
+            foreach (var id in watchers)
+            {
+                if (_clients.TryGetValue(id, out var client))
+                {
+                    client.OfferFrame(link.Run, header.StreamId, payload);
+                }
+            }
+        }
+    }
+
+    private void Apply(IReadOnlyList<WatchChange> changes)
+    {
+        // Called with the gate held.
+        foreach (var change in changes)
+        {
+            if (!_runs.TryGetValue(change.Key.Run, out var link))
+            {
+                continue;
+            }
+
+            link.Send(change.Mode is { } mode
+                ? new WatchMessage { TestId = change.Key.TestId, Session = change.Key.Session, Mode = mode }
+                : new UnwatchMessage { TestId = change.Key.TestId, Session = change.Key.Session });
+        }
+    }
+
+    private void Command(Guid page, byte[] json)
+    {
+        UiCommand? command;
+        try
+        {
+            command = JsonSerializer.Deserialize<UiCommand>(json, DashboardProtocol.Json);
+        }
+        catch (JsonException)
+        {
+            return;
+        }
+
+        if (command is null)
+        {
+            return;
+        }
+
+        lock (store.Gate)
+        {
+            var key = new WatchKey(command.Run ?? "", command.TestId ?? "", command.Name ?? "");
+            Apply(command.Kind switch
+            {
+                "watch" => _board.Set(page, key, command.Mode),
+                "unwatch" => _board.Set(page, key, null),
+                "unwatchAll" => _board.Clear(page),
+                _ => [],
+            });
+        }
+    }
+
+    private sealed record UiCommand(string? Kind, string? Run, string? TestId, string? Name, string? Mode);
+
+    private sealed class UiClient(WebSocket socket, UiHub hub)
     {
         // Not SingleReader, although there is one reader: that variant cannot count, and Enqueue
         // reads Count to find a page that has fallen behind. It threw NotSupportedException inside
         // every broadcast, so a run that connected while a page was open never got past its hello.
         private readonly Channel<byte[]> _queue = Channel.CreateUnbounded<byte[]>();
+        private readonly Channel<bool> _wake = Channel.CreateBounded<bool>(
+            new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
+        private readonly Lock _framesGate = new();
+
+        // One slot per stream: a page that reads slowly sees fewer frames, never older ones, and never
+        // makes the dashboard hold more than one frame per stream for it.
+        private readonly Dictionary<(string Run, uint Stream), byte[]> _frames = [];
+        private readonly Queue<(string Run, uint Stream)> _frameOrder = new();
         private readonly CancellationTokenSource _abandon = new();
         private int _replayed;
 
@@ -81,6 +223,7 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
         {
             _replayed++;
             _queue.Writer.TryWrite(payload);
+            _wake.Writer.TryWrite(true);
         }
 
         public void Enqueue(byte[] payload)
@@ -94,48 +237,91 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
             }
 
             _queue.Writer.TryWrite(payload);
+            _wake.Writer.TryWrite(true);
+        }
+
+        public void OfferFrame(string run, uint stream, byte[] payload)
+        {
+            lock (_framesGate)
+            {
+                if (!_frames.ContainsKey((run, stream)))
+                {
+                    _frameOrder.Enqueue((run, stream));
+                }
+
+                _frames[(run, stream)] = payload;
+            }
+
+            _wake.Writer.TryWrite(true);
         }
 
         public async Task RunAsync(CancellationToken cancellationToken)
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _abandon.Token);
-            var watcher = WatchForCloseAsync(linked);
+            var reader = ReadCommandsAsync(linked);
 
             try
             {
-                await foreach (var payload in _queue.Reader.ReadAllAsync(linked.Token))
+                while (true)
                 {
-                    await WebSocketText.SendAsync(socket, payload, linked.Token);
-                    if (_replayed > 0)
+                    if (_queue.Reader.TryRead(out var payload))
                     {
-                        _replayed--;
+                        await WebSocketText.SendAsync(socket, payload, linked.Token);
+                        if (_replayed > 0)
+                        {
+                            _replayed--;
+                        }
+
+                        continue;
                     }
+
+                    if (TryTakeFrame(out var frame))
+                    {
+                        await WebSocketText.SendBinaryAsync(socket, frame, linked.Token);
+                        continue;
+                    }
+
+                    await _wake.Reader.WaitToReadAsync(linked.Token);
+                    _wake.Reader.TryRead(out _);
                 }
             }
-            catch (Exception ex) when (ex is OperationCanceledException or WebSocketException)
+            catch (Exception ex) when (ex is OperationCanceledException or WebSocketException or ChannelClosedException)
             {
                 // The page closed, fell behind, or the dashboard is stopping.
             }
             finally
             {
                 await linked.CancelAsync();
-                await watcher;
+                await reader;
             }
         }
 
-        // The page sends nothing in this phase, but a socket nobody reads never sees the page close.
-        private async Task WatchForCloseAsync(CancellationTokenSource linked)
+        private bool TryTakeFrame([NotNullWhen(true)] out byte[]? frame)
         {
-            var buffer = new byte[1024];
+            lock (_framesGate)
+            {
+                while (_frameOrder.TryDequeue(out var key))
+                {
+                    if (_frames.Remove(key, out frame))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            frame = null;
+            return false;
+        }
+
+        // The page's watch commands, and the only way to learn the page closed. Anything over
+        // MaxCommandBytes, or binary, is a broken page: it is closed and reconnects.
+        private async Task ReadCommandsAsync(CancellationTokenSource linked)
+        {
             try
             {
-                while (socket.State == WebSocketState.Open)
+                while (await WebSocketText.ReceiveAsync(socket, MaxCommandBytes, linked.Token) is { } command)
                 {
-                    var result = await socket.ReceiveAsync(buffer, linked.Token);
-                    if (result.MessageType == WebSocketMessageType.Close)
-                    {
-                        break;
-                    }
+                    hub.Command(Id, command);
                 }
             }
             catch (Exception ex) when (ex is OperationCanceledException or WebSocketException)

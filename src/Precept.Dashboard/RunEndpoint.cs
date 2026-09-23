@@ -60,6 +60,8 @@ internal static class RunEndpoint
         DashboardSession? session = null;
         long generation = 0;
         var detail = "The run stopped streaming before it finished.";
+        RunLink? link = null;
+        Task? sender = null;
         try
         {
             if (hello.Protocol != DashboardProtocol.Version)
@@ -79,8 +81,21 @@ internal static class RunEndpoint
             Open(store, hub, hello with { Token = "" }, SessionStatus.Running, null, ref session, ref generation);
             var running = session!;
 
-            while (await WebSocketText.ReceiveAsync(socket, DashboardProtocol.MaxMessageBytes, lifetime.Token) is { } bytes)
+            link = new RunLink(running.Id);
+            hub.RunConnected(running.Id, link);
+            sender = link.SendLoopAsync(socket, lifetime.Token);
+
+            while (await WebSocketText.ReceiveAnyAsync(socket, DashboardProtocol.MaxMessageBytes, lifetime.Token) is { } payload)
             {
+                if (!payload.IsText)
+                {
+                    // Frames are not stored: a page opening later wants the next one, not a backlog.
+                    hub.ForwardFrame(link, payload.Bytes);
+                    continue;
+                }
+
+                var bytes = payload.Bytes;
+
                 // Only what parses is stored: the page embeds it verbatim, so it must be JSON.
                 if (DashboardProtocol.Deserialize(bytes) is not { } message)
                 {
@@ -89,6 +104,16 @@ internal static class RunEndpoint
 
                 lock (store.Gate)
                 {
+                    switch (message)
+                    {
+                        case StreamStartedMessage started:
+                            link.Streams[started.StreamId] = (started.TestId, started.Session);
+                            break;
+                        case StreamEndedMessage ended:
+                            link.Streams.Remove(ended.StreamId);
+                            break;
+                    }
+
                     if (store.Append(running, bytes, message is LogMessage))
                     {
                         hub.Broadcast(UiMessages.Session(running.View()));
@@ -103,6 +128,13 @@ internal static class RunEndpoint
                     }
                 }
             }
+
+            // The run closed its side. Everything queued for it is abandoned — it is not listening any
+            // more — and the sender is stopped before the close is answered, because the close is a
+            // send too: two concurrent sends on one socket is illegal.
+            link.Complete();
+            await Task.WhenAny(sender, Task.Delay(CloseTimeout));
+            hub.RunDisconnected(running.Id, link);
 
             // The run closed its side cleanly. A WebSocket close is a handshake, not a hang-up: this
             // side must answer before the socket is disposed, or the peer sees an abortive reset that
@@ -119,6 +151,14 @@ internal static class RunEndpoint
         }
         finally
         {
+            if (link is not null)
+            {
+                // Safe to repeat: an exception or cancellation reaches here after the normal path
+                // already completed and unregistered the link, and each call is idempotent.
+                link.Complete();
+                hub.RunDisconnected(link.Run, link);
+            }
+
             if (session is not null)
             {
                 lock (store.Gate)

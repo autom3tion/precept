@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text;
 using System.Text.Json;
 
@@ -20,5 +21,19 @@ internal static class UiMessages
     {
         var prefix = Encoding.UTF8.GetBytes($$"""{"kind":"message","session":{{JsonSerializer.Serialize(sessionId)}},"message":""");
         return [.. prefix, .. message, (byte)'}'];
+    }
+
+    /// <summary>
+    /// A frame for the page: a little-endian length, a small JSON saying whose frame it is, then the
+    /// run's frame exactly as it arrived. The page needs no stream bookkeeping of its own.
+    /// </summary>
+    public static byte[] Frame(string run, string testId, string session, byte[] runFrame)
+    {
+        var meta = JsonSerializer.SerializeToUtf8Bytes(new { run, testId, name = session }, DashboardProtocol.Json);
+        var message = new byte[4 + meta.Length + runFrame.Length];
+        BinaryPrimitives.WriteUInt32LittleEndian(message, (uint)meta.Length);
+        meta.CopyTo(message, 4);
+        runFrame.CopyTo(message, 4 + meta.Length);
+        return message;
     }
 }
