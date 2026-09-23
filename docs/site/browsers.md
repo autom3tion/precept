@@ -91,6 +91,9 @@ await alice.Page.GetByRole(AriaRole.Button, new() { Name = "Share" }).ClickAsync
 await Assert.That(bob.Page.GetByText("Alice shared a document")).ToBeVisibleAsync();
 ```
 
+While [the dashboard](dashboard.md#what-you-see) is open, you can watch any running Chromium session
+live, headless ones included.
+
 Every member of `Browser` takes the name, so `Browser.PageAsync("bob")` and
 `Browser.GoToAsync("/inbox", "bob")` reach the same session. Asking for a name twice in one test
 returns the session that name already has. Each session is disposed with the test, and each files

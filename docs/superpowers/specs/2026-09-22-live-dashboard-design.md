@@ -1,6 +1,6 @@
 # Live dashboard — design
 
-Status: Phase 1 (tool and events) built; phases 2–4 not yet built. Date: 2026-09-22.
+Status: Phases 1 (tool and events) and 2 (Chromium live view) built; phases 3–4 not yet built. Date: 2026-09-23.
 
 ## Summary
 

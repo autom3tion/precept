@@ -31,7 +31,9 @@ Combine with `and`, `or`, `not`, parentheses; matching is case-insensitive; quot
 `dotnet tool install --global Precept.Dashboard`, then `precept-dashboard`, serves a page on
 `127.0.0.1` that shows local runs live: tests as they start and finish, retries, and each test's
 log as it is written. Runs connect on their own and never on CI. `"Dashboard": { "Enabled": false }`
-in `precept.json` stops a project from looking. It needs no code in the test project.
+in `precept.json` stops a project from looking. It needs no code in the test project. A running test
+that drives Chromium can be watched live from the dashboard, and nothing about the test project
+changes for that either.
 
 ## Rules
 

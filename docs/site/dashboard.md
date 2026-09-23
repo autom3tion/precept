@@ -1,8 +1,8 @@
 # Watching a run
 
 `precept-dashboard` is a page on your own machine that shows local test runs as they happen. You can
-run a large suite headless and still follow which tests are running and what they log. The page does
-not show the browser a test drives.
+run a large suite headless and still follow which tests are running, what they log, and the
+Chromium page a test drives.
 
 The page shows each run's tests as they start and finish, their outcome and retries, and each
 test's log as it is written.
@@ -55,6 +55,9 @@ Starting it a second time prints the address of the one already running.
   A retried test shows which attempt it is on.
 - **Detail.** The selected test's log, live while it runs. Its failure and stack trace. The paths of
   its artifacts, with a button to copy each one.
+- **Browsers.** A running test that drives Chromium shows a small live picture of its page. Open the
+  test to watch it at full size. A test with several browser sessions gets a tab for each. Firefox
+  and WebKit are not shown yet.
 
 ## Switch it off for a project
 
@@ -77,6 +80,12 @@ A run never looks for the dashboard on a build agent. To stop a local run lookin
 A test never waits for the dashboard. If the dashboard falls behind, the run drops events rather
 than slowing down, and the page says how many it missed.
 
+**Watching:** frames only for the pages you are looking at. Thumbnails update once a second and the
+open test up to 15 times a second. A hidden or closed tab stops every stream.
+
+Nothing is recorded. For a lasting record use the Web module's
+[trace and video settings](browsers.md#what-a-test-records).
+
 ## Security
 
 The dashboard listens on `127.0.0.1` only. When it starts it writes its port and a random token to
@@ -84,7 +93,8 @@ The dashboard listens on `127.0.0.1` only. When it starts it writes its port and
 open in your browser cannot connect to it. Anyone logged in to the same machine can open the page,
 because it is served on loopback without a password.
 
-The page shows whatever your tests log, including any test credentials they print.
+The page shows whatever your tests log, and whatever the application under test shows on screen,
+including any test credentials it displays.
 
 To keep the file somewhere else, set `PRECEPT_DASHBOARD_FILE` to an absolute path. Set it both where
 you start the dashboard and where you run the tests.
@@ -96,3 +106,4 @@ you start the dashboard and where you run the tests.
 | Nothing about the dashboard | The run is on CI, or `Dashboard:Enabled` is `false`, or the dashboard and the run use different `PRECEPT_DASHBOARD_FILE` values. |
 | `speaks protocol N and this run speaks M` | Update whichever is older. The message says which: `dotnet tool update --global Precept.Dashboard`, or the project's Precept packages. |
 | `refused this run (token)` | The address file changed under the run. Restart the dashboard, then the run. |
+| A running test has no picture | The test is not using Chromium, the session was opened outside a test, or the dashboard tab is hidden. |
