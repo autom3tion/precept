@@ -236,14 +236,20 @@ document.addEventListener("visibilitychange", () => {
   queueRender();
 });
 
+// Answers only the page that asked; they never change what the Projects page itself shows.
+const folderKinds = new Set(["folderSuggestions", "folderPreview"]);
 const projectKinds = new Set(["project", "projectRemoved", "folders", "catalogProblem", "tests", "output", "launch", "launchRefused"]);
 
 function onMessage(data) {
   const m = JSON.parse(data);
   if (m.kind === "replayed") {
     replayed = true;
+  } else if (folderKinds.has(m.kind)) {
+    window.folders?.onMessage(m);
   } else if (projectKinds.has(m.kind)) {
     window.projects?.onMessage(m);
+    // The Projects page counts the folders; the dialogs show them and wait on them.
+    if (m.kind === "folders") window.folders?.onMessage(m);
   } else if (m.kind === "session") {
     session(m.session.id).view = m.session;
     if (!state.selectedSession) state.selectedSession = m.session.id;
@@ -542,6 +548,7 @@ function connect() {
     state.frames.clear();
     state.sessions.clear();
     window.projects?.reset();
+    window.folders?.reset();
     // Until the new connection's replay ends, a project missing from the catalog is only not back yet.
     replayed = false;
     queueRender();

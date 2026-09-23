@@ -28,9 +28,12 @@ internal static class UiMessages
     public static byte[] FolderPreviewFound(string previewId, IReadOnlyList<PreviewedProject> found) =>
         JsonSerializer.SerializeToUtf8Bytes(new { kind = "folderPreview", previewId, found, done = false }, DashboardProtocol.Json);
 
-    /// <summary>The end of a folder preview: how many projects it found in total, and why it may be incomplete.</summary>
+    /// <summary>
+    /// The end of a folder preview: how many projects it found in total, why it may be incomplete, and
+    /// the full folder it searched, which is how the page knows the folder is already on the list.
+    /// </summary>
     public static byte[] FolderPreviewDone(string previewId, FolderPreview p) =>
-        JsonSerializer.SerializeToUtf8Bytes(new { kind = "folderPreview", previewId, found = Array.Empty<PreviewedProject>(), done = true, count = p.Found, truncated = p.Truncated, problem = p.Problem }, DashboardProtocol.Json);
+        JsonSerializer.SerializeToUtf8Bytes(new { kind = "folderPreview", previewId, found = Array.Empty<PreviewedProject>(), done = true, count = p.Found, truncated = p.Truncated, problem = p.Problem, folder = p.Folder }, DashboardProtocol.Json);
 
     public static byte[] Folders(IReadOnlyList<FolderView> folders, string? note) =>
         JsonSerializer.SerializeToUtf8Bytes(new { kind = "folders", folders, note }, DashboardProtocol.Json);

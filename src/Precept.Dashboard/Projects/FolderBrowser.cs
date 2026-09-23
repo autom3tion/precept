@@ -2,7 +2,9 @@ namespace Precept.Dashboard.Projects;
 
 internal sealed record FolderSuggestions(IReadOnlyList<string> Names, string? Problem);
 internal sealed record PreviewedProject(string Name, string Folder);
-internal sealed record FolderPreview(int Found, bool Truncated, string? Problem);
+// Folder is the path the search resolved to, the form a FolderView carries. The page cannot expand
+// "~" itself, and without it could not tell that ~/work is the /Users/me/work already on the list.
+internal sealed record FolderPreview(int Found, bool Truncated, string? Problem, string? Folder = null);
 
 /// <summary>
 /// What the Add folder dialog asks about a path while it is typed. Both answers read directory entries
@@ -99,7 +101,7 @@ internal static class FolderBrowser
                 var folder = Path.GetRelativePath(full, Path.GetDirectoryName(file)!);
                 onFound(new PreviewedProject(Path.GetFileNameWithoutExtension(file), folder));
             });
-            return new FolderPreview(count, scan.Note is not null, null);
+            return new FolderPreview(count, scan.Note is not null, null, full);
         }, ct);
     }
 }

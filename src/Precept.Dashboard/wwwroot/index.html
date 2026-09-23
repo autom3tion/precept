@@ -8,6 +8,7 @@
   <script src="/app.js" defer></script>
   <script src="/ui.js" defer></script>
   <script src="/projects.js" defer></script>
+  <script src="/folders.js" defer></script>
 </head>
 <body>
   <header class="bar">
@@ -30,12 +31,10 @@
   <main id="app">
     <section id="view-projects" class="projects" aria-label="Projects">
       <div id="projects-toolbar" class="toolbar">
+        <h1 class="page-title">Projects</h1>
         <input id="project-search" type="search" placeholder="Search by name or path" aria-label="Search projects" autocomplete="off">
-        <form id="add-folder" class="add-folder">
-          <input id="folder-path" type="text" placeholder="/path/to/folder" aria-label="Folder to add" autocomplete="off" spellcheck="false">
-          <button class="btn primary" type="submit">+ Folder</button>
-        </form>
-        <button id="refresh-projects" class="btn" type="button">Refresh</button>
+        <button id="manage-folders" class="btn ghost" type="button">Manage folders</button>
+        <button id="open-add-folder" class="btn primary" type="button">+ Add folder</button>
       </div>
       <div id="projects"></div>
     </section>

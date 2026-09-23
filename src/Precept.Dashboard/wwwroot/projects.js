@@ -6,7 +6,7 @@
 // That one, the live runs, comes in as `live`: the name `state` is taken inside for the projects' own.
 ((live) => {
   const state = {
-    projects: new Map(), folders: [], folderViews: [], note: null, problems: [], search: "",
+    projects: new Map(), folderViews: [], note: null, problems: [], search: "",
     listings: new Map(), busy: new Set(), output: new Map(),
     // Per project, its latest launch and the reason its last run request was refused.
     launches: new Map(), refused: new Map(),
@@ -35,6 +35,13 @@
   // Launches that have been running for a while without a run connecting back.
   const unlinked = new Set();
   const noRunIdAfterMs = 10000;
+  // Projects the page has been told about, and when each one that arrived after the replay did: those are
+  // new to the reader and fade in. The time, not a flag, because the grid is rebuilt on every message and a
+  // rebuilt card has to carry on its animation from where it was rather than start it again.
+  const seen = new Set();
+  const arrived = new Map();
+  const settling = new Set();
+  const newCardMs = 2000;
 
   function changed(id) { changes.set(id, (changes.get(id) ?? 0) + 1); }
 
@@ -46,19 +53,22 @@
     switch (m.kind) {
       case "project":
         state.projects.set(m.project.id, m.project);
+        if (!seen.has(m.project.id)) {
+          seen.add(m.project.id);
+          if (replayed) arrived.set(m.project.id, performance.now());
+        }
         changed(m.project.id);
         break;
       case "projectRemoved":
         state.projects.delete(m.id);
+        seen.delete(m.id);
+        arrived.delete(m.id);
         changed(m.id);
         // Added back under the same id, it is a project the dashboard has not been asked to list.
         if (requested === m.id) requested = null;
         break;
       case "folders":
-        // Task 4 rebuilds the folder chips from the full view (project count, search progress); today
-        // the chips still just need the paths.
         state.folderViews = m.folders || [];
-        state.folders = state.folderViews.map(f => f.path);
         state.note = m.note ?? null;
         break;
       case "catalogProblem":
@@ -196,19 +206,20 @@
     return signature;
   }
 
-  // "running n/m": n finished in the linked run, m the tests the launch was asked to run.
+  // "Running n / m": n finished in the linked run, m the tests the launch was asked to run.
   function launchProgress(launch) {
     const run = linkedRun(launch);
     let finished = 0;
     for (const t of run?.tests.values() ?? []) if (t.state === "finished") finished++;
     const selected = selections.get(launch.id) ?? run?.view?.testCount;
-    return selected != null ? `running ${finished}/${selected}` : `running ${finished}`;
+    return selected
+      ? { text: `Running ${finished} / ${selected}`, fraction: finished / selected }
+      : { text: `Running ${finished}`, fraction: null };
   }
 
   // The dashboard replays the whole catalog on connect, so anything held from before is stale.
   function reset() {
     state.projects.clear();
-    state.folders = [];
     state.folderViews = [];
     state.note = null;
     state.problems = [];
@@ -252,11 +263,20 @@
 
   function lastRun(p) {
     const r = p.lastRun;
-    if (!r) return el("span", { class: "card-run faint" }, "never run here");
+    if (!r) return el("span", { class: "card-run faint" }, "Not run yet");
+    const passed = el("span", { class: "run-bar-passed" });
+    const failed = el("span", { class: "run-bar-failed" });
+    const total = r.passed + r.failed + r.skipped;
+    // Through the style object: the policy allows no style attributes, and what is left is the skipped share.
+    if (total > 0) {
+      passed.style.width = `${(r.passed / total) * 100}%`;
+      failed.style.width = `${(r.failed / total) * 100}%`;
+    }
     const parts = [el("span", { class: "passed-text" }, `${r.passed} passed`), " · ", el("span", { class: "failed-text" }, `${r.failed} failed`)];
     if (r.skipped > 0) parts.push(" · ", el("span", { class: "skipped-text" }, `${r.skipped} skipped`));
     parts.push(" · ", el("span", { class: "faint" }, ago(r.at)));
-    return el("span", { class: "card-run" }, parts);
+    return el("span", { class: "card-last" }, el("span", { class: "run-bar", "aria-hidden": "true" }, passed, failed),
+      el("span", { class: "card-run" }, parts));
   }
 
   function card(p) {
@@ -266,7 +286,7 @@
 
     let status = null;
     if (p.state === "inspecting") {
-      status = el("span", { class: "inspecting", role: "progressbar", "aria-label": "Inspecting" });
+      status = el("span", { class: "card-reading" }, ui.spinner(), "Reading project…");
     } else if (p.state === "error") {
       // The whole message can be an MSBuild log; the card has room for its first line only.
       const text = p.error ?? "";
@@ -274,39 +294,54 @@
     }
 
     const launch = state.launches.get(p.id);
-    const running = isActive(launch)
-      ? el("span", { class: "card-running" }, el("span", { class: "dot running" }), launch.state === "building" ? "building…" : launchProgress(launch))
-      : null;
+    let running = null;
+    if (isActive(launch)) {
+      const progress = launch.state === "building" ? { text: "Building…", fraction: null } : launchProgress(launch);
+      running = el("span", { class: "card-running" }, el("span", {}, el("span", { class: "dot running" }), progress.text), ui.progress(progress.fraction));
+    }
 
-    return el("div", { class: "card-wrap" },
-      el("button", { type: "button", class: "card", "data-key": `project:${p.id}`, title: p.path,
-          onclick: () => navigate("#/projects/" + encodeURIComponent(p.id)) },
+    const button = el("button", { type: "button", class: "card", "data-key": `project:${p.id}`, title: p.path,
+        onclick: () => navigate("#/projects/" + encodeURIComponent(p.id)) },
         el("span", { class: "card-name" }, name),
         el("span", { class: "card-path" }, shortPath(p.path)),
         el("span", { class: "chips" }, chips),
         lastRun(p),
         running,
         status,
-        p.source === "run" ? el("span", { class: "card-note faint" }, "learned from a run") : null),
+        p.source === "run" ? el("span", { class: "card-note faint" }, "learned from a run") : null);
+    markNew(button, p.id);
+
+    return el("div", { class: "card-wrap" },
+      button,
       el("button", { type: "button", class: "icon-btn more", "data-key": `remove:${p.id}`, title: "Remove from the list",
           "aria-label": `Remove ${name} from the list`, onclick: () => send({ kind: "removeProject", id: p.id }) }, "⋯"));
   }
 
+  function markNew(button, id) {
+    const at = arrived.get(id);
+    if (at === undefined) return;
+    const elapsed = performance.now() - at;
+    if (elapsed >= newCardMs) { arrived.delete(id); return; }
+    button.classList.add("new");
+    button.style.animationDelay = `-${Math.round(elapsed)}ms`;
+    // One render once it is over, so the class does not outlive the animation on a page with nothing new.
+    if (!settling.has(id)) {
+      settling.add(id);
+      setTimeout(() => { settling.delete(id); queueRender(); }, newCardMs - elapsed + 20);
+    }
+  }
+
   function renderGrid(host) {
     const nodes = [];
-    if (state.folders.length) {
-      nodes.push(el("div", { class: "folders" }, state.folders.map(folder =>
-        el("span", { class: "chip folder" }, folder,
-          el("button", { type: "button", class: "chip-x", "data-key": `folder:${folder}`, title: "Stop watching this folder",
-              "aria-label": `Remove folder ${folder}`, onclick: () => send({ kind: "removeFolder", path: folder }) }, "×")))));
-    }
     if (state.note) nodes.push(el("div", { class: "notice" }, state.note));
     for (const problem of state.problems) nodes.push(el("div", { class: "notice bad" }, problem));
 
     const all = [...state.projects.values()].sort((a, b) => nameOf(a).localeCompare(nameOf(b), undefined, { sensitivity: "base" }));
     if (!all.length) {
-      nodes.push(el("p", { class: "empty faint" },
-        "No projects yet. Add a folder that holds your test projects. Projects you run while the dashboard is open appear here by themselves."));
+      const addButton = el("button", { type: "button", class: "btn primary", "data-key": "empty-add-folder", onclick: () => window.folders.openAdd() }, "+ Add folder");
+      nodes.push(el("div", { class: "empty" },
+        el("p", {}, "No projects yet. Add a folder that holds your test projects. Projects you run while the dashboard is open also appear here."),
+        addButton));
       host.replaceChildren(...nodes);
       return;
     }
@@ -620,6 +655,9 @@
     // The toolbar is static markup rather than rebuilt here, so typing in it never loses focus or the caret.
     document.getElementById("projects-toolbar").hidden = projectId !== undefined;
     document.getElementById("view-projects").classList.toggle("project-mode", projectId !== undefined);
+    const manage = document.getElementById("manage-folders");
+    const label = `Manage folders · ${state.folderViews.length}`;
+    if (manage.textContent !== label) manage.textContent = label;
     if (projectId !== undefined) {
       renderProject(host, projectId);
     } else {
@@ -634,19 +672,11 @@
     queueRender();
   });
 
-  document.getElementById("add-folder").addEventListener("submit", e => {
-    e.preventDefault();
-    const input = document.getElementById("folder-path");
-    const path = input.value.trim();
-    if (!path || socket?.readyState !== WebSocket.OPEN) return;
-    send({ kind: "addFolder", path });
-    input.value = "";
-  });
-
-  document.getElementById("refresh-projects").addEventListener("click", () => send({ kind: "refresh" }));
+  document.getElementById("manage-folders").addEventListener("click", () => window.folders.openManage());
+  document.getElementById("open-add-folder").addEventListener("click", () => window.folders.openAdd());
 
   // "2 h ago" has to move on while the page sits open.
   setInterval(() => { if (route().tab === "projects") queueRender(); }, 60000);
 
-  window.projects = { onMessage, render, reset, count: () => state.projects.size, launches: state.launches, statusOf };
+  window.projects = { onMessage, render, reset, count: () => state.projects.size, launches: state.launches, statusOf, ago };
 })(state);

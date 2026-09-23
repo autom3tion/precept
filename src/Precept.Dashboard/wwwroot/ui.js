@@ -45,7 +45,7 @@ window.ui = (() => {
     else if (e.key === "Tab") trapTab(top.box, e);
   });
 
-  function dialog({ title, subtitle = null, body, actions }) {
+  function dialog({ title, subtitle = null, body, actions, onClose = null }) {
     const opener = document.activeElement;
     const foot = el("div", { class: "dialog-foot" });
     const box = el("div", { class: "dialog", role: "dialog", "aria-modal": "true", "aria-label": title, tabindex: "-1" },
@@ -58,8 +58,9 @@ window.ui = (() => {
       buttons.clear();
       for (const a of list) {
         const kind = a.kind || "ghost";
-        // Cancel still has to work while the dashboard is unreachable.
-        const b = el("button", { class: `btn ${kind}${kind === "ghost" ? " keep-online" : ""}`, type: "button", onclick: a.onClick }, a.label);
+        // Cancel still has to work while the dashboard is unreachable. It is marked rather than read off
+        // the look: a ghost action that sends a command must stay blocked offline like any other.
+        const b = el("button", { class: `btn ${kind}${a.dismiss ? " keep-online" : ""}`, type: "button", onclick: a.onClick }, a.label);
         if (a.disabled) b.disabled = true;
         buttons.set(a.label, b);
         foot.append(b);
@@ -71,6 +72,9 @@ window.ui = (() => {
       if (at < 0) return;
       stack.splice(at, 1);
       backdrop.remove();
+      // Esc and a click outside close the dialog here rather than through the caller's own action, and
+      // a dialog that holds a search open on the dashboard has to be told either way.
+      onClose?.();
       if (opener?.isConnected && opener !== document.body) opener.focus();
       else if (stack.length) stack.at(-1).box.focus();
       else document.activeElement?.blur?.();

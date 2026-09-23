@@ -12,6 +12,7 @@ internal static class StaticAssets
         ("/", "wwwroot/index.html", "text/html; charset=utf-8"),
         ("/app.css", "wwwroot/app.css", "text/css; charset=utf-8"),
         ("/app.js", "wwwroot/app.js", "text/javascript; charset=utf-8"),
+        ("/folders.js", "wwwroot/folders.js", "text/javascript; charset=utf-8"),
         ("/projects.js", "wwwroot/projects.js", "text/javascript; charset=utf-8"),
         ("/ui.js", "wwwroot/ui.js", "text/javascript; charset=utf-8"),
     ];

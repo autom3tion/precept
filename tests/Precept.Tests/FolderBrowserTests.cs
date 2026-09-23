@@ -151,6 +151,17 @@ public class FolderBrowserTests
         Check.True(seen.Any(p => p.Name == "Api.Tests" && p.Folder == Path.Combine("src", "Api.Tests")), "relative folder");
     }
 
+    [Test("The preview names the full folder it searched, with the tilde expanded and no trailing separator")]
+    public async Task PreviewNamesFolder()
+    {
+        var home = Root();
+        var work = home.CreateSubdirectory("work");
+
+        var result = await FolderBrowser.PreviewAsync("~/work/", _ => { }, CancellationToken.None, home.FullName);
+
+        Check.Equal<string?>(work.FullName, result.Folder, "the form a listed folder has");
+    }
+
     [Test("The preview says when the path is not a folder, or not a full path")]
     public async Task PreviewProblems()
     {
