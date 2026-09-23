@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Threading.Channels;
 using Microsoft.Playwright;
 using Precept.Web;
@@ -29,6 +30,15 @@ public class ChromiumLiveViewTests
     [Test("A watched Chromium page streams JPEG frames, one at a time")]
     public async Task ChromiumStreams()
     {
+        // A safety net, not the mechanism that keeps this test honest: nothing below holds an
+        // onFrame call open indefinitely any more, so there is nothing left to forget to release.
+        // This just turns "the fix regressed and something hangs again" into a failure instead of a
+        // process the runner has to be killed to notice.
+        await RunAsync().WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    private static async Task RunAsync()
+    {
         using var playwright = await Playwright.CreateAsync();
         IBrowser browser;
         try
@@ -49,13 +59,30 @@ public class ChromiumLiveViewTests
             var source = new ChromiumFrameSource(context, page);
             var frames = Channel.CreateUnbounded<PreceptFrame>();
 
-            // Held one at a time: releasing the gate once must let go of exactly one onFrame call.
-            var gate = new SemaphoreSlim(0);
+            var inFlightLock = new object();
+            var inFlight = 0;
+            var maxInFlight = 0;
 
             await source.StartAsync(new PreceptFrameRequest(320, 40, 1), async frame =>
             {
+                lock (inFlightLock)
+                {
+                    inFlight++;
+                    maxInFlight = Math.Max(maxInFlight, inFlight);
+                }
+
                 frames.Writer.TryWrite(frame);
-                await gate.WaitAsync();
+
+                // About what turning a frame into something a dashboard can show costs: long enough
+                // that, before delivery was serialized, Chrome's continuously in-flight frames each
+                // got their own concurrent onFrame call and multiplied the requested pace several
+                // times over.
+                await Task.Delay(250);
+
+                lock (inFlightLock)
+                {
+                    inFlight--;
+                }
             }, CancellationToken.None);
 
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -65,30 +92,25 @@ public class ChromiumLiveViewTests
             Check.Equal((byte)0xD8, first.Jpeg.Span[1], "from its first two bytes");
             Check.True(first.Width is > 0 and <= 320, $"scaled to the requested width, got {first.Width}");
 
-            // Chromium has a couple more frames in flight before it has honoured any ack at all,
-            // whatever the client does — verified against a bare CDP session outside Precept
-            // entirely, where the count held steady with no ack sent at all. Those extra frames land
-            // within this delay and no later, since nothing here has released a single onFrame call
-            // yet to trigger more; draining them is what reaches the steady state the rest of this
-            // test is about.
-            await Task.Delay(500);
-            while (frames.Reader.TryRead(out _))
+            var count = 1;
+            var stopwatch = Stopwatch.StartNew();
+            while (stopwatch.Elapsed < TimeSpan.FromSeconds(3))
             {
-                // The onFrame call each drained frame came from is still blocked on the gate and
-                // stays that way — its ack is never sent. That is expected and harmless here: the
-                // context closes at the end of this test and takes those abandoned continuations
-                // with it, the same as any frame nobody was watching for.
+                await frames.Reader.ReadAsync(timeout.Token);
+                count++;
             }
-
-            await Task.Delay(700);
-            Check.False(frames.Reader.TryPeek(out _), "no further frame until one is let go");
-
-            gate.Release();
-            await frames.Reader.ReadAsync(timeout.Token);
 
             await source.StopAsync();
             await source.StopAsync();
             await context.CloseAsync();
+
+            Check.Equal(1, maxInFlight, "only one onFrame call is ever in flight at a time");
+
+            // ~250ms per frame over ~3s of an animated page is about 12 frames. The unserialized
+            // delivery this replaced multiplied that by however many frames Chrome kept in flight —
+            // measured against a real dashboard as roughly 3x for this mode. A generous ceiling,
+            // well short of that multiple, is what tells the two apart without being timing-fragile.
+            Check.True(count < 24, $"paced to roughly one onFrame per interval, got {count} frames in ~3s");
         }
     }
 }

@@ -4,19 +4,23 @@ using Microsoft.Playwright;
 namespace Precept.Web;
 
 /// <summary>
-/// Streams a Chromium page through the DevTools screencast. Chrome bursts a few unacknowledged
-/// frames at startup, but after that it sends the next frame only once the last is acknowledged —
-/// and the acknowledgement waits for <c>onFrame</c>, which the runner completes once the frame is on
-/// its way and the rate limit allows another. The runner's per-stream slot keeps only the newest
-/// frame, so the startup burst collapses to one anyway. A page nobody watches costs nothing: there is
-/// no CDP session until the first watch.
+/// Streams a Chromium page through the DevTools screencast. Chrome keeps several frames in flight
+/// continuously, not just at startup, so acknowledging each as it arrives would run several
+/// <c>onFrame</c> calls at once and multiply the requested pace by however many Chrome had in
+/// flight. Only one delivery is ever outstanding: a frame that arrives mid-delivery becomes the
+/// single pending frame, replacing whatever was pending before it, and a superseded frame is never
+/// acknowledged — which is what shrinks Chrome's in-flight window down to one. A page nobody watches
+/// costs nothing: there is no CDP session until the first watch.
 /// </summary>
 internal sealed class ChromiumFrameSource(IBrowserContext context, IPage page) : IPreceptFrameSource
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly object _deliveryLock = new();
     private ICDPSession? _cdp;
     private ICDPSessionEvent? _frames;
     private EventHandler<JsonElement?>? _handler;
+    private JsonElement? _pending;
+    private bool _delivering;
 
     public async Task StartAsync(PreceptFrameRequest request, Func<PreceptFrame, ValueTask> onFrame, CancellationToken cancellationToken)
     {
@@ -34,7 +38,7 @@ internal sealed class ChromiumFrameSource(IBrowserContext context, IPage page) :
             {
                 if (payload is { } frame)
                 {
-                    _ = DeliverAsync(cdp, frame, onFrame);
+                    OnFrameReceived(cdp, frame, onFrame);
                 }
             };
 
@@ -71,6 +75,15 @@ internal sealed class ChromiumFrameSource(IBrowserContext context, IPage page) :
             _frames!.OnEvent -= _handler;
             (_cdp, _frames, _handler) = (null, null, null);
 
+            lock (_deliveryLock)
+            {
+                // A frame this stop is walking away from was never acknowledged anyway once it is
+                // superseded, so dropping it here rather than delivering it changes nothing Chrome
+                // can observe.
+                _pending = null;
+                _delivering = false;
+            }
+
             try
             {
                 await cdp.SendAsync("Page.stopScreencast").ConfigureAwait(false);
@@ -84,6 +97,47 @@ internal sealed class ChromiumFrameSource(IBrowserContext context, IPage page) :
         finally
         {
             _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Starts a delivery loop for <paramref name="frame"/> if none is running, or hands it off to
+    /// the running one as the frame waiting to go next. Never blocks the CDP event handler: the loop
+    /// itself runs on its own task.
+    /// </summary>
+    private void OnFrameReceived(ICDPSession cdp, JsonElement frame, Func<PreceptFrame, ValueTask> onFrame)
+    {
+        lock (_deliveryLock)
+        {
+            if (_delivering)
+            {
+                _pending = frame;
+                return;
+            }
+
+            _delivering = true;
+        }
+
+        _ = DeliverLoopAsync(cdp, frame, onFrame);
+    }
+
+    private async Task DeliverLoopAsync(ICDPSession cdp, JsonElement frame, Func<PreceptFrame, ValueTask> onFrame)
+    {
+        while (true)
+        {
+            await DeliverAsync(cdp, frame, onFrame).ConfigureAwait(false);
+
+            lock (_deliveryLock)
+            {
+                if (_pending is not { } next)
+                {
+                    _delivering = false;
+                    return;
+                }
+
+                frame = next;
+                _pending = null;
+            }
         }
     }
 
