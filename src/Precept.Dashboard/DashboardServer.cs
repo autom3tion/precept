@@ -80,7 +80,8 @@ internal sealed class DashboardServer : IAsyncDisposable
             (projectPath, ct) => ProjectInspector.InspectAsync(projectPath, ct),
             changed: view => broadcastProjects(UiMessages.Project(view)),
             removed: id => broadcastProjects(UiMessages.ProjectRemoved(id)));
-        var projects = new ProjectsHub(catalog, broadcastProjects);
+        var lister = new TestLister(new ProcessRunner(), () => Path.Combine(Path.GetTempPath(), $"precept-tests-{Guid.NewGuid():N}.json"));
+        var projects = new ProjectsHub(catalog, broadcastProjects, lister, store.Gate);
         hub.Projects = projects;
 
         // Assigned once Kestrel has bound. Nothing can request /ui before then: the port is not

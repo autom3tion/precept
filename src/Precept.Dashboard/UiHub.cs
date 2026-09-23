@@ -206,11 +206,11 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
             return;
         }
 
-        if (command.Kind is "addFolder" or "removeFolder" or "refresh" or "removeProject")
+        if (command.Kind is "addFolder" or "removeFolder" or "refresh" or "removeProject" or "openProject" or "refreshProject")
         {
-            // A folder scan or an MSBuild inspection can run for seconds; started here rather than
-            // awaited, so the read loop that called this keeps reading and still notices a page that
-            // went away while its command was still running.
+            // A folder scan, an MSBuild inspection or a build can run for seconds or minutes; started
+            // here rather than awaited, so the read loop that called this keeps reading and still
+            // notices a page that went away while its command was still running.
             if (Projects is { } projects)
             {
                 _ = RunProjectCommandAsync(projects, command);

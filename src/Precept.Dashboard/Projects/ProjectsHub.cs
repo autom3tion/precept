@@ -5,19 +5,37 @@ namespace Precept.Dashboard.Projects;
 /// project commands do, and what a run's hello and finish teach the catalog. Kept separate from
 /// <see cref="UiHub"/> so the catalog's shape never has to leak into the socket plumbing.
 /// </summary>
-internal sealed class ProjectsHub(ProjectCatalog catalog, Action<byte[]> broadcast)
+internal sealed class ProjectsHub(ProjectCatalog catalog, Action<byte[]> broadcast, TestLister lister, Lock gate)
 {
+    /// <summary>How much of a project's build and list output is kept for a page that opens later.</summary>
+    public const int MaxOutputLines = 5000;
+
+    // How often a listing's output goes to the pages: a build prints thousands of lines, and a message
+    // per line would cost the pages more than the build.
+    private static readonly TimeSpan OutputInterval = TimeSpan.FromMilliseconds(200);
+
+    // Guarded by the gate every page broadcast and replay is taken under, which the constructor is
+    // handed. A line recorded here and broadcast under that same lock is either in a page's replay or
+    // in its live stream, never both and never neither.
+    private readonly Dictionary<string, ListingState> _listings = new(StringComparer.Ordinal);
+
     /// <summary>
-    /// A newly opened page's catch-up: the folders, then every known project, then why the catalog
-    /// could not be read or saved, if either happened. Order matters to the page, not to the wire.
+    /// A newly opened page's catch-up: the folders, then every known project, then each project's
+    /// tests and build output, then why the catalog could not be read or saved, if either happened. Order matters to the page, not to the wire.
     /// </summary>
     public IEnumerable<byte[]> Replay()
     {
         yield return UiMessages.Folders(catalog.Folders, null);
 
-        foreach (var project in catalog.Projects)
+        var projects = catalog.Projects;
+        foreach (var project in projects)
         {
             yield return UiMessages.Project(project);
+        }
+
+        foreach (var payload in ListingReplay(projects))
+        {
+            yield return payload;
         }
 
         if (catalog.LoadProblem is { } loadProblem)
@@ -29,6 +47,41 @@ internal sealed class ProjectsHub(ProjectCatalog catalog, Action<byte[]> broadca
         {
             yield return UiMessages.CatalogProblem(saveProblem);
         }
+    }
+
+    private List<byte[]> ListingReplay(IReadOnlyList<ProjectView> projects)
+    {
+        List<byte[]> payloads = [];
+
+        // Called with the gate held already; Lock is re-entrant, so taking it again costs nothing, and
+        // it keeps this correct for a caller that does not hold it.
+        lock (gate)
+        {
+            foreach (var project in projects)
+            {
+                if (!_listings.TryGetValue(project.Id, out var state))
+                {
+                    continue;
+                }
+
+                if (state.Listing is { } listing)
+                {
+                    payloads.Add(UiMessages.Tests(project.Id, listing, busy: false));
+                }
+
+                if (state.Busy)
+                {
+                    payloads.Add(UiMessages.Tests(project.Id, null, busy: true));
+                }
+
+                if (state.Output.Count > 0)
+                {
+                    payloads.Add(UiMessages.Output(project.Id, [.. state.Output], reset: true));
+                }
+            }
+        }
+
+        return payloads;
     }
 
     /// <summary>
@@ -59,6 +112,113 @@ internal sealed class ProjectsHub(ProjectCatalog catalog, Action<byte[]> broadca
             case "removeProject" when !string.IsNullOrEmpty(command.Id):
                 catalog.RemoveProject(command.Id);
                 break;
+
+            case "openProject" when !string.IsNullOrEmpty(command.Id):
+                await ListAsync(command.Id, onlyIfStale: true, ct);
+                break;
+
+            case "refreshProject" when !string.IsNullOrEmpty(command.Id):
+                await ListAsync(command.Id, onlyIfStale: false, ct);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Builds the project and lists its tests, streaming the output to the pages as it goes. At most
+    /// one listing runs per project; a request while one runs is dropped, since it would build the same
+    /// files again.
+    /// </summary>
+    private async Task ListAsync(string id, bool onlyIfStale, CancellationToken ct)
+    {
+        if (catalog.Find(id) is not { Facts: { } facts } project)
+        {
+            return;
+        }
+
+        TestListing? previous;
+        lock (gate)
+        {
+            previous = _listings.GetValueOrDefault(id)?.Listing;
+        }
+
+        // Read outside the gate: it walks the project folder, and the gate holds up every page.
+        if (onlyIfStale && previous is not null && !TestLister.IsStale(project.Path, previous))
+        {
+            return;
+        }
+
+        ListingState state;
+        lock (gate)
+        {
+            state = _listings.TryGetValue(id, out var known) ? known : _listings[id] = new ListingState();
+            if (state.Busy)
+            {
+                return;
+            }
+
+            state.Busy = true;
+            state.Output.Clear();
+            broadcast(UiMessages.Tests(id, null, busy: true));
+            broadcast(UiMessages.Output(id, [], reset: true));
+        }
+
+        var pending = new List<string>();
+        var listing = previous;
+        try
+        {
+            var work = lister.ListAsync(project.Path, facts, previous, line => { lock (pending) { pending.Add(line); } }, ct);
+            while (!work.IsCompleted)
+            {
+                await Task.WhenAny(work, Task.Delay(OutputInterval, CancellationToken.None));
+                Flush();
+            }
+
+            listing = await work;
+        }
+        finally
+        {
+            Flush();
+            lock (gate)
+            {
+                state.Busy = false;
+                state.Listing = listing;
+                broadcast(UiMessages.Tests(id, listing, busy: false));
+            }
+        }
+
+        if (listing is not null)
+        {
+            catalog.SetTestCount(id, listing.Tests.Count);
+        }
+
+        void Flush()
+        {
+            string[] lines;
+            lock (pending)
+            {
+                if (pending.Count == 0)
+                {
+                    return;
+                }
+
+                lines = [.. pending];
+                pending.Clear();
+            }
+
+            lock (gate)
+            {
+                foreach (var line in lines)
+                {
+                    state.Output.Enqueue(line);
+                }
+
+                while (state.Output.Count > MaxOutputLines)
+                {
+                    state.Output.Dequeue();
+                }
+
+                broadcast(UiMessages.Output(id, lines, reset: false));
+            }
         }
     }
 
@@ -68,4 +228,13 @@ internal sealed class ProjectsHub(ProjectCatalog catalog, Action<byte[]> broadca
     /// <summary>What the project card's "last run" shows next.</summary>
     public void OnRunFinished(HelloMessage hello, RunFinishedMessage summary) =>
         catalog.RecordRun(hello.ProjectPath, new LastRun(summary.Passed, summary.Failed, summary.Skipped + summary.Inconclusive, summary.EndTime));
+
+    private sealed class ListingState
+    {
+        public TestListing? Listing { get; set; }
+
+        public bool Busy { get; set; }
+
+        public Queue<string> Output { get; } = new();
+    }
 }

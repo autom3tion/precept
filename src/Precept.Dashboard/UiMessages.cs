@@ -27,6 +27,18 @@ internal static class UiMessages
         JsonSerializer.SerializeToUtf8Bytes(new { kind = "catalogProblem", message }, DashboardProtocol.Json);
 
     /// <summary>
+    /// A project's tests. While a listing runs the page is told only that it is busy, and keeps showing
+    /// what it had; the listing it then gets replaces that.
+    /// </summary>
+    public static byte[] Tests(string id, TestListing? listing, bool busy) => busy
+        ? JsonSerializer.SerializeToUtf8Bytes(new { kind = "tests", id, busy }, DashboardProtocol.Json)
+        : JsonSerializer.SerializeToUtf8Bytes(new { kind = "tests", id, listing, busy }, DashboardProtocol.Json);
+
+    /// <summary>Build and list output for a project's Output panel; <paramref name="reset"/> starts a new build's.</summary>
+    public static byte[] Output(string id, IReadOnlyList<string> lines, bool reset) =>
+        JsonSerializer.SerializeToUtf8Bytes(new { kind = "output", id, lines, reset }, DashboardProtocol.Json);
+
+    /// <summary>
     /// The end of a newly opened page's catch-up. The page picks the tab it opens on from everything it
     /// was replayed, and without this it could only guess when that was.
     /// </summary>
