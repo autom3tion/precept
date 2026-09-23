@@ -123,6 +123,9 @@ internal sealed class DashboardFeed : ITestAttemptObserver
 
     public bool IsConnected => Volatile.Read(ref _connection) is not null;
 
+    /// <summary>The connection this feed currently considers live, for tests that need the actual instance.</summary>
+    internal DashboardConnection? Connection => Volatile.Read(ref _connection);
+
     public void Start() => _loop = Task.Run(LoopAsync);
 
     public void TestStarting(PreceptTestStarting test, int maxAttempts)
@@ -240,7 +243,7 @@ internal sealed class DashboardFeed : ITestAttemptObserver
     /// which always targets whatever connection is current: a stale sink's message would land on the
     /// *new* dashboard instead of being dropped with the connection it belonged to.
     /// </summary>
-    private void PostFromRegistry(DashboardConnection connection, DashboardMessage message)
+    internal void PostFromRegistry(DashboardConnection connection, DashboardMessage message)
     {
         lock (_gate)
         {

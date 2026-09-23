@@ -298,8 +298,13 @@ public class LiveViewRegistryTests
         await Eventually.Until(() => source.Stops == 1, "the stop follows once the start has actually finished");
     }
 
-    [Test("A watch that loses the race with a detach announces neither a start nor an end")]
-    public async Task WatchDetachRaceIsSilentOrConsistent()
+    // A stress test, not a proof: it is probabilistic, so it can pass against code that does not hold
+    // the invariant, if this run never happens to hit the exact interleaving. It is worth keeping
+    // because it exercises the real Watch/Detach/Announce path under real concurrency across many
+    // rounds, which the deterministic ordering guarantee (checked by the Stream.Announce lock's own
+    // logic, and by construction rather than by chance) does not.
+    [Test("Stress: a watch racing a detach never announces a start after its end, across many rounds")]
+    public async Task WatchDetachRaceStress()
     {
         for (var round = 0; round < 500; round++)
         {

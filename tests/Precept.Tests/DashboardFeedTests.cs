@@ -435,7 +435,7 @@ public class DashboardFeedTests
         Check.Equal((byte)7, harness.Current.Frames[0][^1], "the image followed the header");
         Check.True(harness.Current.Sent.OfType<SnapshotMessage>().First().Sessions.Single() is { TestId: "a", Kind: "chromium" }, "the snapshot listed the session");
         await harness.Feed.CompleteAsync();
-        Check.Equal(1, source.Stops, "the run's end stops the source");
+        await Eventually.Until(() => source.Stops == 1, "the run's end stops the source");
     }
 
     [Test("An attach racing the connect is never lost")]
@@ -490,5 +490,41 @@ public class DashboardFeedTests
         harness.Feed.AttemptEnded(context);
 
         Check.Equal(0, registry.Attached.Count, "the registry is cleaned up whether or not the feed itself is healthy");
+    }
+
+    [Test("A message posted for a connection that is no longer current is dropped, not delivered wherever the run is now")]
+    public async Task PostFromRegistryDropsAStaleConnection()
+    {
+        var harness = new Harness();
+        await harness.ConnectAsync();
+        var transportA = harness.Current;
+        var connectionA = harness.Feed.Connection!;
+
+        // A second, unrelated connection this feed never joined — standing in for the one a registry
+        // call captured just before a real reconnect swapped it out from under the sink.
+        var transportB = new FakeTransport();
+        transportB.Reply(new WelcomeMessage { Protocol = DashboardProtocol.Version });
+        var handshake = await DashboardConnection.OpenAsync(
+            transportB,
+            new HelloMessage { RunId = "other-run", Protocol = DashboardProtocol.Version },
+            DashboardFeed.HandshakeTimeout,
+            CancellationToken.None);
+        var connectionB = handshake.Connection!;
+
+        var stale = new StreamStartedMessage { StreamId = 1, TestId = "a", Session = "", Mode = "thumb" };
+        harness.Feed.PostFromRegistry(connectionB, stale);
+        await Task.Delay(20);
+
+        Check.Equal(0, transportA.Sent.OfType<StreamStartedMessage>().Count(), "the message was not for the current connection, so it does not leak into it");
+        Check.Equal(0, transportB.Sent.OfType<StreamStartedMessage>().Count(), "nor does it reach the connection it names, once that connection is not the current one");
+
+        // Not simply "never posts": the same call, for the connection that IS current, delivers.
+        var current = new StreamStartedMessage { StreamId = 2, TestId = "a", Session = "", Mode = "thumb" };
+        harness.Feed.PostFromRegistry(connectionA, current);
+
+        await Eventually.Until(() => transportA.Sent.OfType<StreamStartedMessage>().Any(), "a message for the current connection is delivered");
+
+        await connectionB.DisposeAsync();
+        await harness.Feed.CompleteAsync();
     }
 }

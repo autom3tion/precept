@@ -308,7 +308,21 @@ internal sealed class LiveViewRegistry : IPreceptLiveView
     {
         try
         {
-            await stream.Run.ConfigureAwait(false);
+            // Yields unconditionally, before touching anything: Halt runs on whatever thread called
+            // it, which for Connect is the feed's own thread with its gate still held, so this must
+            // give that thread back before doing any real work. The same yield is why reading Run
+            // under the stream's own lock is enough to see it: Watch assigns Run inside the very
+            // Announce section that sets Announced, so an announced stream's Run is never unassigned
+            // by the time anything past this point can observe it.
+            await Task.Yield();
+
+            Task run;
+            lock (stream.Announce)
+            {
+                run = stream.Run;
+            }
+
+            await run.ConfigureAwait(false);
             await stream.Attachment.Source.StopAsync().ConfigureAwait(false);
         }
         catch (Exception)
