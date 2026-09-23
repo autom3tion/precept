@@ -325,3 +325,19 @@ One pull request per phase, each a `feat:` that ships on its own.
 - The `precept-running` skill under `.github/skills` gets a short section on the tool.
 - `eng/package-tests` installs the tool from `artifacts/packages` into a temporary tool path and
   runs `precept-dashboard --version`.
+
+## Open items after phase 2
+
+Left for a later phase. None of them blocks a release.
+
+| Item | Effect today |
+|---|---|
+| The dashboard's store limits messages by count, not bytes. | A run with very long messages can use a lot of the dashboard's memory. |
+| The end of a failed attempt's log is not shown live. | It appears when the test finishes. |
+| `DashboardFeed` never resets its count of failed connects. | After three failed connects, a run only tries again when the address file changes. |
+| Selected text in a running test's live log is lost on the next update. | The reader has to select again. |
+| Tests that finish before a run's first connect show only a note. | Their log is in the TRX report. |
+| A run-side stream error leaves the page showing a frozen picture labelled "Live". | Rare. Reselecting the test recovers. |
+| The Chromium source decodes base64 on Playwright's event dispatch. | Within the performance budget. Moving it off would save a little. |
+| The run sends no close reply when the dashboard closed first. | Harmless: only happens as the dashboard exits. |
+| The root cause of one `ChromiumStreams` test hang was never found. | The test is now bounded at 30 s, so a hang fails instead of stalling. |
