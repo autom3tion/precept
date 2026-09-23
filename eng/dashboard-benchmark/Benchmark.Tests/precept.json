@@ -1,0 +1,6 @@
+{
+  "MaxParallelism": 8,
+  "ParallelScope": "Test",
+  "Reporting": { "Enabled": false },
+  "Web": { "Headless": true, "Screenshot": "Never", "Trace": "Never", "Video": "Never" }
+}
