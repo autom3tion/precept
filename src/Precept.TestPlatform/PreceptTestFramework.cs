@@ -27,6 +27,8 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
     private readonly IServiceProvider _services;
     private readonly PreceptRunHooks _hooks;
     private readonly TestFilterExpression? _commandLineFilter;
+    private readonly string? _listJsonPath;
+    private readonly IReadOnlySet<string>? _selectedIds;
     private readonly PreceptTrxReportCapability? _trxReport;
     private readonly IOutputDevice? _output;
 
@@ -41,7 +43,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         IServiceProvider services,
         IPreceptStartup? startup = null,
         TestFilterExpression? commandLineFilter = null)
-        : this(testAssembly, settings, services, startup, commandLineFilter, trxReport: null, output: null)
+        : this(testAssembly, settings, services, startup, commandLineFilter, listJsonPath: null, selectedIds: null, trxReport: null, output: null)
     {
     }
 
@@ -51,6 +53,8 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         IServiceProvider services,
         IPreceptStartup? startup,
         TestFilterExpression? commandLineFilter,
+        string? listJsonPath,
+        IReadOnlySet<string>? selectedIds,
         PreceptTrxReportCapability? trxReport,
         IOutputDevice? output)
     {
@@ -59,6 +63,8 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _hooks = new PreceptRunHooks(startup, _services);
         _commandLineFilter = commandLineFilter;
+        _listJsonPath = listJsonPath;
+        _selectedIds = selectedIds;
         _trxReport = trxReport;
         _output = output;
     }
@@ -345,8 +351,9 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         DiscoverTestExecutionRequest request)
     {
         var sessionUid = request.Session.SessionUid;
+        var published = Filter(classes, request.Filter).ToArray();
 
-        foreach (var test in Filter(classes, request.Filter))
+        foreach (var test in published)
         {
             var node = CreateNode(test);
             node.Properties.Add(DiscoveredTestNodeStateProperty.CachedInstance);
@@ -354,6 +361,13 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
             await context.MessageBus
                 .PublishAsync(this, new TestNodeUpdateMessage(sessionUid, node))
                 .ConfigureAwait(false);
+        }
+
+        if (_listJsonPath is not null)
+        {
+            // Written from exactly the tests published above, so a tool reading the file and a tool
+            // reading the platform's discovery see the same suite.
+            PreceptTestListing.Write(_listJsonPath, published);
         }
     }
 
@@ -795,6 +809,8 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         {
             all = all.Where(t => _commandLineFilter.Matches(PreceptTestSelection.SubjectFor(t)));
         }
+
+        all = all.Where(t => PreceptTestListing.Selected(t, _selectedIds));
 
         switch (filter)
         {

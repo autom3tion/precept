@@ -17,6 +17,12 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
     /// <summary>The option name, used as <c>--precept-environment</c> on the command line.</summary>
     public const string EnvironmentOption = "precept-environment";
 
+    /// <summary>The option name, used as <c>--precept-list-json</c> on the command line.</summary>
+    public const string ListJsonOption = "precept-list-json";
+
+    /// <summary>The option name, used as <c>--precept-tests</c> on the command line.</summary>
+    public const string TestsOption = "precept-tests";
+
     /// <inheritdoc />
     public string Uid => "Precept.CommandLine";
 
@@ -52,6 +58,20 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
             "for an IDE with nowhere to type it: testconfig.json, under \"commandLineOptions\".",
             ArgumentArity.ExactlyOne,
             isHidden: false),
+
+        new CommandLineOption(
+            ListJsonOption,
+            "With --list-tests, also write the listed tests as JSON to this file (id, name, suite, " +
+            "class, tags, source, attempts).",
+            ArgumentArity.ExactlyOne,
+            isHidden: false),
+
+        new CommandLineOption(
+            TestsOption,
+            "Run only the tests whose ids are listed in this file, one per line. Combines with " +
+            "--precept-filter.",
+            ArgumentArity.ExactlyOne,
+            isHidden: false),
     ];
 
     /// <inheritdoc />
@@ -71,6 +91,16 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
             return ValidateEnvironment(arguments[0]);
         }
 
+        if (commandOption.Name == ListJsonOption)
+        {
+            return ValidateListJson(arguments[0]);
+        }
+
+        if (commandOption.Name == TestsOption)
+        {
+            return ValidateTests(arguments[0]);
+        }
+
         return ValidationResult.ValidTask;
     }
 
@@ -84,6 +114,23 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
 
     /// <summary>Reads the requested environment from the parsed command line, if one was supplied.</summary>
     internal static string? ReadEnvironment(ICommandLineOptions options) => TryReadValue(options, EnvironmentOption);
+
+    /// <summary>Reads the path to write the discovered-tests JSON to, if one was supplied.</summary>
+    internal static string? ReadListJson(ICommandLineOptions options) => TryReadValue(options, ListJsonOption);
+
+    /// <summary>Reads the set of test ids to run from the parsed command line, if one was supplied.</summary>
+    internal static IReadOnlySet<string>? ReadTests(ICommandLineOptions options)
+    {
+        if (TryReadValue(options, TestsOption) is not { } path)
+        {
+            return null;
+        }
+
+        return File.ReadAllLines(path)
+            .Select(line => line.Trim())
+            .Where(line => line.Length > 0)
+            .ToHashSet(StringComparer.Ordinal);
+    }
 
     private static string? TryReadValue(ICommandLineOptions options, string name) =>
         options.TryGetOptionArgumentList(name, out var arguments) && arguments.Length > 0
@@ -109,4 +156,26 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
 
         return ValidationResult.ValidTask;
     }
+
+    /// <summary>The folder must exist so a typo is caught here rather than at the end of discovery.</summary>
+    private static Task<ValidationResult> ValidateListJson(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return ValidationResult.InvalidTask($"--{ListJsonOption} needs a file path.");
+        }
+
+        var directory = Path.GetDirectoryName(Path.GetFullPath(value));
+        if (directory is not null && !Directory.Exists(directory))
+        {
+            return ValidationResult.InvalidTask($"'{directory}' does not exist.");
+        }
+
+        return ValidationResult.ValidTask;
+    }
+
+    private static Task<ValidationResult> ValidateTests(string value) =>
+        File.Exists(value)
+            ? ValidationResult.ValidTask
+            : ValidationResult.InvalidTask($"'{value}' does not exist.");
 }
