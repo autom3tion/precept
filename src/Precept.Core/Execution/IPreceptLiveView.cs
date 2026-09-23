@@ -32,7 +32,12 @@ public interface IPreceptFrameSource
     /// </summary>
     Task StartAsync(PreceptFrameRequest request, Func<PreceptFrame, ValueTask> onFrame, CancellationToken cancellationToken);
 
-    /// <summary>Stops producing frames. Called when nobody is watching any more.</summary>
+    /// <summary>
+    /// Stops producing frames. Called when nobody is watching any more, and only after a call to
+    /// <see cref="StartAsync"/> has completed — a stop that arrives mid-start waits for the start to
+    /// finish first, rather than racing it. It may also be called without <see cref="StartAsync"/>
+    /// ever having been called at all, if watching stopped before starting began.
+    /// </summary>
     Task StopAsync();
 }
 

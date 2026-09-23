@@ -40,6 +40,24 @@ public class LiveViewRegistryTests
         Check.True(sink.Posted[0] is LiveSessionAttachedMessage { TestId: "a", Session: "admin", Kind: "chromium" }, "attach is announced");
         Check.True(sink.Posted[1] is LiveSessionDetachedMessage { TestId: "a", Session: "admin" }, "detach is announced");
         Check.Equal(2, sink.Posted.Count, "disposing twice detaches once");
+        Check.Equal(0, registry.Attached.Count, "nothing is left behind");
+    }
+
+    [Test("Attaching over a running session ends its stream, not just its old listing")]
+    public async Task AttachReplacesRunningStream()
+    {
+        var (registry, sink) = Connected();
+        var oldSource = new FakeFrameSource();
+        registry.Attach(Context("a"), "", "chromium", oldSource);
+        registry.Watch("a", "", DashboardStreamMode.Thumb);
+        await Eventually.Until(() => oldSource.Starts == 1, "the old session's stream started");
+
+        var newSource = new FakeFrameSource();
+        registry.Attach(Context("a"), "", "chromium", newSource);
+
+        await Eventually.Until(() => oldSource.Stops == 1, "the old stream is stopped, not left running with nobody watching it");
+        Check.True(sink.Posted.OfType<StreamEndedMessage>().Single() is { Reason: "session ended" }, "the dashboard is told why");
+        Check.Equal(0, newSource.Starts, "replacing the attachment does not itself start watching the new one");
     }
 
     [Test("A thumbnail watch starts the source small and slow")]
@@ -257,6 +275,66 @@ public class LiveViewRegistryTests
 
         await Eventually.Until(() => sink.Posted.OfType<StreamEndedMessage>().Count() == 2, "both streams ended");
         Check.True(sink.Posted.OfType<StreamEndedMessage>().All(m => m.Reason.StartsWith("error: ", StringComparison.Ordinal)), "with the error as the reason");
-        Check.Equal(1, sink.Warnings.Count, "the run's output gets one line, not one per stream");
+        await Eventually.Until(() => sink.Warnings.Count == 1, "the run's output gets one line, not one per stream");
+        await Task.Delay(20);
+        Check.Equal(1, sink.Warnings.Count, "and stays at exactly one");
+    }
+
+    [Test("A stop that arrives while the source is still starting waits for the start to finish first")]
+    public async Task StopDuringStartWaitsForTheStartToFinish()
+    {
+        var (registry, _) = Connected();
+        var source = new FakeFrameSource { StartGate = new TaskCompletionSource() };
+        registry.Attach(Context("a"), "", "chromium", source);
+        registry.Watch("a", "", DashboardStreamMode.Thumb);
+        await Eventually.Until(() => source.Starts == 1, "the start began");
+
+        registry.Unwatch("a", "");
+        await Task.Delay(20);
+        Check.Equal(0, source.Stops, "the stop waits for the in-flight start rather than racing it");
+
+        source.StartGate.SetResult();
+
+        await Eventually.Until(() => source.Stops == 1, "the stop follows once the start has actually finished");
+    }
+
+    [Test("A watch that loses the race with a detach announces neither a start nor an end")]
+    public async Task WatchDetachRaceIsSilentOrConsistent()
+    {
+        for (var round = 0; round < 500; round++)
+        {
+            var (registry, sink) = Connected();
+            var source = new FakeFrameSource();
+            var handle = registry.Attach(Context("a"), "", "chromium", source);
+
+            var watch = Task.Run(() => registry.Watch("a", "", DashboardStreamMode.Thumb));
+            var detach = Task.Run(() => handle.Dispose());
+            await Task.WhenAll(watch, detach);
+
+            // Whatever order the two ran in, a StreamStarted must never be missing when a
+            // StreamEnded exists for it, and never arrive after it.
+            var posted = sink.Posted;
+            var startedIndex = IndexOf<StreamStartedMessage>(posted);
+            var endedIndex = IndexOf<StreamEndedMessage>(posted);
+
+            Check.True((startedIndex < 0) == (endedIndex < 0), $"round {round}: a start and an end are announced together, or not at all");
+            if (startedIndex >= 0)
+            {
+                Check.True(startedIndex < endedIndex, $"round {round}: the start is always announced before the end");
+            }
+        }
+    }
+
+    private static int IndexOf<T>(IReadOnlyList<DashboardMessage> messages)
+    {
+        for (var i = 0; i < messages.Count; i++)
+        {
+            if (messages[i] is T)
+            {
+                return i;
+            }
+        }
+
+        return -1;
     }
 }

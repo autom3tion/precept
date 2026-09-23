@@ -223,13 +223,32 @@ internal sealed class DashboardFeed : ITestAttemptObserver
     /// <summary>The registry's view of the current connection: events through the feed's gate, frames straight to the socket's slots.</summary>
     private sealed class LiveViewSink(DashboardFeed feed, DashboardConnection connection) : ILiveViewSink
     {
-        public void Post(DashboardMessage message) => feed.Post(message);
+        public void Post(DashboardMessage message) => feed.PostFromRegistry(connection, message);
 
         public Task OfferFrame(uint streamId, byte[] frame) => connection.OfferFrame(streamId, frame);
 
         public void DropFrames(uint streamId) => connection.DropFrames(streamId);
 
         public void Warn(string message) => _ = feed.WarnAsync(message);
+    }
+
+    /// <summary>
+    /// Delivers only while <paramref name="connection"/> is still the current one. A registry call that
+    /// captured this sink before a reconnect can still run its <c>Post</c> after the swap — Attach reads
+    /// the sink under its own lock but posts outside it, and a stream's Watch/End can race the same way
+    /// — and without this check the message would go out <see cref="Post(DashboardMessage)"/>'s way,
+    /// which always targets whatever connection is current: a stale sink's message would land on the
+    /// *new* dashboard instead of being dropped with the connection it belonged to.
+    /// </summary>
+    private void PostFromRegistry(DashboardConnection connection, DashboardMessage message)
+    {
+        lock (_gate)
+        {
+            if (_connection == connection)
+            {
+                connection.Post(message);
+            }
+        }
     }
 
     private async Task WarnAsync(string message)

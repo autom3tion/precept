@@ -10,6 +10,14 @@ namespace Precept.TestPlatform.Dashboard;
 /// Its lock is never held while calling out — not into the sink, which takes the feed's gate, and not
 /// into a source. The feed takes its gate and then this lock (in <see cref="Connect"/> and
 /// <see cref="Attached"/>), so calling the sink with this lock held could deadlock.
+///
+/// A <see cref="Stream"/> also carries its own lock (<see cref="Stream.Announce"/>), taken only in
+/// <see cref="Watch"/>, to say a stream started, and in <see cref="End"/>, to say it ended. Whichever
+/// of the two runs first, for a given stream, decides — atomically — whether the stream is ever
+/// spoken of at all: a stop that beats the announcement leaves both silent. Lock order there is the
+/// stream lock, then the feed's gate (through the sink), the reverse of this type's own lock against
+/// the feed's. <see cref="Halt"/> and <see cref="Connect"/> never take a stream's lock, so neither
+/// order is ever inverted.
 /// </remarks>
 internal sealed class LiveViewRegistry : IPreceptLiveView
 {
@@ -36,10 +44,29 @@ internal sealed class LiveViewRegistry : IPreceptLiveView
 
         var attachment = new Attachment(this, test.TestId, name ?? "", kind ?? "", source);
         ILiveViewSink? sink;
+        Stream? replaced = null;
+
         lock (_gate)
         {
-            _attached[(attachment.TestId, attachment.Name)] = attachment;
+            var key = (attachment.TestId, attachment.Name);
+
+            // A second Attach on the same key (a module that re-creates its browser session under the
+            // same name without disposing the old one first) must not leave the old session's stream
+            // running with nobody left to stop it.
+            if (_attached.TryGetValue(key, out var previous) && previous != attachment &&
+                _streams.TryGetValue(key, out var stream) && stream.Attachment == previous)
+            {
+                _streams.Remove(key);
+                replaced = stream;
+            }
+
+            _attached[key] = attachment;
             sink = _sink;
+        }
+
+        if (replaced is not null)
+        {
+            End(replaced, "session ended");
         }
 
         sink?.Post(new LiveSessionAttachedMessage { TestId = attachment.TestId, Session = attachment.Name, Kind = attachment.Kind });
@@ -128,8 +155,21 @@ internal sealed class LiveViewRegistry : IPreceptLiveView
             End(replaced, "mode changed");
         }
 
-        sink.Post(new StreamStartedMessage { StreamId = started.Id, TestId = started.Attachment.TestId, Session = started.Attachment.Name, Mode = mode });
-        _ = RunAsync(started);
+        // A concurrent stop (Detach, EndTest, Connect(null)) may already have marked the stream
+        // stopped between the two lock sections above and here. The stream's own lock is what decides,
+        // atomically with End's, whether it is ever spoken of: losing the race means neither a start
+        // nor an end is ever announced for it, and the source is never started.
+        lock (started.Announce)
+        {
+            if (started.IsStopped)
+            {
+                return;
+            }
+
+            started.Sink.Post(new StreamStartedMessage { StreamId = started.Id, TestId = started.Attachment.TestId, Session = started.Attachment.Name, Mode = mode });
+            started.Announced = true;
+            started.Run = RunAsync(started);
+        }
     }
 
     internal void Unwatch(string testId, string session)
@@ -226,16 +266,25 @@ internal sealed class LiveViewRegistry : IPreceptLiveView
         sink?.Post(new LiveSessionDetachedMessage { TestId = attachment.TestId, Session = attachment.Name });
     }
 
-    /// <summary>Stops a stream the dashboard should hear about.</summary>
-    private void End(Stream stream, string reason)
+    /// <summary>Stops a stream, and tells the dashboard about it only if the dashboard ever heard it started.</summary>
+    private static void End(Stream stream, string reason)
     {
         Halt(stream);
-        stream.Sink.Post(new StreamEndedMessage { StreamId = stream.Id, TestId = stream.Attachment.TestId, Session = stream.Attachment.Name, Reason = reason });
+
+        lock (stream.Announce)
+        {
+            if (stream.Announced)
+            {
+                stream.Sink.Post(new StreamEndedMessage { StreamId = stream.Id, TestId = stream.Attachment.TestId, Session = stream.Attachment.Name, Reason = reason });
+            }
+        }
     }
 
     /// <summary>
     /// Stops a stream without a word: cancels its start, empties its slot, and stops the source in the
     /// background. Never awaited by the caller — a test disposing its session must not wait on CDP.
+    /// Never takes <see cref="Stream.Announce"/>, so it is always free to run while <see cref="Watch"/>
+    /// or <see cref="End"/> holds it.
     /// </summary>
     private static void Halt(Stream stream)
     {
@@ -245,14 +294,22 @@ internal sealed class LiveViewRegistry : IPreceptLiveView
         }
 
         stream.Sink.DropFrames(stream.Id);
-        _ = StopSourceAsync(stream.Attachment.Source);
+        _ = StopSourceAsync(stream);
     }
 
-    private static async Task StopSourceAsync(IPreceptFrameSource source)
+    /// <summary>
+    /// Waits for a start already in flight to finish before stopping it — a start and a stop running
+    /// at once is how a screencast outlives every watcher. <see cref="RunAsync"/> never throws, so this
+    /// waits on it rather than racing it, and a stream halted before it ever started (its run stayed
+    /// <see cref="Task.CompletedTask"/>) still gets a StopAsync, since a source may need to release
+    /// whatever it set up before StartAsync gave up on starting.
+    /// </summary>
+    private static async Task StopSourceAsync(Stream stream)
     {
         try
         {
-            await source.StopAsync().ConfigureAwait(false);
+            await stream.Run.ConfigureAwait(false);
+            await stream.Attachment.Source.StopAsync().ConfigureAwait(false);
         }
         catch (Exception)
         {
@@ -265,6 +322,14 @@ internal sealed class LiveViewRegistry : IPreceptLiveView
         try
         {
             await Task.Yield();
+
+            // Lost the race with a stop that arrived before this resumed: starting now would be a
+            // screencast nobody asked for and nobody would ever stop.
+            if (stream.Stopping.IsCancellationRequested)
+            {
+                return;
+            }
+
             await stream.Attachment.Source.StartAsync(stream.Request, frame => OnFrameAsync(stream, frame), stream.Stopping).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (stream.Stopping.IsCancellationRequested)
@@ -349,6 +414,23 @@ internal sealed class LiveViewRegistry : IPreceptLiveView
         public TimeSpan Interval { get; } = TimeSpan.FromSeconds(1 / Math.Max(0.1, request.MaxFramesPerSecond));
 
         public CancellationToken Stopping => _stop.Token;
+
+        /// <summary>
+        /// Guards <see cref="Announced"/> and the decision to run at all: see the type remarks on
+        /// <see cref="LiveViewRegistry"/> for the lock order this holds to.
+        /// </summary>
+        public Lock Announce { get; } = new();
+
+        /// <summary>Set under <see cref="Announce"/>, once, the moment a StreamStarted was actually sent.</summary>
+        public bool Announced { get; set; }
+
+        /// <summary>
+        /// The task <see cref="LiveViewRegistry.RunAsync"/> returned; it never faults. Left as
+        /// <see cref="Task.CompletedTask"/> if the stream was stopped before it ever ran.
+        /// </summary>
+        public Task Run { get; set; } = Task.CompletedTask;
+
+        public bool IsStopped => Volatile.Read(ref _stopped) != 0;
 
         public uint NextSequence() => Interlocked.Increment(ref _sequence);
 

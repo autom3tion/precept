@@ -472,4 +472,23 @@ public class DashboardFeedTests
 
         Check.Equal(0, registry.Attached.Count, "nothing is left for a finished attempt");
     }
+
+    [Test("A broken feed still detaches the attempt's live sessions")]
+    public void AttemptEndedDetachesEvenWhenTheFeedIsBroken()
+    {
+        var registry = new LiveViewRegistry();
+        var harness = new Harness(registry);
+        var context = Context("a");
+        registry.Attach(context, "", "chromium", new FakeFrameSource());
+
+        // Path.GetFullPath("") throws — a broken artifact a module recorded, not the feed's own bug —
+        // which breaks the feed the same way the other broken-feed tests do it.
+        var broken = Report("a", PreceptOutcome.Passed) with { Artifacts = [new PreceptArtifact("", "bad")] };
+        harness.Feed.TestFinished(broken, maxAttempts: 1);
+
+        harness.Feed.AttemptStarted(context);
+        harness.Feed.AttemptEnded(context);
+
+        Check.Equal(0, registry.Attached.Count, "the registry is cleaned up whether or not the feed itself is healthy");
+    }
 }

@@ -138,13 +138,25 @@ internal sealed class FakeFrameSource : IPreceptFrameSource
 
     public Exception? FailStart { get; set; }
 
-    public Task StartAsync(PreceptFrameRequest request, Func<PreceptFrame, ValueTask> onFrame, CancellationToken cancellationToken)
+    /// <summary>When set, <see cref="StartAsync"/> does not return until this completes — a start still in flight.</summary>
+    public TaskCompletionSource? StartGate { get; set; }
+
+    public async Task StartAsync(PreceptFrameRequest request, Func<PreceptFrame, ValueTask> onFrame, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref _starts);
         Request = request;
         OnFrame = onFrame;
         Token = cancellationToken;
-        return FailStart is { } failure ? Task.FromException(failure) : Task.CompletedTask;
+
+        if (StartGate is { } gate)
+        {
+            await gate.Task.ConfigureAwait(false);
+        }
+
+        if (FailStart is { } failure)
+        {
+            throw failure;
+        }
     }
 
     public Task StopAsync()
