@@ -29,6 +29,7 @@ internal sealed class DashboardServer : IAsyncDisposable
         "/app.css",
         "/app.js",
         "/projects.js",
+        "/ui.js",
     };
 
     private readonly WebApplication _app;

@@ -13,6 +13,7 @@ internal static class StaticAssets
         ("/app.css", "wwwroot/app.css", "text/css; charset=utf-8"),
         ("/app.js", "wwwroot/app.js", "text/javascript; charset=utf-8"),
         ("/projects.js", "wwwroot/projects.js", "text/javascript; charset=utf-8"),
+        ("/ui.js", "wwwroot/ui.js", "text/javascript; charset=utf-8"),
     ];
 
     // The page shows test output, which can contain anything. The policy is the second line of

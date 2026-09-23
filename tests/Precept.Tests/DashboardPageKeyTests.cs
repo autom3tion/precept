@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.WebSockets;
+using System.Text.RegularExpressions;
 using Precept.Dashboard;
 
 namespace Precept.Tests;
@@ -35,6 +36,24 @@ public class DashboardPageKeyTests
             Check.Contains("app.js", body, "the page's script is served, which reads the key itself");
             Check.Contains("Open the link", body, "and the page carries the locked message for when it has none");
             Check.False(body.Contains(server.Address.Key, StringComparison.Ordinal), "the key is never written into the page");
+        }
+    }
+
+    // A script missing from either list leaves the page half-built with nothing but a console error.
+    [Test("Every script and stylesheet the page loads is served without the key")]
+    public async Task PageAssetsArePublic()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
+        using var http = new HttpClient();
+
+        var page = await http.GetStringAsync(server.Address.PageUrl);
+        var assets = Regex.Matches(page, "(?:src|href)=\"/([^\"]+)\"").Select(m => m.Groups[1].Value).ToArray();
+
+        Check.Contains("ui.js", string.Join(" ", assets), "the shared feedback script is among them");
+        foreach (var asset in assets)
+        {
+            var response = await http.GetAsync($"{server.Address.PageUrl}{asset}");
+            Check.Equal(HttpStatusCode.OK, response.StatusCode, $"/{asset} is public and embedded");
         }
     }
 

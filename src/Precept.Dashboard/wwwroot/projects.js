@@ -284,7 +284,7 @@
         running,
         status,
         p.source === "run" ? el("span", { class: "card-note faint" }, "learned from a run") : null),
-      el("button", { type: "button", class: "more", "data-key": `remove:${p.id}`, title: "Remove from the list",
+      el("button", { type: "button", class: "icon-btn more", "data-key": `remove:${p.id}`, title: "Remove from the list",
           "aria-label": `Remove ${name} from the list`, onclick: () => send({ kind: "removeProject", id: p.id }) }, "⋯"));
   }
 
@@ -311,7 +311,7 @@
     const shown = search ? all.filter(p => nameOf(p).toLowerCase().includes(search) || p.path.toLowerCase().includes(search)) : all;
     nodes.push(el("div", { class: "group" }, search ? `${shown.length} of ${all.length} projects` : `${all.length} project${all.length === 1 ? "" : "s"}`));
     nodes.push(shown.length
-      ? el("div", { class: "grid" }, shown.map(card))
+      ? el("div", { class: "cards" }, shown.map(card))
       : el("p", { class: "faint" }, `No project matches "${state.search.trim()}".`));
     host.replaceChildren(...nodes);
   }
@@ -355,8 +355,8 @@
       id,
       title: el("span", { class: "pv-title" }),
       environment: el("span", { class: "pv-env" }),
-      refresh: el("button", { type: "button", "data-key": "refresh-project", onclick: () => send({ kind: "refreshProject", id }) }, "Refresh"),
-      runAll: el("button", { type: "button", class: "primary", "data-key": "run-all",
+      refresh: el("button", { type: "button", class: "btn", "data-key": "refresh-project", onclick: () => send({ kind: "refreshProject", id }) }, "Refresh"),
+      runAll: el("button", { type: "button", class: "btn primary", "data-key": "run-all",
         onclick: () => isActive(state.launches.get(id)) ? send({ kind: "stop", id }) : runAll(id) }, "Run all"),
       status: el("div", { class: "pv-status" }),
       suites: el("nav", { class: "pv-suites", "aria-label": "Suites" }),
@@ -456,7 +456,7 @@
 
   function suiteRunButton(p, suite, props, label) {
     const several = suite.classNames.length > 1;
-    const attributes = { type: "button", class: "pv-run", onclick: () => runSuite(p.id, suite), ...props };
+    const attributes = { type: "button", class: "btn ghost pv-run", onclick: () => runSuite(p.id, suite), ...props };
     if (several) attributes.title = `Runs ${suite.classNames[0]}`;
     if (!canRun(p) || !suite.classNames.length) attributes.disabled = "";
     return el("button", attributes, label);
@@ -558,7 +558,7 @@
       outcome.push(el("a", { href: "#/live", class: "pv-log-link", "data-key": `log:${t.id}`,
         onclick: () => { live.selectedSession = launch.runId; live.selectedTest = t.id; live.selectedBrowser = null; } }, "Log →"));
     }
-    const props = { type: "button", class: "pv-run", "data-key": `run-test:${t.id}`, "aria-label": `Run ${t.name}`, onclick: () => runTest(p.id, t) };
+    const props = { type: "button", class: "btn ghost pv-run", "data-key": `run-test:${t.id}`, "aria-label": `Run ${t.name}`, onclick: () => runTest(p.id, t) };
     if (!canRun(p)) props.disabled = "";
     return el("li", { class: "pv-row" },
       dot(status),

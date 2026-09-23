@@ -31,6 +31,7 @@ let replayed = false;
 function route() {
   const hash = location.hash;
   if (hash === "#/live") return { tab: "live" };
+  if (hash === "#/grid") return { tab: "grid" };
   if (hash === "#/projects") return { tab: "projects" };
   if (hash.startsWith("#/projects/")) {
     try {
@@ -421,7 +422,7 @@ function restoreFocus(key) {
 
 function renderChrome() {
   const tab = route().tab;
-  for (const [name, tabId, viewId] of [["projects", "tab-projects", "view-projects"], ["live", "tab-live", "view-live"]]) {
+  for (const [name, tabId, viewId] of [["projects", "tab-projects", "view-projects"], ["live", "tab-live", "view-live"], ["grid", "tab-grid", "view-grid"]]) {
     const on = name === tab;
     const link = document.getElementById(tabId);
     if (on) link.setAttribute("aria-current", "page");
@@ -434,6 +435,13 @@ function renderChrome() {
   count.hidden = running === 0;
 }
 
+// A placeholder until the Grid lands; built once, so a live run's messages do not keep rebuilding it.
+function renderGridView() {
+  const host = document.getElementById("grid");
+  if (host.childElementCount) return;
+  host.replaceChildren(el("div", { class: "empty" }, "Nothing running. Tiles appear here while tests have a browser open."));
+}
+
 function queueRender() {
   if (renderQueued) return;
   renderQueued = true;
@@ -442,11 +450,14 @@ function queueRender() {
     const focusedKey = focusedItemKey();
     openingTabIfUndecided();
     renderChrome();
-    // Only the view on screen is rebuilt: the other one is hidden, and its next render catches it up.
-    if (route().tab === "live") {
+    // Only the view on screen is rebuilt: the others are hidden, and their next render catches them up.
+    const tab = route().tab;
+    if (tab === "live") {
       renderSessions();
       renderTests();
       renderDetail();
+    } else if (tab === "grid") {
+      renderGridView();
     } else {
       window.projects?.render();
     }
@@ -488,6 +499,8 @@ function showLocked() {
   document.getElementById("views").hidden = true;
   document.getElementById("connection").hidden = true;
   document.getElementById("locked").hidden = false;
+  // A locked page is not reconnecting: it waits for a new link, which the banner would only obscure.
+  ui.banner(null);
 }
 
 function unlock(key) {
@@ -517,11 +530,12 @@ function connect() {
   const pill = document.getElementById("connection");
   socket = new WebSocket(`ws://${location.host}/ui?key=${encodeURIComponent(pageKey)}`);
   socket.binaryType = "arraybuffer";
-  socket.onopen = () => { pill.textContent = "live"; pill.className = "pill live"; queueRender(); };
+  socket.onopen = () => { pill.textContent = "live"; pill.className = "pill live"; ui.banner(null); queueRender(); };
   socket.onmessage = e => (typeof e.data === "string" ? onMessage(e.data) : onFrame(e.data));
   socket.onclose = async () => {
     pill.textContent = "reconnecting…";
     pill.className = "pill";
+    ui.banner("Connection lost. Reconnecting…");
     // The dashboard replays everything on connect, so the old view is thrown away rather than merged.
     sentWatches.clear();
     for (const f of state.frames.values()) URL.revokeObjectURL(f.url);
@@ -551,9 +565,40 @@ window.addEventListener("storage", e => {
   if (locked && e.key === keyName && e.newValue) unlock(e.newValue);
 });
 
+const docsUrl = "https://autom3tion.github.io/precept-docs/dashboard.html";
+
+// The ⚙ popover. Built here rather than in the markup so later settings can be appended to it.
+function setUpSettings() {
+  const button = document.getElementById("settings");
+  const menu = el("div", { id: "settings-menu", class: "menu", role: "menu", "aria-label": "Settings", hidden: "" },
+    el("div", { class: "menu-title" }, "Settings"),
+    el("a", { href: docsUrl, target: "_blank", rel: "noopener noreferrer", role: "menuitem" }, "Dashboard documentation ↗"));
+  button.after(menu);
+
+  const open = on => {
+    menu.hidden = !on;
+    button.setAttribute("aria-expanded", on ? "true" : "false");
+  };
+  button.addEventListener("click", () => {
+    open(menu.hidden);
+    if (!menu.hidden) menu.querySelector("[role=menuitem]")?.focus();
+  });
+  document.addEventListener("mousedown", e => {
+    if (!menu.hidden && !menu.contains(e.target) && !button.contains(e.target)) open(false);
+  });
+  menu.addEventListener("keydown", e => {
+    if (e.key === "Escape") { e.preventDefault(); open(false); button.focus(); }
+  });
+  menu.addEventListener("focusout", e => {
+    // Only when focus went somewhere else: a click on the menu's own text moves it to nothing.
+    if (e.relatedTarget && !menu.contains(e.relatedTarget) && e.relatedTarget !== button) open(false);
+  });
+}
+
 // Deferred scripts all run before DOMContentLoaded, so by then projects.js has defined window.projects
 // and no message the replay sends it can arrive first and be lost.
 document.addEventListener("DOMContentLoaded", () => {
+  setUpSettings();
   const key = takeKey();
   if (key) unlock(key);
   else showLocked();
