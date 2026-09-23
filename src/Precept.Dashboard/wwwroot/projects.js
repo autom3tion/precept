@@ -282,9 +282,7 @@
     queueRender();
   }
 
-  // Selecting a row belongs to the detail panel, which is not here yet; a click on a row's body is
-  // routed through this so the panel has one place to take it over.
-  function onRowSelect(projectId, testId) { }
+  function onRowSelect(projectId, testId) { window.detail?.open(projectId, testId); }
 
   function liveTest(projectId, testId) { return linkedRun(state.launches.get(projectId))?.tests.get(testId); }
 
@@ -530,6 +528,8 @@
       body: null, details: null, headKey: null, panesKey: null, barKey: null, barClock: null, outputGeneration: null, outputShown: 0,
     };
     v.body = el("div", { class: "pv-body" }, v.suites, v.tests);
+    // The panel outlives the view: it is moved into each new one rather than rebuilt, like its state.
+    if (window.detail) v.body.append(window.detail.element);
     v.details = el("details", { class: "pv-output drawer" }, el("summary", {}, el("span", { class: "pv-output-label" }, "Output"), v.summary), v.pre);
     // One step, not a build step and a listing step: the SDK localizes its output, so the page cannot
     // tell from it where one ends and the other begins.
@@ -649,7 +649,9 @@
     run(id, { scope: "suite", className }, { scope: suite.name, total: count }, key);
   }
 
-  function runTest(id, test) { run(id, { scope: "tests", testIds: [test.id] }, { scope: test.name, total: 1 }, `run-test:${test.id}`); }
+  function runTest(id, test, key = `run-test:${test.id}`) { run(id, { scope: "tests", testIds: [test.id] }, { scope: test.name, total: 1 }, key); }
+
+  function testOf(projectId, testId) { return state.listings.get(projectId)?.tests.find(t => t.id === testId) ?? null; }
 
   function suiteRunButton(p, suite, props, label) {
     const several = suite.classNames.length > 1;
@@ -800,7 +802,7 @@
     const filter = state.filter.trim().toLowerCase();
     const launch = state.launches.get(p.id);
     const key = JSON.stringify([changes.get(p.id) ?? 0, filter, state.selectedSuite.get(p.id) ?? null, canRun(p),
-      runSignature(launch)]);
+      runSignature(launch), window.detail?.selectedFor(p.id) ?? null]);
     if (key === v.panesKey) return;
     v.panesKey = key;
     renderStatus(v, p);
@@ -876,12 +878,24 @@
     }
     const props = { type: "button", class: "btn ghost pv-run", "data-key": `run-test:${t.id}`, "aria-label": `Run ${t.name}`, onclick: () => runTest(p.id, t) };
     if (!canRun(p)) props.disabled = "";
-    const row = el("li", { class: "pv-row" },
+    const selected = window.detail?.selectedFor(p.id) === t.id;
+    const row = el("li", { class: "pv-row" + (selected ? " selected" : ""), tabindex: "0", "data-key": `row:${t.id}`, "aria-selected": selected ? "true" : "false" },
       dot(status),
       el("span", { class: "pv-main" }, el("span", { class: "pv-name" }, t.name), facts, where),
       el("span", { class: "pv-ran" }, outcome),
       pressed(p.id, el("button", props, "▶")));
     row.addEventListener("click", e => { if (!e.target.closest("button, a")) onRowSelect(p.id, t.id); });
+    row.addEventListener("keydown", e => {
+      if (e.target !== row) return;
+      if (e.key === "Enter") { e.preventDefault(); onRowSelect(p.id, t.id); return; }
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      e.preventDefault();
+      const next = e.key === "ArrowDown" ? row.nextElementSibling : row.previousElementSibling;
+      if (!next) return;
+      next.focus();
+      // The panel follows the keyboard once it is open; with it closed, the arrows only move focus.
+      if (window.detail?.selectedFor(p.id) != null) onRowSelect(p.id, next.dataset.key.slice("row:".length));
+    });
     return row;
   }
 
@@ -931,6 +945,7 @@
     renderPanes(view, p);
     renderOutput(view, id);
     tick(view);
+    window.detail?.render();
   }
 
   function render() {
@@ -947,6 +962,7 @@
     } else {
       view = null;
       requested = null;
+      window.detail?.render();
       renderGrid(host);
     }
   }
@@ -975,5 +991,11 @@
     view.filter.select();
   });
 
-  window.projects = { onMessage, render, reset, count: () => state.projects.size, launches: state.launches, statusOf, ago };
+  // Read-only views for the detail panel, which shows one test of the open project.
+  window.projects = {
+    onMessage, render, reset, count: () => state.projects.size, launches: state.launches, statusOf, ago, linkedRun, testOf,
+    canRun: id => { const p = state.projects.get(id); return !!p && canRun(p); },
+    isPending: (id, key) => pending.get(id)?.key === key,
+    runTest: (id, testId, key) => { const t = testOf(id, testId); if (t) runTest(id, t, key); },
+  };
 })(state);

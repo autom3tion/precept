@@ -244,6 +244,8 @@ function onMessage(data) {
   const m = JSON.parse(data);
   if (m.kind === "replayed") {
     replayed = true;
+  } else if (m.kind === "testSourceResult") {
+    window.detail?.onMessage(m);
   } else if (folderKinds.has(m.kind)) {
     window.folders?.onMessage(m);
   } else if (projectKinds.has(m.kind)) {
@@ -579,6 +581,7 @@ function setUpSettings() {
   const button = document.getElementById("settings");
   const menu = el("div", { id: "settings-menu", class: "menu", role: "menu", "aria-label": "Settings", hidden: "" },
     el("div", { class: "menu-title" }, "Settings"),
+    editorChoice(),
     el("a", { href: docsUrl, target: "_blank", rel: "noopener noreferrer", role: "menuitem" }, "Dashboard documentation ↗"));
   button.after(menu);
 
@@ -600,6 +603,19 @@ function setUpSettings() {
     // Only when focus went somewhere else: a click on the menu's own text moves it to nothing.
     if (e.relatedTarget && !menu.contains(e.relatedTarget) && e.relatedTarget !== button) open(false);
   });
+}
+
+// Per browser, like the choice itself: the machine that clicks the link is the one whose editor opens.
+function editorChoice() {
+  const select = el("select", { id: "editor-choice", "data-key": "editor-choice" },
+    window.editor.list.map(e => el("option", { value: e.id }, e.label)));
+  select.value = window.editor.current();
+  select.addEventListener("change", () => {
+    window.editor.set(select.value);
+    window.detail?.render();
+    queueRender();
+  });
+  return el("label", { class: "menu-field", for: "editor-choice" }, el("span", {}, "Open tests in"), select);
 }
 
 // Deferred scripts all run before DOMContentLoaded, so by then projects.js has defined window.projects

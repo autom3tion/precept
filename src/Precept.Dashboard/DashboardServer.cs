@@ -28,7 +28,10 @@ internal sealed class DashboardServer : IAsyncDisposable
         "/", // the page shell: it holds no data, and shows the locked message until it has a key
         "/app.css",
         "/app.js",
+        "/detail.js",
+        "/editor.js",
         "/folders.js",
+        "/highlight.js",
         "/projects.js",
         "/ui.js",
         "/icon.svg",

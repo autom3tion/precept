@@ -10,6 +10,7 @@
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --shadow: 0 8px 24px #0008; --fast: 140ms;
+  --tok-kw: #9aa6ff; --tok-str: #86efac; --tok-cm: #6b6f7e; --tok-attr: #f0c878; --tok-num: #f9a8d4; --code-bg: #0c0d10;
 }
 @media (prefers-color-scheme: light) {
   :root {
@@ -19,6 +20,7 @@
     --accent: #4f5bd5; --accent-soft: #4f5bd522; --accent-ink: #ffffff;
     --pass: #15803d; --fail: #b91c1c; --skip: #a16207; --idle: #c9cbd3;
     --shadow: 0 8px 24px #0002;
+    --tok-kw: #4f5bd5; --tok-str: #15803d; --tok-cm: #7a7d8c; --tok-attr: #a16207; --tok-num: #be185d; --code-bg: #f7f7f9;
   }
 }
 @media (prefers-reduced-motion: reduce) { :root { --fast: 0ms; } }
@@ -142,6 +144,8 @@ body.offline .btn:not(.keep-online), body.offline .icon-btn:not(.keep-online), b
 .menu-title { padding: 4px 8px 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .menu a { display: block; padding: 6px 8px; border-radius: var(--r-control); color: var(--text); text-decoration: none; }
 .menu a:hover, .menu a:focus-visible { background: var(--bg-2); }
+.menu-field { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 8px 8px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.menu-field select { height: 28px; }
 
 main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .locked { align-items: center; justify-content: center; padding: 16px; }
@@ -285,6 +289,9 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .pv-suite-row .btn.pv-run:not(:disabled):hover, .pv-row .btn.pv-run:not(:disabled):hover { border-color: var(--line-2); }
 .pv-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 4px 8px; border-radius: var(--r-control); transition: background var(--fast); }
 .pv-row:hover { background: var(--bg-2); }
+.pv-row { cursor: pointer; }
+.pv-row.selected { background: var(--bg-2); box-shadow: inset 2px 0 0 var(--accent); }
+.pv-row:focus-visible { outline-offset: -2px; }
 /* A row's ▶ shows where the pointer or the focus is; a touch screen has no hover to reveal it with. */
 .pv-row .btn.pv-run { opacity: 0; }
 .pv-row:hover .btn.pv-run, .pv-row:focus-within .btn.pv-run { opacity: 1; }
@@ -309,6 +316,52 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .pv-output-label { flex: none; color: var(--text); font-weight: 500; }
 .pv-last { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-family: var(--mono); }
 .pv-log { max-height: 35vh; margin: 8px 0 4px; }
+
+/* The detail panel: a third column beside the tests, resized by the handle on its left edge. */
+.pv-body.has-panel { grid-template-columns: minmax(180px, 260px) minmax(0, 1fr) var(--panel-w, 420px); }
+.dp-wrap { display: flex; min-height: 0; min-width: 0; }
+.dp-backdrop { display: none; }
+.detail-panel { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--bg-1); border-left: 1px solid var(--line); animation: fade-in var(--fast) ease-out; }
+.dp-handle { position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 2; touch-action: none; }
+.dp-handle:hover, .dp-handle:focus-visible { background: var(--accent-soft); outline: none; }
+.dp-head { padding: 12px 16px 8px; display: flex; flex-direction: column; gap: 6px; }
+.dp-title-row { display: flex; align-items: flex-start; gap: 8px; }
+.dp-title { flex: 1; min-width: 0; margin: 2px 0 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.dp-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dp-class { font: 12px var(--mono); color: var(--muted); overflow-wrap: anywhere; min-width: 0; }
+.dp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.dp-actions .btn { height: 28px; font-size: 12px; }
+.btn.dp-editor { text-decoration: none; }
+.dp-tabs { display: flex; gap: 16px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+.dp-tab { padding: 6px 0; font-size: 12px; font-weight: 500; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; transition: color var(--fast), border-color var(--fast); }
+.dp-tab:hover { color: var(--text); }
+.dp-tab.selected { color: var(--text); border-bottom-color: var(--accent); }
+.dp-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px 16px; }
+.dp-body h4 { margin: 16px 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.dp-body .empty { margin: 32px auto; }
+.dp-loading { display: flex; align-items: center; gap: 8px; color: var(--muted); padding: 8px 0; }
+.dp-caption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 8px; }
+.dp-caption code { color: var(--muted); overflow-wrap: anywhere; min-width: 0; }
+.dp-caption .link-btn, .dp-whole { font-size: 12px; }
+.dp-whole { display: block; margin: 0 0 8px; }
+.dp-background { margin-bottom: 8px; }
+.dp-background summary { cursor: pointer; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.dp-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12px; color: var(--muted); }
+.dp-log { max-height: none; }
+/* Source: a line-number gutter and the code, one grid row per line. Lines scroll sideways rather than
+   wrap, because a wrapped line loses its indentation; the gutter stays put while they do. */
+.code { display: grid; grid-template-columns: auto minmax(max-content, 1fr); font: 12px/1.6 var(--mono); background: var(--code-bg); border: 1px solid var(--line); border-radius: var(--r-control); padding: 8px 0; overflow-x: auto; }
+.code.muted { opacity: .75; }
+.code .gn { position: sticky; left: 0; padding: 0 10px 0 12px; text-align: right; color: color-mix(in srgb, var(--muted) 70%, transparent); background: var(--code-bg); user-select: none; font-variant-numeric: tabular-nums; }
+.code .ln { padding: 0 12px 0 4px; white-space: pre; min-height: 1.6em; tab-size: 4; }
+.code .hl { background: var(--accent-soft); }
+.code .gn.hl { color: var(--accent); background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--code-bg); box-shadow: inset 2px 0 0 var(--accent); }
+.tok-kw { color: var(--tok-kw); font-weight: 600; }
+.tok-str, .tok-table { color: var(--tok-str); }
+.tok-cm, .tok-tag { color: var(--tok-cm); }
+.tok-cm { font-style: italic; }
+.tok-attr { color: var(--tok-attr); }
+.tok-num { color: var(--tok-num); }
 
 /* The run bar: the latest launch, from "Building…" to its summary. */
 .pv-runbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; padding: 8px 8px 8px 12px; border-radius: var(--r-card); font-size: 13px;
@@ -368,7 +421,14 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
   .pv-suites { display: none; }
   .pv-suite-select { display: block; }
   .pv-tests { overflow: visible; padding-left: 0; }
+  /* The panel becomes a sheet over the view, full height, with the view dimmed behind it. */
+  .pv-body.has-panel { grid-template-columns: minmax(0, 1fr); }
+  .dp-wrap { position: fixed; inset: 0; z-index: 45; justify-content: flex-end; }
+  .dp-backdrop { display: block; position: absolute; inset: 0; background: #0009; animation: fade-in var(--fast) ease-out; }
+  .detail-panel { flex: none; width: min(560px, 100%); height: 100%; border-left: 1px solid var(--line-2); box-shadow: var(--shadow); animation: slide-in var(--fast) ease-out; }
+  .dp-handle { display: none; }
 }
+@keyframes slide-in { from { transform: translateX(16px); opacity: 0; } }
 @media (max-width: 600px) {
   .row-btn-label { display: none; }
 }
