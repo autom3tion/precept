@@ -76,6 +76,8 @@ A run never looks for the dashboard on a build agent. To stop a local run lookin
 
 - **No dashboard running:** one file check every two seconds.
 - **Dashboard running:** the run's events and a batch of new log lines twice a second.
+- **Run started from the dashboard:** if the run finishes before it has connected, its end waits up
+  to three seconds to connect and send its results. Other runs never wait.
 
 A test never waits for the dashboard. If the dashboard falls behind, the run drops events rather
 than slowing down, and the page says how many it missed.
