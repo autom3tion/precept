@@ -24,14 +24,6 @@ public class DashboardLiveViewServerTests
             (_, _, _) => Task.CompletedTask,
             registry);
 
-    private static async Task<ClientWebSocket> OpenPageAsync(DashboardServer server)
-    {
-        var page = new ClientWebSocket();
-        page.Options.SetRequestHeader("Origin", $"http://127.0.0.1:{server.Address.Port}");
-        await page.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Address.Port}/ui"), CancellationToken.None);
-        return page;
-    }
-
     private static Task SendAsync(ClientWebSocket page, object command) =>
         WebSocketText.SendAsync(page, JsonSerializer.SerializeToUtf8Bytes(command), CancellationToken.None);
 
@@ -55,7 +47,7 @@ public class DashboardLiveViewServerTests
     {
         var file = TempFile();
         await using var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
-        using var page = await OpenPageAsync(server);
+        using var page = await DashboardTestPage.OpenAsync(server);
         var registry = new LiveViewRegistry();
         var source = new FakeFrameSource();
         registry.Attach(Context("a"), "", "chromium", source);
@@ -86,7 +78,7 @@ public class DashboardLiveViewServerTests
     {
         var file = TempFile();
         await using var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
-        var page = await OpenPageAsync(server);
+        var page = await DashboardTestPage.OpenAsync(server);
         var registry = new LiveViewRegistry();
         var source = new FakeFrameSource();
         registry.Attach(Context("a"), "", "chromium", source);
@@ -108,7 +100,7 @@ public class DashboardLiveViewServerTests
     {
         var file = TempFile();
         await using var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
-        using var page = await OpenPageAsync(server);
+        using var page = await DashboardTestPage.OpenAsync(server);
 
         var first = new LiveViewRegistry();
         var firstSource = new FakeFrameSource();
@@ -134,7 +126,7 @@ public class DashboardLiveViewServerTests
     public async Task OversizeCommandClosesPage()
     {
         await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
-        using var page = await OpenPageAsync(server);
+        using var page = await DashboardTestPage.OpenAsync(server);
 
         await WebSocketText.SendAsync(page, Encoding.UTF8.GetBytes(new string('x', 8192)), CancellationToken.None);
 
@@ -150,7 +142,7 @@ public class DashboardLiveViewServerTests
             // The dashboard may end the connection without a close frame; either shape means closed.
         }
 
-        using var other = await OpenPageAsync(server);
+        using var other = await DashboardTestPage.OpenAsync(server);
         Check.Equal(WebSocketState.Open, other.State, "the dashboard is fine");
     }
 
@@ -159,7 +151,7 @@ public class DashboardLiveViewServerTests
     {
         var file = TempFile();
         await using var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
-        using var page = await OpenPageAsync(server);
+        using var page = await DashboardTestPage.OpenAsync(server);
 
         await WebSocketText.SendAsync(page, Encoding.UTF8.GetBytes("not json"), CancellationToken.None);
         await SendAsync(page, new { kind = "watch", run = "nope", testId = "a", name = "", mode = "full" });

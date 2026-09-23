@@ -272,10 +272,21 @@ if [[ ! -f "$dashboard_file" ]]; then
 fi
 
 dashboard_port="$(sed -E 's/.*"port":([0-9]+).*/\1/' "$dashboard_file")"
-sessions="$(curl -fsS "http://127.0.0.1:$dashboard_port/api/sessions" || true)"
-page="$(curl -fsS "http://127.0.0.1:$dashboard_port/" || true)"
+dashboard_key="$(sed -E 's/.*"key":"([^"]+)".*/\1/' "$dashboard_file")"
+
+# Without the key: the page must refuse, proving the cookie check made it into the packed tool too.
+locked_page="$(curl -fsS "http://127.0.0.1:$dashboard_port/" || true)"
+
+# With the key, as a browser presents it once the link precept-dashboard prints is opened.
+sessions="$(curl -fsS -b "precept_dashboard=$dashboard_key" "http://127.0.0.1:$dashboard_port/api/sessions" || true)"
+page="$(curl -fsS -b "precept_dashboard=$dashboard_key" "http://127.0.0.1:$dashboard_port/" || true)"
 kill "$dashboard_pid" 2>/dev/null || true
 wait "$dashboard_pid" 2>/dev/null || true
+
+if grep -q "app.js" <<<"$locked_page"; then
+	echo "FAILED: precept-dashboard served its page without the key." >&2
+	exit 1
+fi
 
 if [[ "$sessions" != "[]" ]]; then
 	echo "FAILED: precept-dashboard did not answer /api/sessions (got: $sessions)." >&2

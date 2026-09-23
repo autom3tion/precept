@@ -44,6 +44,7 @@ internal sealed class DashboardServer : IAsyncDisposable
         var app = builder.Build();
         var stopping = app.Lifetime.ApplicationStopping;
         var token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
+        var key = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
         var store = new SessionStore();
         var hub = new UiHub(store, stopping);
 
@@ -67,6 +68,21 @@ internal sealed class DashboardServer : IAsyncDisposable
             await requestNext(context);
         });
 
+        // The dashboard builds and runs code as its user; loopback is reachable by every account on
+        // the machine, so /ui and every /api route need the cookie the key exchange sets, not just
+        // the Origin check above. /runs is unchanged: a run authenticates with its own token.
+        app.Use(async (context, requestNext) =>
+        {
+            var path = context.Request.Path;
+            if ((path == "/ui" || path.StartsWithSegments("/api")) && !PageKey.Allows(context, key))
+            {
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return;
+            }
+
+            await requestNext(context);
+        });
+
         app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(15) });
         app.Map("/runs", context => RunEndpoint.HandleAsync(context, token, store, hub, stopping));
         app.Map("/ui", context => hub.HandleAsync(context, boundPort));
@@ -80,14 +96,14 @@ internal sealed class DashboardServer : IAsyncDisposable
 
             return Results.Json(views, DashboardProtocol.Json);
         });
-        StaticAssets.Map(app);
+        StaticAssets.Map(app, key);
 
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
 
         boundPort = new Uri(app.Services.GetRequiredService<IServer>().Features
             .GetRequiredFeature<IServerAddressesFeature>().Addresses.First()).Port;
 
-        var address = new DashboardAddress(boundPort, token, DashboardProtocol.Version, Environment.ProcessId, Version);
+        var address = new DashboardAddress(boundPort, token, DashboardProtocol.Version, Environment.ProcessId, Version, key);
 
         try
         {

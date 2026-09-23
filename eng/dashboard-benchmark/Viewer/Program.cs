@@ -8,8 +8,17 @@ using System.Text.Json;
 // informational stress condition that proves the benchmark can see frame-shipping cost at all.
 var port = int.Parse(args[0]);
 var allFull = args.Length > 1 && args[1] == "all-full";
+
+// The dashboard's own address file carries the key: reading it is how any browser, this viewer
+// included, gets in without the key ever appearing on a command line.
+var addressFile = Environment.GetEnvironmentVariable("PRECEPT_DASHBOARD_FILE")
+    ?? throw new InvalidOperationException("PRECEPT_DASHBOARD_FILE is not set.");
+using var addressDoc = JsonDocument.Parse(File.ReadAllText(addressFile));
+var key = addressDoc.RootElement.GetProperty("key").GetString();
+
 using var socket = new ClientWebSocket();
 socket.Options.SetRequestHeader("Origin", $"http://127.0.0.1:{port}");
+socket.Options.SetRequestHeader("Cookie", $"precept_dashboard={key}");
 await socket.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/ui"), CancellationToken.None);
 
 var buffer = new byte[1 << 20];

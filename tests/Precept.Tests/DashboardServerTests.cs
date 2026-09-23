@@ -114,6 +114,7 @@ public class DashboardServerTests
         await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
         using var socket = new ClientWebSocket();
         socket.Options.SetRequestHeader("Origin", "http://evil.example");
+        socket.Options.SetRequestHeader("Cookie", $"{PageKey.CookieName}={server.Address.Key}");
 
         await Check.ThrowsAsync<WebSocketException>(
             () => socket.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Address.Port}/ui"), CancellationToken.None),
@@ -143,9 +144,7 @@ public class DashboardServerTests
         await feed.CompleteAsync();
         await Eventually.Until(() => Views(server).Any(v => v.Status == SessionStatus.Finished), "the run finished");
 
-        using var page = new ClientWebSocket();
-        page.Options.SetRequestHeader("Origin", $"http://127.0.0.1:{server.Address.Port}");
-        await page.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Address.Port}/ui"), CancellationToken.None);
+        using var page = await DashboardTestPage.OpenAsync(server);
 
         var seen = new StringBuilder();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -167,9 +166,7 @@ public class DashboardServerTests
 
         // The page first: every earlier test opened it after the run, so no broadcast ever reached a
         // page and a broadcast that threw went unnoticed.
-        using var page = new ClientWebSocket();
-        page.Options.SetRequestHeader("Origin", $"http://127.0.0.1:{server.Address.Port}");
-        await page.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Address.Port}/ui"), CancellationToken.None);
+        using var page = await DashboardTestPage.OpenAsync(server);
 
         var lines = new List<string>();
         var feed = Feed(file, lines);
@@ -302,7 +299,7 @@ public class DashboardServerTests
     public async Task SessionsEndpoint()
     {
         await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
-        using var http = new HttpClient();
+        using var http = DashboardTestPage.Http(server);
 
         var body = await http.GetStringAsync($"http://127.0.0.1:{server.Address.Port}/api/sessions");
 

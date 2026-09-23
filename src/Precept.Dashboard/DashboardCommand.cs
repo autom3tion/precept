@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Net;
 using Microsoft.AspNetCore.Connections;
 
 namespace Precept.Dashboard;
@@ -56,10 +57,10 @@ internal static class DashboardCommand
         // dashboard that answers on its port is.
         if (DashboardAddressFile.TryRead(file) is { } running && await AnswersAsync(running, cancellationToken))
         {
-            await output.WriteLineAsync($"A Precept dashboard is already running at {running.PageUrl}");
+            await output.WriteLineAsync($"A Precept dashboard is already running at {running.PageUrlWithKey}");
             if (openBrowser)
             {
-                OpenBrowser(running.PageUrl);
+                OpenBrowser(running.PageUrlWithKey);
             }
 
             return 0;
@@ -87,12 +88,12 @@ internal static class DashboardCommand
 
         await using (server)
         {
-            await output.WriteLineAsync($"Precept dashboard {DashboardServer.Version} is running at {server.Address.PageUrl}");
+            await output.WriteLineAsync($"Precept dashboard {DashboardServer.Version} is running at {server.Address.PageUrlWithKey}");
             await output.WriteLineAsync("Local Precept runs will find it on their own. Press Ctrl+C to stop.");
 
             if (openBrowser)
             {
-                OpenBrowser(server.Address.PageUrl);
+                OpenBrowser(server.Address.PageUrlWithKey);
             }
 
             try
@@ -127,8 +128,10 @@ internal static class DashboardCommand
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(1) };
         try
         {
+            // No cookie is sent here, so a running dashboard answers 401, not 200 - which still
+            // proves something is listening on the port and answering as a dashboard would.
             using var response = await http.GetAsync($"{address.PageUrl}api/sessions", cancellationToken);
-            return response.IsSuccessStatusCode;
+            return response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.Unauthorized;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {

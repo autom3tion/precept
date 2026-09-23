@@ -43,7 +43,7 @@ public class DashboardCommandTests
         var code = await DashboardCommand.RunAsync(["--no-browser"], output, file, CancellationToken.None);
 
         Check.Equal(0, code, "not an error");
-        Check.Contains(first.Address.PageUrl, output.ToString(), "the running one's address is printed");
+        Check.Contains(first.Address.PageUrlWithKey, output.ToString(), "the running one's address, with the key, is printed");
     }
 
     [Test("A file left by a crashed dashboard, whose pid is now someone else's, does not stop a new one")]

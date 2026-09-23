@@ -1,10 +1,32 @@
 using System.Collections.Concurrent;
+using System.Net.WebSockets;
 using System.Threading.Channels;
 using Microsoft.Extensions.DependencyInjection;
 using Precept.Dashboard;
 using Precept.TestPlatform.Dashboard;
 
 namespace Precept.Tests;
+
+/// <summary>Opens the dashboard the way a browser that already has the cookie would.</summary>
+internal static class DashboardTestPage
+{
+    public static async Task<ClientWebSocket> OpenAsync(DashboardServer server)
+    {
+        var page = new ClientWebSocket();
+        page.Options.SetRequestHeader("Origin", $"http://127.0.0.1:{server.Address.Port}");
+        page.Options.SetRequestHeader("Cookie", $"{PageKey.CookieName}={server.Address.Key}");
+        await page.ConnectAsync(new Uri($"ws://127.0.0.1:{server.Address.Port}/ui"), CancellationToken.None);
+        return page;
+    }
+
+    public static HttpClient Http(DashboardServer server)
+    {
+        var handler = new HttpClientHandler { UseCookies = false };
+        var http = new HttpClient(handler);
+        http.DefaultRequestHeaders.Add("Cookie", $"{PageKey.CookieName}={server.Address.Key}");
+        return http;
+    }
+}
 
 /// <summary>A dashboard connection with no socket: replies are scripted and sends are recorded.</summary>
 internal sealed class FakeTransport : IDashboardTransport

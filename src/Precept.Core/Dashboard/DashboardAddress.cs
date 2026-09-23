@@ -5,13 +5,16 @@ using System.Text.Json.Serialization;
 namespace Precept.Dashboard;
 
 /// <summary>Where a running dashboard listens, and the token a run must present to it.</summary>
-internal sealed record DashboardAddress(int Port, string Token, int Protocol, int Pid, string Version)
+internal sealed record DashboardAddress(int Port, string Token, int Protocol, int Pid, string Version, string Key = "")
 {
     [JsonIgnore]
     public Uri RunsUri => new($"ws://127.0.0.1:{Port}/runs");
 
     [JsonIgnore]
     public string PageUrl => $"http://127.0.0.1:{Port}/";
+
+    [JsonIgnore]
+    public string PageUrlWithKey => $"http://127.0.0.1:{Port}/?key={Key}";
 }
 
 /// <summary>
