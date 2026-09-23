@@ -18,15 +18,20 @@ public class Browsing
         </body>
         """;
 
+    // 250ms of sleep per step used to swallow the whole 15s budget, leaving nothing for frame
+    // encoding and shipping to show up in. A short wait and many more steps makes the CDP round
+    // trips (FillAsync, EvaluateAsync) the dominant cost instead, so the benchmark can actually see it.
+    private const int Steps = 530;
+
     private static async Task WorkAsync()
     {
         var page = await Browser.PageAsync();
         await page.SetContentAsync(Busy);
-        for (var i = 0; i < 60; i++)
+        for (var i = 0; i < Steps; i++)
         {
             await page.FillAsync("#field", $"step {i}");
             await page.EvaluateAsync("n => { const li = document.createElement('li'); li.textContent = n; list.prepend(li); }", i);
-            await page.WaitForTimeoutAsync(250);
+            await page.WaitForTimeoutAsync(20);
         }
     }
 

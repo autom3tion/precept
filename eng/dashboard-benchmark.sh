@@ -24,7 +24,7 @@ PRECEPT_DASHBOARD__ENABLED=false "$suite" >/dev/null || true
 
 now() { python3 -c 'import time; print(time.time())'; }
 
-# time_runs <label> -> prints the median seconds of RUNS runs
+# time_runs <label> -> prints "median min max" of RUNS runs, space separated
 time_runs() {
   local times=()
   for _ in $(seq "$RUNS"); do
@@ -34,41 +34,69 @@ time_runs() {
     end=$(now)
     times+=("$(python3 -c "print($end - $start)")")
   done
-  printf '%s\n' "${times[@]}" | sort -n | sed -n "$(( (RUNS + 1) / 2 ))p"
+  printf '%s\n' "${times[@]}" | sort -n | python3 -c '
+import sys
+vals = [float(l) for l in sys.stdin]
+vals.sort()
+median = vals[(len(vals) - 1) // 2] if len(vals) % 2 else vals[len(vals) // 2]
+print(median, vals[0], vals[-1])
+'
 }
 
 pids=()
-cleanup() { for p in "${pids[@]:-}"; do kill "$p" 2>/dev/null || true; done; rm -rf "$work"; }
+# `wait` blocks until the killed process has actually exited, so the work directory removal below
+# never races a dashboard or viewer still holding a file open under it.
+cleanup() { for p in "${pids[@]:-}"; do kill "$p" 2>/dev/null || true; wait "$p" 2>/dev/null || true; done; rm -rf "$work"; }
 trap cleanup EXIT
 
 echo "baseline: dashboard switched off"
-base=$(PRECEPT_DASHBOARD__ENABLED=false time_runs)
+read -r base base_min base_max <<< "$(PRECEPT_DASHBOARD__ENABLED=false time_runs)"
 
 echo "condition 1: dashboard not running"
-idle=$(time_runs)
+read -r idle idle_min idle_max <<< "$(time_runs)"
 
 echo "condition 2: dashboard running, no page"
 "${dashboard[@]}" --no-browser --port "$PORT" >/dev/null & pids+=($!)
 sleep 2
-open_=$(time_runs)
+read -r open_ open_min open_max <<< "$(time_runs)"
 
 echo "condition 3: thumbnails and one full view"
-"$viewer" "$PORT" 2>"$work/viewer.log" & pids+=($!)
+"$viewer" "$PORT" 2>"$work/viewer.log" & viewer_pid=$!; pids+=("$viewer_pid")
 sleep 1
-watched=$(time_runs)
+read -r watched watched_min watched_max <<< "$(time_runs)"
 
-report() { # label median limit%
-  python3 - "$1" "$2" "$base" "$3" <<'EOF'
+echo "condition 4 (informational): stress, every test in full view"
+# macOS ships bash 3.2, which has no negative array indices — track the viewer pid separately
+# instead of popping it off pids, then replace it with the stress viewer for cleanup's own kill.
+kill "$viewer_pid" 2>/dev/null || true
+wait "$viewer_pid" 2>/dev/null || true
+"$viewer" "$PORT" all-full 2>"$work/viewer-stress.log" & viewer_pid=$!; pids+=("$viewer_pid")
+sleep 1
+read -r stress stress_min stress_max <<< "$(time_runs)"
+
+report() { # label median min max limit%
+  python3 - "$1" "$2" "$3" "$4" "$base" "$5" <<'EOF'
 import sys
-label, median, base, limit = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4])
+label, median, lo, hi, base, limit = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4]), float(sys.argv[5]), float(sys.argv[6])
 slow = (median / base - 1) * 100
-print(f"{label:<40} {median:7.2f}s  {slow:+6.2f}%  (limit {limit:.0f}%)  {'PASS' if slow <= limit else 'FAIL'}")
+print(f"{label:<40} {median:7.2f}s  [{lo:.2f}-{hi:.2f}]  {slow:+6.2f}%  (limit {limit:.0f}%)  {'PASS' if slow <= limit else 'FAIL'}")
+EOF
+}
+
+info() { # label median min max
+  python3 - "$1" "$2" "$3" "$4" "$base" <<'EOF'
+import sys
+label, median, lo, hi, base = sys.argv[1], float(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4]), float(sys.argv[5])
+slow = (median / base - 1) * 100
+print(f"{label:<40} {median:7.2f}s  [{lo:.2f}-{hi:.2f}]  {slow:+6.2f}%  (informational, no limit)")
 EOF
 }
 
 echo
-printf '%-40s %7.2fs\n' "switched off (baseline)" "$base"
-report "not running" "$idle" 1
-report "running, no page" "$open_" 2
-report "thumbnails + one full view" "$watched" 5
+printf '%-40s %7.2fs  [%.2f-%.2f]\n' "switched off (baseline)" "$base" "$base_min" "$base_max"
+report "not running" "$idle" "$idle_min" "$idle_max" 1
+report "running, no page" "$open_" "$open_min" "$open_max" 2
+report "thumbnails + one full view" "$watched" "$watched_min" "$watched_max" 5
+info "stress: every test in full view" "$stress" "$stress_min" "$stress_max"
 echo "viewer: $(tail -n 1 "$work/viewer.log" 2>/dev/null || echo 'no frames reported')"
+echo "viewer (stress): $(tail -n 1 "$work/viewer-stress.log" 2>/dev/null || echo 'no frames reported')"
