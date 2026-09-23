@@ -146,7 +146,9 @@ internal sealed class LiveViewRegistry : IPreceptLiveView
                 replaced = current;
             }
 
-            started = new Stream(++_nextStreamId, attachment, mode, request, sink);
+            // A stream that replaces another on the same attachment must not start until the one it
+            // replaces has actually stopped: see RunAsync's wait on WaitForPreviousStop, below.
+            started = new Stream(++_nextStreamId, attachment, mode, request, sink, replaced?.SourceStopped.Task ?? Task.CompletedTask);
             _streams[key] = started;
         }
 
@@ -290,6 +292,10 @@ internal sealed class LiveViewRegistry : IPreceptLiveView
     {
         if (!stream.TryStop())
         {
+            // Already stopped by some other path (or never watched at all) — nothing left for this
+            // call to wait for, and a stream replacing it on the same attachment must not wait
+            // forever because nobody is ever going to complete SourceStopped otherwise.
+            stream.SourceStopped.TrySetResult(true);
             return;
         }
 
@@ -329,6 +335,13 @@ internal sealed class LiveViewRegistry : IPreceptLiveView
         {
             // The page is closing or closed; there is nothing left to stop.
         }
+        finally
+        {
+            // Whatever happened above, this stream is done touching its source. A stream replacing
+            // it on the same attachment is waiting on exactly this, so it must complete on every
+            // path, not only the successful one.
+            stream.SourceStopped.TrySetResult(true);
+        }
     }
 
     private async Task RunAsync(Stream stream)
@@ -337,8 +350,16 @@ internal sealed class LiveViewRegistry : IPreceptLiveView
         {
             await Task.Yield();
 
-            // Lost the race with a stop that arrived before this resumed: starting now would be a
-            // screencast nobody asked for and nobody would ever stop.
+            // A stream that replaces another on the same attachment must not race that stream's
+            // stop: losing that race used to leave StartAsync a no-op against a source that was
+            // already started, with the old stream's later StopAsync then tearing the only
+            // screencast there was down from underneath the new stream, which never got a frame.
+            // This is already complete for a stream that is not replacing anything.
+            await stream.WaitForPreviousStop.ConfigureAwait(false);
+
+            // Lost the race with a stop that arrived before this resumed — either the wait above, or
+            // a stop of this stream itself while it waited: starting now would be a screencast
+            // nobody asked for and nobody would ever stop.
             if (stream.Stopping.IsCancellationRequested)
             {
                 return;
@@ -409,7 +430,7 @@ internal sealed class LiveViewRegistry : IPreceptLiveView
         public void Dispose() => registry.Detach(this);
     }
 
-    private sealed class Stream(uint id, Attachment attachment, string mode, PreceptFrameRequest request, ILiveViewSink sink)
+    private sealed class Stream(uint id, Attachment attachment, string mode, PreceptFrameRequest request, ILiveViewSink sink, Task waitForPreviousStop)
     {
         private readonly CancellationTokenSource _stop = new();
         private int _stopped;
@@ -428,6 +449,20 @@ internal sealed class LiveViewRegistry : IPreceptLiveView
         public TimeSpan Interval { get; } = TimeSpan.FromSeconds(1 / Math.Max(0.1, request.MaxFramesPerSecond));
 
         public CancellationToken Stopping => _stop.Token;
+
+        /// <summary>
+        /// The predecessor's <see cref="SourceStopped"/> task, for a stream that replaces another on
+        /// the same attachment — already-completed for one that replaces nothing. <see cref="RunAsync"/>
+        /// awaits this before it ever calls <see cref="IPreceptFrameSource.StartAsync"/>.
+        /// </summary>
+        public Task WaitForPreviousStop { get; } = waitForPreviousStop;
+
+        /// <summary>
+        /// Completed once this stream is done touching its source: immediately, if it is halted
+        /// before it ever needed stopping, or when <see cref="LiveViewRegistry.StopSourceAsync"/>
+        /// finishes for it, on every path. A stream that replaces this one awaits it.
+        /// </summary>
+        public TaskCompletionSource<bool> SourceStopped { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         /// <summary>
         /// Guards <see cref="Announced"/> and the decision to run at all: see the type remarks on

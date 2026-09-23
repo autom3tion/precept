@@ -159,10 +159,17 @@ internal sealed class FakeFrameSource : IPreceptFrameSource
         }
     }
 
-    public Task StopAsync()
+    /// <summary>When set, <see cref="StopAsync"/> does not return until this completes — a stop still in flight.</summary>
+    public TaskCompletionSource? StopGate { get; set; }
+
+    public async Task StopAsync()
     {
         Interlocked.Increment(ref _stops);
-        return Task.CompletedTask;
+
+        if (StopGate is { } gate)
+        {
+            await gate.Task.ConfigureAwait(false);
+        }
     }
 
     public static PreceptFrame Frame(byte marker = 1) => new(new byte[] { 0xFF, 0xD8, marker }, 320, 180, DateTimeOffset.UnixEpoch);

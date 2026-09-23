@@ -30,10 +30,14 @@ public class ChromiumLiveViewTests
     [Test("A watched Chromium page streams JPEG frames, one at a time")]
     public async Task ChromiumStreams()
     {
-        // A safety net, not the mechanism that keeps this test honest: nothing below holds an
-        // onFrame call open indefinitely any more, so there is nothing left to forget to release.
-        // This just turns "the fix regressed and something hangs again" into a failure instead of a
-        // process the runner has to be killed to notice.
+        // An earlier version of this test hung indefinitely (a process the runner had to be killed
+        // to notice), holding onFrame open with a manually-released gate. Not reproduced since, and
+        // the exact await that hung is not known — the previous write-up's guess (continuations
+        // blocked on that gate) does not hold up: nothing awaited them, and every frame read already
+        // had a 10s timeout. Suspected area: something in Start/Stop or the CDP session teardown
+        // racing this test's own gate releases, but that is not confirmed. Nothing below holds
+        // onFrame open with a manual gate any more regardless, and this bound is what turns any
+        // future regression into a failure instead of another hang.
         await RunAsync().WaitAsync(TimeSpan.FromSeconds(30));
     }
 
@@ -111,6 +115,10 @@ public class ChromiumLiveViewTests
             // measured against a real dashboard as roughly 3x for this mode. A generous ceiling,
             // well short of that multiple, is what tells the two apart without being timing-fragile.
             Check.True(count < 24, $"paced to roughly one onFrame per interval, got {count} frames in ~3s");
+
+            // The lower bound is what catches the opposite failure: a stall that only lets a trickle
+            // of frames through would still satisfy "less than 24" without this.
+            Check.True(count >= 3, $"still streaming at roughly the requested pace, got {count} frames in ~3s");
         }
     }
 }
