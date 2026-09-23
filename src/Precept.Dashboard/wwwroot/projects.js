@@ -177,6 +177,16 @@
     return result;
   }
 
+  // What the panes show of the linked run, and nothing else: a log line changes none of it, and a
+  // rebuild on every one would take the buttons away from under the reader's click for the whole run.
+  function runSignature(launch) {
+    const run = linkedRun(launch);
+    if (!run) return null;
+    let signature = "";
+    for (const t of run.tests.values()) signature += `${t.id}|${t.state}|${t.outcome}|${t.durationMs}\n`;
+    return signature;
+  }
+
   // "running n/m": n finished in the linked run, m the tests the launch was asked to run.
   function launchProgress(launch) {
     const run = linkedRun(launch);
@@ -197,6 +207,8 @@
     state.output.clear();
     state.launches.clear();
     state.refused.clear();
+    // A click whose launch the old connection never announced has nothing left to match.
+    pending.clear();
     openOutput.clear();
     for (const id of [...changes.keys()]) changed(id);
     for (const id of [...outputGeneration.keys()]) outputGeneration.set(id, outputGeneration.get(id) + 1);
@@ -253,7 +265,7 @@
 
     const launch = state.launches.get(p.id);
     const running = isActive(launch)
-      ? el("span", { class: "card-running" }, el("span", { class: "dot running" }), launchProgress(launch))
+      ? el("span", { class: "card-running" }, el("span", { class: "dot running" }), launch.state === "building" ? "building…" : launchProgress(launch))
       : null;
 
     return el("div", { class: "card-wrap" },
@@ -412,9 +424,10 @@
   function run(id, command, selected) {
     const p = state.projects.get(id);
     if (!p || !canRun(p)) return;
-    const chosen = environmentOf(p);
-    // Null lets the run resolve its environment the way a terminal run would.
-    const environment = chosen && chosen !== p.facts.defaultEnvironment ? chosen : null;
+    // Only the reader's own pick is sent: environmentOf falls back to the first environment for the
+    // select's sake, and null lets the run resolve its environment the way a terminal run would.
+    const picked = state.environment.get(id);
+    const environment = picked !== undefined && picked === environmentOf(p) && picked !== p.facts.defaultEnvironment ? picked : null;
     state.refused.delete(id);
     pending.set(id, selected);
     send({ kind: "run", id, environment, ...command });
@@ -469,9 +482,8 @@
     const listing = state.listings.get(p.id);
     const filter = state.filter.trim().toLowerCase();
     const launch = state.launches.get(p.id);
-    // app.js's `version` moves with every test message of every run; the linked run is one of them.
     const key = JSON.stringify([changes.get(p.id) ?? 0, filter, state.selectedSuite.get(p.id) ?? null, canRun(p),
-      linkedRun(launch) ? version : null]);
+      runSignature(launch)]);
     if (key === v.panesKey) return;
     v.panesKey = key;
     renderStatus(v, p);

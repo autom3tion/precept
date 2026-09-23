@@ -77,6 +77,13 @@ internal sealed class ProjectsHub
             {
                 if (!_listings.TryGetValue(project.Id, out var state))
                 {
+                    // A launch is the launcher's, not the listing's: a project with no listing state
+                    // can still have one the page must be shown.
+                    if (_launcher.Current(project.Id) is { } unlisted)
+                    {
+                        payloads.Add(UiMessages.Launch(project.Id, unlisted));
+                    }
+
                     continue;
                 }
 

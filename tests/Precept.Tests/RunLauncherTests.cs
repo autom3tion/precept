@@ -345,6 +345,45 @@ public class RunLauncherTests
         }
     }
 
+    [Test("A page that opens during a launch is replayed it, though the project was never listed")]
+    public async Task HubReplaysLaunchOfUnlistedProject()
+    {
+        var home = Directory.CreateTempSubdirectory("precept-launcher");
+        try
+        {
+            var project = Path.Combine(home.FullName, "Acme.Tests.csproj");
+            File.WriteAllText(project, "<Project />");
+            var catalog = new ProjectCatalog(
+                Path.Combine(home.FullName, CatalogFile.FileName),
+                (_, _) => Task.FromResult(Ready.Facts!),
+                _ => { },
+                _ => { });
+            catalog.Learn(project);
+            await Eventually.Until(() => catalog.Projects.SingleOrDefault()?.State == ProjectCatalog.Ready, "the project is inspected");
+            var id = catalog.Projects.Single().Id;
+
+            var runner = new HeldRunner();
+            var hub = new ProjectsHub(catalog, _ => { }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, "/home/me/.precept/dashboard.json");
+
+            await hub.HandleAsync(new UiCommand("run", null, null, null, null, null, id) { Scope = "all" }, CancellationToken.None);
+            await Eventually.Until(() => runner.Started.Count == 1, "the launch builds");
+
+            var launches = hub.Replay()
+                .Select(b => JsonDocument.Parse(b).RootElement)
+                .Where(m => m.GetProperty("kind").GetString() == "launch")
+                .ToList();
+            Check.Equal(1, launches.Count, "the launch is replayed");
+            Check.Equal(id, launches[0].GetProperty("id").GetString()!, "for its project");
+            Check.Equal("building", launches[0].GetProperty("launch").GetProperty("state").GetString()!, "as it stands");
+
+            hub.KillProcesses();
+        }
+        finally
+        {
+            home.Delete(recursive: true);
+        }
+    }
+
     private static bool Pair(ProcessSpec spec, string option, string value)
     {
         var args = spec.Arguments.ToList();
