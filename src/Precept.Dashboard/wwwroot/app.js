@@ -475,29 +475,36 @@ function renderChrome() {
   gridCount.hidden = browsers === 0;
 }
 
+// A frame callback alone never runs in a hidden document, and a throttled one can lag by seconds: the
+// page's DOM then goes stale while runs change under it, and a Grid opened in a background window
+// showed no tiles for as long as it stayed there. The timer is the floor; whichever fires first renders.
 function queueRender() {
   if (renderQueued) return;
   renderQueued = true;
-  requestAnimationFrame(() => {
-    renderQueued = false;
-    const focusedKey = focusedItemKey();
-    openingTabIfUndecided();
-    renderChrome();
-    // Only the view on screen is rebuilt: the others are hidden, and their next render catches them up.
-    const tab = route().tab;
-    window.grid?.setShown(tab === "grid");
-    if (tab === "live") {
-      renderSessions();
-      renderTests();
-      renderDetail();
-    } else if (tab === "grid") {
-      window.grid?.render();
-    } else {
-      window.projects?.render();
-    }
-    restoreFocus(focusedKey);
-    syncWatches();
-  });
+  const timer = setTimeout(renderNow, 250);
+  requestAnimationFrame(() => { clearTimeout(timer); renderNow(); });
+}
+
+function renderNow() {
+  if (!renderQueued) return;
+  renderQueued = false;
+  const focusedKey = focusedItemKey();
+  openingTabIfUndecided();
+  renderChrome();
+  // Only the view on screen is rebuilt: the others are hidden, and their next render catches them up.
+  const tab = route().tab;
+  window.grid?.setShown(tab === "grid");
+  if (tab === "live") {
+    renderSessions();
+    renderTests();
+    renderDetail();
+  } else if (tab === "grid") {
+    window.grid?.render();
+  } else {
+    window.projects?.render();
+  }
+  restoreFocus(focusedKey);
+  syncWatches();
 }
 
 // The key precept-dashboard put in the link. Kept in localStorage, which only this origin can read,

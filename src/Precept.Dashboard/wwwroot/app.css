@@ -230,7 +230,6 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 /* An <img> with no frame yet stays out of the way of the text behind it. */
 .tile-img:not([src]), .gf-img:not([src]) { visibility: hidden; }
 .tile-wait, .tile-empty, .tile-cap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 12px; text-align: center; font-size: 12px; color: var(--muted); }
-.tile.finished .tile-wait { visibility: hidden; }
 .tile-cap { display: none; background: var(--bg-2); z-index: 1; }
 .tile.capped .tile-cap { display: flex; }
 .tile-last { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; padding: 4px 8px; font: 11px/1.5 var(--mono); color: var(--text); background: color-mix(in srgb, var(--bg-1) 88%, transparent); border-top: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0; transition: opacity var(--fast); }

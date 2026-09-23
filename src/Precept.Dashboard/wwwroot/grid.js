@@ -163,8 +163,9 @@ window.grid = (() => {
     const img = chromium ? frameImg("tile-img", tile.runId, tile.t.id, tile.name) : null;
     const cap = el("span", { class: "tile-cap" });
     const last = el("span", { class: "tile-last" });
+    const wait = chromium ? el("span", { class: "tile-wait" }) : null;
     const frame = el("span", { class: "tile-frame" },
-      chromium ? el("span", { class: "tile-wait" }, "Waiting for a frame…") : el("span", { class: "tile-empty" }, `No live preview for ${kindLabel(tile.kind)} yet`),
+      wait ?? el("span", { class: "tile-empty" }, `No live preview for ${kindLabel(tile.kind)} yet`),
       img, cap, last);
     const name = el("span", { class: "tile-name" });
     const where = el("span", { class: "tile-where muted" });
@@ -176,7 +177,7 @@ window.grid = (() => {
       frame,
       el("span", { class: "tile-meta" }, name, where, el("span", { class: "tile-facts muted" }, clock, attempt, browser)));
     node.addEventListener("click", () => open(tile.key));
-    const entry = { node, parts: { name, where, clock, attempt, last, cap } };
+    const entry = { node, parts: { name, where, clock, attempt, last, cap, wait } };
     tiles.set(tile.key, entry);
     observer.observe(node);
     return entry;
@@ -190,6 +191,8 @@ window.grid = (() => {
     node.style.animationDelay = tile.running || tile.kept ? "" : `-${Math.min(lingerMs, now - tile.t.endedAt)}ms`;
     const browser = tile.name === "" ? "" : ` · ${tile.name}`;
     parts.name.textContent = tile.t.name;
+    // Behind the frame, so it shows only when there is none: a short test can finish before its first.
+    if (parts.wait) parts.wait.textContent = tile.running ? "Waiting for a frame…" : "Finished. No frame to show";
     parts.where.textContent = runLabel(tile.s);
     parts.attempt.textContent = tile.t.maxAttempts > 1 ? `attempt ${tile.t.attempt} of ${tile.t.maxAttempts}` : "";
     const label = tile.running ? "running" : status;
@@ -217,7 +220,7 @@ window.grid = (() => {
     renderRuns();
     current = collect(now);
 
-    const nextSignature = JSON.stringify([keepFinished, current.map(x => [x.key, x.t.state, x.t.outcome, x.t.attempt, x.t.name, x.kind, x.s.view?.projectPath, x.s.view?.startTime])]);
+    const nextSignature = JSON.stringify([keepFinished, current.map(x => [x.key, x.t.state, x.t.outcome, x.t.attempt, x.kept, x.t.name, x.kind, x.s.view?.projectPath, x.s.view?.startTime])]);
     if (nextSignature !== signature) {
       signature = nextSignature;
       const keys = new Set(current.map(x => x.key));
