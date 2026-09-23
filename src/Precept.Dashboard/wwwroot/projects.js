@@ -10,8 +10,11 @@
     // The reader's choices, kept across reconnects: the replay brings back the data, not these.
     selectedSuite: new Map(), environment: new Map(), filter: "",
   };
-  // The dashboard keeps this many lines of a build's output, and so does the page.
+  // The dashboard keeps this many lines of a build's output, and so does the page. It trims only once
+  // the slack is used up: every trim rewrites the whole <pre>, which on each batch would cost the
+  // reader's selection and scroll for as long as a long build keeps writing.
   const maxOutputLines = 5000;
+  const outputSlack = 500;
   // Per project, bumped by every message that changes what its view shows; the view rebuilds its panes
   // only when this moved, so a live run's messages do not keep tearing them down under the reader.
   const changes = new Map();
@@ -37,6 +40,8 @@
       case "projectRemoved":
         state.projects.delete(m.id);
         changed(m.id);
+        // Added back under the same id, it is a project the dashboard has not been asked to list.
+        if (requested === m.id) requested = null;
         break;
       case "folders":
         state.folders = m.folders || [];
@@ -85,7 +90,7 @@
       outputGeneration.set(m.id, (outputGeneration.get(m.id) ?? 0) + 1);
     }
     lines.push(...(m.lines || []));
-    if (lines.length > maxOutputLines) {
+    if (lines.length >= maxOutputLines + outputSlack) {
       lines.splice(0, lines.length - maxOutputLines);
       outputGeneration.set(m.id, (outputGeneration.get(m.id) ?? 0) + 1);
     }
@@ -115,9 +120,11 @@
     return file.replace(/\.[^.]+proj$/i, "");
   }
 
+  // The folder and its parent, not the file: two projects of the same name differ in where they live,
+  // and their file name is the same as their name.
   function shortPath(path) {
-    const parts = segments(path);
-    return parts.length <= 2 ? path : "…/" + parts.slice(-2).join("/");
+    const folders = segments(path).slice(0, -1);
+    return folders.length <= 2 ? path : "…/" + folders.slice(-2).join("/");
   }
 
   function ago(iso) {
@@ -243,6 +250,9 @@
       details: null, headKey: null, panesKey: null, outputGeneration: null, outputShown: 0,
     };
     v.details = el("details", { class: "pv-output" }, el("summary", {}, el("span", { class: "pv-output-label" }, "Output"), v.summary), v.pre);
+    // A closed panel has no height to keep scrolled, so it opens at the top of the log; the end is what
+    // the summary line promised.
+    v.details.addEventListener("toggle", () => { if (v.details.open) v.pre.scrollTop = v.pre.scrollHeight; });
 
     host.replaceChildren(el("div", { class: "project-view" },
       el("header", { class: "pv-head" },
@@ -263,13 +273,13 @@
     const envs = p.facts?.environments ?? [];
     const chosen = environmentOf(p);
     const count = listing?.tests.length ?? p.testCount;
-    const key = JSON.stringify([nameOf(p), listing?.preceptVersion ?? p.facts?.preceptVersion, envs, p.facts?.defaultEnvironment, chosen, count, state.busy.has(p.id), !!p.facts]);
+    const key = JSON.stringify([nameOf(p), p.facts?.preceptVersion ?? listing?.preceptVersion, envs, p.facts?.defaultEnvironment, chosen, count, state.busy.has(p.id), !!p.facts]);
     if (key === v.headKey) return;
     v.headKey = key;
 
     v.title.replaceChildren(
       el("h2", { class: "project-title", title: p.path }, nameOf(p)),
-      el("span", { class: "chip" }, `Precept ${listing?.preceptVersion ?? p.facts?.preceptVersion ?? "?"}`));
+      el("span", { class: "chip" }, `Precept ${p.facts?.preceptVersion ?? listing?.preceptVersion ?? "?"}`));
 
     if (envs.length) {
       const select = el("select", { "aria-label": "Environment", "data-key": "environment" },
@@ -385,6 +395,8 @@
   function renderProject(host, id) {
     const p = state.projects.get(id);
     if (!p) {
+      // The catalog is on its way again after a reconnect: keep what the reader has until it arrives.
+      if (!replayed && view?.id === id && host.contains(view.details)) return;
       view = null;
       host.replaceChildren(
         el("button", { type: "button", class: "back", "data-key": "back", onclick: () => navigate("#/projects") }, "← Projects"),

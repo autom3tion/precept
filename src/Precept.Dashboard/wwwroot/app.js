@@ -470,6 +470,8 @@ function connect() {
     state.frames.clear();
     state.sessions.clear();
     window.projects?.reset();
+    // Until the new connection's replay ends, a project missing from the catalog is only not back yet.
+    replayed = false;
     queueRender();
     setTimeout(connect, 1000);
   };
