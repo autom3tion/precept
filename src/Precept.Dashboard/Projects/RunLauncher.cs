@@ -30,8 +30,8 @@ internal sealed class RunLauncher(
     public const string Failed = "failed";
     public const string Stopped = "stopped";
 
+    // Twin of RunOrigin.LaunchVariable in Precept.TestPlatform, which the dashboard does not reference.
     public const string LaunchVariable = "PRECEPT_DASHBOARD_LAUNCH";
-    public const string AddressFileVariable = "PRECEPT_DASHBOARD_FILE";
 
     // How often a launch's output goes to the pages; the same pace as a listing's, for the same reason.
     private static readonly TimeSpan OutputInterval = TimeSpan.FromMilliseconds(200);
@@ -215,7 +215,13 @@ internal sealed class RunLauncher(
             var built = await StepAsync(launch, ProjectBuild.Build(launch.ProjectPath), TestLister.BuildTimeout, collect: null, becomes: null);
             if (built is not 0)
             {
-                Finish(launch, Failed, null, built is null && launch.TimedOut
+                bool timedOut;
+                lock (_gate)
+                {
+                    timedOut = launch.TimedOut;
+                }
+
+                Finish(launch, Failed, null, built is null && timedOut
                     ? $"The build was cancelled after {(int)TestLister.BuildTimeout.TotalMinutes} minutes."
                     : "The build failed.");
                 return;
@@ -266,7 +272,7 @@ internal sealed class RunLauncher(
             if (launch.TestIds is { } ids)
             {
                 idsFile = Path.Combine(Path.GetTempPath(), $"precept-launch-{launch.Id}.txt");
-                await File.WriteAllLinesAsync(idsFile, ids);
+                await WriteIdsAsync(idsFile, ids);
                 arguments.AddRange(["--precept-tests", idsFile]);
             }
 
@@ -275,32 +281,57 @@ internal sealed class RunLauncher(
             var variables = new Dictionary<string, string>
             {
                 [LaunchVariable] = launch.Id,
-                [AddressFileVariable] = addressFile,
+                [DashboardAddressFile.PathVariable] = addressFile,
             };
 
             // No limit of the dashboard's own: the run has its RunTimeoutMinutes, and a long suite is not a hang.
             var code = await StepAsync(launch, new ProcessSpec("dotnet", arguments, folder, variables), limit: null, collect: null, becomes: Running);
+
+            // Gone before the page hears the launch ended, so an ended launch never has a file left behind.
+            DeleteIdsFile();
 
             // A non-zero exit is usually failed tests, which the page reads from the run itself.
             Finish(launch, Finished, code, null);
         }
         catch (Exception ex)
         {
+            DeleteIdsFile();
             Finish(launch, Failed, null, ex.Message);
         }
-        finally
+
+        void DeleteIdsFile()
         {
-            if (idsFile is not null)
+            if (idsFile is null)
             {
-                try
-                {
-                    File.Delete(idsFile);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    // Left in the temp folder, which the system cleans; nothing reads it again.
-                }
+                return;
             }
+
+            try
+            {
+                File.Delete(idsFile);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Left in the temp folder, which the system cleans; nothing reads it again.
+            }
+
+            idsFile = null;
+        }
+    }
+
+    /// <summary>The picked test ids, one per line, readable only by the user, like the address file.</summary>
+    private static async Task WriteIdsAsync(string path, IReadOnlyList<string> ids)
+    {
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+
+        await using var writer = new StreamWriter(path, options);
+        foreach (var id in ids)
+        {
+            await writer.WriteLineAsync(id);
         }
     }
 
@@ -348,7 +379,11 @@ internal sealed class RunLauncher(
 
                 if (!process.Exited.IsCompleted && DateTime.UtcNow > deadline)
                 {
-                    launch.TimedOut = true;
+                    lock (_gate)
+                    {
+                        launch.TimedOut = true;
+                    }
+
                     process.Kill();
                     try
                     {
