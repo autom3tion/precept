@@ -120,11 +120,14 @@ internal sealed class ProjectCatalog(
     }
 
     /// <summary>
-    /// Stores the folder and lists the projects under it. Returns why the folder was refused, or a note
-    /// about the scan (such as reaching the project limit) for a folder that was stored all the same.
+    /// Stores the folder and lists the projects under it, including any the user removed from the list
+    /// before: adding the folder is asking for its projects, and nothing else can bring one back.
+    /// Returns why the folder was refused, or a note about the scan (such as reaching the project
+    /// limit) for a folder that was stored all the same.
     /// </summary>
     public async Task<string?> AddFolderAsync(string path, CancellationToken ct)
     {
+        path = ExpandHome(path);
         if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path))
         {
             return "Give the folder's full path.";
@@ -142,6 +145,14 @@ internal sealed class ProjectCatalog(
             {
                 _folders.Add(full);
             }
+
+            foreach (var entry in _entries.Values.Where(e => e.Removed && IsUnder(e.Path, full)))
+            {
+                entry.Removed = false;
+
+                // Its last inspection may be from before it was removed; Merge looks again at no stamp.
+                entry.Stamp = null;
+            }
         }
 
         Save();
@@ -158,7 +169,7 @@ internal sealed class ProjectCatalog(
     /// </summary>
     public void RemoveFolder(string path)
     {
-        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(ExpandHome(path)));
         List<string> dropped = [];
 
         lock (_gate)
@@ -533,6 +544,22 @@ internal sealed class ProjectCatalog(
         {
             return DateTime.MinValue;
         }
+    }
+
+    /// <summary>
+    /// A folder typed into the page as <c>~/dev</c>. The shell expands <c>~</c>, not .NET, which would
+    /// otherwise read it as a relative folder named "~".
+    /// </summary>
+    internal static string ExpandHome(string path, string? home = null)
+    {
+        if (path != "~" && !path.StartsWith("~/", StringComparison.Ordinal) &&
+            !path.StartsWith("~" + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        {
+            return path;
+        }
+
+        home ??= Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return path.Length == 1 ? home : Path.Combine(home, path[2..]);
     }
 
     private static bool IsUnder(string path, string folder) =>

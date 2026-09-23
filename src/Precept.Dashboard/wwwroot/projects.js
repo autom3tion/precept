@@ -62,11 +62,11 @@
 
   function lastRun(p) {
     const r = p.lastRun;
-    if (!r) return el("div", { class: "card-run faint" }, "never run here");
+    if (!r) return el("span", { class: "card-run faint" }, "never run here");
     const parts = [el("span", { class: "passed-text" }, `${r.passed} passed`), " · ", el("span", { class: "failed-text" }, `${r.failed} failed`)];
     if (r.skipped > 0) parts.push(" · ", el("span", { class: "skipped-text" }, `${r.skipped} skipped`));
     parts.push(" · ", el("span", { class: "faint" }, ago(r.at)));
-    return el("div", { class: "card-run" }, parts);
+    return el("span", { class: "card-run" }, parts);
   }
 
   function card(p) {
@@ -76,22 +76,22 @@
 
     let status = null;
     if (p.state === "inspecting") {
-      status = el("div", { class: "inspecting", role: "progressbar", "aria-label": "Inspecting" });
+      status = el("span", { class: "inspecting", role: "progressbar", "aria-label": "Inspecting" });
     } else if (p.state === "error") {
       // The whole message can be an MSBuild log; the card has room for its first line only.
       const text = p.error ?? "";
-      status = el("div", { class: "card-error", title: text }, `Error: ${text.split(/\r?\n/)[0]}`);
+      status = el("span", { class: "card-error", title: text }, `Error: ${text.split(/\r?\n/)[0]}`);
     }
 
     return el("div", { class: "card-wrap" },
       el("button", { type: "button", class: "card", "data-key": `project:${p.id}`, title: p.path,
           onclick: () => navigate("#/projects/" + encodeURIComponent(p.id)) },
-        el("div", { class: "card-name" }, name),
-        el("div", { class: "card-path" }, shortPath(p.path)),
-        el("div", { class: "chips" }, chips),
+        el("span", { class: "card-name" }, name),
+        el("span", { class: "card-path" }, shortPath(p.path)),
+        el("span", { class: "chips" }, chips),
         lastRun(p),
         status,
-        p.source === "run" ? el("div", { class: "card-note faint" }, "learned from a run") : null),
+        p.source === "run" ? el("span", { class: "card-note faint" }, "learned from a run") : null),
       el("button", { type: "button", class: "more", "data-key": `remove:${p.id}`, title: "Remove from the list",
           "aria-label": `Remove ${name} from the list`, onclick: () => send({ kind: "removeProject", id: p.id }) }, "⋯"));
   }

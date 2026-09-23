@@ -68,6 +68,8 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
                 }
             }
 
+            client.Replay(UiMessages.Replayed());
+
             _clients[client.Id] = client;
         }
 

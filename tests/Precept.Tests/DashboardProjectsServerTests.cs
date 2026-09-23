@@ -47,6 +47,34 @@ public class DashboardProjectsServerTests
         Check.True(project.GetProperty("path").GetString()!.EndsWith("Acme.Tests.csproj", StringComparison.Ordinal), "the project is listed");
     }
 
+    [Test("A page's replay ends with replayed, after the catalog and the runs")]
+    public async Task ReplayEndsWithReplayed()
+    {
+        var dir = Directory.CreateTempSubdirectory("precept-projects-replay");
+        var csproj = Path.Combine(dir.FullName, "Run.Tests.csproj");
+        File.WriteAllText(csproj, "<Project />");
+        var file = TempFile();
+        await using var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
+
+        var feed = new DashboardFeed(
+            new HelloMessage { RunId = "r", Protocol = DashboardProtocol.Version, ProjectPath = csproj },
+            new DashboardLocator(file), WebSocketTransport.ConnectAsync, (_, _, _) => Task.CompletedTask);
+        await feed.TickAsync();
+        await Eventually.Until(
+            () => { lock (server.Store.Gate) { return server.Store.Sessions.Any(); } },
+            "the run is known before the page opens");
+
+        using var page = await DashboardTestPage.OpenAsync(server);
+        var seen = await ReadUntil(page, m => m.GetProperty("kind").GetString() == "replayed");
+        var kinds = seen.Select(m => m.GetProperty("kind").GetString()).ToList();
+
+        Check.Equal("folders", kinds[0], "the catalog comes first");
+        Check.True(kinds.Contains("session"), "the run was replayed");
+        Check.True(kinds.IndexOf("session") < kinds.IndexOf("replayed"), "and replayed comes after it");
+        Check.Equal(1, kinds.Count(k => k == "replayed"), "once");
+        await feed.CompleteAsync();
+    }
+
     [Test("A run that connects is learned as a project")]
     public async Task RunIsLearned()
     {

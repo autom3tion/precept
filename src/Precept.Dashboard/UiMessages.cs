@@ -27,6 +27,13 @@ internal static class UiMessages
         JsonSerializer.SerializeToUtf8Bytes(new { kind = "catalogProblem", message }, DashboardProtocol.Json);
 
     /// <summary>
+    /// The end of a newly opened page's catch-up. The page picks the tab it opens on from everything it
+    /// was replayed, and without this it could only guess when that was.
+    /// </summary>
+    public static byte[] Replayed() =>
+        JsonSerializer.SerializeToUtf8Bytes(new { kind = "replayed" }, DashboardProtocol.Json);
+
+    /// <summary>
     /// A run's message, embedded as it arrived rather than re-serialized: the page reads exactly what
     /// the run wrote, including fields this build of the dashboard does not know.
     /// </summary>

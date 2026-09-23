@@ -140,9 +140,56 @@ public class ProjectCatalogTests
 
         catalog.RemoveProject(catalog.Projects.Single().Id);
         catalog.Learn(project);
-        await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
 
-        Check.Equal(0, catalog.Projects.Count, "removed means removed, whoever finds it again");
+        Check.Equal(0, catalog.Projects.Count, "removed means removed, however often it runs");
+    }
+
+    [Test("A removed project stays removed on refresh and comes back when its folder is added again")]
+    public async Task AddingTheFolderRestores()
+    {
+        var root = Root();
+        var project = Project(root, "Acme.Tests/Acme.Tests.csproj");
+        var calls = new StrongBox<int>();
+        var (catalog, changes) = Catalog(Root(), Counting(_ => Facts(project, CancellationToken.None), calls));
+        await catalog.StartAsync(CancellationToken.None);
+        await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
+        await Settled(catalog, "inspected");
+
+        catalog.RemoveProject(catalog.Projects.Single().Id);
+        await catalog.RefreshAsync(CancellationToken.None);
+        Check.Equal(0, catalog.Projects.Count, "a scan does not undo the removal");
+
+        lock (changes)
+        {
+            changes.Clear();
+        }
+
+        await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
+        await Settled(catalog, "back and inspected again");
+
+        Check.Equal(project, catalog.Projects.Single().Path, "adding the folder asks for its projects");
+        Check.Equal(2, calls.Value, "and the restored project was inspected again");
+        lock (changes)
+        {
+            Check.True(changes.Any(v => v.Path == project), "the page is told it is back");
+        }
+    }
+
+    [Test("A folder written with ~ is read from the home folder")]
+    public async Task TildeIsHome()
+    {
+        var home = Path.Combine(Path.GetTempPath(), "someone");
+        Check.Equal(home, ProjectCatalog.ExpandHome("~", home), "~ alone");
+        Check.Equal(Path.Combine(home, "dev", "tests"), ProjectCatalog.ExpandHome("~/dev/tests", home), "a leading ~/");
+        Check.Equal("~other/dev", ProjectCatalog.ExpandHome("~other/dev", home), "another user's ~ is not guessed at");
+        Check.Equal("/srv/a~/b", ProjectCatalog.ExpandHome("/srv/a~/b", home), "a ~ further in is a name");
+
+        var (catalog, _) = Catalog(Root());
+        await catalog.StartAsync(CancellationToken.None);
+        var missing = $"precept-missing-{Guid.NewGuid():N}";
+        var note = await catalog.AddFolderAsync("~/" + missing, CancellationToken.None);
+        var expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), missing);
+        Check.Contains(expected, note ?? "", "expanded before it was checked, so it is refused as missing, not as relative");
     }
 
     [Test("A scan searches eight folders deep and no further")]

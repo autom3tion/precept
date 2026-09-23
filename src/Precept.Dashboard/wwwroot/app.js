@@ -26,8 +26,7 @@ function el(tag, props, ...children) {
 // The hash is the page's only navigation state, so a reload or a shared link lands on the same view.
 // With no hash the view is decided once, on the first render after the replay (see openingTabIfUndecided).
 let openingTab = null;
-let heardFromServer = false;
-let openedAt = 0;
+let replayed = false;
 
 function route() {
   const hash = location.hash;
@@ -57,15 +56,10 @@ function runningSessions() {
 
 // Someone who only ever runs tests from a terminal has no catalog; showing them an empty Projects tab
 // while a run is in progress would hide the one thing they came to see.
-// The replay has no end marker, and the catalog comes before the runs, so a render between the two
-// would see no running run. The replay is one burst over loopback; a short wait after the socket
-// opened covers it.
-const replayWindowMs = 250;
-
+// Waits for the end of the replay: the catalog arrives before the runs, so a render in between would
+// see no running run.
 function openingTabIfUndecided() {
-  if (openingTab !== null || !heardFromServer) return;
-  const wait = openedAt + replayWindowMs - performance.now();
-  if (wait > 0) { setTimeout(queueRender, wait); return; }
+  if (openingTab !== null || !replayed) return;
   openingTab = (window.projects?.count() ?? 0) === 0 && runningSessions() > 0 ? "live" : "projects";
 }
 
@@ -245,8 +239,9 @@ const projectKinds = new Set(["project", "projectRemoved", "folders", "catalogPr
 
 function onMessage(data) {
   const m = JSON.parse(data);
-  heardFromServer = true;
-  if (projectKinds.has(m.kind)) {
+  if (m.kind === "replayed") {
+    replayed = true;
+  } else if (projectKinds.has(m.kind)) {
     window.projects?.onMessage(m);
   } else if (m.kind === "session") {
     session(m.session.id).view = m.session;
@@ -428,7 +423,9 @@ function renderChrome() {
   const tab = route().tab;
   for (const [name, tabId, viewId] of [["projects", "tab-projects", "view-projects"], ["live", "tab-live", "view-live"]]) {
     const on = name === tab;
-    document.getElementById(tabId).setAttribute("aria-selected", on ? "true" : "false");
+    const link = document.getElementById(tabId);
+    if (on) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
     document.getElementById(viewId).hidden = !on;
   }
   const running = runningSessions();
@@ -462,7 +459,7 @@ function connect() {
   const pill = document.getElementById("connection");
   socket = new WebSocket(`ws://${location.host}/ui`);
   socket.binaryType = "arraybuffer";
-  socket.onopen = () => { openedAt = performance.now(); pill.textContent = "live"; pill.className = "pill live"; queueRender(); };
+  socket.onopen = () => { pill.textContent = "live"; pill.className = "pill live"; queueRender(); };
   socket.onmessage = e => (typeof e.data === "string" ? onMessage(e.data) : onFrame(e.data));
   socket.onclose = () => {
     pill.textContent = "reconnecting…";
