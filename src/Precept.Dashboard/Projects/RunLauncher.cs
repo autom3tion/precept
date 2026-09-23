@@ -7,9 +7,10 @@ internal sealed record RunRequest(string ProjectId, string? Environment, string 
 
 /// <summary>
 /// A run the dashboard started, as the page sees it. <see cref="State"/> is "building", "running",
-/// "finished", "failed" or "stopped"; <see cref="RunId"/> is set once the run connects.
+/// "finished", "failed" or "stopped"; <see cref="RunId"/> is set once the run connects. <see cref="Scope"/>
+/// names what was asked to run ("All tests", a suite, a test), so a page that did not click Run can still say.
 /// </summary>
-internal sealed record LaunchView(string Id, string ProjectId, string State, string? RunId, int? ExitCode, string? Reason, DateTimeOffset StartedAt);
+internal sealed record LaunchView(string Id, string ProjectId, string State, string? RunId, int? ExitCode, string? Reason, DateTimeOffset StartedAt, string Scope);
 
 /// <summary>
 /// Builds a project and runs its tests, one launch per project at a time. Every argument comes from
@@ -61,9 +62,11 @@ internal sealed class RunLauncher(
         var listing = listingFor(request.ProjectId);
         string? className = null;
         IReadOnlyList<string>? testIds = null;
+        string scope;
         switch (request.Scope)
         {
             case "all":
+                scope = "All tests";
                 break;
 
             case "suite":
@@ -74,6 +77,7 @@ internal sealed class RunLauncher(
                 }
 
                 className = request.ClassName;
+                scope = listing.Tests.First(test => test.ClassName == className).Suite is { Length: > 0 } suite ? suite : className;
                 break;
 
             case "tests":
@@ -89,6 +93,7 @@ internal sealed class RunLauncher(
                 }
 
                 testIds = [.. ids.Distinct(StringComparer.Ordinal)];
+                scope = testIds.Count == 1 ? listing.Tests.First(test => test.Id == testIds[0]).Name : $"{testIds.Count} tests";
                 break;
 
             default:
@@ -119,6 +124,7 @@ internal sealed class RunLauncher(
                 chosen,
                 className,
                 testIds,
+                scope,
                 DateTimeOffset.UtcNow);
             _launches[request.ProjectId] = launch;
         }
@@ -465,6 +471,7 @@ internal sealed class RunLauncher(
         string? environment,
         string? className,
         IReadOnlyList<string>? testIds,
+        string scope,
         DateTimeOffset startedAt)
     {
         private readonly List<string> _pending = [];
@@ -517,6 +524,6 @@ internal sealed class RunLauncher(
             }
         }
 
-        public LaunchView View() => new(Id, ProjectId, State, RunId, ExitCode, Reason, startedAt);
+        public LaunchView View() => new(Id, ProjectId, State, RunId, ExitCode, Reason, startedAt, scope);
     }
 }

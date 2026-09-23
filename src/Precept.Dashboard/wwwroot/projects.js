@@ -38,8 +38,10 @@
   let lastAsked = null;
   let pendingToast = null;
   // A toast's "Open live run" clicked before the run connected: it waits for the link rather than
-  // open an empty view.
+  // open an empty view. At most one: a later early click takes the slot and closes the toast before it.
   let openWhenLinked = null;
+  // Projects whose listing the dashboard has answered since this connection opened, listed or not.
+  const answered = new Set();
   // Launches the reader asked to stop, so their Stop stays busy until the launch says it ended.
   const stopping = new Set();
   // When each project's listing started, for the first-open screen's clock. A reconnect restarts it.
@@ -115,8 +117,13 @@
     // reconnect would reopen a panel the reader had closed.
     const fromBuild = state.busy.has(m.id);
     refreshing.delete(m.id);
+    if (!m.busy) {
+      answered.add(m.id);
+      busySince.delete(m.id);
+    }
     if (m.busy) {
-      if (!fromBuild) busySince.set(m.id, Date.now());
+      // Kept if the page started the clock when it asked, so the busy reply does not set it back to 0:00.
+      if (!fromBuild && !busySince.has(m.id)) busySince.set(m.id, Date.now());
       // The previous listing stays on screen until the new one replaces it.
       state.busy.add(m.id);
     } else {
@@ -173,6 +180,8 @@
     }
     if (!isActive(launch)) stopping.delete(launch.id);
     if (openWhenLinked?.launchId === launch.id) followLink(launch);
+    // Another launch took the project's place: the one the toast was waiting on will never link now.
+    else if (openWhenLinked?.projectId === m.id) stopWaiting();
     if (launch.state === "running" && !launch.runId) {
       setTimeout(() => {
         const current = state.launches.get(m.id);
@@ -211,26 +220,31 @@
     navigate("#/live");
   }
 
-  function scopeOf(bar) { return bar?.scope ?? "Tests"; }
+  // This page's own label first, from the click; else the dashboard's, for a launch another page started
+  // or one replayed to a page that has just opened.
+  function scopeOf(bar, launch) { return bar?.scope ?? launch?.scope ?? "Tests"; }
 
   function launchToast(id, launch) {
     const bar = runBar.get(id);
     const total = bar?.total;
     const counted = total != null ? ` · ${total} test${total === 1 ? "" : "s"}` : "";
     const toast = ui.toast({
-      text: `▶ ${scopeOf(bar)} launched${counted}`,
+      text: `▶ ${scopeOf(bar, launch)} launched${counted}`,
+      // Let go of by the reader, the toast no longer wants the live view opened when the run links.
+      onClose: () => { if (openWhenLinked?.toast === toast) openWhenLinked = null; },
       action: {
         label: "Open live run →",
         onClick: () => {
           const current = state.launches.get(id);
           if (current?.id === launch.id && current.runId) { openLiveRun(current.runId); return true; }
           if (current?.id === launch.id && isActive(current)) {
+            if (openWhenLinked?.toast !== toast) stopWaiting();
             toast.keep();
             ui.busy(toast.action, true);
-            openWhenLinked = { launchId: launch.id, toast };
+            openWhenLinked = { projectId: id, launchId: launch.id, toast };
             return false;
           }
-          noLiveRun();
+          noLiveRun(current?.id === launch.id ? current : launch);
           return true;
         },
       },
@@ -239,20 +253,27 @@
 
   // Called on every change to the launch a toast is waiting on.
   function followLink(launch) {
-    const waiting = openWhenLinked;
     if (launch.runId) {
-      openWhenLinked = null;
-      waiting.toast.close();
+      stopWaiting();
       openLiveRun(launch.runId);
     } else if (!isActive(launch)) {
-      openWhenLinked = null;
-      waiting.toast.close();
-      noLiveRun();
+      stopWaiting();
+      noLiveRun(launch);
     }
   }
 
-  function noLiveRun() {
-    ui.toast({ text: "There is no live run to open: the run never connected to the dashboard. Output shows everything." });
+  // The slot is emptied before the toast closes, so its onClose finds nothing left to cancel.
+  function stopWaiting() {
+    const waiting = openWhenLinked;
+    openWhenLinked = null;
+    waiting?.toast.close();
+  }
+
+  function noLiveRun(launch) {
+    const why = launch?.state === "failed" ? launch.reason ?? "The build failed."
+      : launch?.state === "stopped" ? "The run was stopped."
+      : "The run never connected to the dashboard. Output shows everything.";
+    ui.toast({ text: `There is no live run to open. ${why}` });
   }
 
   function stop(id, launch) {
@@ -324,6 +345,9 @@
     // A click whose launch the old connection never announced has nothing left to match.
     pending.clear();
     pendingToast = null;
+    // The launch it waited on may not come back in the replay, and a busy button must not outlive it.
+    stopWaiting();
+    answered.clear();
     lastAsked = null;
     refreshing.clear();
     busySince.clear();
@@ -542,7 +566,7 @@
     const count = listing?.tests.length ?? p.testCount;
     const active = isActive(state.launches.get(p.id));
     const listingNow = state.busy.has(p.id) || refreshing.has(p.id);
-    const key = JSON.stringify([nameOf(p), p.facts?.preceptVersion ?? listing?.preceptVersion, envs, p.facts?.defaultEnvironment, chosen, count, listingNow, !!p.facts, active, canRun(p)]);
+    const key = JSON.stringify([nameOf(p), p.facts?.preceptVersion ?? listing?.preceptVersion, envs, p.facts?.defaultEnvironment, chosen, count, listingNow, !!p.facts, active, canRun(p), pending.get(p.id)?.key ?? null]);
     if (key === v.headKey) return;
     v.headKey = key;
 
@@ -566,8 +590,10 @@
     v.refresh.disabled = !p.facts || active;
     ui.busy(v.refresh, listingNow);
     // Stop lives in the run bar while a launch is active, so this button only ever starts one.
+    ui.busy(v.runAll, false);
     v.runAll.textContent = count != null ? `▶ Run all ${count}` : "▶ Run all";
     v.runAll.disabled = !canRun(p);
+    pressed(p.id, v.runAll);
   }
 
   function refresh(id) {
@@ -587,10 +613,16 @@
 
   // The dashboard refuses a run while the project is listed, not ready, or already running.
   function canRun(p) {
-    return p.state === "ready" && !!p.facts && !state.busy.has(p.id) && !isActive(state.launches.get(p.id));
+    return p.state === "ready" && !!p.facts && !state.busy.has(p.id) && !isActive(state.launches.get(p.id)) && !pending.has(p.id);
   }
 
-  function run(id, command, asked) {
+  // The button this page pressed to start a run it has not heard back about yet shows busy until it does.
+  function pressed(id, button) {
+    if (pending.get(id)?.key === button.dataset.key) ui.busy(button, true);
+    return button;
+  }
+
+  function run(id, command, asked, key) {
     const p = state.projects.get(id);
     if (!p || !canRun(p)) return;
     // Only the reader's own pick is sent: environmentOf falls back to the first environment for the
@@ -598,7 +630,7 @@
     const picked = state.environment.get(id);
     const environment = picked !== undefined && picked === environmentOf(p) && picked !== p.facts.defaultEnvironment ? picked : null;
     state.refused.delete(id);
-    pending.set(id, asked);
+    pending.set(id, { ...asked, key });
     lastAsked = id;
     pendingToast = id;
     send({ kind: "run", id, environment, ...command });
@@ -608,23 +640,23 @@
 
   function runAll(id) {
     const count = state.listings.get(id)?.tests.length ?? state.projects.get(id)?.testCount;
-    run(id, { scope: "all" }, { scope: "All tests", total: count ?? null });
+    run(id, { scope: "all" }, { scope: "All tests", total: count ?? null }, "run-all");
   }
 
-  function runSuite(id, suite) {
+  function runSuite(id, suite, key) {
     const className = suite.classNames[0];
     const count = (state.listings.get(id)?.tests ?? []).filter(t => t.className === className).length;
-    run(id, { scope: "suite", className }, { scope: suite.name, total: count });
+    run(id, { scope: "suite", className }, { scope: suite.name, total: count }, key);
   }
 
-  function runTest(id, test) { run(id, { scope: "tests", testIds: [test.id] }, { scope: test.name, total: 1 }); }
+  function runTest(id, test) { run(id, { scope: "tests", testIds: [test.id] }, { scope: test.name, total: 1 }, `run-test:${test.id}`); }
 
   function suiteRunButton(p, suite, props, label) {
     const several = suite.classNames.length > 1;
-    const attributes = { type: "button", class: "btn ghost pv-run", onclick: () => runSuite(p.id, suite), ...props };
+    const attributes = { type: "button", class: "btn ghost pv-run", onclick: () => runSuite(p.id, suite, props["data-key"]), ...props };
     if (several) attributes.title = `Runs ${suite.classNames[0]}`;
     if (!canRun(p) || !suite.classNames.length) attributes.disabled = "";
-    return el("button", attributes, label);
+    return pressed(p.id, el("button", attributes, label));
   }
 
   function renderStatus(v, p) {
@@ -705,7 +737,7 @@
       return;
     }
 
-    const scope = el("span", { class: "rb-scope" }, scopeOf(bar));
+    const scope = el("span", { class: "rb-scope" }, scopeOf(bar, launch));
     const openRun = () => el("button", { type: "button", class: "btn ghost", "data-key": "bar-open-run", onclick: () => openLiveRun(launch.runId) }, "Open live run →");
     const close = () => el("button", { type: "button", class: "icon-btn keep-online", "data-key": "bar-close", "aria-label": "Close the run bar",
       onclick: () => {
@@ -728,9 +760,11 @@
       nodes.push(v.barClock, el("span", { class: "rb-actions" }, stopButton, run ? openRun() : null));
     } else if (launch.state === "finished") {
       const failedExit = !run && !!launch.exitCode;
-      tone = c?.failed || failedExit ? "failed" : c?.skipped ? "skipped" : c?.passed ? "passed" : "neutral";
+      // A test the run never finished is not a pass: the process that ran it is gone.
+      tone = c?.failed || failedExit ? "failed" : c?.running ? "stopped" : c?.skipped ? "skipped" : c?.passed ? "passed" : "neutral";
       const summary = [el("span", { class: "rb-verdict" }, "Finished")];
       if (c) for (const part of countParts(c)) summary.push(" · ", part);
+      if (c?.running) summary.push(" · ", el("span", { class: "faint" }, `${c.running} stopped`));
       if (failedExit) summary.push(" · ", el("span", { class: "failed-text" }, `exit code ${launch.exitCode}`));
       const took = runTime(launch, bar, run);
       if (took != null) summary.push(" · ", el("span", { class: "rb-time" }, duration(took)));
@@ -770,7 +804,9 @@
     if (key === v.panesKey) return;
     v.panesKey = key;
     renderStatus(v, p);
-    const first = !listing && state.busy.has(p.id);
+    // From the moment this page asked, not from the dashboard's busy reply: the gap would read "Not listed yet."
+    // The dashboard lists nothing while the project's tests run, so then there is no reply to wait for.
+    const first = !listing && (state.busy.has(p.id) || (requested === p.id && !answered.has(p.id) && !isActive(launch)));
     v.first.hidden = !first;
     v.body.hidden = first;
 
@@ -844,7 +880,7 @@
       dot(status),
       el("span", { class: "pv-main" }, el("span", { class: "pv-name" }, t.name), facts, where),
       el("span", { class: "pv-ran" }, outcome),
-      el("button", props, "▶"));
+      pressed(p.id, el("button", props, "▶")));
     row.addEventListener("click", e => { if (!e.target.closest("button, a")) onRowSelect(p.id, t.id); });
     return row;
   }
@@ -886,6 +922,8 @@
     if (requested !== id && p.facts && socket?.readyState === WebSocket.OPEN) {
       send({ kind: "openProject", id });
       requested = id;
+      if (!state.listings.has(id) && !state.busy.has(id)) busySince.set(id, Date.now());
+      changed(id);
     }
 
     renderHead(view, p);

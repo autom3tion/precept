@@ -5,10 +5,19 @@ window.ui = (() => {
   const region = kind => document.getElementById(kind === "error" ? "toast-alerts" : "toast-status");
 
   // An action that returns false keeps the toast open: its result is still on the way, and the
-  // caller shows that on the returned button and closes the toast once it arrives.
-  function toast({ text, kind = "info", action = null, sticky = kind === "error" }) {
+  // caller shows that on the returned button and closes the toast once it arrives. onClose hears every
+  // way a toast goes, ✕ included, so a caller waiting on one can tell the reader has let it go.
+  function toast({ text, kind = "info", action = null, sticky = kind === "error", onClose = null }) {
     let timer = null;
-    const close = () => { clearTimeout(timer); node.classList.add("leaving"); setTimeout(() => node.remove(), 160); };
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      clearTimeout(timer);
+      node.classList.add("leaving");
+      setTimeout(() => node.remove(), 160);
+      onClose?.();
+    };
     const button = action ? el("button", { class: "btn ghost", type: "button", onclick: () => { if (action.onClick() !== false) close(); } }, action.label) : null;
     const node = el("div", { class: `toast ${kind}` },
       el("span", { class: "toast-text" }, text),

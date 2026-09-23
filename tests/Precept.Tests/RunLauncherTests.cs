@@ -69,12 +69,12 @@ public class RunLauncherTests
         [new("t1", "Pays", "Checkout", "Acme.Checkout", [], null, null, 1), new("t2", "Refunds", "Checkout", "Acme.Checkout", [], null, null, 1)],
         "0.13.0", false, false, null, DateTimeOffset.UtcNow);
 
-    private static (RunLauncher Launcher, HeldRunner Runner, List<LaunchView> Changes) Launcher(ProjectView? project = null)
+    private static (RunLauncher Launcher, HeldRunner Runner, List<LaunchView> Changes) Launcher(ProjectView? project = null, TestListing? listing = null)
     {
         var runner = new HeldRunner();
         var changes = new List<LaunchView>();
         var launcher = new RunLauncher(runner, "/home/me/.precept/dashboard.json",
-            id => id == "p1" ? project ?? Ready : null, id => id == "p1" ? Listing : null,
+            id => id == "p1" ? project ?? Ready : null, id => id == "p1" ? listing ?? Listing : null,
             v => { lock (changes) { changes.Add(v); } }, (_, _, _) => { });
         return (launcher, runner, changes);
     }
@@ -106,6 +106,25 @@ public class RunLauncherTests
         Check.Equal("/home/me/.precept/dashboard.json", app.Environment["PRECEPT_DASHBOARD_FILE"], "this dashboard, not another");
         Check.Equal("/src/Acme", app.WorkingDirectory, "in the project folder");
         await Eventually.Until(() => Saw(changes, c => c.State == "running"), "the page is told it runs");
+    }
+
+    [Test("A launch names what it was asked to run, so a page that did not click Run can say it too")]
+    public void ScopeLabel()
+    {
+        static string ScopeOf(RunRequest request, TestListing? listing = null)
+        {
+            var (launcher, _, _) = Launcher(listing: listing);
+            Check.True(launcher.Start(request) is null, $"accepted: {request.Scope}");
+            return launcher.Current("p1")!.Scope;
+        }
+
+        Check.Equal("All tests", ScopeOf(new RunRequest("p1", null, "all", null, null)), "all");
+        Check.Equal("Checkout", ScopeOf(new RunRequest("p1", null, "suite", "Acme.Checkout", null)), "a suite by its listed name");
+        Check.Equal("Refunds", ScopeOf(new RunRequest("p1", null, "tests", null, ["t2"])), "one test by its name");
+        Check.Equal("2 tests", ScopeOf(new RunRequest("p1", null, "tests", null, ["t1", "t2"])), "several tests by count");
+
+        var unnamed = Listing with { Tests = [new("t1", "Pays", "", "Acme.Checkout", [], null, null, 1)] };
+        Check.Equal("Acme.Checkout", ScopeOf(new RunRequest("p1", null, "suite", "Acme.Checkout", null), unnamed), "a suite with no name by its class");
     }
 
     [Test("The default environment is not passed, so the run resolves it the way a terminal run would")]
