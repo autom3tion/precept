@@ -324,7 +324,7 @@ public class RunLauncherTests
 
             var runner = new HeldRunner();
             var sent = new List<byte[]>();
-            var hub = new ProjectsHub(catalog, b => { lock (sent) { sent.Add(b); } }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, "/home/me/.precept/dashboard.json");
+            var hub = new ProjectsHub(catalog, b => { lock (sent) { sent.Add(b); } }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, "/home/me/.precept/dashboard.json", CancellationToken.None);
 
             // A listing holds the build open.
             var listing = hub.HandleAsync(new UiCommand("refreshProject", null, null, null, null, null, id), CancellationToken.None);
@@ -380,7 +380,7 @@ public class RunLauncherTests
             var id = catalog.Projects.Single().Id;
 
             var runner = new HeldRunner();
-            var hub = new ProjectsHub(catalog, _ => { }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, "/home/me/.precept/dashboard.json");
+            var hub = new ProjectsHub(catalog, _ => { }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, "/home/me/.precept/dashboard.json", CancellationToken.None);
 
             await hub.HandleAsync(new UiCommand("run", null, null, null, null, null, id) { Scope = "all" }, CancellationToken.None);
             await Eventually.Until(() => runner.Started.Count == 1, "the launch builds");
@@ -422,7 +422,7 @@ public class RunLauncherTests
                     id => hub!.ProjectRemoved(id));
                 var runner = new HeldRunner();
                 var sent = new List<byte[]>();
-                hub = new ProjectsHub(catalog, b => { lock (sent) { sent.Add(b); } }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, "/home/me/.precept/dashboard.json");
+                hub = new ProjectsHub(catalog, b => { lock (sent) { sent.Add(b); } }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, "/home/me/.precept/dashboard.json", CancellationToken.None);
 
                 await hub.HandleAsync(new UiCommand("addFolder", null, null, null, null, folder, null), CancellationToken.None);
                 await Eventually.Until(() => catalog.Projects.SingleOrDefault()?.State == ProjectCatalog.Ready, "the project is inspected");

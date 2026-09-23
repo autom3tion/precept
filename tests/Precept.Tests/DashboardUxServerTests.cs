@@ -171,15 +171,13 @@ public class DashboardUxServerTests
         await ReadUntil(page, m => Kind(m) == "replayed");
 
         // A null "searching" is left out of the JSON rather than written as null, so "done" means the
-        // property is absent, not that it reads as JsonValueKind.Null. The scan itself finishes, and
-        // raises that first "folders" message, before AddFolderAsync merges what it found into the
-        // catalog - so the message that also carries the project count is the addFolder handler's own,
-        // sent once AddFolderAsync (scan and merge both) has returned.
+        // property is absent, not that it reads as JsonValueKind.Null. The scan merges what it found
+        // before it marks itself finished, so the very first "folders" message with no "searching" for
+        // this folder already carries the right count - no need to wait for a later, separate message.
         await WebSocketText.SendAsync(page, JsonSerializer.SerializeToUtf8Bytes(new { kind = "addFolder", path = root.FullName }), CancellationToken.None);
         var seen = await ReadUntil(page, m => Kind(m) == "folders" &&
             m.GetProperty("folders").GetArrayLength() > 0 &&
-            !m.GetProperty("folders")[0].TryGetProperty("searching", out _) &&
-            m.GetProperty("folders")[0].GetProperty("projectCount").GetInt32() > 0);
+            !m.GetProperty("folders")[0].TryGetProperty("searching", out _));
         var folder = seen.Last().GetProperty("folders")[0];
 
         Check.Equal(1, folder.GetProperty("projectCount").GetInt32(), "the one project found");
@@ -215,7 +213,7 @@ public class DashboardUxServerTests
             _ => { },
             _ => { });
         var runner = new NullRunner();
-        var hub = new ProjectsHub(catalog, _ => { }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, "/home/me/.precept/dashboard.json");
+        var hub = new ProjectsHub(catalog, _ => { }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, "/home/me/.precept/dashboard.json", CancellationToken.None);
 
         var id = Guid.NewGuid();
         var sent = new List<byte[]>();

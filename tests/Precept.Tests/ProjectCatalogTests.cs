@@ -477,6 +477,47 @@ public class ProjectCatalogTests
         Check.True(snapshots.Last().Searching is null, "the last report is the finished one");
     }
 
+    [Test("The final folder snapshot after adding a folder already shows its project count")]
+    public async Task FolderProgressEndsWithTheCount()
+    {
+        var root = Root();
+        Project(root, "A/A.csproj");
+        var snapshots = new List<FolderView>();
+        ProjectCatalog? catalog = null;
+        (catalog, _) = Catalog(Root(), foldersChanged: () => { lock (snapshots) { snapshots.Add(catalog!.FolderViews.Single()); } });
+        await catalog.StartAsync(CancellationToken.None);
+
+        await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
+
+        FolderView last;
+        lock (snapshots)
+        {
+            last = snapshots.Last();
+        }
+
+        Check.True(last.Searching is null, "the last snapshot is the finished one");
+        Check.Equal(1, last.ProjectCount, "and it already shows the project the search found, not the count from before the merge");
+    }
+
+    [Test("Searching a folder that is already being searched is refused rather than started again")]
+    public async Task RescanWhileSearchingRefused()
+    {
+        var root = Root();
+        Project(root, "A/A.csproj");
+        var (catalog, _) = Catalog(Root());
+        await catalog.StartAsync(CancellationToken.None);
+        await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
+
+        // Neither call is awaited before the second is issued, so the first's synchronous prefix -
+        // which marks the folder as searching before it ever yields to the thread pool - has already
+        // run by the time the second call makes its own check.
+        var first = catalog.RescanFolderAsync(root.FullName, CancellationToken.None);
+        var second = await catalog.RescanFolderAsync(root.FullName, CancellationToken.None);
+        await first;
+
+        Check.Equal("Already searching this folder.", second ?? "", "the second call is refused while the first still runs");
+    }
+
     [Test("Searching one folder again finds a project added since")]
     public async Task RescanFindsNew()
     {

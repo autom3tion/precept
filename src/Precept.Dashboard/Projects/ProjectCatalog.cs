@@ -184,23 +184,27 @@ internal sealed class ProjectCatalog(
         Save();
 
         var scan = await ScanTrackedAsync(full, ct);
-        Merge(scan.Projects);
 
         return scan.Note;
     }
 
     /// <summary>
     /// Searches one already-listed folder again, the way <see cref="AddFolderAsync"/> does for a folder
-    /// it already knows, so a project added since is picked up without touching every other folder.
+    /// it already knows, so a project added since is picked up without touching every other folder. A
+    /// folder already being searched - by this call, an <see cref="AddFolderAsync"/> just made, or a
+    /// <see cref="RefreshAsync"/> in flight - is refused rather than started a second time, which would
+    /// have the two scans' progress overwrite each other.
     /// </summary>
     public async Task<string?> RescanFolderAsync(string path, CancellationToken ct)
     {
         var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(ExpandHome(path)));
 
         bool listed;
+        bool alreadySearching;
         lock (_gate)
         {
             listed = _folders.Contains(full, StringComparer.Ordinal);
+            alreadySearching = listed && _folderState.TryGetValue(full, out var state) && state.Searching is not null;
         }
 
         if (!listed)
@@ -208,8 +212,12 @@ internal sealed class ProjectCatalog(
             return "This folder is not on the list.";
         }
 
+        if (alreadySearching)
+        {
+            return "Already searching this folder.";
+        }
+
         var scan = await ScanTrackedAsync(full, ct);
-        Merge(scan.Projects);
 
         return scan.Note;
     }
@@ -380,33 +388,49 @@ internal sealed class ProjectCatalog(
     /// <summary>
     /// Scans one folder with its progress tracked in <see cref="_folderState"/> and broadcast through
     /// <see cref="FoldersChanged"/>: searching before the scan starts, updated as it reads folders and
-    /// finds projects, and cleared with a fresh <c>SearchedAt</c> once it ends. Callers still merge the
-    /// result into the catalog themselves, the way a scan's caller always has.
+    /// finds projects, merged into the catalog once the scan itself is done, and only then - in a
+    /// <c>finally</c>, so a cancelled or failed scan still clears it - marked finished with a fresh
+    /// <c>SearchedAt</c>. The merge has to happen before that last mark: a page told a folder's search
+    /// is over reads its project count right then, and a count that still excludes what the search just
+    /// found would be a wrong answer dressed as a right one.
     /// </summary>
     private async Task<ScanResult> ScanTrackedAsync(string folder, CancellationToken ct)
     {
+        StartSearch(folder);
+
+        try
+        {
+            var scan = await Task.Run(() => ProjectScanner.Scan(
+                folder,
+                ct,
+                onFolder: looked => Progress(folder, looked, null),
+                onFound: _ => Progress(folder, null, 1)), ct);
+
+            Merge(scan.Projects);
+            return scan;
+        }
+        finally
+        {
+            FinishSearch(folder);
+        }
+    }
+
+    // StartSearch, Progress and FinishSearch all write only while the folder is still on the list: a
+    // scan started before RemoveFolder ran must not resurrect the state RemoveFolder already dropped.
+    private void StartSearch(string folder)
+    {
         lock (_gate)
         {
+            if (!_folders.Contains(folder, StringComparer.Ordinal))
+            {
+                return;
+            }
+
             var previous = _folderState.TryGetValue(folder, out var state) ? state.SearchedAt : null;
             _folderState[folder] = (previous, new FolderSearch(0, 0));
         }
 
         FoldersChanged();
-
-        var scan = await Task.Run(() => ProjectScanner.Scan(
-            folder,
-            ct,
-            onFolder: looked => Progress(folder, looked, null),
-            onFound: _ => Progress(folder, null, 1)), ct);
-
-        lock (_gate)
-        {
-            _folderState[folder] = (DateTimeOffset.UtcNow, null);
-        }
-
-        FoldersChanged();
-
-        return scan;
     }
 
     /// <summary>Updates one folder's in-progress search tuple and raises <see cref="FoldersChanged"/>.</summary>
@@ -414,9 +438,29 @@ internal sealed class ProjectCatalog(
     {
         lock (_gate)
         {
+            if (!_folders.Contains(folder, StringComparer.Ordinal))
+            {
+                return;
+            }
+
             var (searchedAt, searching) = _folderState.TryGetValue(folder, out var state) ? state : default;
             searching ??= new FolderSearch(0, 0);
             _folderState[folder] = (searchedAt, new FolderSearch(looked ?? searching.Looked, searching.Found + (foundDelta ?? 0)));
+        }
+
+        FoldersChanged();
+    }
+
+    private void FinishSearch(string folder)
+    {
+        lock (_gate)
+        {
+            if (!_folders.Contains(folder, StringComparer.Ordinal))
+            {
+                return;
+            }
+
+            _folderState[folder] = (DateTimeOffset.UtcNow, null);
         }
 
         FoldersChanged();
@@ -474,6 +518,7 @@ internal sealed class ProjectCatalog(
         if (added)
         {
             Save();
+            FoldersChanged();
         }
 
         foreach (var (entry, stamp) in stale)
@@ -566,8 +611,11 @@ internal sealed class ProjectCatalog(
 
         if (wasListed != nowListed)
         {
-            // It joins or leaves the saved list, which holds only the projects the page shows.
+            // It joins or leaves the saved list, which holds only the projects the page shows. A
+            // folder's own view counts only listed, Folder-sourced entries, so this verdict can also
+            // change what a folder chip reads - a library found where a test project once was, say.
             Save();
+            FoldersChanged();
         }
 
         if (view is not null)
