@@ -141,8 +141,9 @@ internal sealed class ProjectsHub(ProjectCatalog catalog, Action<byte[]> broadca
             previous = _listings.GetValueOrDefault(id)?.Listing;
         }
 
-        // Read outside the gate: it walks the project folder, and the gate holds up every page.
-        if (onlyIfStale && previous is not null && !TestLister.IsStale(project.Path, previous))
+        // On the thread pool and outside the gate: it walks the project folder, which must hold up
+        // neither a page's read loop nor every page waiting on the gate.
+        if (onlyIfStale && previous is not null && !await Task.Run(() => TestLister.IsStale(project.Path, previous), ct))
         {
             return;
         }
@@ -221,6 +222,9 @@ internal sealed class ProjectsHub(ProjectCatalog catalog, Action<byte[]> broadca
             }
         }
     }
+
+    /// <summary>Ends every build and listing this hub started; the dashboard's shutdown calls it.</summary>
+    public void KillProcesses() => lister.KillAll();
 
     /// <summary>A run that connects is a project the catalog now knows, whether or not any folder covers it.</summary>
     public void OnHello(HelloMessage hello) => catalog.Learn(hello.ProjectPath);

@@ -33,10 +33,12 @@ internal sealed class DashboardServer : IAsyncDisposable
 
     private readonly WebApplication _app;
     private readonly string _addressFile;
+    private readonly ProjectsHub _projects;
 
-    private DashboardServer(WebApplication app, DashboardAddress address, string addressFile, SessionStore store)
+    private DashboardServer(WebApplication app, DashboardAddress address, string addressFile, SessionStore store, ProjectsHub projects)
     {
         _app = app;
+        _projects = projects;
         _addressFile = addressFile;
         Address = address;
         Store = store;
@@ -158,7 +160,7 @@ internal sealed class DashboardServer : IAsyncDisposable
         // write - it records the problem on the catalog instead - so this only guards a genuine bug.
         _ = StartCatalogAsync(catalog, stopping);
 
-        return new DashboardServer(app, address, addressFile, store);
+        return new DashboardServer(app, address, addressFile, store, projects);
     }
 
     private static async Task StartCatalogAsync(ProjectCatalog catalog, CancellationToken stopping)
@@ -186,6 +188,9 @@ internal sealed class DashboardServer : IAsyncDisposable
         // Open sockets are long requests; ApplicationStopping ends them, and the timeout bounds the rest.
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
         await _app.StopAsync(timeout.Token).ConfigureAwait(false);
+
+        // After the stop, so no page command can start another build behind it.
+        _projects.KillProcesses();
         await _app.DisposeAsync().ConfigureAwait(false);
     }
 }

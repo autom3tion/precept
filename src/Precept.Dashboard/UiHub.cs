@@ -234,6 +234,9 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
 
     private async Task RunProjectCommandAsync(ProjectsHub projects, UiCommand command)
     {
+        // Everything a handler does before its first await would otherwise run on the page's read loop.
+        await Task.Yield();
+
         try
         {
             await projects.HandleAsync(command, stopping);

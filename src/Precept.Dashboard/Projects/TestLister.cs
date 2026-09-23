@@ -44,6 +44,10 @@ internal sealed class TestLister(IProcessRunner runner, Func<string> tempFile)
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly IReadOnlyDictionary<string, string> NoVariables = new Dictionary<string, string>();
 
+    private readonly Lock _liveGate = new();
+    private readonly HashSet<IRunningProcess> _live = [];
+    private bool _closed;
+
     /// <summary>Turns a time limit into the one actually applied; tests shorten them.</summary>
     public Func<TimeSpan, TimeSpan> Limits { get; init; } = limit => limit;
 
@@ -112,7 +116,10 @@ internal sealed class TestLister(IProcessRunner runner, Func<string> tempFile)
             line =>
             {
                 onLine(line);
-                output.Add(line);
+                lock (output)
+                {
+                    output.Add(line);
+                }
             },
             ListTimeout,
             ct);
@@ -127,7 +134,14 @@ internal sealed class TestLister(IProcessRunner runner, Func<string> tempFile)
             return Unlisted(ListFailed);
         }
 
-        var tests = TestNames(output).Select(name => new ListedTestView(name, name, facts.Name, "", [], null, null, 1)).ToList();
+        // Past the runner's drain grace a line can still arrive, so the parse reads a copy.
+        List<string> lines;
+        lock (output)
+        {
+            lines = [.. output];
+        }
+
+        var tests = TestNames(lines).Select(name => new ListedTestView(name, name, facts.Name, "", [], null, null, 1)).ToList();
         var note = frameworkNote is null ? NamesOnlyNote : $"{frameworkNote} {NamesOnlyNote}";
         return new TestListing(tests, facts.PreceptVersion, true, false, note, started);
 
@@ -137,14 +151,36 @@ internal sealed class TestLister(IProcessRunner runner, Func<string> tempFile)
     }
 
     /// <summary>
+    /// Kills every build and listing still running, and any started from now on. The dashboard calls
+    /// this on its way out: a cancelled token only kills a process once its listing wakes up to it,
+    /// and by then <c>Main</c> may have returned and left the build running with no owner.
+    /// </summary>
+    public void KillAll()
+    {
+        List<IRunningProcess> live;
+        lock (_liveGate)
+        {
+            _closed = true;
+            live = [.. _live];
+        }
+
+        foreach (var process in live)
+        {
+            process.Kill();
+        }
+    }
+
+    /// <summary>
     /// The names in plain <c>--list-tests</c> output: every line after MTP 1's heading, or with no
-    /// heading the first block of indented lines. The runner's own notes come before that block and
-    /// are not indented; MTP 2's summary comes after it, and its indented duration line is past the end.
+    /// heading the first block of indented lines. The runner's own notes come before that block, are
+    /// not indented, and end at a blank line; MTP 2's summary is the first unindented line after it,
+    /// and its indented duration line is past the end - also when there are no tests at all.
     /// </summary>
     internal static List<string> TestNames(IEnumerable<string> output)
     {
         var names = new List<string>();
         var heading = false;
+        var pastNotes = false;
         foreach (var line in output)
         {
             if (line.Contains(AvailableHeading, StringComparison.OrdinalIgnoreCase))
@@ -154,13 +190,13 @@ internal sealed class TestLister(IProcessRunner runner, Func<string> tempFile)
             }
             else if (string.IsNullOrWhiteSpace(line))
             {
-                continue;
+                pastNotes = true;
             }
             else if (heading || char.IsWhiteSpace(line[0]))
             {
                 names.Add(line.Trim());
             }
-            else if (names.Count > 0)
+            else if (names.Count > 0 || pastNotes)
             {
                 break;
             }
@@ -220,6 +256,22 @@ internal sealed class TestLister(IProcessRunner runner, Func<string> tempFile)
             return -1;
         }
 
+        bool closed;
+        lock (_liveGate)
+        {
+            closed = _closed;
+            if (!closed)
+            {
+                _live.Add(process);
+            }
+        }
+
+        // Started in the same instant KillAll ran: nothing else would ever end it.
+        if (closed)
+        {
+            process.Kill();
+        }
+
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(Limits(limit));
         try
@@ -241,6 +293,13 @@ internal sealed class TestLister(IProcessRunner runner, Func<string> tempFile)
 
             ct.ThrowIfCancellationRequested();
             return null;
+        }
+        finally
+        {
+            lock (_liveGate)
+            {
+                _live.Remove(process);
+            }
         }
     }
 

@@ -33,9 +33,34 @@ public class TestListerTests
     private static ProjectFacts Facts(string app, params string[] frameworks) =>
         new("Acme.Tests", "0.13.0", "local", "default", ["local"], app, frameworks.Length == 0 ? ["net10.0"] : frameworks);
 
-    private static string Project()
+    private readonly List<DirectoryInfo> _dirs = [];
+
+    [AfterTest]
+    public void DeleteDirs()
     {
-        var dir = Directory.CreateTempSubdirectory("precept-lister");
+        foreach (var dir in _dirs)
+        {
+            try
+            {
+                dir.Delete(recursive: true);
+            }
+            catch (IOException)
+            {
+                // A catalog save still in flight may hold a file; the temp folder is cleaned eventually.
+            }
+        }
+    }
+
+    private DirectoryInfo TempDir(string prefix)
+    {
+        var dir = Directory.CreateTempSubdirectory(prefix);
+        _dirs.Add(dir);
+        return dir;
+    }
+
+    private string Project()
+    {
+        var dir = TempDir("precept-lister");
         var path = Path.Combine(dir.FullName, "Acme.Tests.csproj");
         File.WriteAllText(path, "<Project />");
         return path;
@@ -183,6 +208,35 @@ public class TestListerTests
         Check.Equal("Pays with a saved card|Adding numbers (1, 2, 3)", string.Join("|", TestLister.TestNames(output)), "only the names");
     }
 
+    [Test("A project with no tests lists none, not the platform's summary")]
+    public void NoNamesFromEmptyOutput()
+    {
+        string[] output =
+        [
+            "[Precept] Environment 'local'. Up to 12 classes in parallel.",
+            "",
+            "",
+            "Test discovery summary: found 0 test(s) - /out/a.dll (net10.0|arm64)",
+            "  duration: 32ms",
+        ];
+
+        Check.Equal(0, TestLister.TestNames(output).Count, "the duration line is not a test");
+    }
+
+    [Test("Killing everything ends a running build and refuses the next")]
+    public async Task KillAllEndsBuilds()
+    {
+        var runner = new HangingRunner();
+        var lister = new TestLister(runner, () => Path.GetTempFileName());
+
+        var listing = lister.ListAsync(Project(), Facts("/out/a.dll"), null, _ => { }, CancellationToken.None);
+        await Eventually.Until(() => runner.Starts == 1, "the build started");
+        lister.KillAll();
+
+        Check.True(runner.Killed, "the running build was killed");
+        Check.Equal("The build failed. See Output.", (await listing.WaitAsync(TimeSpan.FromSeconds(10))).Note, "and the listing ended");
+    }
+
     [Test("A build that runs past its limit is killed, with a note")]
     public async Task BuildTimeout()
     {
@@ -243,9 +297,9 @@ public class TestListerTests
         return 0;
     }
 
-    private static async Task<(ProjectCatalog Catalog, string Id)> Known(string project)
+    private async Task<(ProjectCatalog Catalog, string Id)> Known(string project)
     {
-        var home = Directory.CreateTempSubdirectory("precept-lister-home");
+        var home = TempDir("precept-lister-home");
         var catalog = new ProjectCatalog(
             Path.Combine(home.FullName, CatalogFile.FileName),
             (_, _) => Task.FromResult(Facts("/out/a.dll")),
