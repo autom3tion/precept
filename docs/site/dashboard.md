@@ -80,7 +80,8 @@ suites and tests, and run them without a terminal.
 - **Add a folder.** Type a folder's path and press **+ Folder**. `~` and `~/…` work. The dashboard
   finds the test projects in that folder and its subfolders.
 - **Run a project.** A project you run while the dashboard is open is added by itself. Its card
-  says "learned from a run".
+  says "learned from a run". This needs a Precept version that tells the dashboard where the
+  project lives. An older one still shows its runs under **Live runs**.
 
 Finding projects only reads files. Nothing is built until you open a project or run it. The search
 skips `bin`, `obj`, `.git`, `node_modules` and hidden folders, goes 8 levels deep, and stops after
@@ -88,6 +89,7 @@ skips `bin`, `obj`, `.git`, `node_modules` and hidden folders, goes 8 levels dee
 
 To take a project off the list, press **⋯** on its card. It stays hidden when the folder is searched
 again. Adding its folder again brings it back. To stop watching a folder, press **×** on its chip.
+Its projects leave the list too, unless another folder you added still holds them.
 
 ### What a card shows
 
