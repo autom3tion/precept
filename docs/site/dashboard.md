@@ -46,8 +46,8 @@ The top bar also holds:
 
 | Control | What it does |
 | --- | --- |
-| Sun and moon | Switches between light and dark. Your choice is remembered in this browser. |
 | **⚙** | Settings. **Open tests in** picks your editor. See [The detail panel](#the-detail-panel). |
+| Sun and moon | Switches between light and dark. Your choice is remembered in this browser. |
 
 If the page loses the dashboard, a banner says "Connection lost. Reconnecting…". Buttons wait until
 it is back, and the page then shows everything again.

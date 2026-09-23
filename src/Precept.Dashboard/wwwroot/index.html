@@ -21,18 +21,18 @@
 </head>
 <body>
   <header class="bar">
-    <span class="brand"><img src="/icon.svg" alt="" width="22" height="22" class="brand-icon">Precept</span>
+    <span class="brand"><img src="/icon.svg" alt="" width="26" height="26" class="brand-icon">Precept</span>
     <nav id="views" class="tabs" aria-label="Views">
       <a id="tab-projects" href="#/projects" aria-current="page">Projects</a>
       <a id="tab-live" href="#/live">Live runs <span id="live-count" class="count" hidden></span></a>
       <a id="tab-grid" href="#/grid">Grid <span id="grid-count" class="count" hidden></span></a>
     </nav>
     <span id="connection" class="pill">connecting…</span>
+    <button id="settings" class="icon-btn keep-online" type="button" aria-controls="settings-menu" aria-expanded="false" aria-label="Settings">⚙</button>
     <button id="theme-toggle" class="icon-btn keep-online theme" type="button" aria-label="Switch between light and dark">
       <svg class="sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="4"/><path d="M10 1v2M10 17v2M1 10h2M17 10h2M3.5 3.5l1.5 1.5M15 15l1.5 1.5M16.5 3.5L15 5M5 15l-1.5 1.5"/></svg>
       <svg class="moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16 12.5A7 7 0 017.5 4a7 7 0 108.5 8.5z"/></svg>
     </button>
-    <button id="settings" class="icon-btn keep-online" type="button" aria-controls="settings-menu" aria-expanded="false" aria-label="Settings">⚙</button>
   </header>
   <div id="banner" class="banner" role="status" hidden></div>
   <main id="locked" class="locked" hidden>
