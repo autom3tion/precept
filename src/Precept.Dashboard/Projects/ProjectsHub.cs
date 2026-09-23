@@ -5,7 +5,7 @@ namespace Precept.Dashboard.Projects;
 /// project commands do, and what a run's hello and finish teach the catalog. Kept separate from
 /// <see cref="UiHub"/> so the catalog's shape never has to leak into the socket plumbing.
 /// </summary>
-internal sealed class ProjectsHub(ProjectCatalog catalog, Action<byte[]> broadcast, TestLister lister, Lock gate)
+internal sealed class ProjectsHub
 {
     /// <summary>How much of a project's build and list output is kept for a page that opens later.</summary>
     public const int MaxOutputLines = 5000;
@@ -19,15 +19,31 @@ internal sealed class ProjectsHub(ProjectCatalog catalog, Action<byte[]> broadca
     // in its live stream, never both and never neither.
     private readonly Dictionary<string, ListingState> _listings = new(StringComparer.Ordinal);
 
+    private readonly ProjectCatalog _catalog;
+    private readonly Action<byte[]> _broadcast;
+    private readonly TestLister _lister;
+    private readonly Lock _gate;
+    private readonly RunLauncher _launcher;
+
+    // addressFile is this dashboard's own, which every launched run is pointed at.
+    public ProjectsHub(ProjectCatalog catalog, Action<byte[]> broadcast, TestLister lister, Lock gate, IProcessRunner runner, string addressFile)
+    {
+        _catalog = catalog;
+        _broadcast = broadcast;
+        _lister = lister;
+        _gate = gate;
+        _launcher = new RunLauncher(runner, addressFile, catalog.Find, ListingFor, LaunchChanged, AppendOutput);
+    }
+
     /// <summary>
     /// A newly opened page's catch-up: the folders, then every known project, then each project's
     /// tests and build output, then why the catalog could not be read or saved, if either happened. Order matters to the page, not to the wire.
     /// </summary>
     public IEnumerable<byte[]> Replay()
     {
-        yield return UiMessages.Folders(catalog.Folders, null);
+        yield return UiMessages.Folders(_catalog.Folders, null);
 
-        var projects = catalog.Projects;
+        var projects = _catalog.Projects;
         foreach (var project in projects)
         {
             yield return UiMessages.Project(project);
@@ -38,12 +54,12 @@ internal sealed class ProjectsHub(ProjectCatalog catalog, Action<byte[]> broadca
             yield return payload;
         }
 
-        if (catalog.LoadProblem is { } loadProblem)
+        if (_catalog.LoadProblem is { } loadProblem)
         {
             yield return UiMessages.CatalogProblem(loadProblem);
         }
 
-        if (catalog.SaveProblem is { } saveProblem)
+        if (_catalog.SaveProblem is { } saveProblem)
         {
             yield return UiMessages.CatalogProblem(saveProblem);
         }
@@ -55,7 +71,7 @@ internal sealed class ProjectsHub(ProjectCatalog catalog, Action<byte[]> broadca
 
         // Called with the gate held already; Lock is re-entrant, so taking it again costs nothing, and
         // it keeps this correct for a caller that does not hold it.
-        lock (gate)
+        lock (_gate)
         {
             foreach (var project in projects)
             {
@@ -72,6 +88,11 @@ internal sealed class ProjectsHub(ProjectCatalog catalog, Action<byte[]> broadca
                 if (state.Busy)
                 {
                     payloads.Add(UiMessages.Tests(project.Id, null, busy: true));
+                }
+
+                if (_launcher.Current(project.Id) is { } launch)
+                {
+                    payloads.Add(UiMessages.Launch(project.Id, launch));
                 }
 
                 if (state.Output.Count > 0)
@@ -96,21 +117,21 @@ internal sealed class ProjectsHub(ProjectCatalog catalog, Action<byte[]> broadca
             case "addFolder" when !string.IsNullOrEmpty(command.Path):
                 // The rest of what the scan found arrives through the catalog's own changed callback;
                 // this is only the note (a refusal, or the candidate cap) the command itself earns.
-                var note = await catalog.AddFolderAsync(command.Path, ct);
-                broadcast(UiMessages.Folders(catalog.Folders, note));
+                var note = await _catalog.AddFolderAsync(command.Path, ct);
+                _broadcast(UiMessages.Folders(_catalog.Folders, note));
                 break;
 
             case "removeFolder" when !string.IsNullOrEmpty(command.Path):
-                catalog.RemoveFolder(command.Path);
-                broadcast(UiMessages.Folders(catalog.Folders, null));
+                _catalog.RemoveFolder(command.Path);
+                _broadcast(UiMessages.Folders(_catalog.Folders, null));
                 break;
 
             case "refresh":
-                await catalog.RefreshAsync(ct);
+                await _catalog.RefreshAsync(ct);
                 break;
 
             case "removeProject" when !string.IsNullOrEmpty(command.Id):
-                catalog.RemoveProject(command.Id);
+                _catalog.RemoveProject(command.Id);
                 break;
 
             case "openProject" when !string.IsNullOrEmpty(command.Id):
@@ -119,6 +140,14 @@ internal sealed class ProjectsHub(ProjectCatalog catalog, Action<byte[]> broadca
 
             case "refreshProject" when !string.IsNullOrEmpty(command.Id):
                 await ListAsync(command.Id, onlyIfStale: false, ct);
+                break;
+
+            case "run" when !string.IsNullOrEmpty(command.Id):
+                Launch(command.Id, command);
+                break;
+
+            case "stop" when !string.IsNullOrEmpty(command.Id):
+                _launcher.Stop(command.Id);
                 break;
         }
     }
@@ -130,13 +159,13 @@ internal sealed class ProjectsHub(ProjectCatalog catalog, Action<byte[]> broadca
     /// </summary>
     private async Task ListAsync(string id, bool onlyIfStale, CancellationToken ct)
     {
-        if (catalog.Find(id) is not { Facts: { } facts } project)
+        if (_catalog.Find(id) is not { Facts: { } facts } project)
         {
             return;
         }
 
         TestListing? previous;
-        lock (gate)
+        lock (_gate)
         {
             previous = _listings.GetValueOrDefault(id)?.Listing;
         }
@@ -149,25 +178,27 @@ internal sealed class ProjectsHub(ProjectCatalog catalog, Action<byte[]> broadca
         }
 
         ListingState state;
-        lock (gate)
+        lock (_gate)
         {
-            state = _listings.TryGetValue(id, out var known) ? known : _listings[id] = new ListingState();
-            if (state.Busy)
+            state = StateFor(id);
+
+            // A launch's build writes the same bin and obj folders, and two builds of one project at
+            // once fail each other. Checked under the same gate a launch is started under.
+            if (state.Busy || _launcher.Current(id) is { State: RunLauncher.Building or RunLauncher.Running })
             {
                 return;
             }
 
             state.Busy = true;
-            state.Output.Clear();
-            broadcast(UiMessages.Tests(id, null, busy: true));
-            broadcast(UiMessages.Output(id, [], reset: true));
+            _broadcast(UiMessages.Tests(id, null, busy: true));
+            AppendOutput(id, [], true);
         }
 
         var pending = new List<string>();
         var listing = previous;
         try
         {
-            var work = lister.ListAsync(project.Path, facts, previous, line => { lock (pending) { pending.Add(line); } }, ct);
+            var work = _lister.ListAsync(project.Path, facts, previous, line => { lock (pending) { pending.Add(line); } }, ct);
             while (!work.IsCompleted)
             {
                 await Task.WhenAny(work, Task.Delay(OutputInterval, CancellationToken.None));
@@ -179,17 +210,17 @@ internal sealed class ProjectsHub(ProjectCatalog catalog, Action<byte[]> broadca
         finally
         {
             Flush();
-            lock (gate)
+            lock (_gate)
             {
                 state.Busy = false;
                 state.Listing = listing;
-                broadcast(UiMessages.Tests(id, listing, busy: false));
+                _broadcast(UiMessages.Tests(id, listing, busy: false));
             }
         }
 
         if (listing is not null)
         {
-            catalog.SetTestCount(id, listing.Tests.Count);
+            _catalog.SetTestCount(id, listing.Tests.Count);
         }
 
         void Flush()
@@ -206,32 +237,110 @@ internal sealed class ProjectsHub(ProjectCatalog catalog, Action<byte[]> broadca
                 pending.Clear();
             }
 
-            lock (gate)
+            AppendOutput(id, lines, false);
+        }
+    }
+
+    /// <summary>
+    /// Starts a run, or tells the pages why not. Under the gate, so a listing cannot start between the
+    /// check that none is running and the launch's own build.
+    /// </summary>
+    private void Launch(string id, UiCommand command)
+    {
+        string? refused;
+        lock (_gate)
+        {
+            refused = StateFor(id).Busy
+                ? "The project is being listed."
+                : _launcher.Start(new RunRequest(id, command.Environment, command.Scope ?? "", command.ClassName, command.TestIds));
+        }
+
+        if (refused is not null)
+        {
+            lock (_gate)
             {
-                foreach (var line in lines)
-                {
-                    state.Output.Enqueue(line);
-                }
-
-                while (state.Output.Count > MaxOutputLines)
-                {
-                    state.Output.Dequeue();
-                }
-
-                broadcast(UiMessages.Output(id, lines, reset: false));
+                _broadcast(UiMessages.LaunchRefused(id, refused));
             }
         }
     }
 
-    /// <summary>Ends every build and listing this hub started; the dashboard's shutdown calls it.</summary>
-    public void KillProcesses() => lister.KillAll();
+    private TestListing? ListingFor(string id)
+    {
+        lock (_gate)
+        {
+            return _listings.GetValueOrDefault(id)?.Listing;
+        }
+    }
 
-    /// <summary>A run that connects is a project the catalog now knows, whether or not any folder covers it.</summary>
-    public void OnHello(HelloMessage hello) => catalog.Learn(hello.ProjectPath);
+    private void LaunchChanged(LaunchView view)
+    {
+        // The launcher raises outside its lock, so two changes can reach here in either order. Sending
+        // what is current now, under the gate, means the last message a page gets is the latest state.
+        lock (_gate)
+        {
+            if (_launcher.Current(view.ProjectId) is { } current)
+            {
+                _broadcast(UiMessages.Launch(view.ProjectId, current));
+            }
+        }
+    }
+
+    /// <summary>Records a project's build, list or run output for later pages, and sends it to the open ones.</summary>
+    private void AppendOutput(string id, IReadOnlyList<string> lines, bool reset)
+    {
+        lock (_gate)
+        {
+            var state = StateFor(id);
+            if (reset)
+            {
+                state.Output.Clear();
+            }
+
+            foreach (var line in lines)
+            {
+                state.Output.Enqueue(line);
+            }
+
+            while (state.Output.Count > MaxOutputLines)
+            {
+                state.Output.Dequeue();
+            }
+
+            _broadcast(UiMessages.Output(id, lines, reset));
+        }
+    }
+
+    // Called with the gate held.
+    private ListingState StateFor(string id) =>
+        _listings.TryGetValue(id, out var known) ? known : _listings[id] = new ListingState();
+
+    /// <summary>
+    /// Stops every launch, then ends every build and listing, and refuses new ones; the dashboard's
+    /// shutdown calls it. Returns how many launched runs were stopped.
+    /// </summary>
+    public int KillProcesses()
+    {
+        var stopped = _launcher.StopAll();
+        _lister.KillAll();
+        return stopped;
+    }
+
+    /// <summary>
+    /// A run that connects is a project the catalog now knows, whether or not any folder covers it; one
+    /// the dashboard launched is linked to its launch, so the page can follow it.
+    /// </summary>
+    public void OnHello(HelloMessage hello)
+    {
+        _catalog.Learn(hello.ProjectPath);
+        if (!string.IsNullOrEmpty(hello.LaunchId))
+        {
+            _launcher.OnRunConnected(hello.LaunchId, hello.RunId);
+        }
+    }
 
     /// <summary>What the project card's "last run" shows next.</summary>
     public void OnRunFinished(HelloMessage hello, RunFinishedMessage summary) =>
-        catalog.RecordRun(hello.ProjectPath, new LastRun(summary.Passed, summary.Failed, summary.Skipped + summary.Inconclusive, summary.EndTime));
+        _catalog.RecordRun(hello.ProjectPath, new LastRun(summary.Passed, summary.Failed, summary.Skipped + summary.Inconclusive, summary.EndTime));
 
     private sealed class ListingState
     {

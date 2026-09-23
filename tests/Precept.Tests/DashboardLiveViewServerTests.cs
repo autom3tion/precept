@@ -128,7 +128,7 @@ public class DashboardLiveViewServerTests
         await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
         using var page = await DashboardTestPage.OpenAsync(server);
 
-        await WebSocketText.SendAsync(page, Encoding.UTF8.GetBytes(new string('x', 8192)), CancellationToken.None);
+        await WebSocketText.SendAsync(page, Encoding.UTF8.GetBytes(new string('x', UiHub.MaxCommandBytes + 1)), CancellationToken.None);
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         try

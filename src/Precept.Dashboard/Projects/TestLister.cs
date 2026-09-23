@@ -61,9 +61,9 @@ internal sealed class TestLister(IProcessRunner runner, Func<string> tempFile)
     {
         // Taken before the build, so an edit saved while it runs still makes the result stale.
         var started = DateTimeOffset.UtcNow;
-        var folder = Path.GetDirectoryName(Path.GetFullPath(projectPath))!;
+        var folder = ProjectBuild.Folder(projectPath);
 
-        var build = await RunAsync(new ProcessSpec("dotnet", ["build", projectPath, "-nologo", "-v", "q"], folder, NoVariables), onLine, BuildTimeout, ct);
+        var build = await RunAsync(ProjectBuild.Build(projectPath), onLine, BuildTimeout, ct);
         if (build is not 0)
         {
             return Unlisted(build is null ? Cancelled(BuildTimeout) : previous is null ? BuildFailed : BuildFailedKeptPrevious);
@@ -72,11 +72,9 @@ internal sealed class TestLister(IProcessRunner runner, Func<string> tempFile)
         var frameworks = facts.TargetFrameworks;
         var app = facts.TargetPath;
 
-        // A multi-target project evaluates to no TargetPath at all: only an inner build, one per
-        // framework, has an output. The first framework is the one a plain `dotnet run` picks.
         if (string.IsNullOrEmpty(app) && frameworks.Count > 0)
         {
-            app = await TargetPathForAsync(projectPath, folder, frameworks[0], onLine, ct) ?? "";
+            app = await TargetPathForAsync(projectPath, frameworks[0], onLine, ct) ?? "";
         }
 
         if (string.IsNullOrEmpty(app))
@@ -303,11 +301,11 @@ internal sealed class TestLister(IProcessRunner runner, Func<string> tempFile)
         }
     }
 
-    private async Task<string?> TargetPathForAsync(string projectPath, string folder, string framework, Action<string> onLine, CancellationToken ct)
+    private async Task<string?> TargetPathForAsync(string projectPath, string framework, Action<string> onLine, CancellationToken ct)
     {
         var lines = new List<string>();
         var code = await RunAsync(
-            new ProcessSpec("dotnet", ["msbuild", projectPath, "-nologo", "-getProperty:TargetPath", $"-p:TargetFramework={framework}"], folder, NoVariables),
+            ProjectBuild.TargetPath(projectPath, framework),
             line =>
             {
                 onLine(line);
@@ -316,7 +314,7 @@ internal sealed class TestLister(IProcessRunner runner, Func<string> tempFile)
             ListTimeout,
             ct);
 
-        return code == 0 ? lines.LastOrDefault(line => !string.IsNullOrWhiteSpace(line))?.Trim() : null;
+        return code == 0 ? ProjectBuild.ReadTargetPath(lines) : null;
     }
 
     private static (IReadOnlyList<ListedTestView> Tests, string? Version)? Read(string file, string folder)

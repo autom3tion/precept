@@ -1,0 +1,354 @@
+using System.Text.Json;
+using Precept.Dashboard;
+using Precept.Dashboard.Projects;
+
+namespace Precept.Tests;
+
+[TestSuite("Run launcher")]
+[TestCategory("unit")]
+public class RunLauncherTests
+{
+    private sealed class HeldRunner : IProcessRunner
+    {
+        private readonly List<(ProcessSpec Spec, Held Process)> _started = [];
+
+        /// <summary>Lines a process prints the moment it starts.</summary>
+        public Func<ProcessSpec, IEnumerable<string>> Output { get; set; } = _ => [];
+
+        public List<(ProcessSpec Spec, Held Process)> Started
+        {
+            get
+            {
+                lock (_started)
+                {
+                    return [.. _started];
+                }
+            }
+        }
+
+        public IRunningProcess Start(ProcessSpec spec, Action<string> onLine)
+        {
+            var process = new Held(spec.Arguments.FirstOrDefault() == "build");
+            lock (_started)
+            {
+                _started.Add((spec, process));
+            }
+
+            foreach (var line in Output(spec))
+            {
+                onLine(line);
+            }
+
+            return process;
+        }
+
+        public sealed class Held(bool isBuild) : IRunningProcess
+        {
+            private readonly TaskCompletionSource<int> _exit = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            public bool IsBuild { get; } = isBuild;
+
+            public bool Killed { get; private set; }
+
+            public Task<int> Exited => _exit.Task;
+
+            public void Exit(int code) => _exit.TrySetResult(code);
+
+            public void Kill()
+            {
+                Killed = true;
+                _exit.TrySetResult(-1);
+            }
+        }
+    }
+
+    private static readonly ProjectView Ready = new("p1", "/src/Acme/Acme.Tests.csproj", ProjectSource.Folder, "ready", null,
+        new ProjectFacts("Acme.Tests", "0.13.0", "local", "default", ["local", "staging"], "/src/Acme/bin/Debug/net10.0/Acme.Tests.dll", ["net10.0"]), null, 2);
+
+    private static readonly TestListing Listing = new(
+        [new("t1", "Pays", "Checkout", "Acme.Checkout", [], null, null, 1), new("t2", "Refunds", "Checkout", "Acme.Checkout", [], null, null, 1)],
+        "0.13.0", false, false, null, DateTimeOffset.UtcNow);
+
+    private static (RunLauncher Launcher, HeldRunner Runner, List<LaunchView> Changes) Launcher(ProjectView? project = null)
+    {
+        var runner = new HeldRunner();
+        var changes = new List<LaunchView>();
+        var launcher = new RunLauncher(runner, "/home/me/.precept/dashboard.json",
+            id => id == "p1" ? project ?? Ready : null, id => id == "p1" ? Listing : null,
+            v => { lock (changes) { changes.Add(v); } }, (_, _, _) => { });
+        return (launcher, runner, changes);
+    }
+
+    private static bool Saw(List<LaunchView> changes, Func<LaunchView, bool> match)
+    {
+        lock (changes)
+        {
+            return changes.Any(match);
+        }
+    }
+
+    [Test("A suite run builds, then starts the app with a class filter, the environment and the launch id")]
+    public async Task SuiteRun()
+    {
+        var (launcher, runner, changes) = Launcher();
+
+        Check.True(launcher.Start(new RunRequest("p1", "staging", "suite", "Acme.Checkout", null)) is null, "accepted");
+        await Eventually.Until(() => runner.Started.Count == 1, "building");
+        runner.Started[0].Process.Exit(0);
+        await Eventually.Until(() => runner.Started.Count == 2, "the app started");
+
+        var app = runner.Started[1].Spec;
+        Check.Equal(Ready.Facts!.TargetPath, app.Arguments[0], "the built app");
+        Check.True(Pair(app, "--precept-environment", "staging"), "the picked environment");
+        Check.True(Pair(app, "--precept-filter", "class:Acme.Checkout"), "the suite");
+        Check.True(Pair(app, "--results-directory", Path.Combine("/src/Acme", "TestResults")), "results beside the project");
+        Check.True(app.Environment.TryGetValue("PRECEPT_DASHBOARD_LAUNCH", out var launch) && launch.Length == 16, "the launch id");
+        Check.Equal("/home/me/.precept/dashboard.json", app.Environment["PRECEPT_DASHBOARD_FILE"], "this dashboard, not another");
+        Check.Equal("/src/Acme", app.WorkingDirectory, "in the project folder");
+        await Eventually.Until(() => Saw(changes, c => c.State == "running"), "the page is told it runs");
+    }
+
+    [Test("The default environment is not passed, so the run resolves it the way a terminal run would")]
+    public async Task DefaultEnvironmentNotPassed()
+    {
+        var (launcher, runner, _) = Launcher();
+
+        launcher.Start(new RunRequest("p1", "local", "all", null, null));
+        await Eventually.Until(() => runner.Started.Count == 1, "building");
+        runner.Started[0].Process.Exit(0);
+        await Eventually.Until(() => runner.Started.Count == 2, "running");
+
+        Check.False(runner.Started[1].Spec.Arguments.Contains("--precept-environment"), "no override");
+        Check.False(runner.Started[1].Spec.Arguments.Contains("--precept-filter"), "and no filter for all tests");
+    }
+
+    [Test("One test runs through an ids file, which is deleted once the run ends")]
+    public async Task OneTestRun()
+    {
+        var (launcher, runner, changes) = Launcher();
+
+        launcher.Start(new RunRequest("p1", null, "tests", null, ["t2"]));
+        await Eventually.Until(() => runner.Started.Count == 1, "building");
+        runner.Started[0].Process.Exit(0);
+        await Eventually.Until(() => runner.Started.Count == 2, "running");
+
+        var args = runner.Started[1].Spec.Arguments.ToList();
+        var file = args[args.IndexOf("--precept-tests") + 1];
+        Check.Equal("t2", File.ReadAllText(file).Trim(), "exactly that test");
+
+        runner.Started[1].Process.Exit(0);
+        await Eventually.Until(() => Saw(changes, c => c.State == "finished"), "finished");
+        Check.False(File.Exists(file), "the ids file is gone");
+    }
+
+    [Test("Anything not in the catalog or the listing is refused, and nothing starts")]
+    public void Refusals()
+    {
+        var (launcher, runner, _) = Launcher();
+
+        Check.True(launcher.Start(new RunRequest("nope", null, "all", null, null)) is not null, "unknown project");
+        Check.True(launcher.Start(new RunRequest("p1", "prod", "all", null, null)) is not null, "unknown environment");
+        Check.True(launcher.Start(new RunRequest("p1", null, "suite", "Evil.Class", null)) is not null, "unknown class");
+        Check.True(launcher.Start(new RunRequest("p1", null, "suite", null, null)) is not null, "no class");
+        Check.True(launcher.Start(new RunRequest("p1", null, "tests", null, ["t9"])) is not null, "unknown test");
+        Check.True(launcher.Start(new RunRequest("p1", null, "tests", null, [])) is not null, "no tests");
+        Check.True(launcher.Start(new RunRequest("p1", null, "tests", null, null)) is not null, "no test list");
+        Check.True(launcher.Start(new RunRequest("p1", null, "rm -rf", null, null)) is not null, "unknown scope");
+        Check.Equal(0, runner.Started.Count, "nothing was started");
+    }
+
+    [Test("A project that is not ready is refused")]
+    public void NotReadyRefused()
+    {
+        var (launcher, runner, _) = Launcher(Ready with { State = ProjectCatalog.Inspecting });
+
+        Check.True(launcher.Start(new RunRequest("p1", null, "all", null, null)) is not null, "refused");
+        Check.Equal(0, runner.Started.Count, "nothing was started");
+    }
+
+    [Test("A project runs one launch at a time")]
+    public async Task OnePerProject()
+    {
+        var (launcher, runner, _) = Launcher();
+
+        launcher.Start(new RunRequest("p1", null, "all", null, null));
+        await Eventually.Until(() => runner.Started.Count == 1, "building");
+
+        Check.True(launcher.Start(new RunRequest("p1", null, "all", null, null)) is not null, "a second run is refused");
+    }
+
+    [Test("A failed build fails the launch and starts no app")]
+    public async Task BuildFails()
+    {
+        var (launcher, runner, changes) = Launcher();
+        launcher.Start(new RunRequest("p1", null, "all", null, null));
+        await Eventually.Until(() => runner.Started.Count == 1, "building");
+
+        runner.Started[0].Process.Exit(1);
+
+        await Eventually.Until(() => launcher.Current("p1")?.State == "failed", "failed");
+        Check.Equal("The build failed.", launcher.Current("p1")!.Reason!, "says why");
+        Check.Equal(1, runner.Started.Count, "no app");
+        Check.True(Saw(changes, c => c.State == "failed"), "the page is told");
+    }
+
+    [Test("A run that exits with failed tests is finished, with its exit code")]
+    public async Task FinishedWithExitCode()
+    {
+        var (launcher, runner, _) = Launcher();
+        launcher.Start(new RunRequest("p1", null, "all", null, null));
+        await Eventually.Until(() => runner.Started.Count == 1, "building");
+        runner.Started[0].Process.Exit(0);
+        await Eventually.Until(() => runner.Started.Count == 2, "running");
+
+        runner.Started[1].Process.Exit(2);
+
+        await Eventually.Until(() => launcher.Current("p1")?.State == "finished", "finished");
+        Check.Equal(2, launcher.Current("p1")!.ExitCode!.Value, "the exit code");
+    }
+
+    [Test("Stop during the build ends it, and the project can run again")]
+    public async Task StopDuringBuild()
+    {
+        var (launcher, runner, changes) = Launcher();
+        launcher.Start(new RunRequest("p1", null, "all", null, null));
+        await Eventually.Until(() => runner.Started.Count == 1, "building");
+
+        launcher.Stop("p1");
+
+        await Eventually.Until(() => Saw(changes, c => c.State == "stopped"), "stopped");
+        Check.True(runner.Started[0].Process.Killed, "the build was killed");
+        Check.Equal(1, runner.Started.Count, "and the app never started");
+        Check.True(launcher.Start(new RunRequest("p1", null, "all", null, null)) is null, "a new run is accepted");
+    }
+
+    [Test("Stop during the run kills the app and ends the launch as stopped")]
+    public async Task StopDuringRun()
+    {
+        var (launcher, runner, _) = Launcher();
+        launcher.Start(new RunRequest("p1", null, "tests", null, ["t1"]));
+        await Eventually.Until(() => runner.Started.Count == 1, "building");
+        runner.Started[0].Process.Exit(0);
+        await Eventually.Until(() => runner.Started.Count == 2, "running");
+        var args = runner.Started[1].Spec.Arguments.ToList();
+        var file = args[args.IndexOf("--precept-tests") + 1];
+
+        launcher.Stop("p1");
+
+        await Eventually.Until(() => launcher.Current("p1")?.State == "stopped", "stopped");
+        Check.True(runner.Started[1].Process.Killed, "the app was killed");
+        Check.True(launcher.Current("p1")!.ExitCode is null, "a killed run has no exit code worth showing");
+        Check.False(File.Exists(file), "the ids file is gone");
+    }
+
+    [Test("A multi-target project runs the app MSBuild names for its first framework")]
+    public async Task MultiTargetAsksMsBuild()
+    {
+        var project = Ready with { Facts = Ready.Facts! with { TargetPath = "", TargetFrameworks = ["net10.0", "net9.0"] } };
+        var (launcher, runner, _) = Launcher(project);
+        runner.Output = spec => spec.Arguments[0] == "msbuild" ? ["", "/src/Acme/bin/Debug/net10.0/Acme.Tests.dll"] : [];
+
+        launcher.Start(new RunRequest("p1", null, "all", null, null));
+        await Eventually.Until(() => runner.Started.Count == 1, "building");
+        runner.Started[0].Process.Exit(0);
+        await Eventually.Until(() => runner.Started.Count == 2, "asking MSBuild");
+        Check.True(runner.Started[1].Spec.Arguments.Contains("-p:TargetFramework=net10.0"), "for the first framework");
+        runner.Started[1].Process.Exit(0);
+        await Eventually.Until(() => runner.Started.Count == 3, "running");
+
+        Check.Equal("/src/Acme/bin/Debug/net10.0/Acme.Tests.dll", runner.Started[2].Spec.Arguments[0], "the app it named");
+    }
+
+    [Test("A connecting run is linked to its launch")]
+    public async Task RunLinked()
+    {
+        var (launcher, runner, changes) = Launcher();
+        launcher.Start(new RunRequest("p1", null, "all", null, null));
+        await Eventually.Until(() => runner.Started.Count == 1, "building");
+        runner.Started[0].Process.Exit(0);
+        await Eventually.Until(() => runner.Started.Count == 2, "running");
+        var launchId = runner.Started[1].Spec.Environment["PRECEPT_DASHBOARD_LAUNCH"];
+
+        launcher.OnRunConnected(launchId, "run-42");
+
+        Check.Equal("run-42", launcher.Current("p1")!.RunId!, "the page can follow the run");
+        Check.True(Saw(changes, c => c.RunId == "run-42"), "and is told");
+    }
+
+    [Test("Closing the dashboard stops what it started")]
+    public async Task StopAllOnShutdown()
+    {
+        var (launcher, runner, _) = Launcher();
+        launcher.Start(new RunRequest("p1", null, "all", null, null));
+        await Eventually.Until(() => runner.Started.Count == 1, "building");
+
+        Check.Equal(1, launcher.StopAll(), "one launch stopped");
+
+        Check.True(runner.Started[0].Process.Killed, "killed");
+        Check.True(launcher.Start(new RunRequest("p1", null, "all", null, null)) is not null, "and nothing starts after");
+    }
+
+    [Test("The hub refuses a run while the project is being listed, and lists nothing while a launch builds")]
+    public async Task HubKeepsListingAndLaunchApart()
+    {
+        var home = Directory.CreateTempSubdirectory("precept-launcher");
+        try
+        {
+            var project = Path.Combine(home.FullName, "Acme.Tests.csproj");
+            File.WriteAllText(project, "<Project />");
+            var catalog = new ProjectCatalog(
+                Path.Combine(home.FullName, CatalogFile.FileName),
+                (_, _) => Task.FromResult(Ready.Facts!),
+                _ => { },
+                _ => { });
+            catalog.Learn(project);
+            await Eventually.Until(() => catalog.Projects.SingleOrDefault()?.State == ProjectCatalog.Ready, "the project is inspected");
+            var id = catalog.Projects.Single().Id;
+
+            var runner = new HeldRunner();
+            var sent = new List<byte[]>();
+            var hub = new ProjectsHub(catalog, b => { lock (sent) { sent.Add(b); } }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, "/home/me/.precept/dashboard.json");
+
+            // A listing holds the build open.
+            var listing = hub.HandleAsync(new UiCommand("refreshProject", null, null, null, null, null, id), CancellationToken.None);
+            await Eventually.Until(() => runner.Started.Count == 1, "the listing builds");
+            await hub.HandleAsync(Run(id), CancellationToken.None);
+            Check.Equal(1, runner.Started.Count, "no launch build beside it");
+            Check.True(Messages(sent).Any(m => m.GetProperty("kind").GetString() == "launchRefused" &&
+                                               m.GetProperty("reason").GetString() == "The project is being listed."), "the page is told why");
+
+            runner.Started[0].Process.Kill();
+            await listing;
+
+            // A launch holds the build open.
+            await hub.HandleAsync(Run(id), CancellationToken.None);
+            await Eventually.Until(() => runner.Started.Count == 2, "the launch builds");
+            await hub.HandleAsync(new UiCommand("refreshProject", null, null, null, null, null, id), CancellationToken.None);
+            Check.Equal(2, runner.Started.Count, "no listing build beside it");
+            await Eventually.Until(() => Messages(sent).Any(m => m.GetProperty("kind").GetString() == "launch"), "the page hears of the launch");
+
+            hub.KillProcesses();
+        }
+        finally
+        {
+            home.Delete(recursive: true);
+        }
+
+        static UiCommand Run(string id) => new("run", null, null, null, null, null, id) { Scope = "all" };
+
+        static List<JsonElement> Messages(List<byte[]> sent)
+        {
+            lock (sent)
+            {
+                return [.. sent.Select(b => JsonDocument.Parse(b).RootElement)];
+            }
+        }
+    }
+
+    private static bool Pair(ProcessSpec spec, string option, string value)
+    {
+        var args = spec.Arguments.ToList();
+        var at = args.IndexOf(option);
+        return at >= 0 && at + 1 < args.Count && args[at + 1] == value;
+    }
+}

@@ -322,7 +322,7 @@ public class TestListerTests
         var gate = new Lock();
         var sent = new List<byte[]>();
         var runner = new FakeRunner { Behaviour = WriteListing };
-        var hub = new ProjectsHub(catalog, b => { lock (sent) { sent.Add(b); } }, new TestLister(runner, () => Path.GetTempFileName()), gate);
+        var hub = new ProjectsHub(catalog, b => { lock (sent) { sent.Add(b); } }, new TestLister(runner, () => Path.GetTempFileName()), gate, runner, "/dashboard.json");
 
         await hub.HandleAsync(Command("openProject", id), CancellationToken.None);
         await hub.HandleAsync(Command("openProject", id), CancellationToken.None);
@@ -354,7 +354,7 @@ public class TestListerTests
     {
         var (catalog, id) = await Known(Project());
         var runner = new HangingRunner();
-        var hub = new ProjectsHub(catalog, _ => { }, new TestLister(runner, () => Path.GetTempFileName()), new Lock());
+        var hub = new ProjectsHub(catalog, _ => { }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, "/dashboard.json");
         using var cts = new CancellationTokenSource();
 
         var first = hub.HandleAsync(Command("refreshProject", id), cts.Token);

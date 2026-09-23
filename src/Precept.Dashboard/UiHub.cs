@@ -9,7 +9,18 @@ using Precept.Dashboard.Projects;
 namespace Precept.Dashboard;
 
 /// <summary>One page command, over the wire. Not every field applies to every <see cref="Kind"/>.</summary>
-internal sealed record UiCommand(string? Kind, string? Run, string? TestId, string? Name, string? Mode, string? Path, string? Id);
+internal sealed record UiCommand(string? Kind, string? Run, string? TestId, string? Name, string? Mode, string? Path, string? Id)
+{
+    /// <summary>A run's environment; null for the project's default.</summary>
+    public string? Environment { get; init; }
+
+    /// <summary>A run's scope: "all", "suite" or "tests".</summary>
+    public string? Scope { get; init; }
+
+    public string? ClassName { get; init; }
+
+    public IReadOnlyList<string>? TestIds { get; init; }
+}
 
 /// <summary>The open dashboard pages, and the one broadcast every run's messages go through.</summary>
 internal sealed class UiHub(SessionStore store, CancellationToken stopping)
@@ -17,8 +28,11 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
     /// <summary>How far a page may fall behind live traffic before it is closed and left to reconnect.</summary>
     public const int MaxBacklog = 20_000;
 
-    /// <summary>A page's own commands are tiny; anything past this is a broken page, closed to reconnect.</summary>
-    public const int MaxCommandBytes = 4096;
+    /// <summary>
+    /// A page's own commands are small; anything past this is a broken page, closed to reconnect. The
+    /// largest is a run of picked tests, whose ids are full method names and can run to a few hundred each.
+    /// </summary>
+    public const int MaxCommandBytes = 64 * 1024;
 
     private readonly ConcurrentDictionary<Guid, UiClient> _clients = new();
     private readonly WatchBoard _board = new();
@@ -206,7 +220,7 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
             return;
         }
 
-        if (command.Kind is "addFolder" or "removeFolder" or "refresh" or "removeProject" or "openProject" or "refreshProject")
+        if (command.Kind is "addFolder" or "removeFolder" or "refresh" or "removeProject" or "openProject" or "refreshProject" or "run" or "stop")
         {
             // A folder scan, an MSBuild inspection or a build can run for seconds or minutes; started
             // here rather than awaited, so the read loop that called this keeps reading and still

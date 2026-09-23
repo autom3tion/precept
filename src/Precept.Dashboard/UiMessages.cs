@@ -38,6 +38,14 @@ internal static class UiMessages
     public static byte[] Output(string id, IReadOnlyList<string> lines, bool reset) =>
         JsonSerializer.SerializeToUtf8Bytes(new { kind = "output", id, lines, reset }, DashboardProtocol.Json);
 
+    /// <summary>A run the dashboard started for a project, as it builds, runs and ends.</summary>
+    public static byte[] Launch(string id, LaunchView launch) =>
+        JsonSerializer.SerializeToUtf8Bytes(new { kind = "launch", id, launch }, DashboardProtocol.Json);
+
+    /// <summary>Why a run the page asked for was not started.</summary>
+    public static byte[] LaunchRefused(string id, string reason) =>
+        JsonSerializer.SerializeToUtf8Bytes(new { kind = "launchRefused", id, reason }, DashboardProtocol.Json);
+
     /// <summary>
     /// The end of a newly opened page's catch-up. The page picks the tab it opens on from everything it
     /// was replayed, and without this it could only guess when that was.

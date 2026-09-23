@@ -83,7 +83,7 @@ internal sealed class DashboardServer : IAsyncDisposable
             changed: view => broadcastProjects(UiMessages.Project(view)),
             removed: id => broadcastProjects(UiMessages.ProjectRemoved(id)));
         var lister = new TestLister(new ProcessRunner(), () => Path.Combine(Path.GetTempPath(), $"precept-tests-{Guid.NewGuid():N}.json"));
-        var projects = new ProjectsHub(catalog, broadcastProjects, lister, store.Gate);
+        var projects = new ProjectsHub(catalog, broadcastProjects, lister, store.Gate, new ProcessRunner(), addressFile);
         hub.Projects = projects;
 
         // Assigned once Kestrel has bound. Nothing can request /ui before then: the port is not
@@ -185,12 +185,18 @@ internal sealed class DashboardServer : IAsyncDisposable
         // The file goes first, so no run tries to connect to a dashboard that is on its way out.
         DashboardAddressFile.Delete(_addressFile, Environment.ProcessId);
 
+        // Before the stop, so a launched run is killed while its socket is still open rather than left
+        // to notice a dashboard that has gone. Both the launcher and the lister refuse, or kill at once,
+        // anything a page command starts after this, so nothing can start behind it.
+        var stopped = _projects.KillProcesses();
+        if (stopped > 0)
+        {
+            await Console.Out.WriteLineAsync($"Stopped {stopped} {(stopped == 1 ? "run" : "runs")} started from the dashboard.").ConfigureAwait(false);
+        }
+
         // Open sockets are long requests; ApplicationStopping ends them, and the timeout bounds the rest.
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
         await _app.StopAsync(timeout.Token).ConfigureAwait(false);
-
-        // After the stop, so no page command can start another build behind it.
-        _projects.KillProcesses();
         await _app.DisposeAsync().ConfigureAwait(false);
     }
 }
