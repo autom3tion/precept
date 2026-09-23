@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Precept.Mcp.Projects;
+namespace Precept.Tooling.Projects;
 
 /// <summary>
 /// Everything the checks need to know about one consumer project, gathered once: the evaluated
@@ -112,6 +112,21 @@ internal sealed class ProjectContext
     /// <summary>An evaluated property, or the empty string. An unset property and an absent one are
     /// the same thing to MSBuild, and are the same thing here.</summary>
     public string Property(string name) => Properties.GetValueOrDefault(name) ?? string.Empty;
+
+    /// <summary>The built app, as MSBuild names it: what the dashboard runs to list and execute tests.</summary>
+    public string TargetPath => Property("TargetPath");
+
+    /// <summary>The frameworks the project builds for, in the order the project lists them.</summary>
+    public IReadOnlyList<string> TargetFrameworks
+    {
+        get
+        {
+            var many = Property("TargetFrameworks");
+            var list = (many.Length > 0 ? many : Property("TargetFramework"))
+                .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            return list;
+        }
+    }
 
     /// <summary>Whether the project references a package, by evaluated identity.</summary>
     public bool References(string packageId) =>

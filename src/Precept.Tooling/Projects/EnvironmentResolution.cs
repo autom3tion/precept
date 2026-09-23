@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Precept.Mcp.Projects;
+namespace Precept.Tooling.Projects;
 
 /// <summary>One place the environment could have come from, and what it said.</summary>
 /// <param name="Source">Human name of the source, in precedence order.</param>

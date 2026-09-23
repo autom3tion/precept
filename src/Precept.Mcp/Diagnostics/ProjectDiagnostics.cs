@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Precept.Mcp.Projects;
+using Precept.Tooling.Projects;
 
 namespace Precept.Mcp.Diagnostics;
 

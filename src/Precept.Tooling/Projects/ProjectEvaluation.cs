@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 
-namespace Precept.Mcp.Projects;
+namespace Precept.Tooling.Projects;
 
 /// <summary>What MSBuild said about a project, or why it said nothing.</summary>
 /// <param name="Succeeded">Whether evaluation produced values. False leaves every evaluated check to skip itself.</param>
@@ -82,6 +82,8 @@ internal static class MsBuildEvaluator
         "IsTestingPlatformApplication",
         "EnablePreceptSettingsCopy",
         "AssemblyName",
+        "TargetPath",
+        "TargetFrameworks",
     ];
 
     private static ProjectEvaluation Parse(string json)

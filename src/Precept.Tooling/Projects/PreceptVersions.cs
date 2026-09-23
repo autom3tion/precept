@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;
 
-namespace Precept.Mcp.Projects;
+namespace Precept.Tooling.Projects;
 
 /// <summary>The Precept a project is built against, and where that was read from.</summary>
 /// <param name="Version">The version, without build metadata.</param>

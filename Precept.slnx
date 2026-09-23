@@ -23,6 +23,7 @@
     <Project Path="src/Precept.Templates/Precept.Templates.csproj" />
     <Project Path="src/Precept.TestData/Precept.TestData.csproj" />
     <Project Path="src/Precept.TestPlatform/Precept.TestPlatform.csproj" />
+    <Project Path="src/Precept.Tooling/Precept.Tooling.csproj" />
     <Project Path="src/Precept.Web/Precept.Web.csproj" />
   </Folder>
   <Folder Name="/tests/">

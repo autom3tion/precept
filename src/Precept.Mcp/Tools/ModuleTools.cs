@@ -16,6 +16,7 @@ using Precept.Reporting.Teams;
 using Precept.Reqnroll;
 using Precept.Screenplay;
 using Precept.Screenplay.Web;
+using Precept.Tooling.Projects;
 using Precept.Web;
 
 namespace Precept.Mcp.Tools;

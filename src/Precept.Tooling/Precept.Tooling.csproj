@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Precept.Tooling</RootNamespace>
+    <!--
+      Shared by the two tools, precept-mcp and precept-dashboard, and carried inside each tool
+      package as a referenced assembly. It is never a package of its own: nothing outside those
+      tools should build on it.
+    -->
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Precept.Core/Precept.Core.csproj" />
+  </ItemGroup>
+
+</Project>
