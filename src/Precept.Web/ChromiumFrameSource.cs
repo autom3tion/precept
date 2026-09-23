@@ -4,11 +4,12 @@ using Microsoft.Playwright;
 namespace Precept.Web;
 
 /// <summary>
-/// Streams a Chromium page through the DevTools screencast. Chrome sends the next frame only after
-/// the last one is acknowledged, and the acknowledgement waits for <c>onFrame</c> — which the runner
-/// completes once the frame is on its way and the rate limit allows another. So Chrome never encodes
-/// faster than frames can be shipped, and a page nobody watches costs nothing: there is no CDP session
-/// until the first watch.
+/// Streams a Chromium page through the DevTools screencast. Chrome bursts a few unacknowledged
+/// frames at startup, but after that it sends the next frame only once the last is acknowledged —
+/// and the acknowledgement waits for <c>onFrame</c>, which the runner completes once the frame is on
+/// its way and the rate limit allows another. The runner's per-stream slot keeps only the newest
+/// frame, so the startup burst collapses to one anyway. A page nobody watches costs nothing: there is
+/// no CDP session until the first watch.
 /// </summary>
 internal sealed class ChromiumFrameSource(IBrowserContext context, IPage page) : IPreceptFrameSource
 {

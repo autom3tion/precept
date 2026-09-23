@@ -74,6 +74,10 @@ public class ChromiumLiveViewTests
             await Task.Delay(500);
             while (frames.Reader.TryRead(out _))
             {
+                // The onFrame call each drained frame came from is still blocked on the gate and
+                // stays that way — its ack is never sent. That is expected and harmless here: the
+                // context closes at the end of this test and takes those abandoned continuations
+                // with it, the same as any frame nobody was watching for.
             }
 
             await Task.Delay(700);
