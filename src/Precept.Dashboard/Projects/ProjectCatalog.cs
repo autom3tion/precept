@@ -1,3 +1,5 @@
+using Precept.Tooling.Projects;
+
 namespace Precept.Dashboard.Projects;
 
 internal sealed record ProjectView(
@@ -38,6 +40,7 @@ internal sealed class ProjectCatalog(
 
     // Inspections outlive the request that started them, so they run under the dashboard's lifetime.
     private CancellationToken _lifetime;
+    private int _started;
 
     public IReadOnlyList<string> Folders
     {
@@ -63,6 +66,12 @@ internal sealed class ProjectCatalog(
 
     public string? LoadProblem { get; private set; }
 
+    /// <summary>
+    /// Why the last save failed, or null once one succeeds. The list in memory is still right; only
+    /// the copy that survives a restart is behind, which is no reason to fail a run's hello over.
+    /// </summary>
+    public string? SaveProblem { get; private set; }
+
     public ProjectView? Find(string id)
     {
         lock (_gate)
@@ -73,6 +82,11 @@ internal sealed class ProjectCatalog(
 
     public async Task StartAsync(CancellationToken ct)
     {
+        if (Interlocked.Exchange(ref _started, 1) != 0)
+        {
+            throw new InvalidOperationException("The project catalog has already been started.");
+        }
+
         _lifetime = ct;
         var data = CatalogFile.Read(catalogPath, out var problem);
         LoadProblem = problem;
@@ -93,6 +107,10 @@ internal sealed class ProjectCatalog(
         await RefreshAsync(ct);
     }
 
+    /// <summary>
+    /// Stores the folder and lists the projects under it. Returns why the folder was refused, or a note
+    /// about the scan (such as reaching the project limit) for a folder that was stored all the same.
+    /// </summary>
     public async Task<string?> AddFolderAsync(string path, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path))
@@ -151,7 +169,7 @@ internal sealed class ProjectCatalog(
         }
 
         Save();
-        dropped.ForEach(removed);
+        dropped.ForEach(Removed);
     }
 
     public async Task RefreshAsync(CancellationToken ct)
@@ -182,7 +200,7 @@ internal sealed class ProjectCatalog(
         if (dropped.Count > 0)
         {
             Save();
-            dropped.ForEach(removed);
+            dropped.ForEach(Removed);
         }
 
         Merge(found);
@@ -202,7 +220,7 @@ internal sealed class ProjectCatalog(
         }
 
         Save();
-        removed(id);
+        Removed(id);
     }
 
     public void Learn(string projectPath)
@@ -257,7 +275,7 @@ internal sealed class ProjectCatalog(
         Save();
         if (view is not null)
         {
-            changed(view);
+            Changed(view);
         }
     }
 
@@ -276,7 +294,7 @@ internal sealed class ProjectCatalog(
             view = entry.View();
         }
 
-        changed(view);
+        Changed(view);
     }
 
     /// <summary>
@@ -292,8 +310,10 @@ internal sealed class ProjectCatalog(
             known = [.. _entries.Values.Where(e => !e.Removed).Select(e => e.Path)];
         }
 
+        var foundSet = found.ToHashSet(StringComparer.Ordinal);
+
         // Read before taking the lock: timestamps are file system calls, and the lock is for memory only.
-        var stamps = found.Concat(known)
+        var stamps = foundSet.Concat(known)
             .Distinct(StringComparer.Ordinal)
             .Select(path => (Path: path, Stamp: Stamp(path)))
             .ToList();
@@ -306,6 +326,14 @@ internal sealed class ProjectCatalog(
             {
                 if (!_entries.TryGetValue(path, out var entry))
                 {
+                    // The scan ran without the lock, so its folder may have been removed, or the
+                    // project dropped, since. Only a folder that is still listed may add a project,
+                    // and a known project that has gone since is not brought back.
+                    if (!foundSet.Contains(path) || !_folders.Any(folder => IsUnder(path, folder)))
+                    {
+                        continue;
+                    }
+
                     entry = new Entry(path, ProjectSource.Folder);
                     _entries[path] = entry;
                     added = true;
@@ -344,7 +372,7 @@ internal sealed class ProjectCatalog(
             view = entry.View();
         }
 
-        changed(view);
+        Changed(view);
         _ = Task.Run(() => InspectAsync(entry, stamp));
     }
 
@@ -377,17 +405,22 @@ internal sealed class ProjectCatalog(
         }
         catch (Exception ex)
         {
-            error = FirstLine(ex.Message);
+            error = ex.Message;
         }
 
         ProjectView? view;
         lock (_gate)
         {
             entry.Busy = false;
-            entry.Stamp = entry.Stamp is { } seen && seen > stamp ? seen : stamp;
             entry.State = facts is null ? Failed : Ready;
             entry.Error = error;
             entry.Facts = facts ?? entry.Facts;
+
+            // An error or an unrestored project is not a result worth keeping: the fix (a restore, a
+            // repaired SDK) may touch none of the files the stamp watches, so the next refresh asks again.
+            entry.Stamp = facts is { PreceptVersion: not null }
+                ? entry.Stamp is { } seen && seen > stamp ? seen : stamp
+                : null;
 
             var current = _entries.TryGetValue(entry.Path, out var live) && ReferenceEquals(live, entry);
             view = current && !entry.Removed ? entry.View() : null;
@@ -395,7 +428,7 @@ internal sealed class ProjectCatalog(
 
         if (view is not null)
         {
-            changed(view);
+            Changed(view);
         }
     }
 
@@ -413,23 +446,68 @@ internal sealed class ProjectCatalog(
                         .Select(e => new CatalogEntry(e.Path, e.Source, e.Removed, e.LastRun))]);
             }
 
-            CatalogFile.Write(catalogPath, data);
+            try
+            {
+                CatalogFile.Write(catalogPath, data);
+                SaveProblem = null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                SaveProblem = $"The project list could not be saved to {catalogPath}: {ex.Message}";
+            }
+        }
+    }
+
+    // A handler that throws must not fault an inspection nobody awaits, nor stop the catalog midway
+    // through a change it has already made.
+    private void Changed(ProjectView view)
+    {
+        try
+        {
+            changed(view);
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    private void Removed(string id)
+    {
+        try
+        {
+            removed(id);
+        }
+        catch (Exception)
+        {
         }
     }
 
     /// <summary>
-    /// The newest write among the project file and the settings files beside it: editing either can
-    /// change what inspection reports.
+    /// The newest write among the files that can change what inspection reports: the project, the
+    /// settings beside it, the nearest shared MSBuild props, and restore's output.
     /// </summary>
     private static DateTime Stamp(string projectPath)
     {
         try
         {
-            var latest = File.GetLastWriteTimeUtc(projectPath);
-            foreach (var settings in Directory.EnumerateFiles(Path.GetDirectoryName(projectPath)!, "precept*.json"))
+            var directory = new DirectoryInfo(Path.GetDirectoryName(projectPath)!);
+            IEnumerable<string?> files =
+            [
+                projectPath,
+                Path.Combine(directory.FullName, "obj", "project.assets.json"),
+                ProjectContext.FindUpwards(directory, "Directory.Build.props")?.FullName,
+                ProjectContext.FindUpwards(directory, "Directory.Packages.props")?.FullName,
+                .. directory.EnumerateFiles("precept*.json").Select(file => file.FullName),
+            ];
+
+            var latest = DateTime.MinValue;
+            foreach (var file in files)
             {
-                var written = File.GetLastWriteTimeUtc(settings);
-                latest = written > latest ? written : latest;
+                if (file is not null && File.Exists(file))
+                {
+                    var written = File.GetLastWriteTimeUtc(file);
+                    latest = written > latest ? written : latest;
+                }
             }
 
             return latest;
@@ -442,9 +520,6 @@ internal sealed class ProjectCatalog(
 
     private static bool IsUnder(string path, string folder) =>
         path.StartsWith(Path.EndsInDirectorySeparator(folder) ? folder : folder + Path.DirectorySeparatorChar, StringComparison.Ordinal);
-
-    private static string FirstLine(string message) =>
-        message.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? message;
 
     private sealed class Entry(string path, ProjectSource source)
     {
@@ -466,7 +541,10 @@ internal sealed class ProjectCatalog(
 
         public int? TestCount { get; set; }
 
-        /// <summary>The newest file time the facts were read at; null until the first inspection ends.</summary>
+        /// <summary>
+        /// The newest file time a kept result was read at; null until there is one, which makes the
+        /// next refresh inspect again.
+        /// </summary>
         public DateTime? Stamp { get; set; }
 
         public bool Busy { get; set; }

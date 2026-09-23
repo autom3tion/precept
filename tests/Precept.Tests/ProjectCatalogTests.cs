@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Precept.Dashboard.Projects;
 
 namespace Precept.Tests;
@@ -9,7 +10,30 @@ public class ProjectCatalogTests
     private const string Precept = "<Project><ItemGroup><PackageReference Include=\"Precept.TestPlatform\" /></ItemGroup></Project>";
     private const string Plain = "<Project><ItemGroup><PackageReference Include=\"xunit\" /></ItemGroup></Project>";
 
-    private static DirectoryInfo Root() => Directory.CreateTempSubdirectory("precept-catalog");
+    private readonly List<DirectoryInfo> _roots = [];
+
+    private DirectoryInfo Root()
+    {
+        var root = Directory.CreateTempSubdirectory("precept-catalog");
+        _roots.Add(root);
+        return root;
+    }
+
+    [AfterTest]
+    public void DeleteRoots()
+    {
+        foreach (var root in _roots)
+        {
+            try
+            {
+                root.Delete(recursive: true);
+            }
+            catch (IOException)
+            {
+                // An inspection still in flight may be holding a file; the temp folder is cleaned eventually.
+            }
+        }
+    }
 
     private static string Project(DirectoryInfo root, string relative, string text = Precept)
     {
@@ -22,16 +46,22 @@ public class ProjectCatalogTests
     private static Task<ProjectFacts> Facts(string path, CancellationToken _) =>
         Task.FromResult(new ProjectFacts(Path.GetFileNameWithoutExtension(path), "0.12.0", "local", "default", ["local", "staging"], "", ["net10.0"]));
 
-    private static (ProjectCatalog Catalog, List<ProjectView> Changes) Catalog(DirectoryInfo home, ProjectInspect? inspect = null)
+    private static (ProjectCatalog Catalog, List<ProjectView> Changes) Catalog(DirectoryInfo home, ProjectInspect? inspect = null, List<string>? removed = null)
     {
         var changes = new List<ProjectView>();
         var catalog = new ProjectCatalog(
             Path.Combine(home.FullName, CatalogFile.FileName),
             inspect ?? Facts,
             v => { lock (changes) { changes.Add(v); } },
-            _ => { });
+            id => { if (removed is not null) { lock (removed) { removed.Add(id); } } });
         return (catalog, changes);
     }
+
+    private static ProjectInspect Counting(Func<int, Task<ProjectFacts>> answer, StrongBox<int> calls) =>
+        (path, ct) => answer(Interlocked.Increment(ref calls.Value));
+
+    private static async Task Settled(ProjectCatalog catalog, string because) =>
+        await Eventually.Until(() => catalog.Projects.Count > 0 && catalog.Projects.All(p => p.State != "inspecting"), because);
 
     [Test("A folder scan finds Precept projects and nothing else")]
     public void ScanFindsCandidates()
@@ -115,6 +145,116 @@ public class ProjectCatalogTests
         Check.Equal(0, catalog.Projects.Count, "removed means removed, whoever finds it again");
     }
 
+    [Test("A scan searches eight folders deep and no further")]
+    public void ScanDepth()
+    {
+        var root = Root();
+        var eight = Project(root, string.Join('/', Enumerable.Range(0, 8).Select(i => $"d{i}")) + "/Eight.csproj");
+        Project(root, string.Join('/', Enumerable.Range(0, 9).Select(i => $"e{i}")) + "/Nine.csproj");
+
+        var result = ProjectScanner.Scan(root.FullName, CancellationToken.None);
+
+        Check.Equal(eight, result.Projects.Single(), "depth 8 is found, depth 9 is not");
+    }
+
+    [Test("Removing a folder drops only the projects nothing else lists")]
+    public async Task RemoveFolderDropsItsProjects()
+    {
+        var root = Root();
+        var removed = new List<string>();
+        var own = Project(root, "Own.Tests/Own.Tests.csproj");
+        var covered = Project(root, "sub/Covered.Tests/Covered.Tests.csproj");
+        var learned = Project(root, "Learned.Tests/Learned.Tests.csproj");
+        var (catalog, _) = Catalog(Root(), removed: removed);
+        await catalog.StartAsync(CancellationToken.None);
+        catalog.Learn(learned);
+        await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
+        await catalog.AddFolderAsync(Path.Combine(root.FullName, "sub"), CancellationToken.None);
+        await Settled(catalog, "inspected");
+
+        catalog.RemoveFolder(root.FullName);
+
+        Check.Equal(string.Join(",", new[] { learned, covered }.Order(StringComparer.Ordinal)),
+            string.Join(",", catalog.Projects.Select(p => p.Path)), "the run's project and the one another folder covers stay");
+        Check.Equal(ProjectInspector.IdFor(own), removed.Single(), "the folder's own project is gone, and the page is told");
+    }
+
+    [Test("A project whose file was deleted is dropped on refresh")]
+    public async Task DeletedProjectDropped()
+    {
+        var root = Root();
+        var removed = new List<string>();
+        var project = Project(root, "Gone.Tests/Gone.Tests.csproj");
+        var (catalog, _) = Catalog(Root(), removed: removed);
+        await catalog.StartAsync(CancellationToken.None);
+        await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
+        await Settled(catalog, "inspected");
+
+        File.Delete(project);
+        await catalog.RefreshAsync(CancellationToken.None);
+
+        Check.Equal(0, catalog.Projects.Count, "no longer listed");
+        Check.Equal(ProjectInspector.IdFor(project), removed.Single(), "and the page is told");
+    }
+
+    [Test("A refresh inspects again only what changed, including shared props")]
+    public async Task RefreshUsesTheCache()
+    {
+        var root = Root();
+        var project = Project(root, "Acme.Tests/Acme.Tests.csproj");
+        var props = Path.Combine(root.FullName, "Directory.Packages.props");
+        File.WriteAllText(props, "<Project />");
+        var calls = new StrongBox<int>();
+        var (catalog, _) = Catalog(Root(), Counting(_ => Facts(project, CancellationToken.None), calls));
+        await catalog.StartAsync(CancellationToken.None);
+        await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
+        await Settled(catalog, "inspected");
+
+        await catalog.RefreshAsync(CancellationToken.None);
+        await Settled(catalog, "refreshed");
+        Check.Equal(1, calls.Value, "nothing changed, so nothing was inspected again");
+
+        File.SetLastWriteTimeUtc(props, DateTime.UtcNow.AddMinutes(1));
+        await catalog.RefreshAsync(CancellationToken.None);
+        await Settled(catalog, "refreshed after the props changed");
+        Check.Equal(2, calls.Value, "a newer Directory.Packages.props is a reason to look again");
+    }
+
+    [Test("A failed inspection is tried again on the next refresh")]
+    public async Task ErrorIsNotCached()
+    {
+        var root = Root();
+        var project = Project(root, "Acme.Tests/Acme.Tests.csproj");
+        var calls = new StrongBox<int>();
+        var (catalog, _) = Catalog(Root(), Counting(
+            call => call == 1 ? Task.FromException<ProjectFacts>(new InvalidOperationException("not restored")) : Facts(project, CancellationToken.None),
+            calls));
+        await catalog.StartAsync(CancellationToken.None);
+        await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
+        await Eventually.Until(() => catalog.Projects.Any(p => p.State == "error"), "failed first");
+
+        await catalog.RefreshAsync(CancellationToken.None);
+
+        await Eventually.Until(() => catalog.Projects.Any(p => p.State == "ready"), "inspected again, and ready");
+        Check.Equal(2, calls.Value, "the error was not kept as the answer");
+    }
+
+    [Test("A catalog that cannot be saved still learns the project and says why")]
+    public async Task SaveFailureIsReported()
+    {
+        var root = Root();
+        var project = Project(root, "Acme.Tests/Acme.Tests.csproj");
+        var blocker = Path.Combine(Root().FullName, "not-a-folder");
+        File.WriteAllText(blocker, "");
+        var catalog = new ProjectCatalog(Path.Combine(blocker, CatalogFile.FileName), Facts, _ => { }, _ => { });
+        await catalog.StartAsync(CancellationToken.None);
+
+        catalog.Learn(project);
+
+        await Eventually.Until(() => catalog.Projects.Any(p => p.State == "ready"), "inspected all the same");
+        Check.True(catalog.SaveProblem is { Length: > 0 }, "the failed save is reported");
+    }
+
     [Test("A project that fails inspection shows why")]
     public async Task InspectionError()
     {
@@ -126,7 +266,7 @@ public class ProjectCatalogTests
         await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
         await Eventually.Until(() => catalog.Projects.Any(p => p.State == "error"), "failed");
 
-        Check.Equal("MSBuild said no", catalog.Projects.Single().Error!, "the first line");
+        Check.Equal("MSBuild said no\nmore detail", catalog.Projects.Single().Error!, "the whole message; the page shows the first line");
     }
 
     [Test("The last run is remembered per project")]

@@ -32,7 +32,7 @@ internal static class CatalogFile
         Path.Combine(Path.GetDirectoryName(Path.GetFullPath(addressFile))!, FileName);
 
     /// <summary>
-    /// The saved catalog, or an empty one. A file that cannot be read is moved aside rather than
+    /// The saved catalog, or an empty one. A file that will not parse is moved aside rather than
     /// overwritten by the next save, so a list the user built up by hand is never lost silently.
     /// </summary>
     public static CatalogData Read(string path, out string? problem)
@@ -53,7 +53,13 @@ internal static class CatalogFile
                 data.Folders ?? [],
                 [.. (data.Projects ?? []).Where(entry => !string.IsNullOrWhiteSpace(entry.Path))]);
         }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The file may be fine and only locked or unreadable for now; moving it aside would lose it.
+            problem = $"The project list in {path} could not be read ({ex.Message}). The dashboard started with an empty list.";
+            return CatalogData.Empty;
+        }
+        catch (JsonException ex)
         {
             var backup = path + ".bak";
 
