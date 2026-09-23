@@ -221,6 +221,27 @@ public class DashboardUxServerTests
         Check.True(notes.Any(n => n?.StartsWith("Could not search the folder: ", StringComparison.Ordinal) == true), "the rescan answered");
     }
 
+    [Test("Source for a project that is not in the list is refused, to the asker only")]
+    public async Task TestSourceForUnknownProject()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
+        using var asker = await DashboardTestPage.OpenAsync(server);
+        using var other = await DashboardTestPage.OpenAsync(server);
+        await ReadUntil(asker, m => Kind(m) == "replayed");
+        await ReadUntil(other, m => Kind(m) == "replayed");
+
+        await WebSocketText.SendAsync(asker, JsonSerializer.SerializeToUtf8Bytes(new { kind = "testSource", id = "nope", testId = "N.Tests.Adds", requestId = "r1" }), CancellationToken.None);
+        var reply = (await ReadUntil(asker, m => Kind(m) == "testSourceResult")).Last();
+
+        Check.Equal("r1", reply.GetProperty("requestId").GetString(), "correlated");
+        Check.False(reply.GetProperty("ok").GetBoolean(), "not ok");
+        Check.Equal("This project is not in the list.", reply.GetProperty("problem").GetString(), "problem");
+        // DashboardProtocol.Json leaves nulls out, so "no source" is an absent property.
+        Check.False(reply.TryGetProperty("source", out var source) && source.ValueKind != JsonValueKind.Null, "no source");
+        var otherSaw = await ReadUntilQuiet(other, TimeSpan.FromMilliseconds(500));
+        Check.False(otherSaw.Any(m => Kind(m) == "testSourceResult"), "the other page gets nothing");
+    }
+
     [Test("A malformed folder command is ignored and the page stays connected")]
     public async Task MalformedIgnored()
     {

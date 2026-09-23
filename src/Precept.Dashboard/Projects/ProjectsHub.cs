@@ -209,6 +209,13 @@ internal sealed class ProjectsHub
                 Launch(command.Id, command);
                 break;
 
+            case "testSource" when !string.IsNullOrEmpty(command.Id) && !string.IsNullOrEmpty(command.TestId) && !string.IsNullOrEmpty(command.RequestId):
+                var listed = ListingFor(command.Id)?.Tests.FirstOrDefault(t => t.Id == command.TestId);
+                var folder = _catalog.Find(command.Id) is { } project ? Path.GetDirectoryName(project.Path)! : null;
+                page.Send(UiMessages.TestSourceResult(command.RequestId,
+                    folder is null ? new SourceResult(null, "This project is not in the list.") : await Task.Run(() => SourceReader.Read(folder, listed), ct)));
+                break;
+
             case "stop" when !string.IsNullOrEmpty(command.Id):
                 _launcher.Stop(command.Id);
                 break;

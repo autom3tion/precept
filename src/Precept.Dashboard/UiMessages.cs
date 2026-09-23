@@ -39,6 +39,9 @@ internal static class UiMessages
     /// The folders on the list. <c>home</c> is the folder <c>~</c> stands for, for display only: the page
     /// shows <c>~/work/acme</c> rather than a full path it has no other way to shorten.
     /// </summary>
+    public static byte[] TestSourceResult(string requestId, SourceResult r) =>
+        JsonSerializer.SerializeToUtf8Bytes(new { kind = "testSourceResult", requestId, ok = r.Source is not null, problem = r.Problem, source = r.Source }, DashboardProtocol.Json);
+
     public static byte[] Folders(IReadOnlyList<FolderView> folders, string? note) =>
         JsonSerializer.SerializeToUtf8Bytes(new { kind = "folders", folders, note, home = ProjectCatalog.ExpandHome("~") }, DashboardProtocol.Json);
 
