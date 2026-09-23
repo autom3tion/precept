@@ -35,7 +35,7 @@ precept-dashboard
 ```
 
 It prints a link and opens it in your browser. The link carries a key, like
-`http://127.0.0.1:5123/?key=…`. The page opens only with that key. Leave the dashboard running, then
+`http://127.0.0.1:5123/?key=…`. The page works only with that key. Leave the dashboard running, then
 run your tests as usual. Your test project needs no changes: a local run looks for the dashboard and
 connects to it.
 
@@ -83,13 +83,21 @@ suites and tests, and run them without a terminal.
   says "learned from a run". This needs a Precept version that tells the dashboard where the
   project lives. An older one still shows its runs under **Live runs**.
 
-Finding projects only reads files. Nothing is built until you open a project or run it. The search
-skips `bin`, `obj`, `.git`, `node_modules` and hidden folders, goes 8 levels deep, and stops after
-500 projects in one folder.
+Adding a folder asks MSBuild to evaluate each project it finds, and that runs the project's own
+MSBuild files. Add only folders you trust. Nothing is built or run until you open a project or press
+**Run**. An evaluation that takes longer than 2 minutes is stopped, and the card shows why.
+
+Projects that are not test apps are left out without a note: libraries, and executables that set
+`IsTestingPlatformApplication` to `false`. A project that has not been restored yet is listed until
+a restore shows what it is.
+
+The search skips `bin`, `obj`, `.git`, `node_modules` and hidden folders, goes 8 levels deep, and
+stops after 500 projects in one folder.
 
 To take a project off the list, press **⋯** on its card. It stays hidden when the folder is searched
 again. Adding its folder again brings it back. To stop watching a folder, press **×** on its chip.
-Its projects leave the list too, unless another folder you added still holds them.
+Its projects leave the list too, unless another folder you added still holds them. When a project
+leaves the list, or its project file is deleted, a run the dashboard started for it is stopped.
 
 ### What a card shows
 
@@ -189,14 +197,19 @@ The dashboard listens on `127.0.0.1` only. When it starts it writes its port, a 
 page key to `~/.precept/dashboard.json`, which only you can read.
 
 - **Runs** must present the token.
-- **The page** needs the key. The link the dashboard prints and opens carries it once. The
-  dashboard turns it into a browser cookie and takes it out of the address bar. The key changes
-  each time the dashboard starts. Other people logged in to the same machine cannot open the page
-  without it.
+- **The page** needs the key. The link the dashboard prints carries it once. The page stores the
+  key in the browser for this address and port only, and takes it out of the address bar. Other
+  tabs on the same address use the stored key.
+- **The key changes** each time the dashboard starts. A tab that holds an old key shows "Open the
+  link `precept-dashboard` printed". Open the new link and the tab works again.
+- **Other people** logged in to the same machine cannot use the page without the key. The dashboard
+  never puts the key on a command line: to open your browser it opens a small file that only you
+  can read, `dashboard-open.html` next to `dashboard.json`, and that file forwards to the link.
 - **Other websites** open in your browser cannot connect to it.
 
-The dashboard builds and runs a project only when you open it or press Run. Adding a folder only
-reads files.
+The dashboard builds and runs a project only when you open it or press **Run**. Adding a folder
+asks MSBuild to evaluate each project in it, which runs that project's MSBuild files. Add only
+folders you trust.
 
 The page shows whatever your tests log, and whatever the application under test shows on screen,
 including any test credentials it displays.
@@ -217,6 +230,6 @@ On the page itself:
 
 | The page says | What to do |
 | --- | --- |
-| Open the link `precept-dashboard` printed | Open the full link, key included. Run `precept-dashboard` again to print it. |
+| Open the link `precept-dashboard` printed | Open the full link, key included. Run `precept-dashboard` again to print it. A tab left open while the dashboard restarted shows this too. |
 | Update Precept to see suites and tags | The project uses an older Precept. Its tests are listed by name only. Update its Precept packages. |
 | Live status is unavailable | The run uses an older Precept, or the project sets `Dashboard:Enabled` to `false`. **Output** still shows everything. |

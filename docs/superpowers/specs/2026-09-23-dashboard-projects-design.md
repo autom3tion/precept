@@ -147,15 +147,17 @@ It runs when a project is opened and its cached list is stale, and on Refresh:
 ## Security
 
 The dashboard now builds and runs code as the user, so the page needs a key.
-- **The key.** The dashboard makes a random key at startup and opens `http://127.0.0.1:<port>/?key=<key>`. The page turns it into an `HttpOnly`, `SameSite=Strict` cookie scoped to the dashboard's origin and removes it from the address.
-- **Where it is required.** `/ui` and every `/api` endpoint require the cookie. Without it, the page shows only "Open the link `precept-dashboard` printed."
+- **The key.** The dashboard makes a random key at startup and prints `http://127.0.0.1:<port>/?key=<key>`. The page reads the key from its address, keeps it in `localStorage` (scoped to the origin, port included) and removes it from the address. It is never a cookie: cookies ignore the port, so one would be sent to every other service on 127.0.0.1.
+- **Where it is required.** The page shell is public. `/ui` requires the key as `?key=` on the socket address, and every `/api` endpoint as an `X-Precept-Key` header. Keys are compared in constant time. Without a key, or with one the dashboard refuses (it restarted with a new key), the page shows only "Open the link `precept-dashboard` printed."
+- **Opening the browser.** The key never goes on a command line, where other accounts can read it. The dashboard writes an owner-only `dashboard-open.html` beside the address file, which forwards to the keyed link, and opens that file instead. It is deleted on shutdown.
 - **The printed address** includes the key. A second `precept-dashboard` that finds one already running prints the running one's full address, key included. For that, the key is stored in `dashboard.json` next to the run token, and the file stays owner-only.
 - **Existing protections stay:** the Host allow-list, the Origin check on `/ui`, and the run token on `/runs`.
 - **Commands carry no paths or command lines,** except **+ Folder**.
   - A run names a project ID from the catalog, and a suite's class name or test IDs from that project's listing.
   - The environment must be one of that project's environments.
   - The server builds every argument itself.
-- **Scanning only reads files.** A build, which runs the project's own MSBuild code, happens only when a project is opened or a run is started.
+- **Adding a folder evaluates its projects.** Finding candidates reads files only, but each candidate is then evaluated by MSBuild (`dotnet msbuild -getProperty`), which runs the project's props and property functions. Add only folders you trust. A build or a run happens only when a project is opened or a run is started. An evaluation is limited to 2 minutes.
+- **Only test apps are listed.** A candidate that is not an `Exe`, or that sets `IsTestingPlatformApplication` to `false`, is dropped without a card. An unrestored project is kept until a restore can tell.
 
 ## Errors
 
@@ -187,7 +189,7 @@ The dashboard now builds and runs code as the user, so the page needs a key.
   - removal that survives a rescan;
   - an unreadable catalog file.
 - **`TestLister` and `RunLauncher`** go through a small process interface (`IProcessRunner`). Unit tests fake it. One test starts a real short-lived process to check output capture and killing the process tree.
-- **The page key:** `/ui` and `/api` refuse a request without the cookie and accept one with it.
+- **The page key:** `/ui` and `/api` refuse a request without the key or with a wrong one, and accept the right one; the shell sets no cookie; the browser is opened on the owner-only file, never the keyed link.
 - **The page** is checked by hand in a real dashboard against a real Precept project: scan, open, run one test, run a suite, run all, stop.
 - Tests use the `Check` helper, as the rest of the suite does.
 
