@@ -30,6 +30,7 @@ public sealed class BrowserSession : IAsyncDisposable
     private readonly IBrowserContext _context;
     private readonly string? _tracePath;
     private readonly string? _harPath;
+    private readonly IDisposable? _liveView;
 
     private readonly ConcurrentQueue<string> _consoleErrors = new();
     private readonly ConcurrentQueue<string> _pageErrors = new();
@@ -44,7 +45,8 @@ public sealed class BrowserSession : IAsyncDisposable
         IBrowserContext context,
         IPage page,
         string? tracePath,
-        string? harPath)
+        string? harPath,
+        IDisposable? liveView)
     {
         _factory = factory;
         _settings = factory.Settings;
@@ -52,6 +54,7 @@ public sealed class BrowserSession : IAsyncDisposable
         _context = context;
         _tracePath = tracePath;
         _harPath = harPath;
+        _liveView = liveView;
         Name = name;
         Page = page;
     }
@@ -142,9 +145,32 @@ public sealed class BrowserSession : IAsyncDisposable
 
         var page = await context.NewPageAsync().ConfigureAwait(false);
 
-        var session = new BrowserSession(factory, test, name, context, page, tracePath, harPath);
+        var session = new BrowserSession(factory, test, name, context, page, tracePath, harPath, Offer(test, name, browser, context, page));
         session.Watch();
         return session;
+    }
+
+    /// <summary>
+    /// Offers the page to the dashboard, if the runner has a live view. Free while nobody watches: the
+    /// runner records the source and starts nothing. Only Chromium for now — the other engines need a
+    /// screenshot loop, which arrives in a later release.
+    /// </summary>
+    private static IDisposable? Offer(PreceptTestContext? test, string name, IBrowser browser, IBrowserContext context, IPage page)
+    {
+        if (test is null || browser.BrowserType.Name != "chromium" || test.Services.GetService(typeof(IPreceptLiveView)) is not IPreceptLiveView liveView)
+        {
+            return null;
+        }
+
+        try
+        {
+            return liveView.Attach(test, name, "chromium", new ChromiumFrameSource(context, page));
+        }
+        catch (Exception)
+        {
+            // Watching is a convenience; it must never cost a test its browser.
+            return null;
+        }
     }
 
     /// <summary>
@@ -381,6 +407,16 @@ public sealed class BrowserSession : IAsyncDisposable
 
         _disposed = true;
         var failed = _test?.Outcome is PreceptOutcome.Failed;
+
+        // First, before diagnostics: the stream stops in the background, so capturing the failure screenshot
+        // and closing the context never wait on the dashboard.
+        try
+        {
+            _liveView?.Dispose();
+        }
+        catch (Exception)
+        {
+        }
 
         try
         {
