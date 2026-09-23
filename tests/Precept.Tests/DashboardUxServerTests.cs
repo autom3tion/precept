@@ -159,6 +159,34 @@ public class DashboardUxServerTests
         }
     }
 
+    [Test("Adding a folder reports its project count and that the search finished")]
+    public async Task AddFolderReportsProgress()
+    {
+        var root = Root("precept-ux-folders");
+        var dir = Path.Combine(root.FullName, "Acme.Tests");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "Acme.Tests.csproj"), "<Project><ItemGroup><PackageReference Include=\"Precept.TestPlatform\" /></ItemGroup></Project>");
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
+        using var page = await DashboardTestPage.OpenAsync(server);
+        await ReadUntil(page, m => Kind(m) == "replayed");
+
+        // A null "searching" is left out of the JSON rather than written as null, so "done" means the
+        // property is absent, not that it reads as JsonValueKind.Null. The scan itself finishes, and
+        // raises that first "folders" message, before AddFolderAsync merges what it found into the
+        // catalog - so the message that also carries the project count is the addFolder handler's own,
+        // sent once AddFolderAsync (scan and merge both) has returned.
+        await WebSocketText.SendAsync(page, JsonSerializer.SerializeToUtf8Bytes(new { kind = "addFolder", path = root.FullName }), CancellationToken.None);
+        var seen = await ReadUntil(page, m => Kind(m) == "folders" &&
+            m.GetProperty("folders").GetArrayLength() > 0 &&
+            !m.GetProperty("folders")[0].TryGetProperty("searching", out _) &&
+            m.GetProperty("folders")[0].GetProperty("projectCount").GetInt32() > 0);
+        var folder = seen.Last().GetProperty("folders")[0];
+
+        Check.Equal(1, folder.GetProperty("projectCount").GetInt32(), "the one project found");
+        Check.True(folder.TryGetProperty("searchedAt", out var searchedAt) && searchedAt.ValueKind != JsonValueKind.Null, "a search time was recorded");
+        Check.False(folder.TryGetProperty("searching", out _), "the search is done");
+    }
+
     [Test("A malformed folder command is ignored and the page stays connected")]
     public async Task MalformedIgnored()
     {

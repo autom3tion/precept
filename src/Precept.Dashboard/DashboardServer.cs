@@ -89,7 +89,8 @@ internal sealed class DashboardServer : IAsyncDisposable
             CatalogFile.PathBeside(addressFile),
             (projectPath, ct) => ProjectInspector.InspectAsync(projectPath, ct),
             changed: view => broadcastProjects(UiMessages.Project(view)),
-            removed: id => projects!.ProjectRemoved(id));
+            removed: id => projects!.ProjectRemoved(id),
+            foldersChanged: () => projects!.FoldersChanged());
         var lister = new TestLister(new ProcessRunner(), () => Path.Combine(Path.GetTempPath(), $"precept-tests-{Guid.NewGuid():N}.json"));
         projects = new ProjectsHub(catalog, broadcastProjects, lister, store.Gate, new ProcessRunner(), addressFile);
         hub.Projects = projects;

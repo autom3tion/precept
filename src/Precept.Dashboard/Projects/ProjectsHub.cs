@@ -27,6 +27,15 @@ internal sealed class ProjectsHub
     private readonly Lock _gate;
     private readonly RunLauncher _launcher;
 
+    // A folder search reports progress on every folder it reads, which while a big tree scans would
+    // redraw the page faster than it can paint. Guards the throttle state below; kept separate from
+    // _gate because it is timing, not catalog data.
+    private readonly Lock _foldersGate = new();
+    private long _foldersSentAt = long.MinValue;
+    private bool _foldersDirty;
+    private bool _foldersTimerRunning;
+    private static readonly TimeSpan FoldersInterval = TimeSpan.FromMilliseconds(200);
+
     // One preview per page: a new preview for a page cancels whatever that page had running.
     private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _previews = new();
 
@@ -54,7 +63,7 @@ internal sealed class ProjectsHub
     /// </summary>
     public IEnumerable<byte[]> Replay()
     {
-        yield return UiMessages.Folders(_catalog.Folders, null);
+        yield return UiMessages.Folders(_catalog.FolderViews, null);
 
         var projects = _catalog.Projects;
         foreach (var project in projects)
@@ -148,12 +157,17 @@ internal sealed class ProjectsHub
                 // The rest of what the scan found arrives through the catalog's own changed callback;
                 // this is only the note (a refusal, or the candidate cap) the command itself earns.
                 var note = await _catalog.AddFolderAsync(command.Path, ct);
-                _broadcast(UiMessages.Folders(_catalog.Folders, note));
+                _broadcast(UiMessages.Folders(_catalog.FolderViews, note));
                 break;
 
             case "removeFolder" when !string.IsNullOrEmpty(command.Path):
                 _catalog.RemoveFolder(command.Path);
-                _broadcast(UiMessages.Folders(_catalog.Folders, null));
+                _broadcast(UiMessages.Folders(_catalog.FolderViews, null));
+                break;
+
+            case "rescanFolder" when !string.IsNullOrEmpty(command.Path):
+                var rescanNote = await _catalog.RescanFolderAsync(command.Path, ct);
+                _broadcast(UiMessages.Folders(_catalog.FolderViews, rescanNote));
                 break;
 
             case "refresh":
@@ -502,6 +516,72 @@ internal sealed class ProjectsHub
     /// <summary>What the project card's "last run" shows next.</summary>
     public void OnRunFinished(HelloMessage hello, RunFinishedMessage summary) =>
         _catalog.RecordRun(hello.ProjectPath, new LastRun(summary.Passed, summary.Failed, summary.Skipped + summary.Inconclusive, summary.EndTime));
+
+    /// <summary>
+    /// The catalog's callback for any change to a folder's view: a search starting, its progress, or it
+    /// finishing, and a folder being added or removed. Throttled to at most one broadcast every 200 ms
+    /// while a search is still running, since a scan reports every folder it reads; a finished search
+    /// (nothing left searching) is sent at once, because that is the message the page is waiting for.
+    /// </summary>
+    public void FoldersChanged()
+    {
+        var views = _catalog.FolderViews;
+        if (views.All(v => v.Searching is null))
+        {
+            lock (_foldersGate)
+            {
+                _foldersDirty = false;
+                _foldersSentAt = Environment.TickCount64;
+            }
+
+            _broadcast(UiMessages.Folders(views, null));
+            return;
+        }
+
+        lock (_foldersGate)
+        {
+            var elapsed = Environment.TickCount64 - _foldersSentAt;
+            if (elapsed < FoldersInterval.TotalMilliseconds || _foldersTimerRunning)
+            {
+                _foldersDirty = true;
+                if (!_foldersTimerRunning)
+                {
+                    _foldersTimerRunning = true;
+                    _ = ScheduleFoldersBroadcastAsync();
+                }
+
+                return;
+            }
+
+            _foldersSentAt = Environment.TickCount64;
+        }
+
+        _broadcast(UiMessages.Folders(views, null));
+    }
+
+    // A bounded, one-shot delay: it fires once, 200 ms out, and stops - never a recurring timer that
+    // could outlive the dashboard or fire after it is gone.
+    private async Task ScheduleFoldersBroadcastAsync()
+    {
+        await Task.Delay(FoldersInterval);
+
+        bool send;
+        lock (_foldersGate)
+        {
+            send = _foldersDirty;
+            _foldersDirty = false;
+            _foldersTimerRunning = false;
+            if (send)
+            {
+                _foldersSentAt = Environment.TickCount64;
+            }
+        }
+
+        if (send)
+        {
+            _broadcast(UiMessages.Folders(_catalog.FolderViews, null));
+        }
+    }
 
     private sealed class ListingState
     {

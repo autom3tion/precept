@@ -6,7 +6,7 @@
 // That one, the live runs, comes in as `live`: the name `state` is taken inside for the projects' own.
 ((live) => {
   const state = {
-    projects: new Map(), folders: [], note: null, problems: [], search: "",
+    projects: new Map(), folders: [], folderViews: [], note: null, problems: [], search: "",
     listings: new Map(), busy: new Set(), output: new Map(),
     // Per project, its latest launch and the reason its last run request was refused.
     launches: new Map(), refused: new Map(),
@@ -55,7 +55,10 @@
         if (requested === m.id) requested = null;
         break;
       case "folders":
-        state.folders = m.folders || [];
+        // Task 4 rebuilds the folder chips from the full view (project count, search progress); today
+        // the chips still just need the paths.
+        state.folderViews = m.folders || [];
+        state.folders = state.folderViews.map(f => f.path);
         state.note = m.note ?? null;
         break;
       case "catalogProblem":
@@ -206,6 +209,7 @@
   function reset() {
     state.projects.clear();
     state.folders = [];
+    state.folderViews = [];
     state.note = null;
     state.problems = [];
     state.listings.clear();

@@ -32,7 +32,7 @@ internal static class UiMessages
     public static byte[] FolderPreviewDone(string previewId, FolderPreview p) =>
         JsonSerializer.SerializeToUtf8Bytes(new { kind = "folderPreview", previewId, found = Array.Empty<PreviewedProject>(), done = true, count = p.Found, truncated = p.Truncated, problem = p.Problem }, DashboardProtocol.Json);
 
-    public static byte[] Folders(IReadOnlyList<string> folders, string? note) =>
+    public static byte[] Folders(IReadOnlyList<FolderView> folders, string? note) =>
         JsonSerializer.SerializeToUtf8Bytes(new { kind = "folders", folders, note }, DashboardProtocol.Json);
 
     public static byte[] CatalogProblem(string message) =>

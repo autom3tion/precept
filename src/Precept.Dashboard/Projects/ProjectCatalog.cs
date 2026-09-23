@@ -12,16 +12,23 @@ internal sealed record ProjectView(
     LastRun? LastRun,
     int? TestCount);
 
+/// <summary>How far a folder's own scan has gotten: folders read so far, and projects found so far.</summary>
+internal sealed record FolderSearch(int Looked, int Found);
+
+/// <summary>A folder on the list, with what it holds and whether it is being searched right now.</summary>
+internal sealed record FolderView(string Path, int ProjectCount, DateTimeOffset? SearchedAt, FolderSearch? Searching);
+
 /// <summary>
 /// The projects the dashboard offers: found under folders the user added, or learned from runs that
-/// connected. Every method may be called from any thread; <c>changed</c> and <c>removed</c> are raised
-/// outside the lock, so a handler may call back in.
+/// connected. Every method may be called from any thread; <c>changed</c>, <c>removed</c> and
+/// <c>foldersChanged</c> are raised outside the lock, so a handler may call back in.
 /// </summary>
 internal sealed class ProjectCatalog(
     string catalogPath,
     ProjectInspect inspect,
     Action<ProjectView> changed,
-    Action<string> removed)
+    Action<string> removed,
+    Action? foldersChanged = null)
 {
     public const string Inspecting = "inspecting";
     public const string Ready = "ready";
@@ -38,6 +45,9 @@ internal sealed class ProjectCatalog(
     private readonly List<string> _folders = [];
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
 
+    // Keyed by full folder path, under _gate like everything else a page's folder chip reads.
+    private readonly Dictionary<string, (DateTimeOffset? SearchedAt, FolderSearch? Searching)> _folderState = new(StringComparer.Ordinal);
+
     // Inspections outlive the request that started them, so they run under the dashboard's lifetime.
     private CancellationToken _lifetime;
     private int _started;
@@ -53,6 +63,22 @@ internal sealed class ProjectCatalog(
             lock (_gate)
             {
                 return [.. _folders];
+            }
+        }
+    }
+
+    public IReadOnlyList<FolderView> FolderViews
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _folders.Select(folder =>
+                {
+                    var count = _entries.Values.Count(e => e.Listed && e.Source == ProjectSource.Folder && IsUnder(e.Path, folder));
+                    var (searchedAt, searching) = _folderState.TryGetValue(folder, out var state) ? state : default;
+                    return new FolderView(folder, count, searchedAt, searching);
+                })];
             }
         }
     }
@@ -157,7 +183,32 @@ internal sealed class ProjectCatalog(
 
         Save();
 
-        var scan = await Task.Run(() => ProjectScanner.Scan(full, ct), ct);
+        var scan = await ScanTrackedAsync(full, ct);
+        Merge(scan.Projects);
+
+        return scan.Note;
+    }
+
+    /// <summary>
+    /// Searches one already-listed folder again, the way <see cref="AddFolderAsync"/> does for a folder
+    /// it already knows, so a project added since is picked up without touching every other folder.
+    /// </summary>
+    public async Task<string?> RescanFolderAsync(string path, CancellationToken ct)
+    {
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(ExpandHome(path)));
+
+        bool listed;
+        lock (_gate)
+        {
+            listed = _folders.Contains(full, StringComparer.Ordinal);
+        }
+
+        if (!listed)
+        {
+            return "This folder is not on the list.";
+        }
+
+        var scan = await ScanTrackedAsync(full, ct);
         Merge(scan.Projects);
 
         return scan.Note;
@@ -179,6 +230,8 @@ internal sealed class ProjectCatalog(
                 return;
             }
 
+            _folderState.Remove(full);
+
             foreach (var entry in _entries.Values.ToList())
             {
                 if (entry is { Source: ProjectSource.Folder, Removed: false } &&
@@ -196,6 +249,7 @@ internal sealed class ProjectCatalog(
 
         Save();
         dropped.ForEach(Removed);
+        FoldersChanged();
     }
 
     public async Task RefreshAsync(CancellationToken ct)
@@ -204,7 +258,7 @@ internal sealed class ProjectCatalog(
         var found = new List<string>();
         foreach (var folder in folders)
         {
-            found.AddRange((await Task.Run(() => ProjectScanner.Scan(folder, ct), ct)).Projects);
+            found.AddRange((await ScanTrackedAsync(folder, ct)).Projects);
         }
 
         List<string> dropped = [];
@@ -321,6 +375,51 @@ internal sealed class ProjectCatalog(
         }
 
         Changed(view);
+    }
+
+    /// <summary>
+    /// Scans one folder with its progress tracked in <see cref="_folderState"/> and broadcast through
+    /// <see cref="FoldersChanged"/>: searching before the scan starts, updated as it reads folders and
+    /// finds projects, and cleared with a fresh <c>SearchedAt</c> once it ends. Callers still merge the
+    /// result into the catalog themselves, the way a scan's caller always has.
+    /// </summary>
+    private async Task<ScanResult> ScanTrackedAsync(string folder, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            var previous = _folderState.TryGetValue(folder, out var state) ? state.SearchedAt : null;
+            _folderState[folder] = (previous, new FolderSearch(0, 0));
+        }
+
+        FoldersChanged();
+
+        var scan = await Task.Run(() => ProjectScanner.Scan(
+            folder,
+            ct,
+            onFolder: looked => Progress(folder, looked, null),
+            onFound: _ => Progress(folder, null, 1)), ct);
+
+        lock (_gate)
+        {
+            _folderState[folder] = (DateTimeOffset.UtcNow, null);
+        }
+
+        FoldersChanged();
+
+        return scan;
+    }
+
+    /// <summary>Updates one folder's in-progress search tuple and raises <see cref="FoldersChanged"/>.</summary>
+    private void Progress(string folder, int? looked, int? foundDelta)
+    {
+        lock (_gate)
+        {
+            var (searchedAt, searching) = _folderState.TryGetValue(folder, out var state) ? state : default;
+            searching ??= new FolderSearch(0, 0);
+            _folderState[folder] = (searchedAt, new FolderSearch(looked ?? searching.Looked, searching.Found + (foundDelta ?? 0)));
+        }
+
+        FoldersChanged();
     }
 
     /// <summary>
@@ -521,6 +620,17 @@ internal sealed class ProjectCatalog(
         try
         {
             changed(view);
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    private void FoldersChanged()
+    {
+        try
+        {
+            foldersChanged?.Invoke();
         }
         catch (Exception)
         {

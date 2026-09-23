@@ -46,14 +46,16 @@ public class ProjectCatalogTests
     private static Task<ProjectFacts> Facts(string path, CancellationToken _) =>
         Task.FromResult(new ProjectFacts(Path.GetFileNameWithoutExtension(path), "0.12.0", "local", "default", ["local", "staging"], "", ["net10.0"]));
 
-    private static (ProjectCatalog Catalog, List<ProjectView> Changes) Catalog(DirectoryInfo home, ProjectInspect? inspect = null, List<string>? removed = null)
+    private static (ProjectCatalog Catalog, List<ProjectView> Changes) Catalog(
+        DirectoryInfo home, ProjectInspect? inspect = null, List<string>? removed = null, Action? foldersChanged = null)
     {
         var changes = new List<ProjectView>();
         var catalog = new ProjectCatalog(
             Path.Combine(home.FullName, CatalogFile.FileName),
             inspect ?? Facts,
             v => { lock (changes) { changes.Add(v); } },
-            id => { if (removed is not null) { lock (removed) { removed.Add(id); } } });
+            id => { if (removed is not null) { lock (removed) { removed.Add(id); } } },
+            foldersChanged);
         return (catalog, changes);
     }
 
@@ -436,6 +438,84 @@ public class ProjectCatalogTests
         await Task.Delay(100);
         Check.Equal(2, calls.Value, "the verdict is kept until its files change");
         Check.Equal(cards, LibraryCards(), "and a refresh shows no card for it");
+    }
+
+    [Test("A folder reports its project count and when it was searched")]
+    public async Task FolderViewAfterAdd()
+    {
+        var root = Root();
+        Project(root, "A/A.csproj");
+        Project(root, "B/B.csproj");
+        var (catalog, _) = Catalog(Root());
+        await catalog.StartAsync(CancellationToken.None);
+
+        await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
+
+        var view = catalog.FolderViews.Single();
+        Check.Equal(2, view.ProjectCount, "two projects");
+        Check.True(view.SearchedAt is not null, "searched");
+        Check.True(view.Searching is null, "not searching any more");
+    }
+
+    [Test("A folder search reports progress while it runs")]
+    public async Task FolderProgress()
+    {
+        var root = Root();
+        for (var i = 0; i < 20; i++)
+        {
+            Project(root, $"P{i}/P{i}.csproj");
+        }
+
+        var snapshots = new List<FolderView>();
+        ProjectCatalog? catalog = null;
+        (catalog, _) = Catalog(Root(), foldersChanged: () => { lock (snapshots) { snapshots.AddRange(catalog!.FolderViews); } });
+        await catalog.StartAsync(CancellationToken.None);
+
+        await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
+
+        Check.True(snapshots.Any(v => v.Searching is { Looked: > 0 }), "progress was reported");
+        Check.True(snapshots.Last().Searching is null, "the last report is the finished one");
+    }
+
+    [Test("Searching one folder again finds a project added since")]
+    public async Task RescanFindsNew()
+    {
+        var root = Root();
+        Project(root, "A/A.csproj");
+        var (catalog, _) = Catalog(Root());
+        await catalog.StartAsync(CancellationToken.None);
+        await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
+        Project(root, "B/B.csproj");
+
+        await catalog.RescanFolderAsync(root.FullName, CancellationToken.None);
+
+        Check.Equal(2, catalog.FolderViews.Single().ProjectCount, "B was found");
+    }
+
+    [Test("Searching an unlisted folder is refused")]
+    public async Task RescanUnlistedFolderRefused()
+    {
+        var root = Root();
+        var (catalog, _) = Catalog(Root());
+        await catalog.StartAsync(CancellationToken.None);
+
+        var note = await catalog.RescanFolderAsync(root.FullName, CancellationToken.None);
+
+        Check.Equal("This folder is not on the list.", note ?? "", "the page is told why");
+    }
+
+    [Test("Removing a folder drops its search state")]
+    public async Task RemoveFolderDropsState()
+    {
+        var root = Root();
+        Project(root, "A/A.csproj");
+        var (catalog, _) = Catalog(Root());
+        await catalog.StartAsync(CancellationToken.None);
+        await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
+
+        catalog.RemoveFolder(root.FullName);
+
+        Check.Equal(0, catalog.FolderViews.Count, "the folder and its state are gone");
     }
 
     [Test("A library, and an executable that is not a test app, are not test projects; a test app is")]
