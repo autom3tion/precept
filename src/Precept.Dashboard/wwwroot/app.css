@@ -19,6 +19,9 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var
 .faint { color: var(--text-faint); }
 .pill { margin-left: auto; font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--text-soft); }
 .pill.live { color: var(--pass); border-color: var(--pass); }
+/* An author display rule beats the user agent's [hidden] one, and .panes sets display: grid. */
+[hidden] { display: none !important; }
+main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .panes { flex: 1; display: grid; grid-template-columns: 260px minmax(280px, 1fr) minmax(320px, 1.4fr); min-height: 0; }
 .pane { border-right: 1px solid var(--line); overflow: auto; padding: 12px 16px; min-height: 0; }
 .pane h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-faint); margin: 0 0 8px; }
@@ -53,3 +56,54 @@ button { font: inherit; font-size: 12px; background: none; border: 1px solid var
 .tabs { display: flex; gap: 6px; margin: 4px 0 8px; flex-wrap: wrap; }
 .tabs .selected { border-color: var(--brand); color: var(--text); }
 .small { font-size: 12px; }
+
+/* Header tabs. The browser tabs in the detail pane share .tabs, so these are scoped to the bar. */
+.bar .tabs { margin: 0 0 0 12px; gap: 4px; flex-wrap: nowrap; }
+.bar .tabs a { padding: 4px 10px; border-radius: 6px; color: var(--text-soft); text-decoration: none; white-space: nowrap; }
+.bar .tabs a:hover { color: var(--text); }
+.bar .tabs a[aria-selected="true"] { background: var(--bg-soft); color: var(--text); box-shadow: inset 0 -2px 0 var(--brand); }
+.bar .tabs a:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.count { font-size: 11px; padding: 0 6px; margin-left: 2px; border-radius: 999px; border: 1px solid var(--run); color: var(--run); }
+
+/* Projects */
+.projects { flex: 1; overflow: auto; padding: 12px 16px; min-height: 0; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.toolbar input { font: inherit; font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; min-width: 0; }
+.toolbar input:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+#project-search { flex: 1 1 220px; }
+.add-folder { display: flex; gap: 6px; flex: 1 1 280px; }
+.add-folder input { flex: 1; font-family: var(--mono); font-size: 12px; }
+.toolbar button { padding: 4px 10px; }
+.toolbar button:hover, .more:hover { color: var(--text); border-color: var(--brand); }
+.folders { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--text-soft); max-width: 100%; }
+.chip.env { border-color: var(--run); color: var(--run); }
+.chip.folder { font-family: var(--mono); overflow-wrap: anywhere; }
+.chip-x { border: 0; padding: 0 2px; font-size: 13px; line-height: 1; color: var(--text-faint); }
+.chip-x:hover { color: var(--fail); }
+.empty { max-width: 46em; margin-top: 16px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.card-wrap { position: relative; min-width: 0; }
+.card { display: flex; flex-direction: column; justify-content: flex-start; width: 100%; height: 100%; text-align: left; font-size: 13px; color: var(--text); background: var(--bg-soft); border: 1px solid var(--line); border-radius: 8px; padding: 10px 34px 10px 12px; }
+.card:hover { border-color: var(--brand); }
+.card:focus-visible, .more:focus-visible, .chip-x:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.card > div + div { margin-top: 4px; }
+.card-name { font-weight: 600; overflow-wrap: anywhere; }
+.card-path { font: 11.5px var(--mono); color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.card-run, .card-note { font-size: 12px; }
+.card-error { font-size: 12px; color: var(--fail); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.more { position: absolute; top: 6px; right: 6px; border-color: transparent; padding: 0 6px; font-size: 14px; line-height: 1.4; }
+.inspecting { position: relative; height: 2px; border-radius: 2px; overflow: hidden; background: var(--line); }
+.card .inspecting { margin-top: 8px; }
+.inspecting::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 35%; background: var(--run); animation: sweep 1.4s ease-in-out infinite; }
+@keyframes sweep { from { left: -35%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .inspecting::after { animation: none; left: 0; width: 100%; opacity: .5; } }
+.back { color: var(--brand); text-decoration: none; font-size: 13px; }
+.back:hover { text-decoration: underline; }
+.project-title { font-size: 18px; margin: 12px 0 2px; }
+@media (max-width: 900px) {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .brand-sub { display: none; }
+  .bar .tabs { margin-left: 4px; }
+}

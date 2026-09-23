@@ -6,11 +6,12 @@ namespace Precept.Dashboard;
 internal static class StaticAssets
 {
     // "/" is not in here: it needs the key exchange and the locked/unlocked choice below, not a
-    // fixed file. app.js and app.css stay public - they hold no data.
+    // fixed file. The stylesheet and the scripts stay public - they hold no data.
     private static readonly (string Route, string Resource, string ContentType)[] Files =
     [
         ("/app.css", "wwwroot/app.css", "text/css; charset=utf-8"),
         ("/app.js", "wwwroot/app.js", "text/javascript; charset=utf-8"),
+        ("/projects.js", "wwwroot/projects.js", "text/javascript; charset=utf-8"),
     ];
 
     // The page shows test output, which can contain anything. The policy is the second line of

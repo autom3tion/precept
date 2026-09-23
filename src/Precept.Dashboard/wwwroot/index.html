@@ -6,16 +6,34 @@
   <title>Precept dashboard</title>
   <link rel="stylesheet" href="/app.css">
   <script src="/app.js" defer></script>
+  <script src="/projects.js" defer></script>
 </head>
 <body>
   <header class="bar">
-    <strong>Precept</strong> <span class="faint">dashboard</span>
+    <strong>Precept</strong> <span class="faint brand-sub">dashboard</span>
+    <nav class="tabs" role="tablist" aria-label="Views">
+      <a id="tab-projects" href="#/projects" role="tab" aria-selected="true">Projects</a>
+      <a id="tab-live" href="#/live" role="tab" aria-selected="false">Live runs <span id="live-count" class="count" hidden></span></a>
+    </nav>
     <span id="connection" class="pill">connecting…</span>
   </header>
-  <main class="panes">
-    <section class="pane" aria-label="Runs"><h2>Runs</h2><ol id="sessions" class="list"></ol></section>
-    <section class="pane" aria-label="Tests"><h2 id="tests-title">Tests</h2><div id="tests"></div></section>
-    <section class="pane detail" aria-label="Test detail"><div id="detail"><p class="faint">Pick a test to see its log.</p></div></section>
+  <main>
+    <section id="view-projects" class="projects" aria-label="Projects">
+      <div id="projects-toolbar" class="toolbar">
+        <input id="project-search" type="search" placeholder="Search by name or path" aria-label="Search projects" autocomplete="off">
+        <form id="add-folder" class="add-folder">
+          <input id="folder-path" type="text" placeholder="/path/to/folder" aria-label="Folder to add" autocomplete="off" spellcheck="false">
+          <button type="submit">+ Folder</button>
+        </form>
+        <button id="refresh-projects" type="button">Refresh</button>
+      </div>
+      <div id="projects"></div>
+    </section>
+    <section id="view-live" class="panes" aria-label="Live runs" hidden>
+      <section class="pane" aria-label="Runs"><h2>Runs</h2><ol id="sessions" class="list"></ol></section>
+      <section class="pane" aria-label="Tests"><h2 id="tests-title">Tests</h2><div id="tests"></div></section>
+      <section class="pane detail" aria-label="Test detail"><div id="detail"><p class="faint">Pick a test to see its log.</p></div></section>
+    </section>
   </main>
 </body>
 </html>

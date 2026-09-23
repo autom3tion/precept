@@ -23,6 +23,52 @@ function el(tag, props, ...children) {
   return node;
 }
 
+// The hash is the page's only navigation state, so a reload or a shared link lands on the same view.
+// With no hash the view is decided once, on the first render after the replay (see openingTabIfUndecided).
+let openingTab = null;
+let heardFromServer = false;
+let openedAt = 0;
+
+function route() {
+  const hash = location.hash;
+  if (hash === "#/live") return { tab: "live" };
+  if (hash === "#/projects") return { tab: "projects" };
+  if (hash.startsWith("#/projects/")) {
+    try {
+      return { tab: "projects", projectId: decodeURIComponent(hash.slice("#/projects/".length)) };
+    } catch {
+      return { tab: "projects" };
+    }
+  }
+  return { tab: openingTab ?? "projects" };
+}
+
+function navigate(hash) {
+  location.hash = hash;
+}
+
+window.addEventListener("hashchange", () => queueRender());
+
+function runningSessions() {
+  let n = 0;
+  for (const s of state.sessions.values()) if (s.view?.status === "running") n++;
+  return n;
+}
+
+// Someone who only ever runs tests from a terminal has no catalog; showing them an empty Projects tab
+// while a run is in progress would hide the one thing they came to see.
+// The replay has no end marker, and the catalog comes before the runs, so a render between the two
+// would see no running run. The replay is one burst over loopback; a short wait after the socket
+// opened covers it.
+const replayWindowMs = 250;
+
+function openingTabIfUndecided() {
+  if (openingTab !== null || !heardFromServer) return;
+  const wait = openedAt + replayWindowMs - performance.now();
+  if (wait > 0) { setTimeout(queueRender, wait); return; }
+  openingTab = (window.projects?.count() ?? 0) === 0 && runningSessions() > 0 ? "live" : "projects";
+}
+
 function session(id) {
   let s = state.sessions.get(id);
   if (!s) {
@@ -158,7 +204,7 @@ const sentWatches = new Map(); // frameKey -> mode
 
 function desiredWatches() {
   const want = new Map();
-  if (document.visibilityState !== "visible" || socket?.readyState !== WebSocket.OPEN) return want;
+  if (document.visibilityState !== "visible" || socket?.readyState !== WebSocket.OPEN || route().tab !== "live") return want;
   const runId = state.selectedSession;
   const s = state.sessions.get(runId);
   if (!s) return want;
@@ -195,9 +241,14 @@ document.addEventListener("visibilitychange", () => {
   queueRender();
 });
 
+const projectKinds = new Set(["project", "projectRemoved", "folders", "catalogProblem", "tests", "output", "launch"]);
+
 function onMessage(data) {
   const m = JSON.parse(data);
-  if (m.kind === "session") {
+  heardFromServer = true;
+  if (projectKinds.has(m.kind)) {
+    window.projects?.onMessage(m);
+  } else if (m.kind === "session") {
     session(m.session.id).view = m.session;
     if (!state.selectedSession) state.selectedSession = m.session.id;
   } else if (m.kind === "removed") {
@@ -373,15 +424,35 @@ function restoreFocus(key) {
   // The focused element is gone from this render (e.g. its session was removed); leave focus where it fell.
 }
 
+function renderChrome() {
+  const tab = route().tab;
+  for (const [name, tabId, viewId] of [["projects", "tab-projects", "view-projects"], ["live", "tab-live", "view-live"]]) {
+    const on = name === tab;
+    document.getElementById(tabId).setAttribute("aria-selected", on ? "true" : "false");
+    document.getElementById(viewId).hidden = !on;
+  }
+  const running = runningSessions();
+  const count = document.getElementById("live-count");
+  count.textContent = String(running);
+  count.hidden = running === 0;
+}
+
 function queueRender() {
   if (renderQueued) return;
   renderQueued = true;
   requestAnimationFrame(() => {
     renderQueued = false;
     const focusedKey = focusedItemKey();
-    renderSessions();
-    renderTests();
-    renderDetail();
+    openingTabIfUndecided();
+    renderChrome();
+    // Only the view on screen is rebuilt: the other one is hidden, and its next render catches it up.
+    if (route().tab === "live") {
+      renderSessions();
+      renderTests();
+      renderDetail();
+    } else {
+      window.projects?.render();
+    }
     restoreFocus(focusedKey);
     syncWatches();
   });
@@ -391,7 +462,7 @@ function connect() {
   const pill = document.getElementById("connection");
   socket = new WebSocket(`ws://${location.host}/ui`);
   socket.binaryType = "arraybuffer";
-  socket.onopen = () => { pill.textContent = "live"; pill.className = "pill live"; queueRender(); };
+  socket.onopen = () => { openedAt = performance.now(); pill.textContent = "live"; pill.className = "pill live"; queueRender(); };
   socket.onmessage = e => (typeof e.data === "string" ? onMessage(e.data) : onFrame(e.data));
   socket.onclose = () => {
     pill.textContent = "reconnecting…";
@@ -401,10 +472,15 @@ function connect() {
     for (const f of state.frames.values()) URL.revokeObjectURL(f.url);
     state.frames.clear();
     state.sessions.clear();
+    window.projects?.reset();
     queueRender();
     setTimeout(connect, 1000);
   };
 }
 
-connect();
-queueRender();
+// Deferred scripts all run before DOMContentLoaded, so by then projects.js has defined window.projects
+// and no message the replay sends it can arrive first and be lost.
+document.addEventListener("DOMContentLoaded", () => {
+  connect();
+  queueRender();
+});
