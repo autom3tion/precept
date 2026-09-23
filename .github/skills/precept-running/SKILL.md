@@ -35,6 +35,13 @@ in `precept.json` stops a project from looking. It needs no code in the test pro
 that drives Chromium can be watched live from the dashboard, and nothing about the test project
 changes for that either.
 
+The dashboard's **Projects** tab lists the Precept test projects on this machine (from folders the
+user adds, and from projects run while it is open) and runs one test, a suite or all of them in a
+chosen environment, building the project first. It drives the runner through two options any script
+can use too: `--list-tests --precept-list-json <file>` writes the discovered tests as JSON (their
+`id`s among them), and `--precept-tests <file>` runs only the ids listed in the file, one per line,
+ANDed with any `--precept-filter`.
+
 ## Rules
 
 1. Parallelism is per class by default, and a Gherkin feature is one class; if a high `MaxParallelism` changes nothing, that is why. `ParallelScope: Test` schedules scenarios individually.

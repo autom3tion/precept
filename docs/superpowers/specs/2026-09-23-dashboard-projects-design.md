@@ -1,6 +1,6 @@
 # Dashboard projects: design
 
-Status: Designed, not built. Date: 2026-09-23. It builds on the live dashboard (`2026-09-22-live-dashboard-design.md`, phases 1–2).
+Status: Built on feat/live-dashboard. Date: 2026-09-23. It builds on the live dashboard (`2026-09-22-live-dashboard-design.md`, phases 1–2).
 
 ## Summary
 
