@@ -76,7 +76,11 @@ function session(id) {
 function test(s, id, fields) {
   let t = s.tests.get(id);
   if (!t) {
-    t = { id, name: id, className: "", state: "running", outcome: null, attempt: 1, maxAttempts: 1, durationMs: 0, live: [], final: null, browsers: new Map(), version: 0 };
+    // startedAt is when the page first heard of the test until testStarting says better: a snapshot row
+    // carries no times. seen keeps every browser a test opened, because a browser is usually closed
+    // before its verdict arrives and the Grid still shows the finished test's tile for a while.
+    t = { id, name: id, className: "", state: "running", outcome: null, attempt: 1, maxAttempts: 1, durationMs: 0, live: [], final: null,
+      browsers: new Map(), seen: new Map(), startedAt: Date.now(), endedAt: null, version: 0 };
     s.tests.set(id, t);
   }
   // Only apply() comes here, so every call is a change the detail pane may need to show.
@@ -95,10 +99,11 @@ function apply(s, m, runId) {
       // again, so it replaces what the page has rather than adding to it.
       for (const id of new Set((m.logs || []).map(entry => entry.testId))) test(s, id, { live: [] });
       for (const entry of m.logs || []) addLines(s, entry);
-      for (const live of m.sessions || []) test(s, live.testId).browsers.set(live.session, live.kind);
+      for (const live of m.sessions || []) attach(test(s, live.testId), live.session, live.kind);
       break;
     case "testStarting":
-      test(s, m.testId, { name: m.displayName, className: m.className, state: "running", outcome: null, attempt: 1, maxAttempts: m.maxAttempts, live: [], final: null });
+      test(s, m.testId, { name: m.displayName, className: m.className, state: "running", outcome: null, attempt: 1, maxAttempts: m.maxAttempts, live: [], final: null,
+        startedAt: timeOf(m.startTime), endedAt: null, seen: new Map() });
       break;
     case "attemptStarting":
       test(s, m.testId, { attempt: m.attempt });
@@ -109,11 +114,11 @@ function apply(s, m, runId) {
     case "testFinished":
       // The verdict carries the whole log, so the live lines are only a copy of it now.
       test(s, m.testId, { name: m.displayName, className: m.className, state: "finished", outcome: m.outcome,
-        attempt: m.attempts, maxAttempts: m.maxAttempts, durationMs: m.durationMs, final: m, live: [] });
+        attempt: m.attempts, maxAttempts: m.maxAttempts, durationMs: m.durationMs, final: m, live: [], endedAt: timeOf(m.endTime) });
       forgetFrames(runId, m.testId);
       break;
     case "liveSessionAttached":
-      test(s, m.testId).browsers.set(m.session, m.kind);
+      attach(test(s, m.testId), m.session, m.kind);
       break;
     case "liveSessionDetached":
       test(s, m.testId).browsers.delete(m.session);
@@ -126,6 +131,16 @@ function apply(s, m, runId) {
       break;
     // Anything else is from a newer run; ignoring it is the protocol's rule.
   }
+}
+
+function attach(t, name, kind) {
+  t.browsers.set(name, kind);
+  t.seen.set(name, kind);
+}
+
+function timeOf(value) {
+  const at = Date.parse(value);
+  return Number.isNaN(at) ? Date.now() : at;
 }
 
 function addLines(s, entry) {
@@ -199,31 +214,44 @@ const sentWatches = new Map(); // frameKey -> mode
 
 function desiredWatches() {
   const want = new Map();
-  if (document.visibilityState !== "visible" || socket?.readyState !== WebSocket.OPEN || route().tab !== "live") return want;
+  if (document.visibilityState !== "visible" || socket?.readyState !== WebSocket.OPEN) return want;
+  const tab = route().tab;
+  if (tab === "live") liveWatches(want);
+  // Merged rather than returned, so a key both ask for ends up in full: the one mode that serves both.
+  if (tab === "grid") {
+    for (const [key, mode] of window.grid?.desiredWatches() ?? []) {
+      if (want.get(key) !== "full") want.set(key, mode);
+    }
+  }
+  return want;
+}
+
+function liveWatches(want) {
   const runId = state.selectedSession;
   const s = state.sessions.get(runId);
-  if (!s) return want;
+  if (!s) return;
   for (const t of s.tests.values()) {
     if (t.state === "running" && t.browsers.size > 0) want.set(frameKey(runId, t.id, thumbSession(t)), "thumb");
   }
   const t = s.tests.get(state.selectedTest);
   if (t && t.state === "running" && t.browsers.size > 0) want.set(frameKey(runId, t.id, selectedBrowser(t)), "full");
-  return want;
 }
 
+// Unwatches go first: the dashboard refuses a page's 65th watch outright, and a Grid scroll that swaps
+// 48 tiles for 48 others would pass through 96 if the new watches were sent before the old were dropped.
 function syncWatches() {
   const want = desiredWatches();
-  for (const [key, mode] of want) {
-    if (sentWatches.get(key) === mode) continue;
-    const [run, testId, name] = JSON.parse(key);
-    socket.send(JSON.stringify({ kind: "watch", run, testId, name, mode }));
-    sentWatches.set(key, mode);
-  }
   for (const key of [...sentWatches.keys()]) {
     if (want.has(key)) continue;
     const [run, testId, name] = JSON.parse(key);
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ kind: "unwatch", run, testId, name }));
     sentWatches.delete(key);
+  }
+  for (const [key, mode] of want) {
+    if (sentWatches.get(key) === mode) continue;
+    const [run, testId, name] = JSON.parse(key);
+    socket.send(JSON.stringify({ kind: "watch", run, testId, name, mode }));
+    sentWatches.set(key, mode);
   }
 }
 
@@ -441,13 +469,10 @@ function renderChrome() {
   const count = document.getElementById("live-count");
   count.textContent = String(running);
   count.hidden = running === 0;
-}
-
-// A placeholder until the Grid lands; built once, so a live run's messages do not keep rebuilding it.
-function renderGridView() {
-  const host = document.getElementById("grid");
-  if (host.childElementCount) return;
-  host.replaceChildren(el("div", { class: "empty" }, "Nothing running. Tiles appear here while tests have a browser open."));
+  const browsers = window.grid?.liveCount() ?? 0;
+  const gridCount = document.getElementById("grid-count");
+  gridCount.textContent = String(browsers);
+  gridCount.hidden = browsers === 0;
 }
 
 function queueRender() {
@@ -460,12 +485,13 @@ function queueRender() {
     renderChrome();
     // Only the view on screen is rebuilt: the others are hidden, and their next render catches them up.
     const tab = route().tab;
+    window.grid?.setShown(tab === "grid");
     if (tab === "live") {
       renderSessions();
       renderTests();
       renderDetail();
     } else if (tab === "grid") {
-      renderGridView();
+      window.grid?.render();
     } else {
       window.projects?.render();
     }

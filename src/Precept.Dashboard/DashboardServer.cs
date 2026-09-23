@@ -31,6 +31,7 @@ internal sealed class DashboardServer : IAsyncDisposable
         "/detail.js",
         "/editor.js",
         "/folders.js",
+        "/grid.js",
         "/highlight.js",
         "/projects.js",
         "/theme.js",
