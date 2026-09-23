@@ -75,4 +75,40 @@ public class DashboardProtocolTests
     [Test("Malformed JSON is read as nothing rather than thrown")]
     public void MalformedIsNull() =>
         Check.True(DashboardProtocol.Deserialize("{not json"u8) is null, "a broken peer costs one message, not the connection's reader");
+
+    [Test("The live view messages survive a round trip")]
+    public void LiveViewMessagesRoundTrip()
+    {
+        DashboardMessage[] messages =
+        [
+            new WatchMessage { TestId = "a", Session = "admin", Mode = DashboardStreamMode.Full },
+            new UnwatchMessage { All = true },
+            new StreamStartedMessage { StreamId = 7, TestId = "a", Session = "", Mode = DashboardStreamMode.Thumb },
+            new StreamEndedMessage { StreamId = 7, TestId = "a", Session = "", Reason = "unwatched" },
+        ];
+
+        foreach (var message in messages)
+        {
+            var back = DashboardProtocol.Deserialize(DashboardProtocol.Serialize(message));
+            Check.Equal(message, back, $"{message.GetType().Name} reads back as itself");
+        }
+
+        Check.Contains("\"type\":\"streamStarted\"", Encoding.UTF8.GetString(DashboardProtocol.Serialize(messages[2])), "camel-case discriminator");
+    }
+
+    [Test("The frame header is twenty little-endian bytes in front of the JPEG")]
+    public void FrameHeaderRoundTrips()
+    {
+        var header = new DashboardFrameHeader(StreamId: 0x01020304, Sequence: 9, Width: 320, Height: 180, Timestamp: 1_758_000_000_123);
+        byte[] jpeg = [0xFF, 0xD8, 0xFF, 0xD9];
+
+        var encoded = DashboardFrameHeader.Encode(header, jpeg);
+
+        Check.Equal(DashboardFrameHeader.Size + jpeg.Length, encoded.Length, "header then image");
+        Check.Equal((byte)0x04, encoded[0], "stream id is little-endian");
+        Check.True(DashboardFrameHeader.TryRead(encoded, out var read), "a whole header reads");
+        Check.Equal(header, read, "every field survives");
+        Check.True(encoded.AsSpan(DashboardFrameHeader.Size).SequenceEqual(jpeg), "the image follows untouched");
+        Check.False(DashboardFrameHeader.TryRead(encoded.AsSpan(0, 19), out _), "a short message is not a frame");
+    }
 }

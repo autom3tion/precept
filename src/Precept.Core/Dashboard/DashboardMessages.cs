@@ -19,6 +19,10 @@ namespace Precept.Dashboard;
 [JsonDerivedType(typeof(LiveSessionDetachedMessage), "liveSessionDetached")]
 [JsonDerivedType(typeof(DroppedMessage), "dropped")]
 [JsonDerivedType(typeof(RunFinishedMessage), "runFinished")]
+[JsonDerivedType(typeof(WatchMessage), "watch")]
+[JsonDerivedType(typeof(UnwatchMessage), "unwatch")]
+[JsonDerivedType(typeof(StreamStartedMessage), "streamStarted")]
+[JsonDerivedType(typeof(StreamEndedMessage), "streamEnded")]
 internal record DashboardMessage;
 
 /// <summary>The first thing a run says. The token is the only credential in the protocol.</summary>
@@ -221,4 +225,49 @@ internal sealed record RunFinishedMessage : DashboardMessage
     public int Skipped { get; init; }
 
     public int Inconclusive { get; init; }
+}
+
+/// <summary>From the dashboard: start streaming this session, or switch it to <see cref="Mode"/>.</summary>
+internal sealed record WatchMessage : DashboardMessage
+{
+    public string TestId { get; init; } = "";
+
+    public string Session { get; init; } = "";
+
+    /// <summary><see cref="DashboardStreamMode.Thumb"/> or <see cref="DashboardStreamMode.Full"/>; anything else is ignored.</summary>
+    public string Mode { get; init; } = "";
+}
+
+/// <summary>From the dashboard: stop streaming this session, or every session when <see cref="All"/> is set.</summary>
+internal sealed record UnwatchMessage : DashboardMessage
+{
+    public string TestId { get; init; } = "";
+
+    public string Session { get; init; } = "";
+
+    public bool All { get; init; }
+}
+
+/// <summary>A stream began. Its frames carry <see cref="StreamId"/> in their binary header.</summary>
+internal sealed record StreamStartedMessage : DashboardMessage
+{
+    public uint StreamId { get; init; }
+
+    public string TestId { get; init; } = "";
+
+    public string Session { get; init; } = "";
+
+    public string Mode { get; init; } = "";
+}
+
+/// <summary>A stream ended: <c>unwatched</c>, <c>session ended</c>, <c>test ended</c>, <c>mode changed</c>, or <c>error: …</c>.</summary>
+internal sealed record StreamEndedMessage : DashboardMessage
+{
+    public uint StreamId { get; init; }
+
+    public string TestId { get; init; } = "";
+
+    public string Session { get; init; } = "";
+
+    public string Reason { get; init; } = "";
 }
