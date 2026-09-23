@@ -655,4 +655,67 @@ public class DashboardFeedTests
         Check.True(stopwatch.Elapsed < DashboardFeed.LaunchedConnectTimeout + TimeSpan.FromSeconds(1), $"and no longer ({stopwatch.ElapsedMilliseconds} ms)");
         Check.False(harness.Feed.IsConnected, "nothing is connected");
     }
+
+    [Test("A launched run connects before its first test, so a failure's message streams in full")]
+    public async Task LaunchedRunConnectsBeforeItsFirstTest()
+    {
+        var harness = Harness.Launched("launch-1");
+        harness.Announce();
+
+        await harness.Feed.StartAsync();
+        Check.True(harness.Feed.IsConnected, "connected before any test started");
+
+        var context = Context("a");
+        harness.Feed.TestStarting(Starting("a"), maxAttempts: 1);
+        harness.Feed.AttemptStarted(context);
+        context.Log("step one");
+        harness.Feed.AttemptEnded(context);
+        harness.Feed.TestFinished(
+            Report("a", PreceptOutcome.Failed, ["step one"]) with { Failure = new InvalidOperationException("the basket was empty") },
+            maxAttempts: 1);
+        await harness.Feed.CompleteAsync();
+
+        var sent = harness.Current.Sent;
+        Check.Equal(1, harness.Connects, "one connection, made at the start");
+        Check.True(sent[0] is HelloMessage { LaunchId: "launch-1" }, "the hello names the launch");
+        Check.True(sent.OfType<TestStartingMessage>().Any(m => m.TestId == "a"), "the start went out live");
+        var finished = sent.OfType<TestFinishedMessage>().Single();
+        Check.Equal("the basket was empty", finished.Failure?.Message, "the failure's message reached the dashboard");
+        Check.Equal("step one", string.Join("|", finished.Messages), "and the test's log");
+        Check.True(sent[^1] is RunFinishedMessage { Failed: 1 }, "the summary comes last");
+    }
+
+    [Test("A run nobody launched starts without waiting and without looking for a dashboard that is not announced")]
+    public async Task UnlaunchedStartDoesNotWait()
+    {
+        var harness = new Harness();
+
+        var stopwatch = Stopwatch.StartNew();
+        await harness.Feed.StartAsync();
+        stopwatch.Stop();
+        await harness.Feed.CompleteAsync();
+
+        Check.Equal(0, harness.Connects, "the connector was never called");
+        Check.True(stopwatch.Elapsed < TimeSpan.FromMilliseconds(500), $"the start returned after {stopwatch.ElapsedMilliseconds} ms");
+    }
+
+    [Test("A launched run's start waits for a dashboard that does not answer only as long as its limit")]
+    public async Task LaunchedStartIsBounded()
+    {
+        var harness = Harness.Launched("launch-1", async (_, cancellationToken) =>
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new UnreachableException();
+        });
+        harness.Announce();
+
+        var stopwatch = Stopwatch.StartNew();
+        await harness.Feed.StartAsync();
+        stopwatch.Stop();
+
+        Check.False(harness.Feed.IsConnected, "nothing is connected");
+        Check.True(stopwatch.Elapsed >= DashboardFeed.LaunchedConnectTimeout - TimeSpan.FromMilliseconds(100), $"it waited out its limit ({stopwatch.ElapsedMilliseconds} ms)");
+        Check.True(stopwatch.Elapsed < DashboardFeed.LaunchedConnectTimeout + TimeSpan.FromSeconds(1), $"and no longer ({stopwatch.ElapsedMilliseconds} ms)");
+        await harness.Feed.CompleteAsync();
+    }
 }

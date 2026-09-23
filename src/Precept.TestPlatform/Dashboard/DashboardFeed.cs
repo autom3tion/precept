@@ -27,8 +27,9 @@ internal sealed class DashboardFeed : ITestAttemptObserver
     public static readonly TimeSpan ShutdownGrace = TimeSpan.FromSeconds(2);
 
     // A run the dashboard launched is one it is waiting for: the page follows the launch only once a
-    // hello names it. A run of a few fast tests ends before the first poll's connect completes, so
-    // its end waits this long, at most, for the connect in flight or one more attempt. A run nobody
+    // hello names it, and shows a failure's message only if testFinished reaches it. A run of a few
+    // fast tests finishes before a background connect completes, so its start waits this long, at
+    // most, to connect before the first test, and its end as long again if that failed. A run nobody
     // launched does not wait at all.
     public static readonly TimeSpan LaunchedConnectTimeout = TimeSpan.FromSeconds(3);
 
@@ -139,7 +140,25 @@ internal sealed class DashboardFeed : ITestAttemptObserver
     /// <summary>The connection this feed currently considers live, for tests that need the actual instance.</summary>
     internal DashboardConnection? Connection => Volatile.Read(ref _connection);
 
-    public void Start() => _loop = Task.Run(LoopAsync);
+    /// <summary>Starts looking for the dashboard in the background, without waiting for it.</summary>
+    internal void Start() => _loop = Task.Run(LoopAsync);
+
+    /// <summary>
+    /// Starts the feed. A run the dashboard launched first tries to connect, for at most
+    /// <see cref="LaunchedConnectTimeout"/>, so its first test streams in full; any other run returns
+    /// at once. Never throws: a dashboard that does not answer leaves the run to carry on without it.
+    /// </summary>
+    public async Task StartAsync()
+    {
+        if (!string.IsNullOrEmpty(_hello.LaunchId))
+        {
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(_connectAbort.Token);
+            budget.CancelAfter(LaunchedConnectTimeout);
+            await TickAsync(budget.Token).ConfigureAwait(false);
+        }
+
+        Start();
+    }
 
     public void TestStarting(PreceptTestStarting test, int maxAttempts)
     {
@@ -469,7 +488,7 @@ internal sealed class DashboardFeed : ITestAttemptObserver
             _locator.Forget();
             if (_locator.Poll() is { } address)
             {
-                await ConnectAsync(address).ConfigureAwait(false);
+                await ConnectAsync(address, _connectAbort.Token).ConfigureAwait(false);
             }
         }
         catch (Exception ex)
@@ -483,7 +502,9 @@ internal sealed class DashboardFeed : ITestAttemptObserver
     /// One pass of the loop: notice a broken feed or a lost connection, look for a dashboard, or send
     /// new log lines. Internal so the tests can drive it without waiting on the clock.
     /// </summary>
-    internal async Task TickAsync()
+    internal Task TickAsync() => TickAsync(_connectAbort.Token);
+
+    private async Task TickAsync(CancellationToken connectToken)
     {
         if (_broken)
         {
@@ -521,7 +542,7 @@ internal sealed class DashboardFeed : ITestAttemptObserver
 
             if (!_refused && _locator.Poll() is { } address)
             {
-                await ConnectAsync(address).ConfigureAwait(false);
+                await ConnectAsync(address, connectToken).ConfigureAwait(false);
             }
         }
         catch (Exception ex)
@@ -591,12 +612,12 @@ internal sealed class DashboardFeed : ITestAttemptObserver
         }
     }
 
-    private async Task ConnectAsync(DashboardAddress address)
+    private async Task ConnectAsync(DashboardAddress address, CancellationToken cancellationToken)
     {
         IDashboardTransport transport;
         try
         {
-            transport = await _connect(address, _connectAbort.Token).ConfigureAwait(false);
+            transport = await _connect(address, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception)
         {
@@ -606,7 +627,7 @@ internal sealed class DashboardFeed : ITestAttemptObserver
         }
 
         var handshake = await DashboardConnection
-            .OpenAsync(transport, _hello with { Token = address.Token }, HandshakeTimeout, _connectAbort.Token)
+            .OpenAsync(transport, _hello with { Token = address.Token }, HandshakeTimeout, cancellationToken)
             .ConfigureAwait(false);
 
         if (handshake.Rejection is { } rejection)
