@@ -11,11 +11,17 @@ internal sealed class FakeTransport : IDashboardTransport
 {
     private readonly Channel<DashboardMessage?> _incoming = Channel.CreateUnbounded<DashboardMessage?>();
     private readonly ConcurrentQueue<DashboardMessage> _sent = new();
+    private readonly ConcurrentQueue<byte[]> _frames = new();
     private TaskCompletionSource _gate = Open();
+    private TaskCompletionSource _frameGate = Open();
 
     public IReadOnlyList<DashboardMessage> Sent => [.. _sent];
 
+    public IReadOnlyList<byte[]> Frames => [.. _frames];
+
     public bool Disposed { get; private set; }
+
+    public bool Closed { get; private set; }
 
     /// <summary>Every send after this throws, the way a socket to a dashboard that exited does.</summary>
     public bool FailSends { get; set; }
@@ -25,7 +31,14 @@ internal sealed class FakeTransport : IDashboardTransport
     /// <summary>Every send after this waits, the way a dashboard that stopped reading looks.</summary>
     public void Block() => _gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    public void Release() => _gate.TrySetResult();
+    /// <summary>Frame sends wait from now until <see cref="Release"/>; events are unaffected.</summary>
+    public void BlockFrames() => _frameGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public void Release()
+    {
+        _gate.TrySetResult();
+        _frameGate.TrySetResult();
+    }
 
     public async Task SendAsync(DashboardMessage message, CancellationToken cancellationToken)
     {
@@ -37,6 +50,20 @@ internal sealed class FakeTransport : IDashboardTransport
         }
 
         _sent.Enqueue(message);
+    }
+
+    public async Task SendFrameAsync(ReadOnlyMemory<byte> frame, CancellationToken cancellationToken)
+    {
+        await _frameGate.Task.WaitAsync(cancellationToken);
+        _frames.Enqueue(frame.ToArray());
+    }
+
+    // A real dashboard answers a close frame with its own, which is what ends the reader.
+    public Task CloseAsync(CancellationToken cancellationToken)
+    {
+        Closed = true;
+        _incoming.Writer.TryWrite(null);
+        return Task.CompletedTask;
     }
 
     public async Task<DashboardMessage?> ReceiveAsync(CancellationToken cancellationToken) =>

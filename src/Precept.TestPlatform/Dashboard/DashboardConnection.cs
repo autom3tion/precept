@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Threading.Channels;
 using Precept.Dashboard;
 
@@ -17,14 +18,31 @@ internal sealed class DashboardConnection : IAsyncDisposable
 {
     public const int QueueCapacity = 1024;
 
+    public static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(1);
+
     private readonly IDashboardTransport _transport;
     private readonly Channel<DashboardMessage> _queue = Channel.CreateBounded<DashboardMessage>(
         new BoundedChannelOptions(QueueCapacity) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _pump;
 
+    private readonly Lock _framesGate = new();
+    private readonly Dictionary<uint, PendingFrame> _frames = [];
+    private readonly Queue<uint> _frameOrder = new();
+
+    // One wake-up signal for both kinds of work, so the pump waits on exactly one thing and a write can
+    // never be missed: every producer writes its item first and the signal second, and the pump consumes
+    // the signal before it looks for work.
+    private readonly Channel<bool> _wake = Channel.CreateBounded<bool>(
+        new BoundedChannelOptions(1) { SingleReader = true, FullMode = BoundedChannelFullMode.DropWrite });
+
     private int _droppedSinceReported;
     private int _droppedTotal;
+    private Task _receive = Task.CompletedTask;
+    private bool _receiveStarted;
+    private bool _framesClosed;
+
+    private sealed record PendingFrame(byte[] Bytes, TaskCompletionSource Sent);
 
     private DashboardConnection(IDashboardTransport transport)
     {
@@ -91,12 +109,66 @@ internal sealed class DashboardConnection : IAsyncDisposable
     {
         if (_queue.Writer.TryWrite(message))
         {
+            _wake.Writer.TryWrite(true);
             return true;
         }
 
         Interlocked.Increment(ref _droppedSinceReported);
         Interlocked.Increment(ref _droppedTotal);
         return false;
+    }
+
+    /// <summary>
+    /// Puts <paramref name="frame"/> in its stream's slot, replacing an unsent one. The task completes
+    /// once the frame is sent, replaced, dropped, or the connection is gone — never faulted, because a
+    /// frame source awaits it before asking for the next frame.
+    /// </summary>
+    public Task OfferFrame(uint streamId, byte[] frame)
+    {
+        var pending = new PendingFrame(frame, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        lock (_framesGate)
+        {
+            if (_framesClosed)
+            {
+                return Task.CompletedTask;
+            }
+
+            if (_frames.Remove(streamId, out var replaced))
+            {
+                replaced.Sent.TrySetResult();
+            }
+            else
+            {
+                _frameOrder.Enqueue(streamId);
+            }
+
+            _frames[streamId] = pending;
+        }
+
+        _wake.Writer.TryWrite(true);
+        return pending.Sent.Task;
+    }
+
+    public void DropFrames(uint streamId)
+    {
+        lock (_framesGate)
+        {
+            if (_frames.Remove(streamId, out var dropped))
+            {
+                dropped.Sent.TrySetResult();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Starts reading the dashboard's commands. Separate from the handshake so the feed can connect its
+    /// registry first: the dashboard sends the current watches right after welcome, and a watch read
+    /// before anyone can act on it would be lost.
+    /// </summary>
+    public void StartReceiving(Action<DashboardMessage> onMessage)
+    {
+        _receiveStarted = true;
+        _receive = Task.Run(() => ReceiveAsync(onMessage));
     }
 
     /// <summary>
@@ -107,23 +179,92 @@ internal sealed class DashboardConnection : IAsyncDisposable
     public async Task CompleteAsync(TimeSpan grace)
     {
         _queue.Writer.TryComplete();
+        _wake.Writer.TryWrite(true);
         await Task.WhenAny(_pump, Task.Delay(grace)).ConfigureAwait(false);
         await _stop.CancelAsync().ConfigureAwait(false);
         await _pump.ConfigureAwait(false);
+
+        if (_receiveStarted)
+        {
+            // Two concurrent receives on one socket throw, and cancelling a receive aborts it (the
+            // phase-1 lost-message bug) — so the reader that is already running has to be the one that
+            // drains the dashboard's close reply. Nobody reads it and DisposeAsync would abort a socket
+            // still in CloseSent when StartReceiving was never called, which is why that case skips
+            // straight to disposal below instead.
+            using (var timeout = new CancellationTokenSource(CloseTimeout))
+            {
+                await _transport.CloseAsync(timeout.Token).ConfigureAwait(false);
+            }
+
+            await Task.WhenAny(_receive, Task.Delay(CloseTimeout)).ConfigureAwait(false);
+        }
+
         await _transport.DisposeAsync().ConfigureAwait(false);
     }
 
     public async ValueTask DisposeAsync() => await CompleteAsync(TimeSpan.Zero).ConfigureAwait(false);
 
+    private async Task ReceiveAsync(Action<DashboardMessage> onMessage)
+    {
+        try
+        {
+            while (await _transport.ReceiveAsync(CancellationToken.None).ConfigureAwait(false) is { } message)
+            {
+                try
+                {
+                    onMessage(message);
+                }
+                catch (Exception)
+                {
+                    // A command the run cannot act on is not a reason to stop listening.
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // The socket went away under the reader; the pump notices on its own.
+        }
+
+        // The dashboard closed its side, or answered ours: nothing more will be read, and nothing sent
+        // would be read either.
+        await _stop.CancelAsync().ConfigureAwait(false);
+    }
+
     private async Task PumpAsync()
     {
         try
         {
-            await foreach (var message in _queue.Reader.ReadAllAsync(_stop.Token).ConfigureAwait(false))
+            while (true)
             {
-                // Said before the next message rather than at the end, so the page can show the gap where it happened.
-                await ReportDropsAsync().ConfigureAwait(false);
-                await _transport.SendAsync(message, _stop.Token).ConfigureAwait(false);
+                if (_queue.Reader.TryRead(out var message))
+                {
+                    // Said before the next message rather than at the end, so the page can show the gap where it happened.
+                    await ReportDropsAsync().ConfigureAwait(false);
+                    await _transport.SendAsync(message, _stop.Token).ConfigureAwait(false);
+                    continue;
+                }
+
+                if (TryTakeFrame(out var frame))
+                {
+                    try
+                    {
+                        await _transport.SendFrameAsync(frame.Bytes, _stop.Token).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        frame.Sent.TrySetResult();
+                    }
+
+                    continue;
+                }
+
+                if (_queue.Reader.Completion.IsCompleted)
+                {
+                    break;
+                }
+
+                await _wake.Reader.WaitToReadAsync(_stop.Token).ConfigureAwait(false);
+                _wake.Reader.TryRead(out _);
             }
 
             await ReportDropsAsync().ConfigureAwait(false);
@@ -135,6 +276,40 @@ internal sealed class DashboardConnection : IAsyncDisposable
         finally
         {
             _queue.Writer.TryComplete();
+            CloseFrames();
+        }
+    }
+
+    private bool TryTakeFrame([NotNullWhen(true)] out PendingFrame? frame)
+    {
+        lock (_framesGate)
+        {
+            // Round robin, so one busy stream cannot starve the others.
+            while (_frameOrder.TryDequeue(out var streamId))
+            {
+                if (_frames.Remove(streamId, out frame))
+                {
+                    return true;
+                }
+            }
+        }
+
+        frame = null;
+        return false;
+    }
+
+    private void CloseFrames()
+    {
+        lock (_framesGate)
+        {
+            _framesClosed = true;
+            foreach (var pending in _frames.Values)
+            {
+                pending.Sent.TrySetResult();
+            }
+
+            _frames.Clear();
+            _frameOrder.Clear();
         }
     }
 

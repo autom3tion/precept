@@ -8,8 +8,17 @@ internal interface IDashboardTransport : IAsyncDisposable
 {
     Task SendAsync(DashboardMessage message, CancellationToken cancellationToken);
 
+    /// <summary>A frame: <see cref="DashboardFrameHeader"/> then JPEG, as one binary message.</summary>
+    Task SendFrameAsync(ReadOnlyMemory<byte> frame, CancellationToken cancellationToken);
+
     /// <summary>The next message, or <see langword="null"/> once the dashboard has closed the connection.</summary>
     Task<DashboardMessage?> ReceiveAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Sends the close frame and returns. Whoever is reading sees the dashboard's reply as the end of
+    /// the conversation; the socket is disposed after that.
+    /// </summary>
+    Task CloseAsync(CancellationToken cancellationToken);
 }
 
 internal sealed class WebSocketTransport : IDashboardTransport
@@ -45,6 +54,25 @@ internal sealed class WebSocketTransport : IDashboardTransport
             : WebSocketText.SendAsync(_socket, bytes, cancellationToken);
     }
 
+    public Task SendFrameAsync(ReadOnlyMemory<byte> frame, CancellationToken cancellationToken) =>
+        frame.Length > DashboardProtocol.MaxMessageBytes
+            ? Task.CompletedTask
+            : WebSocketText.SendBinaryAsync(_socket, frame, cancellationToken);
+
+    public async Task CloseAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (_socket.State == WebSocketState.Open)
+            {
+                await _socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "run finished", cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is WebSocketException or OperationCanceledException)
+        {
+        }
+    }
+
     public async Task<DashboardMessage?> ReceiveAsync(CancellationToken cancellationToken)
     {
         var bytes = await WebSocketText.ReceiveAsync(_socket, DashboardProtocol.MaxMessageBytes, cancellationToken).ConfigureAwait(false);
@@ -57,6 +85,8 @@ internal sealed class WebSocketTransport : IDashboardTransport
     {
         try
         {
+            // Open means no reader was ever started (a failed handshake). Once CloseAsync has run, a
+            // connection's own reader is draining the reply, and a second reader here would throw.
             if (_socket.State == WebSocketState.Open)
             {
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));

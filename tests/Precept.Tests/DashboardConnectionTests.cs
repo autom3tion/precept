@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using Precept.Dashboard;
 using Precept.TestPlatform.Dashboard;
@@ -117,5 +118,124 @@ public class DashboardConnectionTests
         await connection.Closed.WaitAsync(Timeout);
         Check.True(connection.Closed.IsCompleted, "the feed can see the connection is gone");
         await connection.DisposeAsync();
+    }
+
+    [Test("A stream keeps only its newest unsent frame")]
+    public async Task FrameSlotKeepsLatest()
+    {
+        var (connection, transport) = await WelcomedAsync();
+        transport.BlockFrames();
+
+        var first = connection.OfferFrame(1, [1]);           // taken by the pump, stuck in the send
+        await Eventually.Until(() => !first.IsCompleted, "the pump is sending the first frame");
+        var second = connection.OfferFrame(1, [2]);
+        var third = connection.OfferFrame(1, [3]);
+
+        await second.WaitAsync(TimeSpan.FromSeconds(5));
+        Check.True(second.IsCompletedSuccessfully, "a replaced frame is let go, not faulted");
+
+        transport.Release();
+        await third.WaitAsync(TimeSpan.FromSeconds(5));
+        Check.Equal("1,3", string.Join(",", transport.Frames.Select(f => f[0])), "the replaced frame was never sent");
+        await connection.DisposeAsync();
+    }
+
+    [Test("Events waiting go out before a frame")]
+    public async Task EventsBeforeFrames()
+    {
+        var (connection, transport) = await WelcomedAsync();
+        transport.Block();
+        transport.BlockFrames();
+
+        connection.Post(new DroppedMessage { Count = 1 });  // the pump takes this and waits
+        await Task.Delay(50);
+        var frame = connection.OfferFrame(1, [9]);
+        connection.Post(new DroppedMessage { Count = 2 });
+        transport.Release();
+
+        await frame.WaitAsync(TimeSpan.FromSeconds(5));
+        await Eventually.Until(() => transport.Sent.Count >= 2, "both events went out");
+        Check.Equal(2, transport.Sent.OfType<DroppedMessage>().Count(), "the queued event was not held behind the frame");
+        await connection.DisposeAsync();
+    }
+
+    [Test("Dropping a stream's frames lets its waiting source go")]
+    public async Task DropFramesReleasesWaiter()
+    {
+        var (connection, transport) = await WelcomedAsync();
+        transport.BlockFrames();
+
+        _ = connection.OfferFrame(1, [1]);
+        await Task.Delay(50);
+        var waiting = connection.OfferFrame(1, [2]);
+        connection.DropFrames(1);
+
+        await waiting.WaitAsync(TimeSpan.FromSeconds(5));
+        Check.True(waiting.IsCompletedSuccessfully, "the source is never left waiting on a stream nobody watches");
+        transport.Release();
+        await connection.DisposeAsync();
+    }
+
+    [Test("Commands from the dashboard reach the run once it starts listening")]
+    public async Task CommandsAreDelivered()
+    {
+        var (connection, transport) = await WelcomedAsync();
+        var received = new ConcurrentQueue<DashboardMessage>();
+
+        transport.Reply(new WatchMessage { TestId = "a", Mode = DashboardStreamMode.Thumb });
+        connection.StartReceiving(received.Enqueue);
+
+        await Eventually.Until(() => received.Count == 1, "the watch arrived");
+        Check.True(received.Single() is WatchMessage { TestId: "a" }, "as the message it was");
+        await connection.DisposeAsync();
+    }
+
+    [Test("A dashboard that closes its side ends the connection")]
+    public async Task DashboardCloseEndsConnection()
+    {
+        var (connection, transport) = await WelcomedAsync();
+        connection.StartReceiving(_ => { });
+
+        transport.Reply(null);
+
+        await connection.Closed.WaitAsync(TimeSpan.FromSeconds(5));
+        Check.True(connection.Closed.IsCompleted, "noticed without waiting for the next send");
+    }
+
+    [Test("Completing sends what is queued, then closes, then disposes")]
+    public async Task CompleteClosesInOrder()
+    {
+        var (connection, transport) = await WelcomedAsync();
+        connection.StartReceiving(_ => { });
+
+        connection.Post(new RunFinishedMessage());
+        await connection.CompleteAsync(TimeSpan.FromSeconds(2));
+
+        Check.True(transport.Sent.Any(m => m is RunFinishedMessage), "the last message went out");
+        Check.True(transport.Closed, "a close frame was sent");
+        Check.True(transport.Disposed, "and the socket disposed");
+    }
+
+    [Test("Completing without ever receiving disposes without a close handshake")]
+    public async Task CompleteWithoutReceivingSkipsClose()
+    {
+        var (connection, transport) = await WelcomedAsync();
+
+        connection.Post(new RunFinishedMessage());
+        await connection.CompleteAsync(TimeSpan.FromSeconds(2));
+
+        Check.False(transport.Closed, "nobody would have read the close reply");
+        Check.True(transport.Disposed, "the transport's own close-and-drain path still runs");
+    }
+
+    [Test("A frame offered to a closed connection is let go at once")]
+    public async Task FrameAfterCloseCompletes()
+    {
+        var (connection, _) = await WelcomedAsync();
+        await connection.DisposeAsync();
+
+        var frame = connection.OfferFrame(1, [1]);
+
+        Check.True(frame.IsCompletedSuccessfully, "a source must never wait on a connection that is gone");
     }
 }
