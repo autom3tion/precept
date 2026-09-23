@@ -42,6 +42,10 @@ internal sealed class ProjectCatalog(
     private CancellationToken _lifetime;
     private int _started;
 
+    // Set when the file could not be read but was left in place. It may hold a list that was only
+    // locked for a moment, and saving the empty list over it would lose that list for good.
+    private volatile bool _savesHeld;
+
     public IReadOnlyList<string> Folders
     {
         get
@@ -90,6 +94,14 @@ internal sealed class ProjectCatalog(
         _lifetime = ct;
         var data = CatalogFile.Read(catalogPath, out var problem);
         LoadProblem = problem;
+
+        // A file that would not parse has been moved aside, so writing a new one is safe. One still in
+        // place after a failed read is the user's list, unread.
+        if (problem is not null && File.Exists(catalogPath))
+        {
+            _savesHeld = true;
+            SaveProblem = "The project list could not be read, so changes are not saved until the dashboard restarts.";
+        }
 
         lock (_gate)
         {
@@ -434,6 +446,11 @@ internal sealed class ProjectCatalog(
 
     private void Save()
     {
+        if (_savesHeld)
+        {
+            return;
+        }
+
         lock (_fileGate)
         {
             CatalogData data;

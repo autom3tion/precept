@@ -255,6 +255,40 @@ public class ProjectCatalogTests
         Check.True(catalog.SaveProblem is { Length: > 0 }, "the failed save is reported");
     }
 
+    [Test("A catalog file that cannot be read is never overwritten")]
+    public async Task UnreadableFileIsNotOverwritten()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var root = Root();
+        Project(root, "Acme.Tests/Acme.Tests.csproj");
+        var home = Root();
+        var file = Path.Combine(home.FullName, CatalogFile.FileName);
+        File.WriteAllText(file, "{\"folders\":[\"/somewhere/kept\"],\"projects\":[]}");
+        var original = File.ReadAllBytes(file);
+        File.SetUnixFileMode(file, UnixFileMode.None);
+        var (catalog, _) = Catalog(home);
+
+        try
+        {
+            await catalog.StartAsync(CancellationToken.None);
+            await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
+            await Settled(catalog, "the list still works in memory");
+        }
+        finally
+        {
+            File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+
+        Check.True(catalog.LoadProblem is { Length: > 0 }, "the read failure is reported");
+        Check.Contains("restarts", catalog.SaveProblem ?? "", "and so is the hold on saving");
+        Check.True(original.AsSpan().SequenceEqual(File.ReadAllBytes(file)), "the file is exactly as it was");
+        Check.False(File.Exists(file + ".bak"), "and was not moved aside");
+    }
+
     [Test("A project that fails inspection shows why")]
     public async Task InspectionError()
     {
