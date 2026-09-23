@@ -386,7 +386,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         // filter chain enumerated twice would discover them twice.
         var selected = Filter(classes, request.Filter).ToArray();
 
-        _dashboard = await StartDashboardAsync(selected.Length).ConfigureAwait(false);
+        _dashboard = await StartDashboardAsync(selected.Length, context.CancellationToken).ConfigureAwait(false);
         var executor = new PreceptTestExecutor(_services, deadline, observer: _dashboard);
 
         try
@@ -593,7 +593,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
     /// build agent, or with <c>Dashboard:Enabled</c> false, gets no feed at all. Awaited because a run
     /// the dashboard launched connects before its first test, so the page gets every failure in full.
     /// </summary>
-    private async Task<DashboardFeed?> StartDashboardAsync(int testCount)
+    private async Task<DashboardFeed?> StartDashboardAsync(int testCount, CancellationToken cancellationToken)
     {
         var feed = DashboardFeed.Create(
             _settings,
@@ -604,7 +604,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
 
         if (feed is not null)
         {
-            await feed.StartAsync().ConfigureAwait(false);
+            await feed.StartAsync(cancellationToken).ConfigureAwait(false);
         }
 
         return feed;

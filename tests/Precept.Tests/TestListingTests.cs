@@ -1,3 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
+using Microsoft.Testing.Platform.CommandLine;
+using Precept.TestPlatform;
 using Precept.TestPlatform.Discovery;
 using Precept.Tests.Fixtures;
 
@@ -50,5 +53,57 @@ public class TestListingTests
 
         Check.Equal(1, kept.Length, "one id, one test");
         Check.True(tests.All(t => PreceptTestListing.Selected(t, null)), "no file selects everything");
+    }
+
+    [Test("The listing file is readable by its owner only")]
+    public void ListingIsOwnerOnly()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var path = Path.Combine(Directory.CreateTempSubdirectory("precept-list").FullName, "tests.json");
+        File.WriteAllText(path, "left by an earlier listing");
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
+
+        PreceptTestListing.Write(path, Tests());
+
+        Check.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path), "a file that was already there is replaced, not reused");
+        Check.Equal(Tests().Count, PreceptTestListing.Read(path).Count, "and holds the listing");
+    }
+
+    [Test("--precept-list-json without --list-tests is refused, and its help names the fields it writes")]
+    public async Task ListJsonNeedsListTests()
+    {
+        var provider = new PreceptCommandLineProvider();
+
+        var alone = await provider.ValidateCommandLineOptionsAsync(new Options(PreceptCommandLineProvider.ListJsonOption));
+        var listing = await provider.ValidateCommandLineOptionsAsync(new Options(PreceptCommandLineProvider.ListJsonOption, "list-tests"));
+        var neither = await provider.ValidateCommandLineOptionsAsync(new Options());
+
+        Check.False(alone.IsValid, "a run that would write nothing is refused");
+        Check.Contains("--list-tests", alone.ErrorMessage ?? "", "and told what is missing");
+        Check.True(listing.IsValid, "with --list-tests it is fine");
+        Check.True(neither.IsValid, "and without it nothing changes");
+
+        var help = provider.GetCommandLineOptions().Single(o => o.Name == PreceptCommandLineProvider.ListJsonOption).Description;
+        foreach (var field in new[] { "id", "name", "suite", "className", "tags", "file", "line", "maxAttempts" })
+        {
+            Check.Contains(field, help, $"the help names {field}");
+        }
+
+        Check.Contains("\"className\"", System.Text.Json.JsonSerializer.Serialize(PreceptTestListing.From(Tests()[0]), new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)), "which are the names the file uses");
+    }
+
+    private sealed class Options(params string[] set) : ICommandLineOptions
+    {
+        public bool IsOptionSet(string optionName) => set.Contains(optionName);
+
+        public bool TryGetOptionArgumentList(string optionName, [NotNullWhen(true)] out string[]? arguments)
+        {
+            arguments = set.Contains(optionName) ? ["value"] : null;
+            return arguments is not null;
+        }
     }
 }

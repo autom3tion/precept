@@ -23,6 +23,9 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
     /// <summary>The option name, used as <c>--precept-tests</c> on the command line.</summary>
     public const string TestsOption = "precept-tests";
 
+    // The platform's own option; the listing file is written only by a listing.
+    private const string ListTestsOption = "list-tests";
+
     /// <inheritdoc />
     public string Uid => "Precept.CommandLine";
 
@@ -61,8 +64,8 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
 
         new CommandLineOption(
             ListJsonOption,
-            "With --list-tests, also write the listed tests as JSON to this file (id, name, suite, " +
-            "class, tags, source, attempts).",
+            "With --list-tests, also write the listed tests as JSON to this file. Each test has id, " +
+            "name, suite, className, tags, file, line and maxAttempts.",
             ArgumentArity.ExactlyOne,
             isHidden: false),
 
@@ -106,7 +109,11 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
 
     /// <inheritdoc />
     public Task<ValidationResult> ValidateCommandLineOptionsAsync(ICommandLineOptions commandLineOptions) =>
-        ValidationResult.ValidTask;
+        commandLineOptions.IsOptionSet(ListJsonOption) && !commandLineOptions.IsOptionSet(ListTestsOption)
+            // Without --list-tests the tests run and no file is written, which looks like a bug in
+            // whatever was waiting for the file rather than a missing option.
+            ? ValidationResult.InvalidTask($"--{ListJsonOption} is written only when listing tests: add --{ListTestsOption}.")
+            : ValidationResult.ValidTask;
 
     /// <summary>Reads the tag filter from the parsed command line, if one was supplied.</summary>
     internal static TestFilterExpression? ReadFilter(ICommandLineOptions options) =>

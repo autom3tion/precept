@@ -67,7 +67,7 @@ internal sealed class DashboardFeed : ITestAttemptObserver
     private readonly ConcurrentDictionary<string, RunningAttempt> _running = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _stop = new();
 
-    // Separate from _stop so that a launched run's end can stop the loop's clock without abandoning a
+    // Separate from _stop so that a run's end can stop the loop's clock without abandoning a
     // connect already in flight: abandoning it would leave the dashboard holding a hello with no run
     // behind it, and a second attempt would present the same run id twice.
     private readonly CancellationTokenSource _connectAbort = new();
@@ -148,11 +148,15 @@ internal sealed class DashboardFeed : ITestAttemptObserver
     /// <see cref="LaunchedConnectTimeout"/>, so its first test streams in full; any other run returns
     /// at once. Never throws: a dashboard that does not answer leaves the run to carry on without it.
     /// </summary>
-    public async Task StartAsync()
+    /// <param name="cancellationToken">
+    /// The run's own: a run stopped with Ctrl+C while it waits here stops waiting at once, not after
+    /// the connect's limit.
+    /// </param>
+    public async Task StartAsync(CancellationToken cancellationToken = default)
     {
         if (!string.IsNullOrEmpty(_hello.LaunchId))
         {
-            using var budget = CancellationTokenSource.CreateLinkedTokenSource(_connectAbort.Token);
+            using var budget = CancellationTokenSource.CreateLinkedTokenSource(_connectAbort.Token, cancellationToken);
             budget.CancelAfter(LaunchedConnectTimeout);
             await TickAsync(budget.Token).ConfigureAwait(false);
         }
@@ -413,15 +417,27 @@ internal sealed class DashboardFeed : ITestAttemptObserver
 
     public async Task CompleteAsync()
     {
+        try
+        {
+            await CompleteCoreAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            // Nothing reads either token once the loop has ended and the end has been sent.
+            _connectAbort.Dispose();
+            _stop.Dispose();
+        }
+    }
+
+    private async Task CompleteCoreAsync()
+    {
+        // A connect already in flight is let finish rather than abandoned: the dashboard may already
+        // hold its hello, and abandoning it there shows the run as disconnected, with no last run
+        // recorded - which is how every fast run from a terminal ended. A handshake's limit bounds
+        // the wait, and a run with no connect in flight does not wait at all, since the loop is then
+        // only sleeping. A launched run is waited for longer; see LaunchedConnectTimeout.
         var launched = !string.IsNullOrEmpty(_hello.LaunchId);
-        if (launched)
-        {
-            _connectAbort.CancelAfter(LaunchedConnectTimeout);
-        }
-        else
-        {
-            await _connectAbort.CancelAsync().ConfigureAwait(false);
-        }
+        _connectAbort.CancelAfter(launched ? LaunchedConnectTimeout : HandshakeTimeout);
 
         await _stop.CancelAsync().ConfigureAwait(false);
         if (_loop is not null)

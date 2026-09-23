@@ -33,7 +33,18 @@ internal static class PreceptTestListing
         var version = typeof(PreceptSettings).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "";
         var plus = version.IndexOf('+', StringComparison.Ordinal);
         var file = new TestListingFile(plus < 0 ? version : version[..plus], [.. tests.Select(From)]);
-        File.WriteAllText(path, JsonSerializer.Serialize(file, Json));
+
+        // Owner-only, like every file the dashboard hands a run: test names and source paths are
+        // nobody else's business. Deleted first because a create mode applies only to a new file.
+        File.Delete(path);
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+
+        using var stream = new FileStream(path, options);
+        JsonSerializer.Serialize(stream, file, Json);
     }
 
     public static IReadOnlyList<ListedTest> Read(string path) =>

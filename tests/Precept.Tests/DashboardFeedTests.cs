@@ -702,10 +702,18 @@ public class DashboardFeedTests
     [Test("A launched run's start waits for a dashboard that does not answer only as long as its limit")]
     public async Task LaunchedStartIsBounded()
     {
+        // Hangs on the first connect only, so the run's end connects at once and the test pays for
+        // one limit rather than two.
+        var calls = 0;
+        var transport = Harness.Welcoming();
         var harness = Harness.Launched("launch-1", async (_, cancellationToken) =>
         {
-            await Task.Delay(Timeout.Infinite, cancellationToken);
-            throw new UnreachableException();
+            if (Interlocked.Increment(ref calls) == 1)
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+
+            return transport;
         });
         harness.Announce();
 
@@ -717,5 +725,147 @@ public class DashboardFeedTests
         Check.True(stopwatch.Elapsed >= DashboardFeed.LaunchedConnectTimeout - TimeSpan.FromMilliseconds(100), $"it waited out its limit ({stopwatch.ElapsedMilliseconds} ms)");
         Check.True(stopwatch.Elapsed < DashboardFeed.LaunchedConnectTimeout + TimeSpan.FromSeconds(1), $"and no longer ({stopwatch.ElapsedMilliseconds} ms)");
         await harness.Feed.CompleteAsync();
+    }
+
+    [Test("A launched run whose connect fails at the start still reaches the dashboard at its end")]
+    public async Task LaunchedRunConnectsAtItsEndAfterAFailedStart()
+    {
+        var calls = 0;
+        var transport = Harness.Welcoming();
+        var harness = Harness.Launched("launch-1", (_, _) =>
+            Interlocked.Increment(ref calls) == 1
+                ? Task.FromException<IDashboardTransport>(new IOException("the dashboard is still starting"))
+                : Task.FromResult<IDashboardTransport>(transport));
+        harness.Announce();
+
+        await harness.Feed.StartAsync();
+        Check.False(harness.Feed.IsConnected, "the start could not connect");
+        harness.Feed.TestStarting(Starting("a"), maxAttempts: 1);
+        harness.Feed.TestFinished(Report("a", PreceptOutcome.Failed), maxAttempts: 1);
+        await harness.Feed.CompleteAsync();
+
+        Check.Equal(2, harness.Connects, "the end tried again");
+        Check.True(transport.Sent.OfType<SnapshotMessage>().SelectMany(m => m.Tests).Single() is { TestId: "a", Outcome: PreceptOutcome.Failed }, "the row arrived");
+        Check.True(transport.Sent[^1] is RunFinishedMessage { Failed: 1 }, "and the summary last");
+    }
+
+    [Test("A launched run with no dashboard announced starts at once")]
+    public async Task LaunchedStartWithoutDashboardDoesNotWait()
+    {
+        var harness = Harness.Launched("launch-1");
+
+        var stopwatch = Stopwatch.StartNew();
+        await harness.Feed.StartAsync();
+        stopwatch.Stop();
+        await harness.Feed.CompleteAsync();
+
+        Check.Equal(0, harness.Connects, "nothing to connect to");
+        Check.True(stopwatch.Elapsed < TimeSpan.FromMilliseconds(500), $"the start returned after {stopwatch.ElapsedMilliseconds} ms");
+    }
+
+    [Test("A launched run stopped while its start waits for the dashboard stops waiting at once")]
+    public async Task LaunchedStartFollowsTheRunToken()
+    {
+        var harness = Harness.Launched("launch-1", async (_, cancellationToken) =>
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new UnreachableException();
+        });
+        harness.Announce();
+        using var run = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+
+        var stopwatch = Stopwatch.StartNew();
+        await harness.Feed.StartAsync(run.Token);
+        stopwatch.Stop();
+
+        Check.True(stopwatch.Elapsed < DashboardFeed.LaunchedConnectTimeout - TimeSpan.FromSeconds(1), $"Ctrl+C was not held for the connect's limit ({stopwatch.ElapsedMilliseconds} ms)");
+        Check.False(harness.Feed.IsConnected, "nothing is connected");
+    }
+
+    [Test("A run nobody launched lets a connect in flight at its end finish, and sends its end through it")]
+    public async Task UnlaunchedRunFinishesTheConnectInFlight()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var transport = Harness.Welcoming();
+        var harness = new HarnessWithConnector(async (_, cancellationToken) =>
+        {
+            await release.Task.WaitAsync(cancellationToken);
+            return transport;
+        });
+        harness.Announce();
+
+        harness.Feed.Start();
+        await Eventually.Until(() => harness.Connects == 1, "the loop's first poll started connecting");
+        harness.Feed.TestStarting(Starting("a"), maxAttempts: 1);
+        harness.Feed.TestFinished(Report("a", PreceptOutcome.Passed), maxAttempts: 1);
+
+        var completing = harness.Feed.CompleteAsync();
+        await Task.Delay(50);
+        release.SetResult();
+        await completing;
+
+        Check.Equal(1, harness.Connects, "the connect in flight was the one used");
+        Check.True(transport.Sent.OfType<SnapshotMessage>().Single().Tests.Single() is { TestId: "a", Outcome: PreceptOutcome.Passed }, "the row arrived");
+        Check.True(transport.Sent[^1] is RunFinishedMessage { Passed: 1 }, "and the summary, so the dashboard records the run as finished");
+    }
+
+    [Test("A run nobody launched waits for a connect in flight only as long as a handshake may take")]
+    public async Task UnlaunchedRunEndIsBounded()
+    {
+        var harness = new HarnessWithConnector(async (_, cancellationToken) =>
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new UnreachableException();
+        });
+        harness.Announce();
+
+        harness.Feed.Start();
+        await Eventually.Until(() => harness.Connects == 1, "the loop's first poll started connecting");
+        var stopwatch = Stopwatch.StartNew();
+        await harness.Feed.CompleteAsync();
+
+        Check.True(stopwatch.Elapsed < DashboardFeed.HandshakeTimeout + TimeSpan.FromSeconds(1), $"the end waited {stopwatch.ElapsedMilliseconds} ms");
+        Check.False(harness.Feed.IsConnected, "nothing is connected");
+    }
+
+    [Test("A run nobody launched, with a dashboard that is not running, ends without waiting")]
+    public async Task UnlaunchedRunWithoutDashboardDoesNotWait()
+    {
+        var harness = new Harness();
+
+        harness.Feed.Start();
+        await Task.Delay(50);
+        var stopwatch = Stopwatch.StartNew();
+        await harness.Feed.CompleteAsync();
+
+        Check.Equal(0, harness.Connects, "nothing was announced");
+        Check.True(stopwatch.Elapsed < TimeSpan.FromMilliseconds(500), $"the end took {stopwatch.ElapsedMilliseconds} ms");
+    }
+
+    /// <summary>A run nobody launched, with a connector the test controls.</summary>
+    private sealed class HarnessWithConnector
+    {
+        private readonly string _path = Path.Combine(Directory.CreateTempSubdirectory("precept-feed").FullName, "dashboard.json");
+        private int _connects;
+
+        public HarnessWithConnector(DashboardConnector connect)
+        {
+            Feed = new DashboardFeed(
+                new HelloMessage { RunId = "run", Protocol = DashboardProtocol.Version },
+                new DashboardLocator(_path),
+                (address, cancellationToken) =>
+                {
+                    Interlocked.Increment(ref _connects);
+                    return connect(address, cancellationToken);
+                },
+                (_, _, _) => Task.CompletedTask);
+        }
+
+        public DashboardFeed Feed { get; }
+
+        public int Connects => Volatile.Read(ref _connects);
+
+        public void Announce() =>
+            DashboardAddressFile.Write(_path, new DashboardAddress(1234, "secret", DashboardProtocol.Version, System.Environment.ProcessId, "test"));
     }
 }
