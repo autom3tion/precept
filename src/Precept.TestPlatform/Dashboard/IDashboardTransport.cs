@@ -85,8 +85,9 @@ internal sealed class WebSocketTransport : IDashboardTransport
     {
         try
         {
-            // Open means no reader was ever started (a failed handshake). Once CloseAsync has run, a
-            // connection's own reader is draining the reply, and a second reader here would throw.
+            // Open means no reader was ever started: a failed handshake, or a welcomed connection that
+            // was completed before StartReceiving. Once CloseAsync has run, a connection's own reader
+            // is draining the reply, and a second reader here would throw.
             if (_socket.State == WebSocketState.Open)
             {
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));

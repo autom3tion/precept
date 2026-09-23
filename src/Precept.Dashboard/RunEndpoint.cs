@@ -129,9 +129,9 @@ internal static class RunEndpoint
                 }
             }
 
-            // The run closed its side. Everything queued for it is abandoned — it is not listening any
-            // more — and the sender is stopped before the close is answered, because the close is a
-            // send too: two concurrent sends on one socket is illegal.
+            // The run closed its side. Completing the link accepts nothing new but lets the sender
+            // drain what is already queued, for up to CloseTimeout. The close is answered only after
+            // that, because the close is a send too and two concurrent sends on one socket are illegal.
             link.Complete();
             await Task.WhenAny(sender, Task.Delay(CloseTimeout));
             hub.RunDisconnected(running.Id, link);

@@ -376,6 +376,29 @@ public class LiveViewRegistryTests
         await Eventually.Until(() => source.Stops == 1, "the stop follows once the start has actually finished");
     }
 
+    [Test("A start that fails after its stream was stopped is not reported as a failure")]
+    public async Task StartFailingAfterStopIsQuiet()
+    {
+        var (registry, sink) = Connected();
+        var source = new FakeFrameSource
+        {
+            StartGate = new TaskCompletionSource(),
+            FailStart = new InvalidOperationException("Target page, context or browser has been closed"),
+        };
+        registry.Attach(Context("a"), "", "chromium", source);
+        registry.Watch("a", "", DashboardStreamMode.Thumb);
+        await Eventually.Until(() => source.Starts == 1, "the start began");
+
+        registry.Unwatch("a", "");
+        source.StartGate.SetResult();
+
+        // The stop waits for the start's run to finish, catch included, so once it has happened the
+        // failed start has been fully handled.
+        await Eventually.Until(() => source.Stops == 1, "the stop followed the failed start");
+        Check.Equal(0, sink.Warnings.Count, "a stream already stopped has nothing to warn about");
+        Check.Equal("unwatched", string.Join(",", sink.Posted.OfType<StreamEndedMessage>().Select(m => m.Reason)), "ended once, for the reason it was stopped");
+    }
+
     // A stress test, not a proof: it is probabilistic, so it can pass against code that does not hold
     // the invariant, if this run never happens to hit the exact interleaving. It is worth keeping
     // because it exercises the real Watch/Detach/Announce path under real concurrency across many

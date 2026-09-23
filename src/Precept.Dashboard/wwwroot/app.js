@@ -95,10 +95,22 @@ function addLines(s, entry) {
 // A string that names one browser session across runs; also the img's data-frame value.
 function frameKey(runId, testId, name) { return JSON.stringify([runId, testId, name]); }
 
+// Forgets the watches too, not only the frames: a frame still in flight would otherwise pass onFrame's
+// sentWatches check before the next render's syncWatches drops the key, and its object URL would leak.
+// The unwatch is sent here because syncWatches only unwatches keys it still finds in sentWatches.
 function forgetFrames(runId, testId) {
-  for (const [key, frame] of state.frames) {
+  const matches = (key) => {
     const [r, t] = JSON.parse(key);
-    if (r === runId && (testId === undefined || t === testId)) { URL.revokeObjectURL(frame.url); state.frames.delete(key); }
+    return r === runId && (testId === undefined || t === testId);
+  };
+  for (const [key, frame] of state.frames) {
+    if (matches(key)) { URL.revokeObjectURL(frame.url); state.frames.delete(key); }
+  }
+  for (const key of [...sentWatches.keys()]) {
+    if (!matches(key)) continue;
+    const [run, t, name] = JSON.parse(key);
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ kind: "unwatch", run, testId: t, name }));
+    sentWatches.delete(key);
   }
 }
 

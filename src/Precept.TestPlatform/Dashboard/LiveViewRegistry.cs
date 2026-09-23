@@ -373,8 +373,11 @@ internal sealed class LiveViewRegistry : IPreceptLiveView
 
             await stream.Attachment.Source.StartAsync(stream.Request, frame => OnFrameAsync(stream, frame), stream.Stopping).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (stream.Stopping.IsCancellationRequested)
+        catch (Exception) when (stream.Stopping.IsCancellationRequested)
         {
+            // Not only a cancellation: a session disposed while StartAsync is still in its CDP calls
+            // makes Playwright throw whatever the closed target gives it. The stream was already
+            // stopped and ended by whoever stopped it, so that is not a failure worth a warning.
         }
         catch (Exception ex)
         {

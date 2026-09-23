@@ -59,9 +59,10 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
             await client.RunAsync(linked.Token);
 
             // Both of the client's loops have stopped by now, so answering the close is a single send
-            // on the socket. A page that sent a broken command left the read half undrained, and the
-            // close attempt below then fails and is swallowed — the page sees an abrupt disconnect
-            // rather than a clean close, which is fine: either way it knows to reconnect.
+            // on the socket. After an oversize command ReceiveAnyAsync returns null with the socket
+            // still Open, and this close normally succeeds. It fails, and is swallowed, only when a
+            // cancelled pump send aborted the socket first; the page then sees an abrupt disconnect
+            // instead of a clean close, and reconnects either way.
             await CloseGracefullyAsync(socket);
         }
         finally

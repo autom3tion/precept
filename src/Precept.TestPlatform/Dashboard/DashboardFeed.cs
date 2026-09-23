@@ -254,6 +254,30 @@ internal sealed class DashboardFeed : ITestAttemptObserver
         }
     }
 
+    /// <summary>
+    /// Acts on a command only while <paramref name="connection"/> is still the current one. A reader
+    /// of a connection that was just replaced can still deliver a late <c>watch</c>, and the registry
+    /// would start that stream on the new connection, for a page that never asked for it.
+    /// </summary>
+    /// <remarks>
+    /// The check is made under the gate but the command runs outside it: <c>Watch</c> takes a
+    /// stream's lock and then posts through this gate, so calling it with the gate held would invert
+    /// that order. That leaves a window between the check and the call, which a stale command can only
+    /// slip through if the old connection's loss and a whole new handshake both fit inside it.
+    /// </remarks>
+    internal void HandleFromDashboard(DashboardConnection connection, DashboardMessage command)
+    {
+        lock (_gate)
+        {
+            if (_connection != connection)
+            {
+                return;
+            }
+        }
+
+        _registry?.Handle(command);
+    }
+
     private async Task WarnAsync(string message)
     {
         try
@@ -558,7 +582,7 @@ internal sealed class DashboardFeed : ITestAttemptObserver
 
         // Only now: the dashboard sends the current watches right after welcome, and the registry must be
         // connected to act on them.
-        connection.StartReceiving(message => _registry?.Handle(message));
+        connection.StartReceiving(message => HandleFromDashboard(connection, message));
 
         await _diagnostic($"[Precept] Streaming this run to the dashboard at {address.PageUrl}", PreceptReportSeverity.Information, CancellationToken.None)
             .ConfigureAwait(false);

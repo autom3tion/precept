@@ -527,4 +527,40 @@ public class DashboardFeedTests
         await connectionB.DisposeAsync();
         await harness.Feed.CompleteAsync();
     }
+
+    [Test("A command read from a connection that is no longer current is ignored")]
+    public async Task CommandFromAStaleConnectionIsIgnored()
+    {
+        var registry = new LiveViewRegistry();
+        var harness = new Harness(registry);
+        var source = new FakeFrameSource();
+        registry.Attach(Context("a"), "", "chromium", source);
+        await harness.ConnectAsync();
+        var transportA = harness.Current;
+        var connectionA = harness.Feed.Connection!;
+
+        // Stands in for a connection that was replaced while its reader still held a late command.
+        var transportB = new FakeTransport();
+        transportB.Reply(new WelcomeMessage { Protocol = DashboardProtocol.Version });
+        var handshake = await DashboardConnection.OpenAsync(
+            transportB,
+            new HelloMessage { RunId = "other-run", Protocol = DashboardProtocol.Version },
+            DashboardFeed.HandshakeTimeout,
+            CancellationToken.None);
+        var connectionB = handshake.Connection!;
+
+        harness.Feed.HandleFromDashboard(connectionB, new WatchMessage { TestId = "a", Session = "", Mode = DashboardStreamMode.Full });
+        harness.Feed.HandleFromDashboard(connectionA, new WatchMessage { TestId = "a", Session = "", Mode = DashboardStreamMode.Thumb });
+
+        // Both calls announce synchronously into one FIFO queue, so a stale full stream, had it
+        // started, would be in the log before the thumbnail one this waits for.
+        await Eventually.Until(() => transportA.Sent.OfType<StreamStartedMessage>().Any(), "the current connection's watch started a stream");
+        Check.Equal(
+            DashboardStreamMode.Thumb,
+            string.Join(",", transportA.Sent.OfType<StreamStartedMessage>().Select(m => m.Mode)),
+            "only the current connection's watch was acted on");
+
+        await connectionB.DisposeAsync();
+        await harness.Feed.CompleteAsync();
+    }
 }
