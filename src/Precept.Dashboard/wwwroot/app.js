@@ -2,7 +2,7 @@
 // logs and failures can contain markup, and this page must show it rather than run it.
 "use strict";
 
-const state = { sessions: new Map(), selectedSession: null, selectedTest: null };
+const state = { sessions: new Map(), selectedSession: null, selectedTest: null, selectedBrowser: null, frames: new Map() };
 let renderQueued = false;
 // Bumped whenever a message touches a test. One counter for the whole page, so a test rebuilt after
 // a reconnect can never repeat a version the detail pane already showed.
@@ -35,7 +35,7 @@ function session(id) {
 function test(s, id, fields) {
   let t = s.tests.get(id);
   if (!t) {
-    t = { id, name: id, className: "", state: "running", outcome: null, attempt: 1, maxAttempts: 1, durationMs: 0, live: [], final: null, browsers: new Set(), version: 0 };
+    t = { id, name: id, className: "", state: "running", outcome: null, attempt: 1, maxAttempts: 1, durationMs: 0, live: [], final: null, browsers: new Map(), version: 0 };
     s.tests.set(id, t);
   }
   // Only apply() comes here, so every call is a change the detail pane may need to show.
@@ -43,7 +43,7 @@ function test(s, id, fields) {
   return Object.assign(t, fields || {});
 }
 
-function apply(s, m) {
+function apply(s, m, runId) {
   switch (m.type) {
     case "snapshot":
       for (const row of m.tests || []) {
@@ -54,7 +54,7 @@ function apply(s, m) {
       // again, so it replaces what the page has rather than adding to it.
       for (const id of new Set((m.logs || []).map(entry => entry.testId))) test(s, id, { live: [] });
       for (const entry of m.logs || []) addLines(s, entry);
-      for (const live of m.sessions || []) test(s, live.testId).browsers.add(live.session);
+      for (const live of m.sessions || []) test(s, live.testId).browsers.set(live.session, live.kind);
       break;
     case "testStarting":
       test(s, m.testId, { name: m.displayName, className: m.className, state: "running", outcome: null, attempt: 1, maxAttempts: m.maxAttempts, live: [], final: null });
@@ -69,9 +69,10 @@ function apply(s, m) {
       // The verdict carries the whole log, so the live lines are only a copy of it now.
       test(s, m.testId, { name: m.displayName, className: m.className, state: "finished", outcome: m.outcome,
         attempt: m.attempts, maxAttempts: m.maxAttempts, durationMs: m.durationMs, final: m, live: [] });
+      forgetFrames(runId, m.testId);
       break;
     case "liveSessionAttached":
-      test(s, m.testId).browsers.add(m.session);
+      test(s, m.testId).browsers.set(m.session, m.kind);
       break;
     case "liveSessionDetached":
       test(s, m.testId).browsers.delete(m.session);
@@ -91,6 +92,97 @@ function addLines(s, entry) {
   for (const line of entry.lines || []) t.live.push({ attempt: entry.attempt, line });
 }
 
+// A string that names one browser session across runs; also the img's data-frame value.
+function frameKey(runId, testId, name) { return JSON.stringify([runId, testId, name]); }
+
+function forgetFrames(runId, testId) {
+  for (const [key, frame] of state.frames) {
+    const [r, t] = JSON.parse(key);
+    if (r === runId && (testId === undefined || t === testId)) { URL.revokeObjectURL(frame.url); state.frames.delete(key); }
+  }
+}
+
+// The session a thumbnail shows: the default one if the test has it, else the first it opened.
+function thumbSession(t) { return t.browsers.has("") ? "" : t.browsers.keys().next().value; }
+
+function selectedBrowser(t) {
+  return state.selectedBrowser !== null && t.browsers.has(state.selectedBrowser) ? state.selectedBrowser : thumbSession(t);
+}
+
+function frameImg(cls, runId, testId, name) {
+  const key = frameKey(runId, testId, name);
+  const props = { class: cls, "data-frame": key, alt: "" };
+  const frame = state.frames.get(key);
+  if (frame) props.src = frame.url;
+  return el("img", props);
+}
+
+const decoder = new TextDecoder();
+
+function onFrame(buffer) {
+  const view = new DataView(buffer);
+  const metaLength = view.getUint32(0, true);
+  const meta = JSON.parse(decoder.decode(new Uint8Array(buffer, 4, metaLength)));
+  const at = 4 + metaLength;
+  const streamId = view.getUint32(at, true);
+  const seq = view.getUint32(at + 4, true);
+  const key = frameKey(meta.run, meta.testId, meta.name);
+  // The page may still unwatch and receive one frame in flight; storing it would leak its object URL.
+  if (!sentWatches.has(key)) return;
+  const previous = state.frames.get(key);
+  // Older than what is shown: a frame that overtook it, or a stream that has since restarted.
+  if (previous && previous.streamId === streamId && seq <= previous.seq) return;
+
+  const url = URL.createObjectURL(new Blob([new Uint8Array(buffer, at + 20)], { type: "image/jpeg" }));
+  state.frames.set(key, { streamId, seq, url });
+  for (const img of document.querySelectorAll("img[data-frame]")) {
+    if (img.dataset.frame === key) img.src = url;
+  }
+  if (previous) URL.revokeObjectURL(previous.url);
+}
+
+let socket = null;
+const sentWatches = new Map(); // frameKey -> mode
+
+function desiredWatches() {
+  const want = new Map();
+  if (document.visibilityState !== "visible" || socket?.readyState !== WebSocket.OPEN) return want;
+  const runId = state.selectedSession;
+  const s = state.sessions.get(runId);
+  if (!s) return want;
+  for (const t of s.tests.values()) {
+    if (t.state === "running" && t.browsers.size > 0) want.set(frameKey(runId, t.id, thumbSession(t)), "thumb");
+  }
+  const t = s.tests.get(state.selectedTest);
+  if (t && t.state === "running" && t.browsers.size > 0) want.set(frameKey(runId, t.id, selectedBrowser(t)), "full");
+  return want;
+}
+
+function syncWatches() {
+  const want = desiredWatches();
+  for (const [key, mode] of want) {
+    if (sentWatches.get(key) === mode) continue;
+    const [run, testId, name] = JSON.parse(key);
+    socket.send(JSON.stringify({ kind: "watch", run, testId, name, mode }));
+    sentWatches.set(key, mode);
+  }
+  for (const key of [...sentWatches.keys()]) {
+    if (want.has(key)) continue;
+    const [run, testId, name] = JSON.parse(key);
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ kind: "unwatch", run, testId, name }));
+    sentWatches.delete(key);
+  }
+}
+
+// A hidden tab watches nothing: every source in every run stops until it is shown again.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" && socket?.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ kind: "unwatchAll" }));
+    sentWatches.clear();
+  }
+  queueRender();
+});
+
 function onMessage(data) {
   const m = JSON.parse(data);
   if (m.kind === "session") {
@@ -99,8 +191,9 @@ function onMessage(data) {
   } else if (m.kind === "removed") {
     state.sessions.delete(m.id);
     if (state.selectedSession === m.id) state.selectedSession = null;
+    forgetFrames(m.id);
   } else if (m.kind === "message") {
-    apply(session(m.session), m.message);
+    apply(session(m.session), m.message, m.session);
   }
   queueRender();
 }
@@ -152,7 +245,7 @@ function renderTests() {
   const running = all.filter(t => t.state === "running");
   if (running.length) {
     nodes.push(el("div", { class: "group" }, "Running"));
-    nodes.push(el("ol", { class: "list" }, running.map(t => row(t, true))));
+    nodes.push(el("ol", { class: "list" }, running.map(t => row(t, true, state.selectedSession))));
   }
   const byClass = new Map();
   for (const t of all.filter(t => t.state !== "running")) {
@@ -161,12 +254,12 @@ function renderTests() {
   }
   for (const [className, tests] of byClass) {
     nodes.push(el("div", { class: "group" }, className));
-    nodes.push(el("ol", { class: "list" }, tests.map(t => row(t, false))));
+    nodes.push(el("ol", { class: "list" }, tests.map(t => row(t, false, state.selectedSession))));
   }
   host.replaceChildren(...nodes);
 }
 
-function row(t, showLastLine) {
+function row(t, showLastLine, runId) {
   const status = t.state === "running" ? "running" : (t.outcome ?? "skipped");
   const facts = [];
   if (t.maxAttempts > 1) facts.push(`attempt ${t.attempt} of ${t.maxAttempts}`);
@@ -176,10 +269,11 @@ function row(t, showLastLine) {
   return el("li", {},
     el("button", { type: "button", class: "item" + (selected ? " selected" : ""), "aria-pressed": selected ? "true" : "false",
         "data-key": `test:${t.id}`,
-        onclick: () => { state.selectedTest = t.id; queueRender(); } },
+        onclick: () => { state.selectedTest = t.id; state.selectedBrowser = null; queueRender(); } },
       el("div", {}, el("span", { class: `dot ${status}` }), t.name),
       facts.length ? el("div", { class: "sub" }, facts.join(" · ")) : null,
-      last ? el("div", { class: "sub" }, last) : null));
+      last ? el("div", { class: "sub" }, last) : null,
+      showLastLine && t.browsers.size > 0 ? frameImg("thumb", runId, t.id, thumbSession(t)) : null));
 }
 
 // Rebuilt only when what it shows changed: a rebuild on every message of a live run would clear any
@@ -187,13 +281,30 @@ function row(t, showLastLine) {
 function renderDetail() {
   const host = document.getElementById("detail");
   const t = state.sessions.get(state.selectedSession)?.tests.get(state.selectedTest);
-  const key = `${state.selectedSession}|${state.selectedTest}|${t?.version ?? "none"}`;
+  const key = `${state.selectedSession}|${state.selectedTest}|${t?.version ?? "none"}|${state.selectedBrowser}`;
   if (key === renderedDetail) return;
   renderedDetail = key;
   if (!t) { host.replaceChildren(el("p", { class: "faint" }, "Pick a test to see its log.")); return; }
 
   const nodes = [el("h3", {}, t.name), el("div", { class: "faint" }, t.className)];
   if (t.maxAttempts > 1) nodes.push(el("div", {}, `Attempt ${t.attempt} of ${t.maxAttempts}`));
+
+  if (t.state === "running" && t.browsers.size > 0) {
+    const shown = selectedBrowser(t);
+    nodes.push(el("h4", {}, "Browser"));
+    if (t.browsers.size > 1) {
+      nodes.push(el("div", { class: "tabs", role: "tablist" }, [...t.browsers.keys()].map(name =>
+        el("button", { type: "button", role: "tab", "aria-selected": name === shown ? "true" : "false",
+            class: name === shown ? "selected" : "", "data-key": `browser:${name}`,
+            onclick: () => { state.selectedBrowser = name; queueRender(); } },
+          name === "" ? "default" : name))));
+    }
+    nodes.push(frameImg("full", state.selectedSession, t.id, shown));
+    nodes.push(el("p", { class: "faint small" }, "Live. Shows whatever the application shows, test credentials included."));
+  } else if (t.state === "running" && [...state.frames.keys()].some(k => { const [r, id] = JSON.parse(k); return r === state.selectedSession && id === t.id; })) {
+    nodes.push(el("h4", {}, "Browser"));
+    nodes.push(el("p", { class: "faint" }, "The browser session ended."));
+  }
 
   const f = t.final;
   if (f?.failure) {
@@ -260,18 +371,23 @@ function queueRender() {
     renderTests();
     renderDetail();
     restoreFocus(focusedKey);
+    syncWatches();
   });
 }
 
 function connect() {
   const pill = document.getElementById("connection");
-  const socket = new WebSocket(`ws://${location.host}/ui`);
-  socket.onopen = () => { pill.textContent = "live"; pill.className = "pill live"; };
-  socket.onmessage = e => onMessage(e.data);
+  socket = new WebSocket(`ws://${location.host}/ui`);
+  socket.binaryType = "arraybuffer";
+  socket.onopen = () => { pill.textContent = "live"; pill.className = "pill live"; queueRender(); };
+  socket.onmessage = e => (typeof e.data === "string" ? onMessage(e.data) : onFrame(e.data));
   socket.onclose = () => {
     pill.textContent = "reconnecting…";
     pill.className = "pill";
     // The dashboard replays everything on connect, so the old view is thrown away rather than merged.
+    sentWatches.clear();
+    for (const f of state.frames.values()) URL.revokeObjectURL(f.url);
+    state.frames.clear();
     state.sessions.clear();
     queueRender();
     setTimeout(connect, 1000);
