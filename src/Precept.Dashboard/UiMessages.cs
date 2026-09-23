@@ -20,6 +20,18 @@ internal static class UiMessages
     public static byte[] ProjectRemoved(string id) =>
         JsonSerializer.SerializeToUtf8Bytes(new { kind = "projectRemoved", id }, DashboardProtocol.Json);
 
+    /// <summary>Suggestions for the folder the page is typing, as it types.</summary>
+    public static byte[] FolderSuggestions(string path, FolderSuggestions s) =>
+        JsonSerializer.SerializeToUtf8Bytes(new { kind = "folderSuggestions", path, names = s.Names, problem = s.Problem }, DashboardProtocol.Json);
+
+    /// <summary>A batch of projects a folder preview found; more may follow before <see cref="FolderPreviewDone"/>.</summary>
+    public static byte[] FolderPreviewFound(string previewId, IReadOnlyList<PreviewedProject> found) =>
+        JsonSerializer.SerializeToUtf8Bytes(new { kind = "folderPreview", previewId, found, done = false }, DashboardProtocol.Json);
+
+    /// <summary>The end of a folder preview: how many projects it found in total, and why it may be incomplete.</summary>
+    public static byte[] FolderPreviewDone(string previewId, FolderPreview p) =>
+        JsonSerializer.SerializeToUtf8Bytes(new { kind = "folderPreview", previewId, found = Array.Empty<PreviewedProject>(), done = true, count = p.Found, truncated = p.Truncated, problem = p.Problem }, DashboardProtocol.Json);
+
     public static byte[] Folders(IReadOnlyList<string> folders, string? note) =>
         JsonSerializer.SerializeToUtf8Bytes(new { kind = "folders", folders, note }, DashboardProtocol.Json);
 

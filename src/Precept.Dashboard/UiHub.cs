@@ -20,6 +20,12 @@ internal sealed record UiCommand(string? Kind, string? Run, string? TestId, stri
     public string? ClassName { get; init; }
 
     public IReadOnlyList<string>? TestIds { get; init; }
+
+    /// <summary>Which preview this command belongs to, so a reply can be matched to it and old ones ignored.</summary>
+    public string? PreviewId { get; init; }
+
+    /// <summary>Correlates a per-page reply, such as <c>testSource</c>, with the request that asked for it.</summary>
+    public string? RequestId { get; init; }
 }
 
 /// <summary>The open dashboard pages, and the one broadcast every run's messages go through.</summary>
@@ -102,6 +108,7 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
         finally
         {
             _clients.TryRemove(client.Id, out _);
+            Projects?.PageClosed(client.Id);
             lock (store.Gate)
             {
                 Apply(_board.Clear(client.Id));
@@ -220,14 +227,15 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
             return;
         }
 
-        if (command.Kind is "addFolder" or "removeFolder" or "refresh" or "removeProject" or "openProject" or "refreshProject" or "run" or "stop")
+        if (command.Kind is "addFolder" or "removeFolder" or "refresh" or "removeProject" or "openProject" or "refreshProject" or "run" or "stop"
+            or "suggestFolders" or "previewFolder" or "testSource" or "rescanFolder")
         {
             // A folder scan, an MSBuild inspection or a build can run for seconds or minutes; started
             // here rather than awaited, so the read loop that called this keeps reading and still
             // notices a page that went away while its command was still running.
             if (Projects is { } projects)
             {
-                _ = RunProjectCommandAsync(projects, command);
+                _ = RunProjectCommandAsync(projects, command, new UiPage(page, payload => Send(page, payload)));
             }
 
             return;
@@ -246,19 +254,28 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
         }
     }
 
-    private async Task RunProjectCommandAsync(ProjectsHub projects, UiCommand command)
+    private async Task RunProjectCommandAsync(ProjectsHub projects, UiCommand command, UiPage page)
     {
         // Everything a handler does before its first await would otherwise run on the page's read loop.
         await Task.Yield();
 
         try
         {
-            await projects.HandleAsync(command, stopping);
+            await projects.HandleAsync(command, page, stopping);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // The page's own read loop already moved on; nowhere else to report a broken command.
             await Console.Error.WriteLineAsync($"[Precept] The project command '{command.Kind}' failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>A reply meant for the page that asked; every other message goes to every page.</summary>
+    private void Send(Guid page, byte[] payload)
+    {
+        if (_clients.TryGetValue(page, out var client))
+        {
+            client.Enqueue(payload);
         }
     }
 

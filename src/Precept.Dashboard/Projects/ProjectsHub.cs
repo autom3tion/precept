@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+
 namespace Precept.Dashboard.Projects;
 
 /// <summary>
@@ -24,6 +26,9 @@ internal sealed class ProjectsHub
     private readonly TestLister _lister;
     private readonly Lock _gate;
     private readonly RunLauncher _launcher;
+
+    // One preview per page: a new preview for a page cancels whatever that page had running.
+    private readonly ConcurrentDictionary<Guid, CancellationTokenSource> _previews = new();
 
     // addressFile is this dashboard's own, which every launched run is pointed at.
     public ProjectsHub(ProjectCatalog catalog, Action<byte[]> broadcast, TestLister lister, Lock gate, IProcessRunner runner, string addressFile)
@@ -117,10 +122,20 @@ internal sealed class ProjectsHub
     /// inspection can take seconds, and the loop must keep reading so a page that fell silent is still
     /// noticed as closed.
     /// </summary>
-    public async Task HandleAsync(UiCommand command, CancellationToken ct)
+    public Task HandleAsync(UiCommand command, CancellationToken ct) => HandleAsync(command, UiPage.None, ct);
+
+    public async Task HandleAsync(UiCommand command, UiPage page, CancellationToken ct)
     {
         switch (command.Kind)
         {
+            case "suggestFolders" when command.Path is not null:
+                page.Send(UiMessages.FolderSuggestions(command.Path, FolderBrowser.Suggest(command.Path)));
+                break;
+
+            case "previewFolder" when !string.IsNullOrEmpty(command.PreviewId):
+                await PreviewAsync(page, command.PreviewId, command.Path, ct);
+                break;
+
             case "addFolder" when !string.IsNullOrEmpty(command.Path):
                 // The rest of what the scan found arrives through the catalog's own changed callback;
                 // this is only the note (a refusal, or the candidate cap) the command itself earns.
@@ -156,6 +171,69 @@ internal sealed class ProjectsHub
             case "stop" when !string.IsNullOrEmpty(command.Id):
                 _launcher.Stop(command.Id);
                 break;
+        }
+    }
+
+    /// <summary>
+    /// One preview per page: a new path cancels the search for the old one, so a slow folder typed past
+    /// never keeps reading the disk. Found projects are sent in batches, so a big folder is a handful of
+    /// messages rather than one per project.
+    /// </summary>
+    private async Task PreviewAsync(UiPage page, string previewId, string? path, CancellationToken ct)
+    {
+        var mine = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        if (_previews.TryGetValue(page.Id, out var old))
+        {
+            await old.CancelAsync();
+        }
+        _previews[page.Id] = mine;
+        if (string.IsNullOrEmpty(path))
+        {
+            return;
+        }
+
+        var batch = new List<PreviewedProject>();
+        var lastSent = Environment.TickCount64;
+        void Flush()
+        {
+            List<PreviewedProject> send;
+            lock (batch)
+            {
+                if (batch.Count == 0) return;
+                send = [.. batch];
+                batch.Clear();
+            }
+            page.Send(UiMessages.FolderPreviewFound(previewId, send));
+            lastSent = Environment.TickCount64;
+        }
+
+        try
+        {
+            var result = await FolderBrowser.PreviewAsync(path, found =>
+            {
+                lock (batch) batch.Add(found);
+                if (Environment.TickCount64 - lastSent >= 150) Flush();
+            }, mine.Token);
+            Flush();
+            page.Send(UiMessages.FolderPreviewDone(previewId, result));
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded or the page closed; the page ignores anything for an old previewId anyway.
+        }
+        finally
+        {
+            _previews.TryRemove(new KeyValuePair<Guid, CancellationTokenSource>(page.Id, mine));
+            mine.Dispose();
+        }
+    }
+
+    /// <summary>A page's preview search is abandoned when the page itself disconnects.</summary>
+    public void PageClosed(Guid page)
+    {
+        if (_previews.TryRemove(page, out var preview))
+        {
+            preview.Cancel();
         }
     }
 

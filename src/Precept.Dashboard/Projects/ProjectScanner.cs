@@ -22,11 +22,12 @@ internal static class ProjectScanner
         RecurseSubdirectories = false,
     };
 
-    public static ScanResult Scan(string folder, CancellationToken ct)
+    public static ScanResult Scan(string folder, CancellationToken ct, Action<int>? onFolder = null, Action<string>? onFound = null)
     {
         var found = new List<string>();
         var pending = new Stack<(string Path, int Depth)>();
         pending.Push((Path.GetFullPath(folder), 0));
+        var looked = 0;
 
         while (pending.TryPop(out var current))
         {
@@ -45,6 +46,10 @@ internal static class ProjectScanner
             {
                 continue;
             }
+            finally
+            {
+                onFolder?.Invoke(++looked);
+            }
 
             foreach (var file in files.Where(IsCandidate))
             {
@@ -54,6 +59,7 @@ internal static class ProjectScanner
                 }
 
                 found.Add(file);
+                onFound?.Invoke(file);
             }
 
             // Pushed in reverse so the walk visits folders in name order.
