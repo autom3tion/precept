@@ -239,8 +239,9 @@ A new card fades in. A card whose project was just added gets a brief accent out
 - the environment picker, the filter (`/` focuses it), Refresh (busy while listing), and **▶ Run all
   n** (primary).
 
-**First open:** a centred panel, "Building and listing tests…", with two steps. **Build** shows a
-spinner then ✓; **List tests** does the same. It shows the elapsed time and a "Show output" link.
+**First open:** a centred panel, "Building and listing tests…", with a progress line, the elapsed
+time, the latest output line, and a "Show output" link. The SDK localizes its build output, so the
+page does not try to split the build and listing into separate steps.
 
 **Run bar.** It appears under the header on any Run.
 - **Left:** a status dot, the scope ("Checkout", "All tests" or a test's name), and the phase:
