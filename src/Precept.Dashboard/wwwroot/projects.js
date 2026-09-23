@@ -879,7 +879,10 @@
     const props = { type: "button", class: "btn ghost pv-run", "data-key": `run-test:${t.id}`, "aria-label": `Run ${t.name}`, onclick: () => runTest(p.id, t) };
     if (!canRun(p)) props.disabled = "";
     const selected = window.detail?.selectedFor(p.id) === t.id;
-    const row = el("li", { class: "pv-row" + (selected ? " selected" : ""), tabindex: "0", "data-key": `row:${t.id}`, "aria-selected": selected ? "true" : "false" },
+    const rowProps = { class: "pv-row" + (selected ? " selected" : ""), tabindex: "0", "data-key": `row:${t.id}` };
+    // aria-current, not aria-selected: a plain list item has no selection state to report.
+    if (selected) rowProps["aria-current"] = "true";
+    const row = el("li", rowProps,
       dot(status),
       el("span", { class: "pv-main" }, el("span", { class: "pv-name" }, t.name), facts, where),
       el("span", { class: "pv-ran" }, outcome),
@@ -994,6 +997,7 @@
   // Read-only views for the detail panel, which shows one test of the open project.
   window.projects = {
     onMessage, render, reset, count: () => state.projects.size, launches: state.launches, statusOf, ago, linkedRun, testOf,
+    pathOf: id => state.projects.get(id)?.path ?? null,
     canRun: id => { const p = state.projects.get(id); return !!p && canRun(p); },
     isPending: (id, key) => pending.get(id)?.key === key,
     runTest: (id, testId, key) => { const t = testOf(id, testId); if (t) runTest(id, t, key); },

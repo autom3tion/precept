@@ -12,6 +12,13 @@
   // that request went out on, because a reply lost with a dropped connection has to be asked for again.
   let sel = null;
   let seq = 0;
+  // Holding ↑/↓ walks the list faster than the dashboard can read files: a request that follows another
+  // within this long waits it out, so only the row the reader stops on is read.
+  const settleMs = 120;
+  let sendTimer = null;
+  let lastRequestAt = -Infinity;
+  // The width on screen, which a saved one may not be: the clamp keeps room for the list.
+  let applied = null;
   let headKey = null;
   let bodyKey = null;
   // The Last run log is appended to while the test runs rather than rewritten, so a reader selecting
@@ -40,6 +47,7 @@
     const max = Math.max(minWidth, (grid?.clientWidth ?? window.innerWidth) - 380);
     const clamped = Math.round(Math.min(Math.max(w, minWidth), max));
     grid?.style.setProperty("--panel-w", `${clamped}px`);
+    applied = clamped;
     return clamped;
   }
 
@@ -52,21 +60,28 @@
     const grid = wrap.parentElement;
     let last = storedWidth();
     const move = ev => { last = applyWidth(grid.getBoundingClientRect().right - ev.clientX); };
+    // Capture can also end without an up or a cancel (the handle rebuilt, the window losing focus), and
+    // then only lostpointercapture says so; the listeners would otherwise follow the pointer for ever.
+    let done = false;
     const up = () => {
+      if (done) return;
+      done = true;
       handle.removeEventListener("pointermove", move);
       handle.removeEventListener("pointerup", up);
       handle.removeEventListener("pointercancel", up);
+      handle.removeEventListener("lostpointercapture", up);
       saveWidth(last);
     };
     handle.addEventListener("pointermove", move);
     handle.addEventListener("pointerup", up);
     handle.addEventListener("pointercancel", up);
+    handle.addEventListener("lostpointercapture", up);
   });
   handle.addEventListener("keydown", e => {
     const step = e.key === "ArrowLeft" ? 16 : e.key === "ArrowRight" ? -16 : 0;
     if (!step) return;
     e.preventDefault();
-    saveWidth(applyWidth(storedWidth() + step));
+    saveWidth(applyWidth((applied ?? storedWidth()) + step));
   });
   window.addEventListener("resize", () => { if (sel) applyWidth(storedWidth()); });
 
@@ -76,12 +91,27 @@
     return true;
   }
 
+  // The request id is taken at once, so an answer to the row the reader just left is dropped even while
+  // the new one is still waiting to be sent.
   function request() {
     sel.requestId = String(++seq);
     sel.source = null;
     sel.problem = null;
     sel.loading = true;
-    sel.sentOn = send({ kind: "testSource", id: sel.projectId, testId: sel.testId, requestId: sel.requestId }) ? socket : null;
+    sel.sentOn = null;
+    clearTimeout(sendTimer);
+    sendTimer = null;
+    const now = performance.now();
+    const rapid = now - lastRequestAt < settleMs;
+    lastRequestAt = now;
+    const target = sel;
+    const go = () => {
+      sendTimer = null;
+      if (sel !== target) return;
+      sel.sentOn = send({ kind: "testSource", id: sel.projectId, testId: sel.testId, requestId: sel.requestId }) ? socket : null;
+    };
+    if (rapid) sendTimer = setTimeout(go, settleMs);
+    else go();
   }
 
   function open(projectId, testId, tab) {
@@ -104,6 +134,8 @@
     if (!sel) return;
     const rowKey = `row:${sel.testId}`;
     sel = null;
+    clearTimeout(sendTimer);
+    sendTimer = null;
     headKey = bodyKey = null;
     logPre = null;
     wrap.hidden = true;
@@ -125,13 +157,17 @@
 
   function selectedFor(projectId) { return sel?.projectId === projectId ? sel.testId : null; }
 
-  // The linked run of the project's latest launch; else the newest run on this page that ran the test,
-  // such as one started from a terminal.
+  // The linked run of the project's latest launch; else the newest run of this same project file that ran
+  // the test, such as one started from a terminal. Only the same file: two checkouts of one project share
+  // every test id, and one's failure is not the other's last run. A run that did not say where it was
+  // built from matches nothing.
   function lastRun() {
     const linked = window.projects.linkedRun(window.projects.launches.get(sel.projectId));
     if (linked?.tests.has(sel.testId)) return { runId: window.projects.launches.get(sel.projectId).runId, t: linked.tests.get(sel.testId) };
+    const path = window.projects.pathOf(sel.projectId);
+    if (!path) return null;
     for (const [runId, s] of [...live.sessions.entries()].reverse()) {
-      if (s.tests.has(sel.testId)) return { runId, t: s.tests.get(sel.testId) };
+      if (s.view?.projectPath === path && s.tests.has(sel.testId)) return { runId, t: s.tests.get(sel.testId) };
     }
     return null;
   }
@@ -305,7 +341,7 @@
     wrap.hidden = false;
     if (!grid.classList.contains("has-panel")) { grid.classList.add("has-panel"); applyWidth(storedWidth()); }
     // Asked again once there is a connection to ask on: the first answer died with the old one.
-    if (sel.loading && sel.sentOn !== socket && socket?.readyState === WebSocket.OPEN) { request(); bodyKey = null; }
+    if (sel.loading && !sendTimer && sel.sentOn !== socket && socket?.readyState === WebSocket.OPEN) { request(); bodyKey = null; }
 
     const test = window.projects.testOf(sel.projectId, sel.testId);
     renderHead(test, window.projects.statusOf(sel.projectId, sel.testId));
@@ -313,9 +349,10 @@
     else renderSource();
   }
 
-  // Beside the list, Esc closes the panel; inside a dialog or a menu, theirs comes first.
+  // Beside the list, Esc closes the panel; inside a dialog or a menu, theirs comes first. On another tab
+  // the panel is not on screen, and Esc belongs to whatever is.
   document.addEventListener("keydown", e => {
-    if (e.key !== "Escape" || !sel || e.defaultPrevented) return;
+    if (e.key !== "Escape" || !sel || e.defaultPrevented || route().tab !== "projects") return;
     if (document.querySelector(".dialog-backdrop")) return;
     if (e.target instanceof Element && e.target.closest("input, select, textarea")) return;
     e.preventDefault();

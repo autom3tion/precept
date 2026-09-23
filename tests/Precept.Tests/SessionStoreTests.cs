@@ -61,6 +61,27 @@ public class SessionStoreTests
         }
     }
 
+    [Test("A session tells the page which project the run was built from, and nothing when the run did not say")]
+    public void ViewCarriesTheProjectPath()
+    {
+        var store = new SessionStore();
+        var evicted = new List<string>();
+        var project = Path.Combine(Path.GetTempPath(), "acme", "Acme.Tests.csproj");
+
+        lock (store.Gate)
+        {
+            var named = store.Open(Hello(1) with { ProjectPath = project }, SessionStatus.Running, null, evicted).View();
+            var unnamed = store.Open(Hello(2), SessionStatus.Running, null, evicted).View();
+
+            Check.Equal(Path.GetFullPath(project), named.ProjectPath, "the path from the hello, in the catalog's form");
+            Check.Equal(null, unnamed.ProjectPath, "no path is null, never a guess");
+            var json = System.Text.Encoding.UTF8.GetString(UiMessages.Session(named));
+            Check.True(json.Contains("\"projectPath\"", StringComparison.Ordinal), "the page receives it as projectPath");
+            Check.False(System.Text.Encoding.UTF8.GetString(UiMessages.Session(unnamed)).Contains("projectPath", StringComparison.Ordinal),
+                "and a run without one sends no key at all");
+        }
+    }
+
     [Test("A session that grows too large drops live log batches first")]
     public void TrimsLogsFirst()
     {

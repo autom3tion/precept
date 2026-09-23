@@ -16,7 +16,8 @@ window.highlight = (() => {
       let rest = line;
       const m = gherkinKeywords.exec(rest);
       if (m) { out.append(document.createTextNode(m[1]), span("tok-kw", m[2])); rest = rest.slice(m[0].length); }
-      for (const part of rest.split(/("[^"]*"|<[^>]+>)/)) {
+      // <[^<>]+> rather than <[^>]+>: on a line of unclosed "<" the looser one rescans to the end from each.
+      for (const part of rest.split(/("[^"]*"|<[^<>]+>)/)) {
         if (!part) continue;
         out.append(part.startsWith("\"") ? span("tok-str", part) : part.startsWith("<") ? span("tok-num", part) : document.createTextNode(part));
       }

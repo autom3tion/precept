@@ -20,7 +20,8 @@ internal sealed record SessionView(
     DateTimeOffset StartTime,
     SessionStatus Status,
     string? Detail,
-    bool Truncated);
+    bool Truncated,
+    string? ProjectPath);
 
 internal sealed class DashboardSession(HelloMessage hello)
 {
@@ -55,7 +56,27 @@ internal sealed class DashboardSession(HelloMessage hello)
         Hello.StartTime,
         Status,
         Detail,
-        Truncated);
+        Truncated,
+        FullProjectPath(Hello.ProjectPath));
+
+    // In the catalog's form, so the page can match a run to a listed project by comparing strings. Null
+    // when the run could not tell, which an older Precept or a run outside a project cannot.
+    private static string? FullProjectPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            return Path.GetFullPath(path);
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+    }
 }
 
 /// <summary>
