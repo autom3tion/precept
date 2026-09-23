@@ -4,12 +4,13 @@
 run a large suite headless and still follow which tests are running, what they log, and the
 Chromium page a test drives. It can also start runs for you.
 
-The page has two tabs:
+The page has three tabs:
 
-- **Projects** lists the test projects on your machine. From there you run a test, a suite or a
-  whole project. See [Projects](#projects).
+- **Projects** lists the test projects on your machine. From there you read a test's source and run
+  a test, a suite or a whole project. See [Projects](#projects).
 - **Live runs** shows each run's tests as they start and finish, their outcome and retries, and each
   test's log as it is written. See [What you see](#what-you-see).
+- **Grid** shows every browser a running test has open, side by side. See [Grid](#grid).
 
 ## Install it
 
@@ -41,8 +42,15 @@ whatever handles `.html` files gets it. Leave the dashboard running, then
 run your tests as usual. Your test project needs no changes: a local run looks for the dashboard and
 connects to it.
 
-The sun and moon button in the top bar switches between light and dark. Your choice is remembered
-in this browser.
+The top bar also holds:
+
+| Control | What it does |
+| --- | --- |
+| Sun and moon | Switches between light and dark. Your choice is remembered in this browser. |
+| **⚙** | Settings. **Open tests in** picks your editor. See [The detail panel](#the-detail-panel). |
+
+If the page loses the dashboard, a banner says "Connection lost. Reconnecting…". Buttons wait until
+it is back, and the page then shows everything again.
 
 The dashboard answers only to the host and port in the link. It refuses any other hostname for the
 same machine.
@@ -65,15 +73,62 @@ the page in another browser, or after you restart yours.
 The **Live runs** tab shows every local run, whether you started it from a terminal, an IDE or the
 Projects tab.
 
-- **Runs.** One row per test run, with its environment and live counts. The dashboard keeps the last
-  20 runs while it is open. Closing it forgets them.
-- **Tests.** Running tests at the top, with their latest log line. Finished tests grouped by class.
-  A retried test shows which attempt it is on.
+- **Runs.** One card per test run, with its environment, its start time and live counts. The
+  dashboard keeps the last 20 runs while it is open. Closing it forgets them.
+- **Tests.** Running tests at the top, with their latest log line. Finished tests grouped by class,
+  each with a status dot and its duration. A retried test shows which attempt it is on.
 - **Detail.** The selected test's log, live while it runs. Its failure and stack trace. The paths of
   its artifacts, with a button to copy each one.
 - **Browsers.** A running test that drives Chromium shows a small live picture of its page. Open the
   test to watch it at full size. A test with several browser sessions gets a tab for each. Firefox
   and WebKit are not shown yet.
+
+A run you started from the **Projects** tab says so on its card, for example "from Projects ·
+Checkout". Click that line to go back to the project. Runs started from a terminal or an IDE have
+no such line.
+
+Before the first run the tab says "No runs yet". Start one from **Projects**, or run your tests as
+usual.
+
+## Grid
+
+The **Grid** tab shows every browser that a running test has open, across all runs. Use it to watch
+a parallel run at a glance. The count on the tab is the number of live browsers.
+
+There is one tile per browser. A test with two browser sessions has two tiles.
+
+| Part of a tile | What it shows |
+| --- | --- |
+| Picture | The browser's page, updated once a second. |
+| Name | The test's name. |
+| Run | The project and the time the run started. |
+| Clock | How long the test has been running, or took. |
+| Attempt | "attempt 2 of 3" when the test is being retried. |
+| Session | The browser session's name, when it has one. |
+| Left edge | Accent while running. Green, red or amber once the test passed, failed or was skipped. |
+
+Hover over a tile, or move the focus to it, to see the test's latest log line.
+
+**Focus a tile.** Click it to open it large, with the page at full size and the test's log beside
+it. **Open in Live runs →** takes you to the test in the **Live runs** tab. Press `Esc` or ✕ to
+close it.
+
+The toolbar above the tiles:
+
+| Control | What it does |
+| --- | --- |
+| Run list | Shows all runs, or one run. |
+| **S**, **M**, **L** | The tile size. **M** is the default. Your choice is remembered in this browser. |
+| **Keep finished** | Keeps finished tests' tiles until their run ends. Without it, a finished tile stays 10 seconds, then fades out. |
+| Count | How many browsers are live. |
+
+Limits:
+
+- The page asks for pictures for at most 48 tiles at a time, and only for tiles on screen. Scroll to
+  bring others into view.
+- Firefox and WebKit tiles have no picture yet. They say "No live preview for Firefox yet" and show
+  the latest log line. Focus the tile to see its page at full size.
+- With nothing running, the tab says "Nothing running".
 
 ## Projects
 
@@ -82,15 +137,16 @@ suites and tests, and run them without a terminal.
 
 ### Adding projects
 
-- **Add a folder.** Type a folder's path and press **+ Folder**. `~` and `~/…` work. The dashboard
-  finds the test projects in that folder and its subfolders.
+- **Add a folder.** Press **+ Add folder** and type the folder's path. See
+  [The Add folder dialog](#the-add-folder-dialog).
 - **Run a project.** A project you run while the dashboard is open is added by itself. Its card
   says "learned from a run". This needs a Precept version that tells the dashboard where the
   project lives. An older one still shows its runs under **Live runs**.
 
 Adding a folder asks MSBuild to evaluate each project it finds, and that runs the project's own
 MSBuild files. Add only folders you trust. Nothing is built or run until you open a project or press
-**Run**. An evaluation that takes longer than 2 minutes is stopped, and the card shows why.
+**Run**. An evaluation that takes longer than 2 minutes is stopped, and the card shows why. While a
+project is being read, its card says "Reading project…".
 
 Projects that are not test apps are left out without a note: libraries, and executables that set
 `IsTestingPlatformApplication` to `false`. A project that has not been restored yet is listed until
@@ -100,9 +156,37 @@ The search skips `bin`, `obj`, `.git`, `node_modules` and hidden folders, goes 8
 stops after 500 projects in one folder.
 
 To take a project off the list, press **⋯** on its card. It stays hidden when the folder is searched
-again. Adding its folder again brings it back. To stop watching a folder, press **×** on its chip.
-Its projects leave the list too, unless another folder you added still holds them. When a project
-leaves the list, or its project file is deleted, a run the dashboard started for it is stopped.
+again. Adding its folder again brings it back. To stop watching a folder, remove it in
+[Manage folders](#manage-folders). Its projects leave the list too, unless another folder you added
+still holds them. When a project leaves the list, or its project file is deleted, a run the
+dashboard started for it is stopped.
+
+#### The Add folder dialog
+
+1. Type a path. `~` and `~/…` work. Subfolders that match appear under the field. Press Tab, or
+   use ↑/↓ and Enter, to take one and keep going down.
+2. Stop typing, and the dialog looks for test projects in that folder. It shows each one it finds,
+   with its name and relative path. This step only reads file names. It runs no MSBuild and no code.
+3. Press **Add folder · n projects**. The button stays disabled until at least one project is found.
+
+The dialog tells you when there is no folder at that path, when it cannot read the folder, and when
+it found no test projects. A search that stops at 500 projects says so; you can still add the
+folder. For a folder already on the list the button reads **Search again**.
+
+Once added, the dialog closes, a message confirms how many projects were added, and their cards
+appear.
+
+#### Manage folders
+
+**Manage folders** lists the folders you added. Each row shows its path, how many projects it holds
+and when it was last searched.
+
+| Button | What it does |
+| --- | --- |
+| **↻** | Searches the folder again. The row shows how many folders it has looked at and how many projects it has found so far. |
+| **✕** | Removes the folder. If that would take projects off the list, the dialog asks first. |
+
+The dialog also has **+ Add folder**.
 
 ### What a card shows
 
@@ -111,8 +195,10 @@ leaves the list, or its project file is deleted, a run the dashboard started for
 | Name and path | The project and its folder. |
 | `Precept x.y.z` | The Precept version the project uses. |
 | Environment | The project's default environment. |
-| Last run | Passed, failed and skipped counts and when, or "never run here". |
-| `building…`, `running n/m` | A run started from the dashboard is in progress. |
+| Last run | A bar with the passed and failed share, the counts and when, or "Not run yet". |
+| "Building…", "Running n / m" | A run started from the dashboard is in progress. |
+| "Reading project…" | The dashboard is asking MSBuild about the project. |
+| "learned from a run" | The project was added because you ran it. |
 | `Error: …` | Why the project could not be read. Hover for the full message. |
 
 Search the list by name or path with the box at the top.
@@ -120,10 +206,41 @@ Search the list by name or path with the box at the top.
 ### Opening a project
 
 Opening a card builds the project and lists its tests, grouped by suite. The first open takes a few
-seconds. Each test shows its tags, its retries and its source file and line.
+seconds. The page says "Building and listing tests…" and shows how long it has taken. Each test
+shows its tags, its retries and its source file and line.
 
 Press **Refresh** to build and list again after you change the code. If the build fails, the page
-keeps the tests from the last good build and says so. **Output** shows the build's messages.
+keeps the tests from the last good build and says so. **Output**, at the bottom of the page, shows
+the build's messages. It opens by itself when a build fails.
+
+Press `/` to jump to the filter box.
+
+#### The detail panel
+
+Click a test to open the detail panel on the right. With the list focused, ↑/↓ moves through the
+tests and Enter opens the panel. Drag the panel's left edge to resize it. On a screen narrower than
+900 px it opens as a sheet over the list.
+
+| Tab | What it shows |
+| --- | --- |
+| **Source** | A Gherkin test shows its scenario, the feature's Background, and the Examples row it ran. **Show whole feature** shows the whole file. A C# test shows its method. The file and line are shown with **Copy path**. |
+| **Last run** | The test's latest run in this project: status, duration, attempts, the failure, the log, and artifact paths. |
+
+The panel opens on **Last run** for a test that failed, and on **Source** otherwise.
+
+**Open in *editor* ↗** opens the test's file at its line in your editor. Pick the editor under **⚙ →
+Open tests in**:
+
+| Choice | Notes |
+| --- | --- |
+| VS Code | The default. |
+| VS Code Insiders | |
+| Cursor | |
+| Rider | |
+| None | Hides the button. |
+
+The choice is remembered in this browser. Your browser asks once before it hands the link to the
+editor.
 
 ### Running
 
@@ -135,9 +252,21 @@ keeps the tests from the last good build and says so. **Output** shows the build
 
 - **Environment.** Pick one from the list beside the buttons. It offers the default environment and
   every `precept.{environment}.json` in the project.
-- **Stop.** While a run is going, **Run all** becomes **■ Stop**. It ends the run.
 - **Output.** The build and the run's console output, up to the last 5,000 lines.
 - **Log →.** On a test that ran, opens it in the **Live runs** tab with its full log.
+
+When you press a Run button, a message confirms the launch, and a run bar appears under the header.
+
+| The run bar says | Meaning |
+| --- | --- |
+| "Building…" | The dashboard is building the project. |
+| "Starting…" | The build is done and the tests are about to start. |
+| "Running 3 / 6" | Tests are running. The bar shows live counts and the elapsed time. |
+| "Finished · 5 passed · 1 failed · 4.2 s" | The run is over. Press ✕ to close the bar. |
+| A red reason | The build failed or the run was refused. **Output** has the details. |
+
+While the run is going, **■ Stop** ends it. **Open live run →**, on the bar and in the message, opens
+the run in the **Live runs** tab.
 
 Tests turn green or red in place as the run goes. The run also appears in **Live runs**. Its results
 are written to `TestResults` in the project folder. A run started here connects to the dashboard

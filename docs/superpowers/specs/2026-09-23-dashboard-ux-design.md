@@ -1,6 +1,6 @@
 # Dashboard UI/UX overhaul
 
-Status: Design approved in conversation; spec awaiting review. Date: 2026-09-23.
+Status: Built on feat/live-dashboard. Date: 2026-09-23.
 Builds on: `2026-09-22-live-dashboard-design.md` (live view) and `2026-09-23-dashboard-projects-design.md` (Projects).
 Branch: `feat/live-dashboard`.
 

@@ -285,6 +285,7 @@ function onMessage(data) {
     if (!state.selectedSession) state.selectedSession = m.session.id;
   } else if (m.kind === "removed") {
     state.sessions.delete(m.id);
+    launchedFrom.delete(m.id);
     if (state.selectedSession === m.id) state.selectedSession = null;
     forgetFrames(m.id);
   } else if (m.kind === "message") {
@@ -305,25 +306,60 @@ function counts(s) {
   return c;
 }
 
+// Remembered per run: the Projects page keeps only each project's latest launch, and a run started
+// from a project keeps its link back after the project launches again.
+const launchedFrom = new Map(); // run id -> { projectId, scope }
+
+function noteLaunches() {
+  for (const [projectId, launch] of window.projects?.launches ?? []) {
+    if (launch?.runId && !launchedFrom.has(launch.runId)) launchedFrom.set(launch.runId, { projectId, scope: launch.scope || "Tests" });
+  }
+}
+
+function sessionStatus(s) {
+  const status = s.view?.status;
+  if (status === "running") return "running";
+  if (status === "rejected" || status === "disconnected") return "failed";
+  const c = counts(s);
+  return c.failed > 0 ? "failed" : c.passed > 0 ? "passed" : "idle";
+}
+
+function countChips(c) {
+  const chips = [];
+  if (c.passed) chips.push(el("span", { class: "chip pass" }, `${c.passed} passed`));
+  if (c.failed) chips.push(el("span", { class: "chip fail" }, `${c.failed} failed`));
+  if (c.skipped) chips.push(el("span", { class: "chip skip" }, `${c.skipped} skipped`));
+  if (c.running) chips.push(el("span", { class: "chip run" }, `${c.running} running`));
+  if (c.pending) chips.push(el("span", { class: "chip" }, `${c.pending} to go`));
+  return chips.length ? chips : [el("span", { class: "faint small" }, "No results yet")];
+}
+
 function renderSessions() {
+  noteLaunches();
   const list = document.getElementById("sessions");
   const items = [...state.sessions.entries()].filter(([, s]) => s.view).reverse().map(([id, s]) => {
-    const c = counts(s);
     const selected = id === state.selectedSession;
-    return el("li", {},
-      el("button", { type: "button", class: "item" + (selected ? " selected" : ""), "aria-pressed": selected ? "true" : "false",
+    const from = launchedFrom.get(id);
+    const projectPath = from ? window.projects?.pathOf(from.projectId) : null;
+    // A sibling of the card's button, not inside it: a link within a button is neither one nor the other.
+    const link = projectPath != null
+      ? el("a", { class: "run-from", href: "#/projects/" + encodeURIComponent(from.projectId), title: projectPath, "data-key": `from:${id}` },
+        `from Projects · ${from.scope}`)
+      : null;
+    return el("li", { class: "card run-card" + (selected ? " selected" : "") },
+      el("button", { type: "button", class: "run-select", "aria-pressed": selected ? "true" : "false",
           "data-key": `session:${id}`,
           onclick: () => { state.selectedSession = id; state.selectedTest = null; queueRender(); } },
-        el("div", {}, s.view.assembly),
-        el("div", { class: "sub" }, `${s.view.environment} · ${new Date(s.view.startTime).toLocaleTimeString()} · ${s.view.status}`),
-        el("div", { class: "counts" },
-          el("span", { class: "passed-text" }, `${c.passed} passed`),
-          el("span", { class: "failed-text" }, `${c.failed} failed`),
-          el("span", { class: "skipped-text" }, `${c.skipped} skipped`),
-          el("span", {}, `${c.running} running`),
-          el("span", { class: "faint" }, `${c.pending} to go`))));
+        el("span", { class: "run-name" }, el("span", { class: `dot ${sessionStatus(s)}` }), s.view.assembly),
+        el("span", { class: "run-meta" },
+          el("span", { class: "chip env" }, s.view.environment),
+          el("span", { class: "faint" }, `${new Date(s.view.startTime).toLocaleTimeString()} · ${s.view.status}`)),
+        el("span", { class: "chips" }, countChips(counts(s)))),
+      link);
   });
-  list.replaceChildren(...(items.length ? items : [el("li", { class: "faint" }, "No runs yet. Start a test run and it appears here.")]));
+  document.getElementById("live-empty").hidden = items.length > 0;
+  document.getElementById("view-live").classList.toggle("no-runs", items.length === 0);
+  list.replaceChildren(...items);
 }
 
 function renderTests() {
@@ -354,21 +390,27 @@ function renderTests() {
   host.replaceChildren(...nodes);
 }
 
+const chipTone = { passed: "pass", failed: "fail", skipped: "skip", inconclusive: "skip", running: "run" };
+
+function statusOfTest(t) { return t.state === "running" ? "running" : (t.outcome ?? "skipped"); }
+
+// The project view's row, in the same order: status dot, name with its facts, duration.
 function row(t, showLastLine, runId) {
-  const status = t.state === "running" ? "running" : (t.outcome ?? "skipped");
+  const status = statusOfTest(t);
   const facts = [];
-  if (t.maxAttempts > 1) facts.push(`attempt ${t.attempt} of ${t.maxAttempts}`);
-  if (t.state === "finished") facts.push(`${t.durationMs} ms`);
+  if (t.maxAttempts > 1) facts.push(el("span", { class: "tag" }, `attempt ${t.attempt} of ${t.maxAttempts}`));
   const last = showLastLine && t.live.length ? t.live[t.live.length - 1].line : null;
   const selected = t.id === state.selectedTest;
   return el("li", {},
-    el("button", { type: "button", class: "item" + (selected ? " selected" : ""), "aria-pressed": selected ? "true" : "false",
+    el("button", { type: "button", class: "lr-row" + (selected ? " selected" : ""), "aria-pressed": selected ? "true" : "false",
         "data-key": `test:${t.id}`,
         onclick: () => { state.selectedTest = t.id; state.selectedBrowser = null; queueRender(); } },
-      el("div", {}, el("span", { class: `dot ${status}` }), t.name),
-      facts.length ? el("div", { class: "sub" }, facts.join(" · ")) : null,
-      last ? el("div", { class: "sub" }, last) : null,
-      showLastLine && t.browsers.size > 0 ? frameImg("thumb", runId, t.id, thumbSession(t)) : null));
+      el("span", { class: `dot ${status}`, title: status }),
+      el("span", { class: "lr-main" },
+        el("span", { class: "lr-name" }, t.name, facts),
+        last ? el("span", { class: "lr-last" }, last) : null,
+        showLastLine && t.browsers.size > 0 ? frameImg("thumb", runId, t.id, thumbSession(t)) : null),
+      el("span", { class: "lr-time faint" }, t.state === "finished" ? `${t.durationMs} ms` : "")));
 }
 
 // Rebuilt only when what it shows changed: a rebuild on every message of a live run would clear any
@@ -381,8 +423,11 @@ function renderDetail() {
   renderedDetail = key;
   if (!t) { host.replaceChildren(el("p", { class: "faint" }, "Pick a test to see its log.")); return; }
 
-  const nodes = [el("h3", {}, t.name), el("div", { class: "faint" }, t.className)];
-  if (t.maxAttempts > 1) nodes.push(el("div", {}, `Attempt ${t.attempt} of ${t.maxAttempts}`));
+  const status = statusOfTest(t);
+  const facts = [el("span", { class: `chip ${chipTone[status] ?? ""}` }, el("span", { class: `dot ${status}` }), status)];
+  if (t.state === "finished") facts.push(el("span", {}, `${t.durationMs} ms`));
+  if (t.maxAttempts > 1) facts.push(el("span", {}, `Attempt ${t.attempt} of ${t.maxAttempts}`));
+  const nodes = [el("h3", {}, t.name), el("div", { class: "lr-class" }, t.className), el("div", { class: "lr-facts" }, facts)];
 
   if (t.state === "running" && t.browsers.size > 0) {
     const shown = selectedBrowser(t);
@@ -394,8 +439,9 @@ function renderDetail() {
             onclick: () => { state.selectedBrowser = name; queueRender(); } },
           name === "" ? "default" : name))));
     }
-    nodes.push(frameImg("full", state.selectedSession, t.id, shown));
-    nodes.push(el("p", { class: "faint small" }, "Live. Shows whatever the application shows, test credentials included."));
+    nodes.push(el("div", { class: "panel lr-screen" },
+      frameImg("full", state.selectedSession, t.id, shown),
+      el("p", { class: "faint small" }, "Live. Shows whatever the application shows, test credentials included.")));
   } else if (t.state === "running" && [...state.frames.keys()].some(k => { const [r, id] = JSON.parse(k); return r === state.selectedSession && id === t.id; })) {
     nodes.push(el("h4", {}, "Browser"));
     nodes.push(el("p", { class: "faint" }, "The browser session ended."));
@@ -404,7 +450,7 @@ function renderDetail() {
   const f = t.final;
   if (f?.failure) {
     nodes.push(el("h4", {}, "Failure"));
-    nodes.push(el("pre", {}, `${f.failure.type}: ${f.failure.message}${f.failure.stackTrace ? "\n\n" + f.failure.stackTrace : ""}`));
+    nodes.push(el("pre", { class: "log bad" }, `${f.failure.type}: ${f.failure.message}${f.failure.stackTrace ? "\n\n" + f.failure.stackTrace : ""}`));
   } else if (f?.skipReason) {
     nodes.push(el("div", { class: "notice" }, f.skipReason));
   }
@@ -415,7 +461,7 @@ function renderDetail() {
     nodes.push(el("p", { class: "faint" }, "This test finished before the dashboard connected. Its log is in the run's TRX report."));
   } else {
     const lines = f ? f.messages : liveLog(t);
-    nodes.push(el("pre", {}, lines.length ? lines.join("\n") : "Nothing logged yet."));
+    nodes.push(el("pre", { class: "log" }, lines.length ? lines.join("\n") : "Nothing logged yet."));
   }
 
   if (f?.artifacts?.length) {
