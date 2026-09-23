@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Text;
 using System.Text.Json;
+using Precept.Dashboard.Projects;
 
 namespace Precept.Dashboard;
 
@@ -12,6 +13,18 @@ internal static class UiMessages
 
     public static byte[] Removed(string id) =>
         JsonSerializer.SerializeToUtf8Bytes(new { kind = "removed", id }, DashboardProtocol.Json);
+
+    public static byte[] Project(ProjectView view) =>
+        JsonSerializer.SerializeToUtf8Bytes(new { kind = "project", project = view }, DashboardProtocol.Json);
+
+    public static byte[] ProjectRemoved(string id) =>
+        JsonSerializer.SerializeToUtf8Bytes(new { kind = "projectRemoved", id }, DashboardProtocol.Json);
+
+    public static byte[] Folders(IReadOnlyList<string> folders, string? note) =>
+        JsonSerializer.SerializeToUtf8Bytes(new { kind = "folders", folders, note }, DashboardProtocol.Json);
+
+    public static byte[] CatalogProblem(string message) =>
+        JsonSerializer.SerializeToUtf8Bytes(new { kind = "catalogProblem", message }, DashboardProtocol.Json);
 
     /// <summary>
     /// A run's message, embedded as it arrived rather than re-serialized: the page reads exactly what

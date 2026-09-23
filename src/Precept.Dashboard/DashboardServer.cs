@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Precept.Dashboard.Projects;
 
 namespace Precept.Dashboard;
 
@@ -62,6 +63,26 @@ internal sealed class DashboardServer : IAsyncDisposable
         var store = new SessionStore();
         var hub = new UiHub(store, stopping);
 
+        // The lambda, not hub.Broadcast directly: a broadcast the catalog raises is not already under
+        // the gate the way a broadcast from inside the socket loops is, and every page broadcast needs
+        // it - the same lock a page's replay is taken under, so a page opening mid-change never misses
+        // a message or sees one twice.
+        Action<byte[]> broadcastProjects = payload =>
+        {
+            lock (store.Gate)
+            {
+                hub.Broadcast(payload);
+            }
+        };
+
+        var catalog = new ProjectCatalog(
+            CatalogFile.PathBeside(addressFile),
+            (projectPath, ct) => ProjectInspector.InspectAsync(projectPath, ct),
+            changed: view => broadcastProjects(UiMessages.Project(view)),
+            removed: id => broadcastProjects(UiMessages.ProjectRemoved(id)));
+        var projects = new ProjectsHub(catalog, broadcastProjects);
+        hub.Projects = projects;
+
         // Assigned once Kestrel has bound. Nothing can request /ui before then: the port is not
         // known to anyone until the address file below is written.
         var boundPort = 0;
@@ -99,7 +120,7 @@ internal sealed class DashboardServer : IAsyncDisposable
         });
 
         app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(15) });
-        app.Map("/runs", context => RunEndpoint.HandleAsync(context, token, store, hub, stopping));
+        app.Map("/runs", context => RunEndpoint.HandleAsync(context, token, store, hub, projects, stopping));
         app.Map("/ui", context => hub.HandleAsync(context, boundPort));
         app.MapGet("/api/sessions", () =>
         {
@@ -131,7 +152,27 @@ internal sealed class DashboardServer : IAsyncDisposable
             throw;
         }
 
+        // Started only now, so a folder with hundreds of candidates never delays the address file
+        // that a run is waiting to poll. StartAsync never throws on a catalog it could not read or
+        // write - it records the problem on the catalog instead - so this only guards a genuine bug.
+        _ = StartCatalogAsync(catalog, stopping);
+
         return new DashboardServer(app, address, addressFile, store);
+    }
+
+    private static async Task StartCatalogAsync(ProjectCatalog catalog, CancellationToken stopping)
+    {
+        try
+        {
+            await catalog.StartAsync(stopping).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            await Console.Error.WriteLineAsync($"[Precept] The project catalog failed to start: {ex.Message}").ConfigureAwait(false);
+        }
     }
 
     public Task WaitForShutdownAsync(CancellationToken cancellationToken) => _app.WaitForShutdownAsync(cancellationToken);

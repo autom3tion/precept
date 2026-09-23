@@ -2,6 +2,7 @@ using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Http;
+using Precept.Dashboard.Projects;
 
 namespace Precept.Dashboard;
 
@@ -11,7 +12,8 @@ internal static class RunEndpoint
     private static readonly TimeSpan HelloTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(1);
 
-    public static async Task HandleAsync(HttpContext context, string token, SessionStore store, UiHub hub, CancellationToken stopping)
+    public static async Task HandleAsync(
+        HttpContext context, string token, SessionStore store, UiHub hub, ProjectsHub projects, CancellationToken stopping)
     {
         if (!context.WebSockets.IsWebSocketRequest)
         {
@@ -81,6 +83,10 @@ internal static class RunEndpoint
             Open(store, hub, hello with { Token = "" }, SessionStatus.Running, null, ref session, ref generation);
             var running = session!;
 
+            // The catalog's own project, not the session's: a run that never opens a page still
+            // teaches the dashboard where its project lives.
+            projects.OnHello(hello);
+
             link = new RunLink(running.Id);
             hub.RunConnected(running.Id, link);
             sender = link.SendLoopAsync(socket, lifetime.Token);
@@ -121,10 +127,11 @@ internal static class RunEndpoint
 
                     hub.Broadcast(UiMessages.Message(running.Id, bytes));
 
-                    if (message is RunFinishedMessage)
+                    if (message is RunFinishedMessage finished)
                     {
                         store.Finish(running);
                         hub.Broadcast(UiMessages.Session(running.View()));
+                        projects.OnRunFinished(hello, finished);
                     }
                 }
             }

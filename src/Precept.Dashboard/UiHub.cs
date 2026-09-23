@@ -4,8 +4,12 @@ using System.Net.WebSockets;
 using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.AspNetCore.Http;
+using Precept.Dashboard.Projects;
 
 namespace Precept.Dashboard;
+
+/// <summary>One page command, over the wire. Not every field applies to every <see cref="Kind"/>.</summary>
+internal sealed record UiCommand(string? Kind, string? Run, string? TestId, string? Name, string? Mode, string? Path, string? Id);
 
 /// <summary>The open dashboard pages, and the one broadcast every run's messages go through.</summary>
 internal sealed class UiHub(SessionStore store, CancellationToken stopping)
@@ -19,6 +23,12 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
     private readonly ConcurrentDictionary<Guid, UiClient> _clients = new();
     private readonly WatchBoard _board = new();
     private readonly Dictionary<string, RunLink> _runs = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Set once, by <see cref="DashboardServer.StartAsync"/>, after the catalog it wraps is built.
+    /// Null only in a test that has no use for the project catalog.
+    /// </summary>
+    public ProjectsHub? Projects { get; set; }
 
     public async Task HandleAsync(HttpContext context, int port)
     {
@@ -41,6 +51,14 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
         // in the broadcast, never both and never neither.
         lock (store.Gate)
         {
+            if (Projects is { } projects)
+            {
+                foreach (var payload in projects.Replay())
+                {
+                    client.Replay(payload);
+                }
+            }
+
             foreach (var session in store.Sessions)
             {
                 client.Replay(UiMessages.Session(session.View()));
@@ -186,6 +204,19 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
             return;
         }
 
+        if (command.Kind is "addFolder" or "removeFolder" or "refresh" or "removeProject")
+        {
+            // A folder scan or an MSBuild inspection can run for seconds; started here rather than
+            // awaited, so the read loop that called this keeps reading and still notices a page that
+            // went away while its command was still running.
+            if (Projects is { } projects)
+            {
+                _ = RunProjectCommandAsync(projects, command);
+            }
+
+            return;
+        }
+
         lock (store.Gate)
         {
             var key = new WatchKey(command.Run ?? "", command.TestId ?? "", command.Name ?? "");
@@ -199,7 +230,18 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
         }
     }
 
-    private sealed record UiCommand(string? Kind, string? Run, string? TestId, string? Name, string? Mode);
+    private async Task RunProjectCommandAsync(ProjectsHub projects, UiCommand command)
+    {
+        try
+        {
+            await projects.HandleAsync(command, stopping);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The page's own read loop already moved on; nowhere else to report a broken command.
+            await Console.Error.WriteLineAsync($"[Precept] The project command '{command.Kind}' failed: {ex.Message}");
+        }
+    }
 
     private sealed class UiClient(WebSocket socket, UiHub hub)
     {
