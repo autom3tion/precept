@@ -86,4 +86,14 @@
                                     Visible="false" />
   </ItemGroup>
 
+  <!--
+    Where the run came from, for the local dashboard: it lists the project as a card and knows which
+    project a run belongs to. Always written; the project path is always known at build time.
+  -->
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="Precept.ProjectPath"
+                                    Value="$(MSBuildProjectFullPath)"
+                                    Visible="false" />
+  </ItemGroup>
+
 </Project>

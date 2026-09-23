@@ -111,6 +111,8 @@ internal sealed class DashboardFeed : ITestAttemptObserver
             TestCount = testCount,
             MaxParallelism = settings.MaxParallelism > 0 ? settings.MaxParallelism : System.Environment.ProcessorCount,
             StartTime = DateTimeOffset.UtcNow,
+            ProjectPath = RunOrigin.ProjectPath(),
+            LaunchId = RunOrigin.LaunchId(),
         };
 
         return new DashboardFeed(

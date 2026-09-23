@@ -47,6 +47,12 @@ internal sealed record HelloMessage : DashboardMessage
     public int MaxParallelism { get; init; }
 
     public DateTimeOffset StartTime { get; init; }
+
+    /// <summary>The project file the run was built from, or empty when it could not be told.</summary>
+    public string ProjectPath { get; init; } = "";
+
+    /// <summary>Set when a dashboard started this run: the launch the project view is waiting for.</summary>
+    public string LaunchId { get; init; } = "";
 }
 
 internal sealed record WelcomeMessage : DashboardMessage

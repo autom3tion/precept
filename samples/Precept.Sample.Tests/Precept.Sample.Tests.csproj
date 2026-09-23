@@ -31,6 +31,17 @@
   </ItemGroup>
 
   <!--
+    Where the run came from, for the local dashboard. The Precept.TestPlatform NuGet package writes
+    this in build/ targets of its own; it is spelled out here because the sample consumes the package
+    as a ProjectReference, and build assets do not flow across those.
+  -->
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="Precept.ProjectPath"
+                                    Value="$(MSBuildProjectFullPath)"
+                                    Visible="false" />
+  </ItemGroup>
+
+  <!--
     Settings and test data have to sit beside the test binary, which is where Precept reads them
     from. The Precept.TestPlatform NuGet package copies precept*.json in build/ targets of its own;
     it is spelled out here because the sample consumes the package as a ProjectReference, and build
