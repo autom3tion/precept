@@ -155,6 +155,63 @@ public class LiveViewRegistryTests
         Check.Equal(new PreceptFrameRequest(1280, 70, 15), source.Request!, "with the new mode's request");
     }
 
+    [Test("A watch after an unwatch waits for the old stream's stop before starting")]
+    public async Task WatchAfterUnwatchWaitsForOldStop()
+    {
+        var (registry, _) = Connected();
+        var source = new FakeFrameSource { StopGate = new TaskCompletionSource() };
+        registry.Attach(Context("a"), "", "chromium", source);
+        registry.Watch("a", "", DashboardStreamMode.Thumb);
+        await Eventually.Until(() => source.Starts == 1, "the first stream started");
+
+        registry.Unwatch("a", "");
+        registry.Watch("a", "", DashboardStreamMode.Thumb);
+
+        await WaitsForReleasedStop(source);
+    }
+
+    [Test("A watch after unwatching everything waits for the old stream's stop before starting")]
+    public async Task WatchAfterUnwatchAllWaitsForOldStop()
+    {
+        var (registry, _) = Connected();
+        var source = new FakeFrameSource { StopGate = new TaskCompletionSource() };
+        registry.Attach(Context("a"), "", "chromium", source);
+        registry.Watch("a", "", DashboardStreamMode.Thumb);
+        await Eventually.Until(() => source.Starts == 1, "the first stream started");
+
+        registry.UnwatchAll();
+        registry.Watch("a", "", DashboardStreamMode.Thumb);
+
+        await WaitsForReleasedStop(source);
+    }
+
+    [Test("A watch after the dashboard reconnects waits for the old stream's stop before starting")]
+    public async Task WatchAfterReconnectWaitsForOldStop()
+    {
+        var (registry, sink) = Connected();
+        var source = new FakeFrameSource { StopGate = new TaskCompletionSource() };
+        registry.Attach(Context("a"), "", "chromium", source);
+        registry.Watch("a", "", DashboardStreamMode.Thumb);
+        await Eventually.Until(() => source.Starts == 1, "the first stream started");
+
+        registry.Connect(null);
+        registry.Connect(sink);
+        registry.Watch("a", "", DashboardStreamMode.Thumb);
+
+        await WaitsForReleasedStop(source);
+    }
+
+    private static async Task WaitsForReleasedStop(FakeFrameSource source)
+    {
+        await Eventually.Until(() => source.Stops == 1, "the old stream's stop began");
+        await Task.Delay(20);
+        Check.Equal(1, source.Starts, "the new stream must not start while the old one's stop is still blocked");
+
+        source.StopGate!.SetResult();
+
+        await Eventually.Until(() => source.Starts == 2, "the new stream starts once the old one has actually stopped");
+    }
+
     [Test("Unwatching stops the source and drops its unsent frame")]
     public async Task UnwatchStops()
     {

@@ -13,11 +13,10 @@ namespace Precept.Web;
 /// costs nothing: there is no CDP session until the first watch.
 /// </summary>
 /// <remarks>
-/// The runner only ever calls <see cref="StartAsync"/> once per source before a matching
-/// <see cref="StopAsync"/> — the dashboard's live view registry now waits for a replaced stream's
-/// stop to actually finish before starting its replacement, rather than racing the two. A second
-/// <see cref="StartAsync"/> while already started stays a defensive no-op here, but is never
-/// exercised by the runner.
+/// The runner starts a source again only after the previous <see cref="StopAsync"/> on it has
+/// completed: the live view registry makes every new stream on an attachment wait for the last
+/// stream's stop, whether that stream was replaced, unwatched or dropped by a reconnect. A
+/// <see cref="StartAsync"/> while already started therefore stays a defensive no-op here.
 /// </remarks>
 internal sealed class ChromiumFrameSource(IBrowserContext context, IPage page) : IPreceptFrameSource
 {
@@ -113,6 +112,7 @@ internal sealed class ChromiumFrameSource(IBrowserContext context, IPage page) :
         private readonly object _lock = new();
         private JsonElement? _pending;
         private bool _delivering;
+        private bool _stopped;
 
         public ICDPSession Cdp { get; } = cdp;
 
@@ -129,6 +129,13 @@ internal sealed class ChromiumFrameSource(IBrowserContext context, IPage page) :
         {
             lock (_lock)
             {
+                // CDP can dispatch an event that was already on its way when StopAsync unsubscribed
+                // the handler; it must not start a delivery against a detached session.
+                if (_stopped)
+                {
+                    return;
+                }
+
                 if (_delivering)
                 {
                     _pending = frame;
@@ -152,6 +159,7 @@ internal sealed class ChromiumFrameSource(IBrowserContext context, IPage page) :
         {
             lock (_lock)
             {
+                _stopped = true;
                 _pending = null;
                 _delivering = false;
             }
