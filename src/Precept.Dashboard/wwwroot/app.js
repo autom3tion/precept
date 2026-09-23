@@ -235,7 +235,7 @@ document.addEventListener("visibilitychange", () => {
   queueRender();
 });
 
-const projectKinds = new Set(["project", "projectRemoved", "folders", "catalogProblem", "tests", "output", "launch"]);
+const projectKinds = new Set(["project", "projectRemoved", "folders", "catalogProblem", "tests", "output", "launch", "launchRefused"]);
 
 function onMessage(data) {
   const m = JSON.parse(data);
