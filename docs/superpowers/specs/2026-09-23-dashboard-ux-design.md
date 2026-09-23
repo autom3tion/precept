@@ -325,9 +325,10 @@ A wall of every running browser, across all runs.
   - Beyond 48, the rest show as "+n more" placeholders with no frames. Scrolling brings them into
     view and moves the watches with it: only tiles on screen are watched (`IntersectionObserver`).
   - As everywhere, the grid asks for frames only while its tab is visible.
-- **Browsers without thumbnails** (Firefox and WebKit, until the live view's phase 3) show a tile
-  with "No live preview for Firefox yet" and their last log line. Clicking one still focuses it in
-  `full` mode, where those browsers do send frames.
+- **Chromium only, for now.** Firefox and WebKit sessions are not offered to the live view until its
+  phase 3, so they get no tile and stream nothing, in `thumb` or `full` mode. The page keeps a
+  "No live preview for Firefox yet" tile for a non-Chromium session, ready for phase 3, but none
+  arrives today.
 - **Empty state:** "Nothing running. Tiles appear here while tests have a browser open."
 - **Narrow screens:** under 900 px the tiles are one or two columns, and focusing a tile opens a
   full-screen sheet.
@@ -376,7 +377,7 @@ These apply to every action on every screen.
 | A build fails or a run is refused | Run-bar message with the reason, plus **Show output** |
 | The dashboard is unreachable | The connection banner; actions disabled |
 | The key is refused | The locked page, as today |
-| A Grid tile's browser has no thumbnails | "No live preview for Firefox yet", with the last log line |
+| A test drives Firefox or WebKit | No Grid tile, as in Live runs (phase 3 of the live view) |
 
 ## 7. Testing
 

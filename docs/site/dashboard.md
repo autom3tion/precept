@@ -52,6 +52,8 @@ The top bar also holds:
 If the page loses the dashboard, a banner says "Connection lost. Reconnecting…". Buttons wait until
 it is back, and the page then shows everything again.
 
+`Esc` closes a dialog, the detail panel, and the Grid's focused view.
+
 The dashboard answers only to the host and port in the link. It refuses any other hostname for the
 same machine.
 
@@ -92,8 +94,10 @@ usual.
 
 ## Grid
 
-The **Grid** tab shows every browser that a running test has open, across all runs. Use it to watch
-a parallel run at a glance. The count on the tab is the number of live browsers.
+The **Grid** tab shows every Chromium browser that a running test has open, across all runs. Use
+it to watch a parallel run at a glance. The count on the tab is the number of live browsers.
+
+Only Chromium browsers appear for now. Firefox and WebKit get no tile yet, as in **Live runs**.
 
 There is one tile per browser. A test with two browser sessions has two tiles.
 
@@ -126,8 +130,6 @@ Limits:
 
 - The page asks for pictures for at most 48 tiles at a time, and only for tiles on screen. Scroll to
   bring others into view.
-- Firefox and WebKit tiles have no picture yet. They say "No live preview for Firefox yet" and show
-  the latest log line. Focus the tile to see its page at full size.
 - With nothing running, the tab says "Nothing running".
 
 ## Projects
@@ -170,8 +172,8 @@ dashboard started for it is stopped.
 3. Press **Add folder · n projects**. The button stays disabled until at least one project is found.
 
 The dialog tells you when there is no folder at that path, when it cannot read the folder, and when
-it found no test projects. A search that stops at 500 projects says so; you can still add the
-folder. For a folder already on the list the button reads **Search again**.
+it found no test projects. If the search stops after 500 projects, the dialog says so. You can
+still add the folder, but a smaller one is better. For a folder already on the list the button reads **Search again**.
 
 Once added, the dialog closes, a message confirms how many projects were added, and their cards
 appear.
@@ -184,7 +186,7 @@ and when it was last searched.
 | Button | What it does |
 | --- | --- |
 | **↻** | Searches the folder again. The row shows how many folders it has looked at and how many projects it has found so far. |
-| **✕** | Removes the folder. If that would take projects off the list, the dialog asks first. |
+| **✕** | Removes the folder. If the folder holds projects, the dialog asks first. |
 
 The dialog also has **+ Add folder**.
 
@@ -239,8 +241,7 @@ Open tests in**:
 | Rider | |
 | None | Hides the button. |
 
-The choice is remembered in this browser. Your browser asks once before it hands the link to the
-editor.
+The choice is remembered in this browser. Your browser may ask before it opens the editor.
 
 ### Running
 
@@ -263,6 +264,7 @@ When you press a Run button, a message confirms the launch, and a run bar appear
 | "Starting…" | The build is done and the tests are about to start. |
 | "Running 3 / 6" | Tests are running. The bar shows live counts and the elapsed time. |
 | "Finished · 5 passed · 1 failed · 4.2 s" | The run is over. Press ✕ to close the bar. |
+| "Stopped" | The run was stopped, usually with **■ Stop**. |
 | A red reason | The build failed or the run was refused. **Output** has the details. |
 
 While the run is going, **■ Stop** ends it. **Open live run →**, on the bar and in the message, opens

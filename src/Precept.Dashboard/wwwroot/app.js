@@ -272,12 +272,16 @@ function onMessage(data) {
   const m = JSON.parse(data);
   if (m.kind === "replayed") {
     replayed = true;
+    // Runs the dashboard forgot while this page was away; the catalog replays before the runs, so
+    // this is the first moment a missing session means a gone one.
+    for (const runId of [...launchedFrom.keys()]) if (!state.sessions.has(runId)) launchedFrom.delete(runId);
   } else if (m.kind === "testSourceResult") {
     window.detail?.onMessage(m);
   } else if (folderKinds.has(m.kind)) {
     window.folders?.onMessage(m);
   } else if (projectKinds.has(m.kind)) {
     window.projects?.onMessage(m);
+    if (m.kind === "launch") noteLaunch(m.id, m.launch);
     // The Projects page counts the folders; the dialogs show them and wait on them.
     if (m.kind === "folders") window.folders?.onMessage(m);
   } else if (m.kind === "session") {
@@ -306,14 +310,13 @@ function counts(s) {
   return c;
 }
 
-// Remembered per run: the Projects page keeps only each project's latest launch, and a run started
-// from a project keeps its link back after the project launches again.
+// Remembered per run, from every launch message on whatever tab is showing: the Projects page keeps
+// only each project's latest launch, so a suite run straight after another would take the first
+// one's link with it.
 const launchedFrom = new Map(); // run id -> { projectId, scope }
 
-function noteLaunches() {
-  for (const [projectId, launch] of window.projects?.launches ?? []) {
-    if (launch?.runId && !launchedFrom.has(launch.runId)) launchedFrom.set(launch.runId, { projectId, scope: launch.scope || "Tests" });
-  }
+function noteLaunch(projectId, launch) {
+  if (launch?.runId && !launchedFrom.has(launch.runId)) launchedFrom.set(launch.runId, { projectId, scope: launch.scope || "Tests" });
 }
 
 function sessionStatus(s) {
@@ -335,7 +338,6 @@ function countChips(c) {
 }
 
 function renderSessions() {
-  noteLaunches();
   const list = document.getElementById("sessions");
   const items = [...state.sessions.entries()].filter(([, s]) => s.view).reverse().map(([id, s]) => {
     const selected = id === state.selectedSession;
