@@ -533,7 +533,12 @@ function connect() {
     queueRender();
     if (await keyRefused()) {
       // Only if it is still this tab's key: another tab may have stored a newer one meanwhile.
-      try { if (localStorage.getItem(keyName) === pageKey) localStorage.removeItem(keyName); } catch { }
+      let stored = null;
+      try { stored = localStorage.getItem(keyName); } catch { }
+      // Another tab may have stored a newer key while the check was in flight; the storage event
+      // skipped it because this tab was not locked yet.
+      if (stored && stored !== pageKey) { unlock(stored); return; }
+      try { if (stored === pageKey) localStorage.removeItem(keyName); } catch { }
       showLocked();
       return;
     }

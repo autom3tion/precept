@@ -35,7 +35,9 @@ precept-dashboard
 ```
 
 It prints a link and opens it in your browser. The link carries a key, like
-`http://127.0.0.1:5123/?key=…`. The page works only with that key. Leave the dashboard running, then
+`http://127.0.0.1:5123/?key=…`. The page works only with that key. If an editor opens instead of
+a browser, open the printed link yourself: the dashboard opens it through a small `.html` file, so
+whatever handles `.html` files gets it. Leave the dashboard running, then
 run your tests as usual. Your test project needs no changes: a local run looks for the dashboard and
 connects to it.
 
