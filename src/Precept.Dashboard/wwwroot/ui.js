@@ -107,6 +107,11 @@ window.ui = (() => {
     return { close, el: box, setActions, setBusy: (label, on) => { const b = buttons.get(label); if (b) busy(b, on); } };
   }
 
+  // Innermost first, so each close hands focus to a dialog that is itself about to go.
+  function closeAll() {
+    while (stack.length) stack.at(-1).close();
+  }
+
   // Restores what the button was before, so a button disabled for its own reason stays disabled.
   function busy(button, on) {
     const isBusy = button.getAttribute("aria-busy") === "true";
@@ -152,5 +157,5 @@ window.ui = (() => {
     if (e.target instanceof Element && e.target.closest(offlineControls)) { e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
 
-  return { toast, dialog, busy, spinner, progress, banner };
+  return { toast, dialog, closeAll, busy, spinner, progress, banner };
 })();

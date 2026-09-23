@@ -40,12 +40,11 @@ internal sealed class ProjectsHub
     private bool _foldersDirty;
     private bool _foldersTimerRunning;
 
-    // Written only under _foldersGate, alongside the message that carries it; volatile so Replay can
-    // read it without taking that lock. Replay runs inside UiHub's own lock on the store's gate, and
-    // every path that writes this field calls _broadcast - which takes that same gate - while holding
-    // _foldersGate, so acquiring _foldersGate from inside the store's gate would invert the order the
-    // other direction already establishes and could deadlock the two connecting and broadcasting threads.
-    private volatile string? _lastNote;
+    // The note of the last folder command, kept only while some folder is still searching, so that
+    // search's progress broadcasts keep showing it instead of blanking it. Cleared, under _foldersGate,
+    // once nothing is searching. Never replayed: a note answers the command of a page that was open when
+    // it was sent, and a page that connects later would show it as news, on every reload.
+    private string? _lastNote;
     private static readonly TimeSpan FoldersInterval = TimeSpan.FromMilliseconds(200);
 
     // One preview per page: a new preview for a page cancels whatever that page had running.
@@ -82,7 +81,7 @@ internal sealed class ProjectsHub
     /// </summary>
     public IEnumerable<byte[]> Replay()
     {
-        yield return UiMessages.Folders(_catalog.FolderViews, _lastNote);
+        yield return UiMessages.Folders(_catalog.FolderViews, null);
 
         var projects = _catalog.Projects;
         foreach (var project in projects)
@@ -210,15 +209,41 @@ internal sealed class ProjectsHub
                 break;
 
             case "testSource" when !string.IsNullOrEmpty(command.Id) && !string.IsNullOrEmpty(command.TestId) && !string.IsNullOrEmpty(command.RequestId):
-                var listed = ListingFor(command.Id)?.Tests.FirstOrDefault(t => t.Id == command.TestId);
-                var folder = _catalog.Find(command.Id) is { } project ? Path.GetDirectoryName(project.Path)! : null;
-                page.Send(UiMessages.TestSourceResult(command.RequestId,
-                    folder is null ? new SourceResult(null, "This project is not in the list.") : await Task.Run(() => SourceReader.Read(folder, listed), ct)));
+                page.Send(UiMessages.TestSourceResult(command.RequestId, await SourceAsync(command.Id, command.TestId, ct)));
                 break;
 
             case "stop" when !string.IsNullOrEmpty(command.Id):
                 _launcher.Stop(command.Id);
                 break;
+        }
+    }
+
+    /// <summary>
+    /// Every request gets an answer: the panel shows "loading" until one arrives, and asks again only
+    /// when the connection changes. A dashboard that has just started has no listing yet, which is not
+    /// the same as a test with no source location - the page asks again once the listing arrives.
+    /// </summary>
+    private async Task<SourceResult> SourceAsync(string id, string testId, CancellationToken ct)
+    {
+        if (_catalog.Find(id) is not { } project)
+        {
+            return new SourceResult(null, "This project is not in the list.");
+        }
+
+        if (ListingFor(id) is not { } listing)
+        {
+            return new SourceResult(null, "The tests are still being listed.");
+        }
+
+        var listed = listing.Tests.FirstOrDefault(t => t.Id == testId);
+        var folder = Path.GetDirectoryName(project.Path)!;
+        try
+        {
+            return await Task.Run(() => SourceReader.Read(folder, listed), ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new SourceResult(null, "The source could not be read.");
         }
     }
 
@@ -574,9 +599,10 @@ internal sealed class ProjectsHub
             var views = _catalog.FolderViews;
             if (views.All(v => v.Searching is null))
             {
+                _lastNote = null;
                 _foldersDirty = false;
                 _foldersSentAt = Environment.TickCount64;
-                _broadcast(UiMessages.Folders(views, _lastNote));
+                _broadcast(UiMessages.Folders(views, null));
                 return;
             }
 
@@ -599,18 +625,18 @@ internal sealed class ProjectsHub
 
     /// <summary>
     /// Sends the folders message at once, bypassing the throttle: a page command finished, and its
-    /// answer (or refusal) is the note the reader asked for. Also the only place <see cref="_lastNote"/>
-    /// is written, so a search's own progress broadcasts (through <see cref="FoldersChanged"/>) keep
-    /// showing it instead of blanking it to nothing until the next command sets a new one.
+    /// answer (or refusal) is the note the reader asked for. The note is kept for the progress
+    /// broadcasts only while a search is still running; with nothing searching there are none to carry it.
     /// </summary>
     private void BroadcastFolders(string? note)
     {
         lock (_foldersGate)
         {
-            _lastNote = note;
+            var views = _catalog.FolderViews;
+            _lastNote = views.Any(v => v.Searching is not null) ? note : null;
             _foldersDirty = false;
             _foldersSentAt = Environment.TickCount64;
-            _broadcast(UiMessages.Folders(_catalog.FolderViews, note));
+            _broadcast(UiMessages.Folders(views, note));
         }
     }
 

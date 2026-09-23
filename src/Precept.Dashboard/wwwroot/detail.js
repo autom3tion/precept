@@ -155,6 +155,14 @@
     bodyKey = headKey = null;
   }
 
+  // A dashboard that restarted answers "still being listed" until the project is listed again, and a
+  // new listing can also bring a source location the old one lacked: either way, it is worth asking again.
+  function onListing(projectId) {
+    if (!sel || sel.projectId !== projectId || sel.loading || !sel.problem) return;
+    request();
+    headKey = bodyKey = null;
+  }
+
   function selectedFor(projectId) { return sel?.projectId === projectId ? sel.testId : null; }
 
   // The linked run of the project's latest launch; else the newest run of this same project file that ran
@@ -359,5 +367,5 @@
     close();
   });
 
-  window.detail = { open, close, onMessage, render, selectedFor, element: wrap };
+  window.detail = { open, close, onMessage, onListing, render, selectedFor, element: wrap };
 })(state);

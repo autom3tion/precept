@@ -19,7 +19,9 @@ window.folders = (() => {
   const addedWaiting = new Map();
 
   function send(command) {
-    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(command));
+    if (socket?.readyState !== WebSocket.OPEN) return false;
+    socket.send(JSON.stringify(command));
+    return true;
   }
 
   const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -67,6 +69,10 @@ window.folders = (() => {
     manage?.onReconnect();
   }
 
+  function opened() {
+    add?.onOpen();
+  }
+
   function openAdd() {
     if (add) { add.focus(); return; }
     add = addDialog();
@@ -86,6 +92,9 @@ window.folders = (() => {
     const s = {
       names: [], head: "", active: -1, dismissed: false, suggestProblem: null, suggesting: false,
       suggestTimer: 0, previewTimer: 0,
+      // A request made before the page's first connection opened is dropped by send(), and would leave
+      // the field waiting for an answer that never comes; these say which ones to send once it opens.
+      suggestUnsent: false,
       // { id, path, rows, done, count, truncated, problem, folder }
       preview: null,
       // { folder, label, note } while an addFolder is on its way.
@@ -150,7 +159,7 @@ window.folders = (() => {
       // siblings, and taking one would replace the "~" with a relative name.
       if (!/[\\/]/.test(path)) { s.names = []; s.suggesting = false; renderSuggestions(); render(); return; }
       s.suggesting = true;
-      send({ kind: "suggestFolders", path });
+      s.suggestUnsent = !send({ kind: "suggestFolders", path });
     }
 
     function accept(name) {
@@ -185,10 +194,16 @@ window.folders = (() => {
       const path = input.value.trim();
       if (!path) return;
       const id = String(++previewSeq);
-      s.preview = { id, path, rows: 0, done: false, count: 0, truncated: false, problem: null, folder: null };
+      s.preview = { id, path, rows: 0, done: false, count: 0, truncated: false, problem: null, folder: null, unsent: false };
       found.replaceChildren();
-      send({ kind: "previewFolder", previewId: id, path });
+      s.preview.unsent = !send({ kind: "previewFolder", previewId: id, path });
       render();
+    }
+
+    function onOpen() {
+      if (s.suggestUnsent && s.suggesting) suggest();
+      const p = s.preview;
+      if (p?.unsent && !p.done && p.id === String(previewSeq)) p.unsent = !send({ kind: "previewFolder", previewId: p.id, path: p.path });
     }
 
     function onSuggestions(m) {
@@ -350,7 +365,7 @@ window.folders = (() => {
     });
 
     render();
-    return { onSuggestions, onPreview, onFolders, onReconnect, focus: () => input.focus() };
+    return { onSuggestions, onPreview, onFolders, onReconnect, onOpen, focus: () => input.focus() };
   }
 
   function openManage() {
@@ -485,5 +500,5 @@ window.folders = (() => {
     return { onFolders, onReconnect };
   }
 
-  return { openAdd, openManage, onMessage, reset };
+  return { openAdd, openManage, onMessage, reset, opened };
 })();

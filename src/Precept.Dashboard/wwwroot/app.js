@@ -282,6 +282,7 @@ function onMessage(data) {
   } else if (projectKinds.has(m.kind)) {
     window.projects?.onMessage(m);
     if (m.kind === "launch") noteLaunch(m.id, m.launch);
+    if (m.kind === "tests" && m.listing) window.detail?.onListing(m.id);
     // The Projects page counts the folders; the dialogs show them and wait on them.
     if (m.kind === "folders") window.folders?.onMessage(m);
   } else if (m.kind === "session") {
@@ -590,6 +591,10 @@ function showLocked() {
   document.getElementById("locked").hidden = false;
   // A locked page is not reconnecting: it waits for a new link, which the banner would only obscure.
   ui.banner(null);
+  // What was open answered the old dashboard, and its buttons would send to one that no longer knows this page.
+  ui.closeAll();
+  document.getElementById("toast-status").replaceChildren();
+  document.getElementById("toast-alerts").replaceChildren();
 }
 
 function unlock(key) {
@@ -599,6 +604,8 @@ function unlock(key) {
   document.getElementById("app").hidden = false;
   document.getElementById("views").hidden = false;
   document.getElementById("connection").hidden = false;
+  // Offline until the first open, like a dropped connection: a command sent before it would be lost.
+  ui.banner("Connecting…");
   connect();
   queueRender();
 }
@@ -619,7 +626,13 @@ function connect() {
   const pill = document.getElementById("connection");
   socket = new WebSocket(`ws://${location.host}/ui?key=${encodeURIComponent(pageKey)}`);
   socket.binaryType = "arraybuffer";
-  socket.onopen = () => { pill.textContent = "live"; pill.className = "pill live"; ui.banner(null); queueRender(); };
+  socket.onopen = () => {
+    pill.textContent = "live";
+    pill.className = "pill live";
+    ui.banner(null);
+    window.folders?.opened();
+    queueRender();
+  };
   socket.onmessage = e => (typeof e.data === "string" ? onMessage(e.data) : onFrame(e.data));
   socket.onclose = async () => {
     pill.textContent = "reconnecting…";
@@ -660,10 +673,11 @@ const docsUrl = "https://autom3tion.github.io/precept-docs/dashboard.html";
 // The ⚙ popover. Built here rather than in the markup so later settings can be appended to it.
 function setUpSettings() {
   const button = document.getElementById("settings");
-  const menu = el("div", { id: "settings-menu", class: "menu", role: "menu", "aria-label": "Settings", hidden: "" },
+  // A group, not a menu: a menu may hold only menu items, and this one holds a select.
+  const menu = el("div", { id: "settings-menu", class: "menu", role: "group", "aria-label": "Settings", hidden: "" },
     el("div", { class: "menu-title" }, "Settings"),
     editorChoice(),
-    el("a", { href: docsUrl, target: "_blank", rel: "noopener noreferrer", role: "menuitem" }, "Dashboard documentation ↗"));
+    el("a", { href: docsUrl, target: "_blank", rel: "noopener noreferrer" }, "Dashboard documentation ↗"));
   button.after(menu);
 
   const open = on => {
@@ -672,14 +686,20 @@ function setUpSettings() {
   };
   button.addEventListener("click", () => {
     open(menu.hidden);
-    if (!menu.hidden) menu.querySelector("[role=menuitem]")?.focus();
+    if (!menu.hidden) menu.querySelector("select")?.focus();
   });
   document.addEventListener("mousedown", e => {
     if (!menu.hidden && !menu.contains(e.target) && !button.contains(e.target)) open(false);
   });
-  menu.addEventListener("keydown", e => {
-    if (e.key === "Escape") { e.preventDefault(); open(false); button.focus(); }
-  });
+  // On the document, in the capturing phase: focus can still be on ⚙ itself, and the detail panel's
+  // own Esc handler would otherwise close the panel under an open menu.
+  document.addEventListener("keydown", e => {
+    if (e.key !== "Escape" || menu.hidden) return;
+    e.preventDefault();
+    e.stopPropagation();
+    open(false);
+    button.focus();
+  }, true);
   menu.addEventListener("focusout", e => {
     // Only when focus went somewhere else: a click on the menu's own text moves it to nothing.
     if (e.relatedTarget && !menu.contains(e.relatedTarget) && e.relatedTarget !== button) open(false);

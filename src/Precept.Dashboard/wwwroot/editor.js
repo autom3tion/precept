@@ -7,7 +7,7 @@ window.editor = (() => {
     { id: "vscode", label: "VS Code" },
     { id: "vscode-insiders", label: "VS Code Insiders" },
     { id: "cursor", label: "Cursor" },
-    { id: "rider", label: "Rider" },
+    { id: "rider", label: "JetBrains Rider" },
     { id: "none", label: "None" },
   ];
   function current() {

@@ -62,7 +62,30 @@
   function changed(id) { changes.set(id, (changes.get(id) ?? 0) + 1); }
 
   function send(command) {
-    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(command));
+    if (socket?.readyState !== WebSocket.OPEN) return false;
+    socket.send(JSON.stringify(command));
+    return true;
+  }
+
+  // Taking a project off the list loses its last run and its place on the page, so it asks first.
+  function confirmRemove(p, name) {
+    const key = `remove:${p.id}`;
+    const confirm = ui.dialog({
+      title: "Remove this project?",
+      body: el("p", { class: "confirm-text", title: p.path }, `Remove ${name} from the list? Add its folder again to bring it back.`),
+      actions: [
+        { label: "Cancel", dismiss: true, onClick: () => confirm.close() },
+        { label: "Remove", kind: "danger", onClick: () => {
+          confirm.close();
+          if (send({ kind: "removeProject", id: p.id })) ui.toast({ text: `${name} removed from the list`, kind: "success" });
+        } },
+      ],
+      // The ⋯ that opened it is rebuilt by any render meanwhile, so a cancelled confirm finds its successor.
+      onClose: () => {
+        const more = [...document.querySelectorAll(".card-wrap .more[data-key]")].find(b => b.dataset.key === key);
+        if (more && document.activeElement !== more && !document.querySelector(".dialog-backdrop")) more.focus({ preventScroll: true });
+      },
+    });
   }
 
   function onMessage(m) {
@@ -433,7 +456,7 @@
     return el("div", { class: "card-wrap" },
       button,
       el("button", { type: "button", class: "icon-btn more", "data-key": `remove:${p.id}`, title: "Remove from the list",
-          "aria-label": `Remove ${name} from the list`, onclick: () => send({ kind: "removeProject", id: p.id }) }, "⋯"));
+          "aria-label": `Remove ${name} from the list`, "aria-haspopup": "dialog", onclick: () => confirmRemove(p, name) }, "⋯"));
   }
 
   function markNew(button, id) {

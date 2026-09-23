@@ -251,9 +251,210 @@ public class DashboardUxServerTests
 
         await WebSocketText.SendAsync(page, Encoding.UTF8.GetBytes("""{"kind":"previewFolder","previewId":7}"""), CancellationToken.None);
         await WebSocketText.SendAsync(page, Encoding.UTF8.GetBytes("""{"kind":"suggestFolders"}"""), CancellationToken.None);
+        await WebSocketText.SendAsync(page, Encoding.UTF8.GetBytes("""{"kind":"testSource"}"""), CancellationToken.None);
+        await WebSocketText.SendAsync(page, Encoding.UTF8.GetBytes("""{"kind":"testSource","id":"p","requestId":"r"}"""), CancellationToken.None);
+        await WebSocketText.SendAsync(page, Encoding.UTF8.GetBytes("""{"kind":"testSource","id":5,"testId":["t"],"requestId":true}"""), CancellationToken.None);
         await WebSocketText.SendAsync(page, JsonSerializer.SerializeToUtf8Bytes(new { kind = "suggestFolders", path = "/" }), CancellationToken.None);
 
-        await ReadUntil(page, m => Kind(m) == "folderSuggestions");
+        var seen = await ReadUntil(page, m => Kind(m) == "folderSuggestions");
+        Check.False(seen.Any(m => Kind(m) == "testSourceResult"), "a testSource without its ids is not answered");
+    }
+
+    [Test("A refused rescan's note reaches the open pages, and a page that connects later is not replayed it")]
+    public async Task RefusedNoteIsNotReplayed()
+    {
+        var root = Root("precept-ux-note");
+        var runner = new NullRunner();
+        var sent = new List<byte[]>();
+        var gate = new Lock();
+        var catalog = new ProjectCatalog(Path.Combine(root.FullName, CatalogFile.FileName), (_, _) => throw new NotSupportedException(), _ => { }, _ => { });
+        var hub = new ProjectsHub(catalog, b => { lock (sent) { sent.Add(b); } }, new TestLister(runner, () => Path.GetTempFileName()), gate, runner, "/home/me/.precept/dashboard.json", CancellationToken.None);
+
+        await hub.HandleAsync(new UiCommand("rescanFolder", null, null, null, null, root.FullName, null), CancellationToken.None);
+
+        JsonElement answered;
+        lock (sent)
+        {
+            answered = JsonDocument.Parse(sent.Last()).RootElement;
+        }
+
+        Check.Equal("This folder is not on the list.", answered.GetProperty("note").GetString(), "the open pages hear the refusal");
+
+        List<byte[]> replay;
+        lock (gate)
+        {
+            replay = [.. hub.Replay()];
+        }
+
+        var folders = replay.Select(b => JsonDocument.Parse(b).RootElement).Single(m => Kind(m) == "folders");
+        Check.False(folders.TryGetProperty("note", out var note) && note.ValueKind != JsonValueKind.Null, "the replay carries no note");
+    }
+
+    [Test("A search's progress reaches the pages at most once every 200 ms, and its end at once and last")]
+    public async Task FolderProgressIsThrottled()
+    {
+        var root = Root("precept-ux-throttle");
+        var sent = new List<(long At, JsonElement Message)>();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        ProjectsHub? hub = null;
+        var catalog = new ProjectCatalog(Path.Combine(root.FullName, CatalogFile.FileName), (_, _) => throw new NotSupportedException(), _ => { }, _ => { }, () => hub?.FoldersChanged());
+        var runner = new NullRunner();
+        hub = new ProjectsHub(catalog, b =>
+        {
+            lock (sent)
+            {
+                sent.Add((clock.ElapsedMilliseconds, JsonDocument.Parse(b).RootElement.Clone()));
+            }
+        }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, "/home/me/.precept/dashboard.json", CancellationToken.None);
+
+        var searching = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new SemaphoreSlim(0);
+        catalog.SearchStartedHook = (_, ct) =>
+        {
+            searching.TrySetResult();
+            release.Wait(ct);
+        };
+
+        var add = catalog.AddFolderAsync(root.FullName, CancellationToken.None);
+        try
+        {
+            await searching.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            // What a big tree's scan does: a progress report every few milliseconds, for over a second.
+            for (var i = 0; i < 120; i++)
+            {
+                hub.FoldersChanged();
+                await Task.Delay(10);
+            }
+
+            // Let go just after a progress message went out, so a finish that waited out the throttle
+            // would land a full window later, not merely whenever the window happened to end.
+            int before;
+            lock (sent)
+            {
+                before = sent.Count;
+            }
+
+            for (var i = 0; i < 100 && before == CountOf(sent); i++)
+            {
+                hub.FoldersChanged();
+                await Task.Delay(2);
+            }
+        }
+        finally
+        {
+            release.Release();
+        }
+
+        await add;
+        await Task.Delay(400);
+
+        List<(long At, JsonElement Message)> folders;
+        lock (sent)
+        {
+            folders = [.. sent.Where(s => Kind(s.Message) == "folders")];
+        }
+
+        static bool IsSearching(JsonElement m) => m.GetProperty("folders").EnumerateArray().Any(f => f.TryGetProperty("searching", out var s) && s.ValueKind != JsonValueKind.Null);
+
+        var progress = folders.Where(f => IsSearching(f.Message)).ToList();
+        Check.True(progress.Count >= 3, $"progress kept arriving during the burst ({progress.Count} messages)");
+
+        // TickCount64, which the throttle reads, and the Stopwatch can disagree by a tick either way.
+        var gaps = progress.Zip(progress.Skip(1), (a, b) => b.At - a.At).ToList();
+        Check.True(gaps.All(g => g >= 180), $"no two progress messages closer than 200 ms (gaps: {string.Join(", ", gaps)})");
+
+        var last = folders.Last();
+        Check.False(IsSearching(last.Message), "the finished state is the last message");
+        var sinceProgress = last.At - folders[^2].At;
+        Check.True(sinceProgress < 180, $"and it was sent at once, not a throttle window later ({sinceProgress} ms after the last progress)");
+    }
+
+    private static int CountOf<T>(List<T> list)
+    {
+        lock (list)
+        {
+            return list.Count;
+        }
+    }
+
+    [Test("Source asked for before the project is listed says the listing is still coming")]
+    public async Task SourceBeforeListing()
+    {
+        var (catalog, id) = await KnownProject();
+        var runner = new NullRunner();
+        var hub = new ProjectsHub(catalog, _ => { }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, "/home/me/.precept/dashboard.json", CancellationToken.None);
+
+        var reply = await AskSource(hub, id, "t1");
+
+        Check.False(reply.GetProperty("ok").GetBoolean(), "not ok");
+        Check.Equal("The tests are still being listed.", reply.GetProperty("problem").GetString(), "problem");
+    }
+
+    [Test("Source that throws while it is read is still answered")]
+    public async Task SourceThatThrowsIsAnswered()
+    {
+        var (catalog, id) = await KnownProject();
+        var runner = new ListingRunner(@"Bad\u0000.cs");
+        var hub = new ProjectsHub(catalog, _ => { }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, "/home/me/.precept/dashboard.json", CancellationToken.None);
+        await hub.HandleAsync(new UiCommand("refreshProject", null, null, null, null, null, id), CancellationToken.None);
+
+        var reply = await AskSource(hub, id, "t1");
+
+        Check.False(reply.GetProperty("ok").GetBoolean(), "not ok");
+        Check.Equal("The source could not be read.", reply.GetProperty("problem").GetString(), "problem");
+    }
+
+    private static async Task<JsonElement> AskSource(ProjectsHub hub, string id, string testId)
+    {
+        var sent = new List<byte[]>();
+        var page = new UiPage(Guid.NewGuid(), b => { lock (sent) { sent.Add(b); } });
+        await hub.HandleAsync(new UiCommand("testSource", null, testId, null, null, null, id) { RequestId = "r1" }, page, CancellationToken.None);
+        lock (sent)
+        {
+            return JsonDocument.Parse(sent.Single()).RootElement.Clone();
+        }
+    }
+
+    private async Task<(ProjectCatalog Catalog, string Id)> KnownProject()
+    {
+        var dir = Root("precept-ux-source");
+        var project = Path.Combine(dir.FullName, "Acme.Tests.csproj");
+        File.WriteAllText(project, "<Project />");
+        var catalog = new ProjectCatalog(
+            Path.Combine(Root("precept-ux-source-home").FullName, CatalogFile.FileName),
+            (_, _) => Task.FromResult(new ProjectFacts("Acme.Tests", "0.13.0", "local", "default", ["local"], "/out/a.dll", ["net10.0"])),
+            _ => { },
+            _ => { });
+        catalog.Learn(project);
+        await Eventually.Until(() => catalog.Projects.SingleOrDefault()?.State == ProjectCatalog.Ready, "the project is inspected");
+        return (catalog, catalog.Projects.Single().Id);
+    }
+
+    /// <summary>Builds nothing, and answers the listing request with one test whose file is <c>file</c>, written into the JSON as it is.</summary>
+    private sealed class ListingRunner(string file) : IProcessRunner
+    {
+        public IRunningProcess Start(ProcessSpec spec, Action<string> onLine)
+        {
+            var at = spec.Arguments.ToList().IndexOf("--precept-list-json");
+            if (at >= 0)
+            {
+                File.WriteAllText(spec.Arguments[at + 1], $$"""
+                    { "preceptVersion": "0.13.0", "tests": [ { "id": "t1", "name": "Pays", "suite": "Checkout", "className": "Acme.Checkout", "tags": [], "file": "{{file}}", "line": 1, "maxAttempts": 1 } ] }
+                    """);
+            }
+
+            return new Done();
+        }
+
+        private sealed class Done : IRunningProcess
+        {
+            public Task<int> Exited { get; } = Task.FromResult(0);
+
+            public void Kill()
+            {
+            }
+        }
     }
 
     [Test("A page that closes mid-preview leaves no search running")]

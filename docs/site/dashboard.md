@@ -157,8 +157,8 @@ a restore shows what it is.
 The search skips `bin`, `obj`, `.git`, `node_modules` and hidden folders, goes 8 levels deep, and
 stops after 500 projects in one folder.
 
-To take a project off the list, press **⋯** on its card. It stays hidden when the folder is searched
-again. Adding its folder again brings it back. To stop watching a folder, remove it in
+To take a project off the list, press **⋯** on its card and confirm with **Remove**. It stays
+hidden when the folder is searched again. Adding its folder again brings it back. To stop watching a folder, remove it in
 [Manage folders](#manage-folders). Its projects leave the list too, unless another folder you added
 still holds them. When a project leaves the list, or its project file is deleted, a run the
 dashboard started for it is stopped.
@@ -168,7 +168,7 @@ dashboard started for it is stopped.
 1. Type a path. `~` and `~/…` work. Subfolders that match appear under the field. Press Tab, or
    use ↑/↓ and Enter, to take one and keep going down.
 2. Stop typing, and the dialog looks for test projects in that folder. It shows each one it finds,
-   with its name and relative path. This step only reads file names. It runs no MSBuild and no code.
+   with its name and relative path. This step reads the project files, but it runs no MSBuild and no code.
 3. Press **Add folder · n projects**. The button stays disabled until at least one project is found.
 
 The dialog tells you when there is no folder at that path, when it cannot read the folder, and when
@@ -238,7 +238,7 @@ Open tests in**:
 | VS Code | The default. |
 | VS Code Insiders | |
 | Cursor | |
-| Rider | |
+| JetBrains Rider | |
 | None | Hides the button. |
 
 The choice is remembered in this browser. Your browser may ask before it opens the editor.
@@ -265,7 +265,10 @@ When you press a Run button, a message confirms the launch, and a run bar appear
 | "Running 3 / 6" | Tests are running. The bar shows live counts and the elapsed time. |
 | "Finished · 5 passed · 1 failed · 4.2 s" | The run is over. Press ✕ to close the bar. |
 | "Stopped" | The run was stopped, usually with **■ Stop**. |
-| A red reason | The build failed or the run was refused. **Output** has the details. |
+| A red reason | The build failed. **Show output** has the details. |
+
+If the dashboard refuses a run, the run does not start. A message and a notice on the project say
+why, for example that the project is still being listed.
 
 While the run is going, **■ Stop** ends it. **Open live run →**, on the bar and in the message, opens
 the run in the **Live runs** tab.
