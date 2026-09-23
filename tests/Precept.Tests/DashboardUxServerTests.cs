@@ -107,10 +107,13 @@ public class DashboardUxServerTests
         await ReadUntil(page, m => Kind(m) == "replayed");
 
         // Preview "1" is held open on the real candidate it found, so it is still in flight when "2" is
-        // sent: only that proves "2" actually supersedes it, rather than "1" having already finished on
-        // its own. The hook only blocks the first candidate it sees, so "2" (the same folder) scans
-        // through unheld once "1" has been superseded.
+        // sent. The hook only blocks the first candidate it sees, so "2" (the same folder) scans through
+        // unheld once "1" is superseded. Catching the OperationCanceledException that release.Wait(ct)
+        // throws once cancelled, and signalling oneCancelled from there, is what actually proves "1" was
+        // cancelled: without it, "1" just stays blocked and sends nothing whether or not anything ever
+        // cancelled it, and the test would pass just as well with that cancellation deleted.
         var reachedHold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var oneCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var release = new SemaphoreSlim(0);
         var blocked = 0;
         FolderBrowser.TestFoundHook = (file, ct) =>
@@ -121,19 +124,39 @@ public class DashboardUxServerTests
             }
 
             reachedHold.TrySetResult();
-            release.Wait(ct);
+            try
+            {
+                release.Wait(ct);
+            }
+            catch (OperationCanceledException)
+            {
+                oneCancelled.TrySetResult();
+                throw;
+            }
         };
 
-        await WebSocketText.SendAsync(page, JsonSerializer.SerializeToUtf8Bytes(new { kind = "previewFolder", previewId = "1", path = root.FullName }), CancellationToken.None);
-        await reachedHold.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        try
+        {
+            await WebSocketText.SendAsync(page, JsonSerializer.SerializeToUtf8Bytes(new { kind = "previewFolder", previewId = "1", path = root.FullName }), CancellationToken.None);
+            await reachedHold.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        await WebSocketText.SendAsync(page, JsonSerializer.SerializeToUtf8Bytes(new { kind = "previewFolder", previewId = "2", path = root.FullName }), CancellationToken.None);
-        var done = (await ReadUntil(page, m => Kind(m) == "folderPreview" && m.GetProperty("done").GetBoolean() && m.GetProperty("previewId").GetString() == "2")).Last();
+            await WebSocketText.SendAsync(page, JsonSerializer.SerializeToUtf8Bytes(new { kind = "previewFolder", previewId = "2", path = root.FullName }), CancellationToken.None);
+            var seen = await ReadUntil(page, m => Kind(m) == "folderPreview" && m.GetProperty("done").GetBoolean() && m.GetProperty("previewId").GetString() == "2");
+            var done = seen.Last();
 
-        Check.Equal(1, done.GetProperty("count").GetInt32(), "preview 2 found the project");
+            Check.Equal(1, done.GetProperty("count").GetInt32(), "preview 2 found the project");
+            Check.False(seen.Any(m => Kind(m) == "folderPreview" && m.GetProperty("previewId").GetString() == "1"), "preview 1 sent nothing on the way to preview 2's done");
 
-        var after = await ReadUntilQuiet(page, TimeSpan.FromMilliseconds(300));
-        Check.False(after.Any(m => Kind(m) == "folderPreview" && m.GetProperty("previewId").GetString() == "1"), "preview 1 never sent anything once superseded, including a done");
+            var cancelled = await Task.WhenAny(oneCancelled.Task, Task.Delay(TimeSpan.FromSeconds(2)));
+            Check.True(cancelled == oneCancelled.Task, "preview 1's scan observed its own cancellation within 2 seconds");
+
+            var after = await ReadUntilQuiet(page, TimeSpan.FromMilliseconds(300));
+            Check.False(after.Any(m => Kind(m) == "folderPreview" && m.GetProperty("previewId").GetString() == "1"), "preview 1 never sent anything once superseded, including a done");
+        }
+        finally
+        {
+            release.Release();
+        }
     }
 
     [Test("A malformed folder command is ignored and the page stays connected")]
@@ -185,22 +208,31 @@ public class DashboardUxServerTests
             release.Wait(ct);
         };
 
-        var task = hub.HandleAsync(new UiCommand("previewFolder", null, null, null, null, root.FullName, null) { PreviewId = "p" }, page, CancellationToken.None);
-        await reachedHold.Task.WaitAsync(TimeSpan.FromSeconds(5));
-
-        hub.PageClosed(id);
-
-        var completed = await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(2)));
-        Check.True(completed == task, "the preview task finished within 2 seconds of the page closing");
-        await task;
-
-        List<JsonElement> messages;
-        lock (sent)
+        try
         {
-            messages = [.. sent.Select(b => JsonDocument.Parse(b).RootElement)];
-        }
+            var task = hub.HandleAsync(new UiCommand("previewFolder", null, null, null, null, root.FullName, null) { PreviewId = "p" }, page, CancellationToken.None);
+            await reachedHold.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        Check.False(messages.Any(m => Kind(m) == "folderPreview" && m.GetProperty("done").GetBoolean()), "the cancelled preview never finished");
+            hub.PageClosed(id);
+
+            var completed = await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(2)));
+            Check.True(completed == task, "the preview task finished within 2 seconds of the page closing");
+            await task;
+
+            List<JsonElement> messages;
+            lock (sent)
+            {
+                messages = [.. sent.Select(b => JsonDocument.Parse(b).RootElement)];
+            }
+
+            Check.False(messages.Any(m => Kind(m) == "folderPreview" && m.GetProperty("done").GetBoolean()), "the cancelled preview never finished");
+        }
+        finally
+        {
+            // A regression that stops PageClosed from cancelling "p" must fail the assertions above, not
+            // leave a thread pool thread blocked on this semaphore for the rest of the run.
+            release.Release();
+        }
     }
 
     /// <summary>Never asked to start anything: the preview never touches the launcher or the lister.</summary>
