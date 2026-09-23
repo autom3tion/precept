@@ -6,6 +6,8 @@ window.folders = (() => {
   // The latest `folders` message. The Projects page keeps its own copy; these dialogs need the full views.
   let views = [];
   let note = null;
+  // The folder "~" stands for on the dashboard's machine, for display only.
+  let home = null;
   let add = null;
   let manage = null;
   // Bumped for every preview sent, and for every keystroke: a result for any id but the newest is for a
@@ -22,10 +24,14 @@ window.folders = (() => {
 
   const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
   const viewOf = path => views.find(v => v.path === path);
-  // "/" alone stays: it is a folder, not a separator left over from typing.
-  const trimSeparator = path => path.length > 1 ? path.replace(/[\\/]+$/, "") || path : path;
   // Up to and including the last separator: what a suggestion keeps, and what its names are relative to.
   const headOf = path => path.slice(0, Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+  // "~/work/acme" for a folder under home; anything else as it is. Where it shows, the full path is the title.
+  function short(path) {
+    if (!home || !path.startsWith(home)) return path;
+    const rest = path.slice(home.length);
+    return rest === "" ? "~" : rest[0] === "/" || rest[0] === "\\" ? "~" + rest : path;
+  }
 
   function onMessage(m) {
     switch (m.kind) {
@@ -35,6 +41,7 @@ window.folders = (() => {
         views = m.folders || [];
         // Absent, not null, when there is none: the dashboard omits null fields.
         note = m.note ?? null;
+        home = m.home ?? null;
         announceAdded();
         add?.onFolders();
         manage?.onFolders();
@@ -77,7 +84,7 @@ window.folders = (() => {
     const body = el("div", { class: "add-folder" }, el("div", { class: "combo" }, input, list), problem, status, found);
 
     const s = {
-      names: [], head: "", active: -1, dismissed: false, suggestProblem: null,
+      names: [], head: "", active: -1, dismissed: false, suggestProblem: null, suggesting: false,
       suggestTimer: 0, previewTimer: 0,
       // { id, path, rows, done, count, truncated, problem, folder }
       preview: null,
@@ -106,11 +113,13 @@ window.folders = (() => {
 
     // Suggestions: the names the dashboard found for the text after the last separator. Kept while the
     // reader keeps typing in the same folder, narrowed on the page until the next answer arrives.
-    function shown() {
-      if (s.dismissed || headOf(input.value) !== s.head) return [];
+    function matches() {
+      if (headOf(input.value) !== s.head) return [];
       const tail = input.value.slice(s.head.length).toLowerCase();
       return s.names.filter(n => n.toLowerCase().startsWith(tail));
     }
+
+    const shown = () => s.dismissed ? [] : matches();
 
     function renderSuggestions() {
       const names = shown();
@@ -139,7 +148,8 @@ window.folders = (() => {
       const path = input.value;
       // Without a separator there is no folder to list yet; "~" alone would suggest the home folder's
       // siblings, and taking one would replace the "~" with a relative name.
-      if (!/[\\/]/.test(path)) { s.names = []; renderSuggestions(); return; }
+      if (!/[\\/]/.test(path)) { s.names = []; s.suggesting = false; renderSuggestions(); render(); return; }
+      s.suggesting = true;
       send({ kind: "suggestFolders", path });
     }
 
@@ -157,7 +167,10 @@ window.folders = (() => {
       s.dismissed = false;
       s.active = -1;
       s.addError = null;
+      s.suggestProblem = null;
       clearTimeout(s.suggestTimer);
+      // Counted as in flight from the keystroke, so the preview's "No folder here." waits for the answer.
+      s.suggesting = true;
       s.suggestTimer = setTimeout(suggest, 150);
       clearTimeout(s.previewTimer);
       previewSeq++;
@@ -182,6 +195,7 @@ window.folders = (() => {
       if (m.path !== input.value) return;
       s.head = headOf(m.path);
       s.names = m.names || [];
+      s.suggesting = false;
       s.active = -1;
       s.suggestProblem = m.problem ?? null;
       renderSuggestions();
@@ -239,7 +253,7 @@ window.folders = (() => {
     function onAdd() {
       const p = s.preview;
       if (s.pending || !p?.done || !p.folder) return;
-      const label = trimSeparator(p.path);
+      const label = short(p.folder);
       if (listed()) {
         send({ kind: "rescanFolder", path: p.folder });
         ui.toast({ text: `Searching ${label} again…` });
@@ -256,10 +270,17 @@ window.folders = (() => {
       render();
     }
 
+    let statusKey = null;
+
     function render() {
       const p = s.preview;
-      problem.textContent = s.addError ?? (p?.done ? p.problem : null) ?? s.suggestProblem ?? "";
-      problem.hidden = !problem.textContent;
+      // A path still being typed is not yet a mistake: while it matches a suggestion, or one is on its
+      // way, the preview's own complaint about it ("No folder here.") waits.
+      const typing = s.suggesting || matches().length > 0;
+      const text = s.addError ?? (p?.done && !typing ? p.problem : null) ?? s.suggestProblem ?? "";
+      // Only on a change: the region is announced on every write, and render runs on every message.
+      if (problem.textContent !== text) problem.textContent = text;
+      problem.hidden = !text;
 
       const lines = [];
       if (!input.value.trim()) {
@@ -272,7 +293,11 @@ window.folders = (() => {
         if (p.truncated) lines.push(el("p", { class: "warn-text" }, "Stopped after 500. Add a smaller folder."));
         if (listed()) lines.push(el("p", { class: "muted" }, "This folder is already on the list."));
       }
-      status.replaceChildren(...lines);
+      const key = JSON.stringify(lines.map(l => [l.className, l.textContent]));
+      if (key !== statusKey) {
+        statusKey = key;
+        status.replaceChildren(...lines);
+      }
 
       // While an add is on its way the button keeps its label and its spinner.
       if (s.pending) return;
@@ -293,16 +318,25 @@ window.folders = (() => {
     // open closes the list, and Tab takes a suggestion instead of moving focus.
     input.addEventListener("keydown", e => {
       const names = list.hidden ? [] : shown();
-      if ((e.key === "ArrowDown" || e.key === "ArrowUp") && names.length) {
+      if (e.key === "ArrowDown" && !names.length) {
+        // The list was dismissed, or had nothing: ↓ asks again, the way a combobox reopens.
+        e.preventDefault();
+        s.dismissed = false;
+        clearTimeout(s.suggestTimer);
+        suggest();
+        renderSuggestions();
+      } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && names.length) {
         e.preventDefault();
         // -1, the text as typed, is a stop of its own, so ↑ from the first name goes back to it.
         const stops = names.length + 1;
         s.active = (s.active + 1 + (e.key === "ArrowDown" ? 1 : -1) + stops) % stops - 1;
         renderSuggestions();
-      } else if ((e.key === "Enter" || (e.key === "Tab" && !e.shiftKey)) && s.active >= 0 && names[s.active]) {
+      } else if ((e.key === "Enter" && s.active >= 0 && names[s.active]) || (e.key === "Tab" && !e.shiftKey && names.length)) {
+        // Tab with the list showing takes the highlighted name, or the first: the list is what Tab
+        // completes from. Once Esc has dismissed it, Tab moves focus as usual.
         e.preventDefault();
         e.stopPropagation();
-        accept(names[s.active]);
+        accept(names[Math.max(s.active, 0)]);
       } else if (e.key === "Escape" && names.length) {
         e.preventDefault();
         e.stopPropagation();
@@ -331,6 +365,9 @@ window.folders = (() => {
     // newer than that has ended: a fast search can start and finish between two progress messages.
     const rescanning = new Map();
     const removing = new Set();
+    // Rows whose ↻ had focus, or whose dialog did, when their search started: focus goes back to the ↻
+    // once it is usable again rather than staying on the dialog box its disabled state left it on.
+    const focusBack = new Set();
     const noteAtOpen = note;
 
     const dialog = ui.dialog({
@@ -354,7 +391,7 @@ window.folders = (() => {
       for (const path of removing) {
         if (!viewOf(path)) {
           removing.delete(path);
-          ui.toast({ text: `${path} removed from the list`, kind: "success" });
+          ui.toast({ text: `${short(path)} removed from the list`, kind: "success" });
         }
       }
       render();
@@ -364,9 +401,12 @@ window.folders = (() => {
       // Commands in flight may be lost with the connection; the replay shows where each folder stands.
       rescanning.clear();
       removing.clear();
+      focusBack.clear();
     }
 
     function rescan(v) {
+      const active = document.activeElement;
+      if (active === dialog.el || active?.dataset?.key === `rescan:${v.path}`) focusBack.add(v.path);
       rescanning.set(v.path, v.searchedAt ?? null);
       send({ kind: "rescanFolder", path: v.path });
       render();
@@ -378,11 +418,17 @@ window.folders = (() => {
       if (!v.projectCount) { go(); return; }
       const confirm = ui.dialog({
         title: "Remove this folder?",
-        body: el("p", { class: "confirm-text" }, `Remove ${v.path}? ${v.projectCount === 1 ? "Its 1 project leaves the list." : `Its ${v.projectCount} projects leave the list.`}`),
+        body: el("p", { class: "confirm-text", title: v.path }, `Remove ${short(v.path)}? ${v.projectCount === 1 ? "Its 1 project leaves the list." : `Its ${v.projectCount} projects leave the list.`}`),
         actions: [
           { label: "Cancel", dismiss: true, onClick: () => confirm.close() },
           { label: "Remove", kind: "danger", onClick: () => { confirm.close(); go(); } },
         ],
+        // The ✕ that opened it is rebuilt by every progress message that arrives meanwhile, so focus
+        // goes back to its successor, found by key.
+        onClose: () => {
+          const drop = byKey(`remove:${v.path}`);
+          if (drop && !drop.disabled) drop.focus({ preventScroll: true });
+        },
       });
     }
 
@@ -394,19 +440,21 @@ window.folders = (() => {
           ? `${plural(v.projectCount, "project")} · searched ${window.projects.ago(v.searchedAt)}`
           : `${plural(v.projectCount, "project")} · not searched yet`;
       const again = el("button", { type: "button", class: "btn ghost row-btn", "data-key": `rescan:${v.path}`,
-        title: "Search again", "aria-label": `Search ${v.path} again`, onclick: () => rescan(v) },
+        title: "Search again", "aria-label": `Search ${short(v.path)} again`, onclick: () => rescan(v) },
       el("span", { class: "row-btn-icon", "aria-hidden": "true" }, "↻"), el("span", { class: "row-btn-label" }, "Search again"));
       const drop = el("button", { type: "button", class: "btn ghost row-btn", "data-key": `remove:${v.path}`,
-        title: "Remove from the list", "aria-label": `Remove ${v.path}`, onclick: () => remove(v) }, "✕");
+        title: "Remove from the list", "aria-label": `Remove ${short(v.path)}`, onclick: () => remove(v) }, "✕");
       if (searching || rescanning.has(v.path)) ui.busy(again, true);
       if (removing.has(v.path)) ui.busy(drop, true);
       return el("li", { class: "folder-row" },
         searching ? ui.spinner() : el("span", { class: "ok", "aria-hidden": "true" }, "✓"),
         el("div", { class: "folder-main" },
-          el("div", { class: "folder-path", title: v.path }, v.path),
+          el("div", { class: "folder-path", title: v.path }, short(v.path)),
           el("div", { class: "muted small" }, detail)),
         again, drop);
     }
+
+    const byKey = key => [...rows.querySelectorAll("[data-key]")].find(b => b.dataset.key === key);
 
     function render() {
       // Rebuilt on every progress message; focus is found again by key, as the page does for its lists.
@@ -415,14 +463,22 @@ window.folders = (() => {
         ? views.map(row)
         : [el("li", { class: "muted folder-empty" }, "No folders yet. Add one and the dashboard finds the test projects in it.")]));
       if (key) {
-        const again = [...rows.querySelectorAll("[data-key]")].find(b => b.dataset.key === key);
+        const again = byKey(key);
         // A button that turned busy is disabled and cannot hold focus; the dialog keeps it instead.
         if (again && !again.disabled) again.focus({ preventScroll: true });
         else dialog.el.focus({ preventScroll: true });
       }
+      for (const path of focusBack) {
+        if (rescanning.has(path) || viewOf(path)?.searching) continue;
+        focusBack.delete(path);
+        const again = byKey(`rescan:${path}`);
+        // Only if the reader has not moved on to something else meanwhile.
+        if (again && !again.disabled && document.activeElement === dialog.el) again.focus({ preventScroll: true });
+      }
       // Only a note that arrived while the dialog was open is news to its reader.
-      notice.textContent = note && note !== noteAtOpen ? note : "";
-      notice.hidden = !notice.textContent;
+      const text = note && note !== noteAtOpen ? note : "";
+      if (notice.textContent !== text) notice.textContent = text;
+      notice.hidden = !text;
     }
 
     render();

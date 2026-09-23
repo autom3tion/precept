@@ -175,7 +175,7 @@ internal sealed class ProjectsHub
             case "addFolder" when !string.IsNullOrEmpty(command.Path):
                 // The rest of what the scan found arrives through the catalog's own changed callback;
                 // this is only the note (a refusal, or the candidate cap) the command itself earns.
-                var note = await _catalog.AddFolderAsync(command.Path, ct);
+                var note = await AnsweredAsync(() => _catalog.AddFolderAsync(command.Path, ct), "Could not add the folder");
                 BroadcastFolders(note);
                 break;
 
@@ -185,7 +185,7 @@ internal sealed class ProjectsHub
                 break;
 
             case "rescanFolder" when !string.IsNullOrEmpty(command.Path):
-                var rescanNote = await _catalog.RescanFolderAsync(command.Path, ct);
+                var rescanNote = await AnsweredAsync(() => _catalog.RescanFolderAsync(command.Path, ct), "Could not search the folder");
                 BroadcastFolders(rescanNote);
                 break;
 
@@ -212,6 +212,24 @@ internal sealed class ProjectsHub
             case "stop" when !string.IsNullOrEmpty(command.Id):
                 _launcher.Stop(command.Id);
                 break;
+        }
+    }
+
+    /// <summary>
+    /// A folder command that throws still answers with a note. The page shows its Add button busy until a
+    /// <c>folders</c> message says how the command went, and a failure that was only logged left it busy
+    /// for good. The exception still propagates, so the caller logs it as before.
+    /// </summary>
+    private async Task<string?> AnsweredAsync(Func<Task<string?>> command, string failed)
+    {
+        try
+        {
+            return await command();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            BroadcastFolders($"{failed}: {ex.Message}");
+            throw;
         }
     }
 

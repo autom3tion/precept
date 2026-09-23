@@ -185,6 +185,42 @@ public class DashboardUxServerTests
         Check.False(folder.TryGetProperty("searching", out _), "the search is done");
     }
 
+    [Test("The folders message names the home folder, so the page can show paths under it with a tilde")]
+    public async Task FoldersCarryHome()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
+        using var page = await DashboardTestPage.OpenAsync(server);
+
+        var folders = (await ReadUntil(page, m => Kind(m) == "folders")).Last();
+
+        Check.Equal(ProjectCatalog.ExpandHome("~"), folders.GetProperty("home").GetString(), "the folder ~ expands to");
+    }
+
+    [Test("A folder command that fails still answers with a note, so the page's busy button is released")]
+    public async Task FailedFolderCommandAnswers()
+    {
+        var root = Root("precept-ux-failed");
+        var catalog = new ProjectCatalog(Path.Combine(root.FullName, CatalogFile.FileName), (_, _) => throw new NotSupportedException(), _ => { }, _ => { });
+        var runner = new NullRunner();
+        var sent = new List<byte[]>();
+        var hub = new ProjectsHub(catalog, b => { lock (sent) { sent.Add(b); } }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, "/home/me/.precept/dashboard.json", CancellationToken.None);
+
+        // A NUL is legal to type and fully qualified, and Path.GetFullPath throws on it: a real failure
+        // inside the catalog rather than a refusal it returns as a note.
+        var broken = root.FullName + "/a\0b";
+        await Check.ThrowsAsync<ArgumentException>(() => hub.HandleAsync(new UiCommand("addFolder", null, null, null, null, broken, null), CancellationToken.None), "the failure still reaches the caller's log");
+        await Check.ThrowsAsync<ArgumentException>(() => hub.HandleAsync(new UiCommand("rescanFolder", null, null, null, null, broken, null), CancellationToken.None), "and for a rescan");
+
+        List<string?> notes;
+        lock (sent)
+        {
+            notes = [.. sent.Select(b => JsonDocument.Parse(b).RootElement).Where(m => Kind(m) == "folders").Select(m => m.TryGetProperty("note", out var n) ? n.GetString() : null)];
+        }
+
+        Check.True(notes.Any(n => n?.StartsWith("Could not add the folder: ", StringComparison.Ordinal) == true), "the add answered");
+        Check.True(notes.Any(n => n?.StartsWith("Could not search the folder: ", StringComparison.Ordinal) == true), "the rescan answered");
+    }
+
     [Test("A malformed folder command is ignored and the page stays connected")]
     public async Task MalformedIgnored()
     {

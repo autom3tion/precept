@@ -72,12 +72,13 @@ window.ui = (() => {
       if (at < 0) return;
       stack.splice(at, 1);
       backdrop.remove();
-      // Esc and a click outside close the dialog here rather than through the caller's own action, and
-      // a dialog that holds a search open on the dashboard has to be told either way.
-      onClose?.();
       if (opener?.isConnected && opener !== document.body) opener.focus();
       else if (stack.length) stack.at(-1).box.focus();
       else document.activeElement?.blur?.();
+      // Esc and a click outside close the dialog here rather than through the caller's own action, and
+      // a dialog that holds a search open on the dashboard has to be told either way. Last, so a caller
+      // whose opener was rebuilt while it was open can put focus on the new one.
+      onClose?.();
     }
     // Bubbling, on the dialog itself: a widget inside (a suggestion list) can take Esc first and stop it.
     backdrop.addEventListener("keydown", e => {
