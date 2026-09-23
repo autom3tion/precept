@@ -126,13 +126,15 @@ public class DashboardConnectionTests
         var (connection, transport) = await WelcomedAsync();
         transport.BlockFrames();
 
-        var first = connection.OfferFrame(1, [1]);           // taken by the pump, stuck in the send
-        await Eventually.Until(() => !first.IsCompleted, "the pump is sending the first frame");
+        var taken = transport.NextFrameSend;
+        var first = connection.OfferFrame(1, [1]);
+        await taken.WaitAsync(TimeSpan.FromSeconds(5));   // the pump has it out of the slot, stuck in the send
         var second = connection.OfferFrame(1, [2]);
         var third = connection.OfferFrame(1, [3]);
 
         await second.WaitAsync(TimeSpan.FromSeconds(5));
         Check.True(second.IsCompletedSuccessfully, "a replaced frame is let go, not faulted");
+        Check.False(first.IsCompleted, "the frame being sent is still waiting on the dashboard");
 
         transport.Release();
         await third.WaitAsync(TimeSpan.FromSeconds(5));
@@ -147,16 +149,21 @@ public class DashboardConnectionTests
         transport.Block();
         transport.BlockFrames();
 
-        connection.Post(new DroppedMessage { Count = 1 });  // the pump takes this and waits
-        await Task.Delay(50);
+        var busy = transport.NextSend;
+        connection.Post(new DroppedMessage { Count = 1 });
+        await busy.WaitAsync(TimeSpan.FromSeconds(5));     // the pump took this and waits in the send
         var frame = connection.OfferFrame(1, [9]);
         connection.Post(new DroppedMessage { Count = 2 });
         transport.Release();
 
         await frame.WaitAsync(TimeSpan.FromSeconds(5));
-        await Eventually.Until(() => transport.Sent.Count >= 2, "both events went out");
-        Check.Equal(2, transport.Sent.OfType<DroppedMessage>().Count(), "the queued event was not held behind the frame");
         await connection.DisposeAsync();
+
+        var sent = transport.Log.Where(entry => entry is DroppedMessage or byte[]).ToList();
+        Check.Equal(
+            "event 1,event 2,frame 9",
+            string.Join(",", sent.Select(entry => entry is DroppedMessage dropped ? $"event {dropped.Count}" : $"frame {((byte[])entry)[0]}")),
+            "the event queued after the frame was offered still went out before it");
     }
 
     [Test("Dropping a stream's frames lets its waiting source go")]
@@ -165,15 +172,20 @@ public class DashboardConnectionTests
         var (connection, transport) = await WelcomedAsync();
         transport.BlockFrames();
 
-        _ = connection.OfferFrame(1, [1]);
-        await Task.Delay(50);
+        var taken = transport.NextFrameSend;
+        var sending = connection.OfferFrame(1, [1]);
+        await taken.WaitAsync(TimeSpan.FromSeconds(5));
         var waiting = connection.OfferFrame(1, [2]);
+        Check.False(waiting.IsCompleted, "the frame sits in the slot while the pump is busy with the one before");
+
         connection.DropFrames(1);
 
         await waiting.WaitAsync(TimeSpan.FromSeconds(5));
         Check.True(waiting.IsCompletedSuccessfully, "the source is never left waiting on a stream nobody watches");
         transport.Release();
+        await sending.WaitAsync(TimeSpan.FromSeconds(5));
         await connection.DisposeAsync();
+        Check.Equal("1", string.Join(",", transport.Frames.Select(f => f[0])), "the dropped frame was never sent");
     }
 
     [Test("Commands from the dashboard reach the run once it starts listening")]
@@ -200,6 +212,7 @@ public class DashboardConnectionTests
 
         await connection.Closed.WaitAsync(TimeSpan.FromSeconds(5));
         Check.True(connection.Closed.IsCompleted, "noticed without waiting for the next send");
+        await connection.DisposeAsync();
     }
 
     [Test("Completing sends what is queued, then closes, then disposes")]
@@ -211,9 +224,13 @@ public class DashboardConnectionTests
         connection.Post(new RunFinishedMessage());
         await connection.CompleteAsync(TimeSpan.FromSeconds(2));
 
-        Check.True(transport.Sent.Any(m => m is RunFinishedMessage), "the last message went out");
-        Check.True(transport.Closed, "a close frame was sent");
-        Check.True(transport.Disposed, "and the socket disposed");
+        var log = transport.Log.ToList();
+        var finished = log.FindIndex(entry => entry is RunFinishedMessage);
+        var closed = log.IndexOf(FakeTransport.CloseEntry);
+        var disposed = log.IndexOf(FakeTransport.DisposeEntry);
+        Check.True(finished >= 0, "the last message went out");
+        Check.True(closed > finished, "a close frame was sent after it");
+        Check.True(disposed > closed, "and the socket disposed after the close");
     }
 
     [Test("Completing without ever receiving disposes without a close handshake")]

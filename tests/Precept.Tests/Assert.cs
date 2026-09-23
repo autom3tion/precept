@@ -18,24 +18,26 @@ internal static class Check
 
     public static void Equal<T>(T expected, T actual, string because)
     {
-        // Arrays in C# don't have value-based equality by default; compare element-by-element.
-        // But exclude strings, which are technically char arrays but should compare by value.
-        if (typeof(T).IsArray && typeof(T) != typeof(string))
+        // Arrays compare by reference by default; these tests mean their contents.
+        if (typeof(T).IsArray)
         {
-            var expectedArray = (Array)(object)expected!;
-            var actualArray = (Array)(object)actual!;
-
-            if (expectedArray.Length != actualArray.Length)
+            if (expected is null || actual is null)
             {
-                throw new PreceptAssertionException($"Expected {Format(expected)} but got {Format(actual)}: {because}");
-            }
-
-            for (int i = 0; i < expectedArray.Length; i++)
-            {
-                if (!EqualityComparer<object>.Default.Equals(expectedArray.GetValue(i), actualArray.GetValue(i)))
+                if (expected is not null || actual is not null)
                 {
                     throw new PreceptAssertionException($"Expected {Format(expected)} but got {Format(actual)}: {because}");
                 }
+
+                return;
+            }
+
+            var expectedArray = (Array)(object)expected;
+            var actualArray = (Array)(object)actual;
+
+            if (expectedArray.Length != actualArray.Length ||
+                !expectedArray.Cast<object?>().SequenceEqual(actualArray.Cast<object?>()))
+            {
+                throw new PreceptAssertionException($"Expected {Format(expected)} but got {Format(actual)}: {because}");
             }
 
             return;
@@ -99,6 +101,7 @@ internal static class Check
     {
         null => "null",
         string s => $"\"{s}\"",
+        Array array => $"[{string.Join(", ", array.Cast<object?>().Select(item => item?.ToString() ?? "null"))}]",
         _ => value.ToString() ?? "?",
     };
 }

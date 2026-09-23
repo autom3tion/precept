@@ -9,15 +9,28 @@ namespace Precept.Tests;
 /// <summary>A dashboard connection with no socket: replies are scripted and sends are recorded.</summary>
 internal sealed class FakeTransport : IDashboardTransport
 {
+    /// <summary>Stands in <see cref="Log"/> for a close frame sent.</summary>
+    public const string CloseEntry = "close";
+
+    /// <summary>Stands in <see cref="Log"/> for the socket disposed.</summary>
+    public const string DisposeEntry = "dispose";
+
     private readonly Channel<DashboardMessage?> _incoming = Channel.CreateUnbounded<DashboardMessage?>();
-    private readonly ConcurrentQueue<DashboardMessage> _sent = new();
-    private readonly ConcurrentQueue<byte[]> _frames = new();
+    private readonly ConcurrentQueue<object> _log = new();
     private TaskCompletionSource _gate = Open();
     private TaskCompletionSource _frameGate = Open();
+    private TaskCompletionSource _nextSend = Pending();
+    private TaskCompletionSource _nextFrameSend = Pending();
 
-    public IReadOnlyList<DashboardMessage> Sent => [.. _sent];
+    /// <summary>
+    /// Everything that went out, in order: a <see cref="DashboardMessage"/> per event, a
+    /// <see cref="byte"/> array per frame, then <see cref="CloseEntry"/> and <see cref="DisposeEntry"/>.
+    /// </summary>
+    public IReadOnlyList<object> Log => [.. _log];
 
-    public IReadOnlyList<byte[]> Frames => [.. _frames];
+    public IReadOnlyList<DashboardMessage> Sent => [.. _log.OfType<DashboardMessage>()];
+
+    public IReadOnlyList<byte[]> Frames => [.. _log.OfType<byte[]>()];
 
     public bool Disposed { get; private set; }
 
@@ -25,6 +38,18 @@ internal sealed class FakeTransport : IDashboardTransport
 
     /// <summary>Every send after this throws, the way a socket to a dashboard that exited does.</summary>
     public bool FailSends { get; set; }
+
+    /// <summary>
+    /// Completes when the pump next enters <see cref="SendAsync"/>, blocked or not. Read it before
+    /// the post it waits for.
+    /// </summary>
+    public Task NextSend => Volatile.Read(ref _nextSend).Task;
+
+    /// <summary>
+    /// Completes when the pump next enters <see cref="SendFrameAsync"/>, which is the moment it has
+    /// taken a frame out of its slot. Read it before the offer it waits for.
+    /// </summary>
+    public Task NextFrameSend => Volatile.Read(ref _nextFrameSend).Task;
 
     public void Reply(DashboardMessage? message) => _incoming.Writer.TryWrite(message);
 
@@ -42,6 +67,7 @@ internal sealed class FakeTransport : IDashboardTransport
 
     public async Task SendAsync(DashboardMessage message, CancellationToken cancellationToken)
     {
+        Interlocked.Exchange(ref _nextSend, Pending()).TrySetResult();
         await _gate.Task.WaitAsync(cancellationToken);
 
         if (FailSends)
@@ -49,19 +75,21 @@ internal sealed class FakeTransport : IDashboardTransport
             throw new IOException("the dashboard went away");
         }
 
-        _sent.Enqueue(message);
+        _log.Enqueue(message);
     }
 
     public async Task SendFrameAsync(ReadOnlyMemory<byte> frame, CancellationToken cancellationToken)
     {
+        Interlocked.Exchange(ref _nextFrameSend, Pending()).TrySetResult();
         await _frameGate.Task.WaitAsync(cancellationToken);
-        _frames.Enqueue(frame.ToArray());
+        _log.Enqueue(frame.ToArray());
     }
 
     // A real dashboard answers a close frame with its own, which is what ends the reader.
     public Task CloseAsync(CancellationToken cancellationToken)
     {
         Closed = true;
+        _log.Enqueue(CloseEntry);
         _incoming.Writer.TryWrite(null);
         return Task.CompletedTask;
     }
@@ -72,6 +100,7 @@ internal sealed class FakeTransport : IDashboardTransport
     public ValueTask DisposeAsync()
     {
         Disposed = true;
+        _log.Enqueue(DisposeEntry);
         return ValueTask.CompletedTask;
     }
 
@@ -81,6 +110,9 @@ internal sealed class FakeTransport : IDashboardTransport
         gate.SetResult();
         return gate;
     }
+
+    // Continuations run asynchronously so a test resuming on the signal never runs inside the pump's send.
+    private static TaskCompletionSource Pending() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 }
 
 internal sealed class FakeSink : ILiveViewSink
