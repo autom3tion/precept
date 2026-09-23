@@ -254,4 +254,38 @@ public class SourceReaderTests
         Check.Equal(1, r.Block.StartLine, "whole file");
         Check.Equal(4, r.Block.MarkLine, "marked at the listed line");
     }
+
+    [Test("A .cs link is judged by its target: too big, or not source at all")]
+    public void LinkTargetJudged()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var folder = Project(("Generated/Huge.cs", new string('a', (int)SourceReader.MaxBytes + 1)), (".env", "SECRET=1"), ("notes.txt", "x"));
+        File.CreateSymbolicLink(Path.Combine(folder, "Big.cs"), Path.Combine(folder, "Generated", "Huge.cs"));
+        File.CreateSymbolicLink(Path.Combine(folder, "Env.cs"), Path.Combine(folder, ".env"));
+        File.CreateSymbolicLink(Path.Combine(folder, "Notes.cs"), Path.Combine(folder, "notes.txt"));
+
+        Check.Equal("The file is too big to show.", SourceReader.Read(folder, Test("Big.cs", 1)).Problem, "size of the target");
+        Check.Equal("Only .feature and .cs files are shown.", SourceReader.Read(folder, Test("Env.cs", 1)).Problem, "extension of the target, .env");
+        Check.Equal("Only .feature and .cs files are shown.", SourceReader.Read(folder, Test("Notes.cs", 1)).Problem, "extension of the target, .txt");
+    }
+
+    [Test("A long run of quotes inside a raw string is scanned in linear time")]
+    public void LongQuoteRun()
+    {
+        var line = "        var s = " + new string('"', 60_000) + "x" + new string('"', 59_999);
+        var code = string.Join("\n", "public void Q()", "{", line, "        " + new string('"', 60_000) + ";", "}");
+        var folder = Project(("Quotes.cs", code));
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var r = SourceReader.Read(folder, Test("Quotes.cs", 2, "N.Tests.Q")).Source!;
+        clock.Stop();
+
+        Check.True(clock.Elapsed < TimeSpan.FromSeconds(1), $"took {clock.Elapsed}");
+        Check.False(r.Approximate, "the raw string closes and the method ends");
+        Check.Equal(5, r.Block.Lines.Count, "the whole method");
+    }
 }

@@ -29,6 +29,7 @@ internal static class SourceReader
     public const int FallbackRadius = 20;
 
     private const string NotInProject = "The source isn't in this project.";
+    private const string TooBig = "The file is too big to show.";
 
     // A link chain longer than this is treated as a loop; the OS gives up at a similar depth.
     private const int MaxLinkHops = 40;
@@ -56,41 +57,97 @@ internal static class SourceReader
             return new(null, "Only .feature and .cs files are shown.");
         }
 
-        var info = new FileInfo(full);
-        if (!info.Exists)
+        var missing = $"The source isn't at {file}:{line} any more. Refresh the project.";
+        if (!File.Exists(full))
         {
-            return new(null, $"The source isn't at {file}:{line} any more. Refresh the project.");
+            return new(null, missing);
         }
 
-        // Resolving only the file's own link misses a linked folder on the way to it, and GetFullPath
-        // resolves no links at all, so both ends are walked a component at a time. The root is resolved
-        // too: on macOS the temp folder itself sits behind /var -> /private/var.
-        if (RealPath(full) is not { } realFile || RealPath(root) is not { } realRoot || !IsInside(realFile, realRoot))
+        string realFile;
+        string realRoot;
+        try
+        {
+            // Resolving only the file's own link misses a linked folder on the way to it, and GetFullPath
+            // resolves no links at all, so both ends are walked a component at a time. The root is resolved
+            // too: on macOS the temp folder itself sits behind /var -> /private/var.
+            if (RealPath(full) is not { } resolvedFile || RealPath(root) is not { } resolvedRoot)
+            {
+                return new(null, NotInProject);
+            }
+
+            (realFile, realRoot) = (resolvedFile, resolvedRoot);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return new(null, missing);
+        }
+
+        if (!IsInside(realFile, realRoot))
         {
             return new(null, NotInProject);
         }
 
-        if (info.Length > MaxBytes)
+        // The name checked above may be a link; what is shown is its target, so a Tests.cs pointing at
+        // .env or at a multi-gigabyte log inside the project must be judged by the target.
+        if (Path.GetExtension(realFile).ToLowerInvariant() is not (".feature" or ".cs"))
         {
-            return new(null, "The file is too big to show.");
+            return new(null, "Only .feature and .cs files are shown.");
         }
 
-        string[] lines;
+        string text;
         try
         {
-            lines = File.ReadAllText(realFile).ReplaceLineEndings("\n").Split('\n');
+            if (new FileInfo(realFile) is not { Exists: true } target)
+            {
+                return new(null, missing);
+            }
+
+            if (target.Length > MaxBytes)
+            {
+                return new(null, TooBig);
+            }
+
+            // The length can change between the check and the read, so the read itself is bounded too.
+            if (ReadAtMost(realFile) is not { } read)
+            {
+                return new(null, TooBig);
+            }
+
+            text = read;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return new(null, $"The source isn't at {file}:{line} any more. Refresh the project.");
+            return new(null, missing);
         }
 
+        var lines = text.ReplaceLineEndings("\n").Split('\n');
         if (line < 1 || line > lines.Length)
         {
-            return new(null, $"The source isn't at {file}:{line} any more. Refresh the project.");
+            return new(null, missing);
         }
 
         return new(extension == ".feature" ? Gherkin(file, full, line, lines) : CSharp(file, full, line, lines, test.Id), null);
+    }
+
+    /// <summary>The file's text, or null when it holds more than <see cref="MaxBytes"/> bytes.</summary>
+    private static string? ReadAtMost(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var buffer = new byte[MaxBytes + 1];
+        var total = 0;
+        int read;
+        while (total < buffer.Length && (read = stream.Read(buffer, total, buffer.Length - total)) > 0)
+        {
+            total += read;
+        }
+
+        if (total > MaxBytes)
+        {
+            return null;
+        }
+
+        using var reader = new StreamReader(new MemoryStream(buffer, 0, total), System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
     }
 
     private static bool IsInside(string path, string root) =>
@@ -367,10 +424,17 @@ internal static class SourceReader
 
                 if (raw > 0)
                 {
-                    if (c == '"' && Quotes(text, i) >= raw)
+                    if (c == '"')
                     {
-                        i += raw - 1;
-                        raw = 0;
+                        // A run too short to close the string is skipped whole; counting it again from each
+                        // of its quotes made a long run quadratic.
+                        var run = Quotes(text, i);
+                        if (run >= raw)
+                        {
+                            raw = 0;
+                        }
+
+                        i += run - 1;
                     }
 
                     continue;

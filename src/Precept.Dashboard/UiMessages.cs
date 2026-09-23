@@ -36,12 +36,16 @@ internal static class UiMessages
         JsonSerializer.SerializeToUtf8Bytes(new { kind = "folderPreview", previewId, found = Array.Empty<PreviewedProject>(), done = true, count = p.Found, truncated = p.Truncated, problem = p.Problem, folder = p.Folder }, DashboardProtocol.Json);
 
     /// <summary>
-    /// The folders on the list. <c>home</c> is the folder <c>~</c> stands for, for display only: the page
-    /// shows <c>~/work/acme</c> rather than a full path it has no other way to shorten.
+    /// The answer to one page's <c>testSource</c>, sent to that page only and matched by <c>requestId</c>,
+    /// because two panels can ask at once and a slow read must not land in the wrong one.
     /// </summary>
     public static byte[] TestSourceResult(string requestId, SourceResult r) =>
         JsonSerializer.SerializeToUtf8Bytes(new { kind = "testSourceResult", requestId, ok = r.Source is not null, problem = r.Problem, source = r.Source }, DashboardProtocol.Json);
 
+    /// <summary>
+    /// The folders on the list. <c>home</c> is the folder <c>~</c> stands for, for display only: the page
+    /// shows <c>~/work/acme</c> rather than a full path it has no other way to shorten.
+    /// </summary>
     public static byte[] Folders(IReadOnlyList<FolderView> folders, string? note) =>
         JsonSerializer.SerializeToUtf8Bytes(new { kind = "folders", folders, note, home = ProjectCatalog.ExpandHome("~") }, DashboardProtocol.Json);
 
