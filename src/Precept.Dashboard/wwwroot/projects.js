@@ -1019,7 +1019,7 @@
 
   // Read-only views for the detail panel, which shows one test of the open project.
   window.projects = {
-    onMessage, render, reset, count: () => state.projects.size, launches: state.launches, statusOf, ago, linkedRun, testOf,
+    onMessage, render, reset, launches: state.launches, statusOf, ago, linkedRun, testOf,
     pathOf: id => state.projects.get(id)?.path ?? null,
     canRun: id => { const p = state.projects.get(id); return !!p && canRun(p); },
     isPending: (id, key) => pending.get(id)?.key === key,

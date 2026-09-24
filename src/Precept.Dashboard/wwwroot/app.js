@@ -24,14 +24,14 @@ function el(tag, props, ...children) {
 }
 
 // The hash is the page's only navigation state, so a reload or a shared link lands on the same view.
-// With no hash the view is decided once, on the first render after the replay (see openingTabIfUndecided).
-let openingTab = null;
+// With no hash it is Live runs: the view a run started from a terminal is looked for in.
 let replayed = false;
 
 function route() {
   const hash = location.hash;
-  if (hash === "#/live") return { tab: "live" };
-  if (hash === "#/grid") return { tab: "grid" };
+  if (hash === "#/live/grid") return { tab: "live", mode: "grid" };
+  // The Grid had a tab of its own before it became a layout of Live runs.
+  if (hash === "#/grid") { history.replaceState(history.state, "", "#/live/grid"); return { tab: "live", mode: "grid" }; }
   if (hash === "#/projects") return { tab: "projects" };
   if (hash.startsWith("#/projects/")) {
     try {
@@ -40,7 +40,7 @@ function route() {
       return { tab: "projects" };
     }
   }
-  return { tab: openingTab ?? "projects" };
+  return { tab: "live", mode: "list" };
 }
 
 function navigate(hash) {
@@ -59,11 +59,6 @@ function runningSessions() {
 // while a run is in progress would hide the one thing they came to see.
 // Waits for the end of the replay: the catalog arrives before the runs, so a render in between would
 // see no running run.
-function openingTabIfUndecided() {
-  if (openingTab !== null || !replayed) return;
-  openingTab = (window.projects?.count() ?? 0) === 0 && runningSessions() > 0 ? "live" : "projects";
-}
-
 function session(id) {
   let s = state.sessions.get(id);
   if (!s) {
@@ -215,14 +210,10 @@ const sentWatches = new Map(); // frameKey -> mode
 function desiredWatches() {
   const want = new Map();
   if (document.visibilityState !== "visible" || socket?.readyState !== WebSocket.OPEN) return want;
-  const tab = route().tab;
-  if (tab === "live") liveWatches(want);
-  // Merged rather than returned, so a key both ask for ends up in full: the one mode that serves both.
-  if (tab === "grid") {
-    for (const [key, mode] of window.grid?.desiredWatches() ?? []) {
-      if (want.get(key) !== "full") want.set(key, mode);
-    }
-  }
+  const { tab, mode } = route();
+  if (tab !== "live") return want;
+  if (mode === "list") liveWatches(want);
+  else for (const [key, m] of window.grid?.desiredWatches() ?? []) want.set(key, m);
   return want;
 }
 
@@ -231,7 +222,7 @@ function liveWatches(want) {
   const s = state.sessions.get(runId);
   if (!s) return;
   for (const t of s.tests.values()) {
-    if (t.state === "running" && t.browsers.size > 0) want.set(frameKey(runId, t.id, thumbSession(t)), "thumb");
+    if (t.state === "running" && t.browsers.size > 0 && matchesLiveFilter(t)) want.set(frameKey(runId, t.id, thumbSession(t)), "thumb");
   }
   const t = s.tests.get(state.selectedTest);
   if (t && t.state === "running" && t.browsers.size > 0) want.set(frameKey(runId, t.id, selectedBrowser(t)), "full");
@@ -361,7 +352,6 @@ function renderSessions() {
       link);
   });
   document.getElementById("live-empty").hidden = items.length > 0;
-  document.getElementById("view-live").classList.toggle("no-runs", items.length === 0);
   list.replaceChildren(...items);
 }
 
@@ -375,7 +365,12 @@ function renderTests() {
   if (s.view?.truncated) nodes.push(el("div", { class: "notice" }, "This run was long, so earlier live log lines were trimmed. Finished tests still show their whole log."));
   if (s.dropped > 0) nodes.push(el("div", { class: "notice" }, `${s.dropped} events were missed because the dashboard fell behind.`));
 
-  const all = [...s.tests.values()];
+  const all = [...s.tests.values()].filter(matchesLiveFilter);
+  if (all.length === 0 && s.tests.size > 0 && liveFilterActive()) {
+    nodes.push(noMatch());
+    host.replaceChildren(...nodes);
+    return;
+  }
   const running = all.filter(t => t.state === "running");
   if (running.length) {
     nodes.push(el("div", { class: "group" }, "Running"));
@@ -391,6 +386,89 @@ function renderTests() {
     nodes.push(el("ol", { class: "list" }, tests.map(t => row(t, false, state.selectedSession))));
   }
   host.replaceChildren(...nodes);
+}
+
+// Live runs' filter, one for the list and the Grid, so switching layout keeps what the reader narrowed to.
+// A running test passes any status: a run under way would otherwise look empty until its first verdict.
+const liveFilter = { status: "all", search: "" };
+const filterStatuses = [["all", "All"], ["failed", "Failed"], ["passed", "Passed"], ["skipped", "Skipped"]];
+
+// The same three buckets as counts(): anything that neither passed nor failed is skipped, inconclusive included.
+function filterStatusOf(t) { return t.outcome === "passed" || t.outcome === "failed" ? t.outcome : "skipped"; }
+
+function matchesSearch(t) {
+  const q = liveFilter.search.trim().toLowerCase();
+  return !q || t.name.toLowerCase().includes(q) || t.className.toLowerCase().includes(q);
+}
+
+function matchesLiveFilter(t) {
+  if (!matchesSearch(t)) return false;
+  return t.state === "running" || liveFilter.status === "all" || filterStatusOf(t) === liveFilter.status;
+}
+
+function liveFilterActive() { return liveFilter.status !== "all" || liveFilter.search.trim() !== ""; }
+
+function clearLiveFilter() {
+  liveFilter.status = "all";
+  liveFilter.search = "";
+  document.getElementById("test-search").value = "";
+  queueRender();
+}
+
+function noMatch() {
+  return el("div", { class: "empty no-match" }, el("p", {}, "No test matches this filter."),
+    el("button", { type: "button", class: "btn", "data-key": "clear-filter", onclick: clearLiveFilter }, "Clear filter"));
+}
+
+const statusButtons = filterStatuses.map(([value, label]) =>
+  el("button", { type: "button", class: "seg-btn", "data-key": `status:${value}`, "data-status": value,
+      onclick: () => { liveFilter.status = value; queueRender(); } },
+    label, el("span", { class: "seg-count" })));
+document.getElementById("status-filter").append(...statusButtons);
+document.getElementById("test-search").addEventListener("input", e => { liveFilter.search = e.target.value; queueRender(); });
+document.getElementById("mode-list").addEventListener("click", () => navigate("#/live"));
+document.getElementById("mode-grid").addEventListener("click", () => navigate("#/live/grid"));
+
+// "/" is the search's shortcut here too, as on a project's page; typed into a field, it is only a slash.
+document.addEventListener("keydown", e => {
+  if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || route().tab !== "live") return;
+  if (document.activeElement?.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']")) return;
+  if (document.querySelector(".dialog-backdrop") || document.querySelector(".grid-focus")) return;
+  e.preventDefault();
+  const search = document.getElementById("test-search");
+  search.focus();
+  search.select();
+});
+
+// The counts are of what the search leaves, in whatever the layout shows: the selected run in the
+// list, the Grid's chosen run (or every run) in the Grid.
+function renderLiveToolbar(mode) {
+  const grid = mode === "grid";
+  document.getElementById("mode-list").setAttribute("aria-pressed", grid ? "false" : "true");
+  document.getElementById("mode-grid").setAttribute("aria-pressed", grid ? "true" : "false");
+  document.getElementById("live-list").hidden = grid;
+  document.getElementById("view-grid").hidden = !grid;
+  document.getElementById("grid-controls").hidden = !grid;
+  const hasRuns = [...state.sessions.values()].some(s => s.view);
+  document.getElementById("view-live").classList.toggle("no-runs", !hasRuns);
+
+  const scope = grid ? window.grid?.runScope() ?? "" : state.selectedSession;
+  const tally = { all: 0, passed: 0, failed: 0, skipped: 0 };
+  for (const [runId, s] of state.sessions) {
+    if (scope && runId !== scope) continue;
+    for (const t of s.tests.values()) {
+      if (!matchesSearch(t)) continue;
+      tally.all++;
+      if (t.state !== "running") tally[filterStatusOf(t)]++;
+    }
+  }
+  for (const button of statusButtons) {
+    const value = button.dataset.status;
+    button.setAttribute("aria-pressed", value === liveFilter.status ? "true" : "false");
+    const text = String(tally[value]);
+    const count = button.querySelector(".seg-count");
+    if (count.textContent !== text) count.textContent = text;
+  }
 }
 
 const chipTone = { passed: "pass", failed: "fail", skipped: "skip", inconclusive: "skip", running: "run" };
@@ -505,7 +583,7 @@ function restoreFocus(key) {
 
 function renderChrome() {
   const tab = route().tab;
-  for (const [name, tabId, viewId] of [["projects", "tab-projects", "view-projects"], ["live", "tab-live", "view-live"], ["grid", "tab-grid", "view-grid"]]) {
+  for (const [name, tabId, viewId] of [["live", "tab-live", "view-live"], ["projects", "tab-projects", "view-projects"]]) {
     const on = name === tab;
     const link = document.getElementById(tabId);
     if (on) link.setAttribute("aria-current", "page");
@@ -536,17 +614,19 @@ function renderNow() {
   if (!renderQueued) return;
   renderQueued = false;
   const focusedKey = focusedItemKey();
-  openingTabIfUndecided();
   renderChrome();
   // Only the view on screen is rebuilt: the others are hidden, and their next render catches them up.
-  const tab = route().tab;
-  window.grid?.setShown(tab === "grid");
+  const { tab, mode } = route();
+  window.grid?.setShown(tab === "live" && mode === "grid");
   if (tab === "live") {
-    renderSessions();
-    renderTests();
-    renderDetail();
-  } else if (tab === "grid") {
-    window.grid?.render();
+    renderLiveToolbar(mode);
+    if (mode === "grid") {
+      window.grid?.render();
+    } else {
+      renderSessions();
+      renderTests();
+      renderDetail();
+    }
   } else {
     window.projects?.render();
   }

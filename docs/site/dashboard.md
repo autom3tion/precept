@@ -4,13 +4,13 @@
 run a large suite headless and still follow which tests are running, what they log, and the
 Chromium page a test drives. It can also start runs for you.
 
-The page has three tabs:
+The page has two tabs:
 
+- **Live runs** shows each run's tests as they start and finish, their outcome and retries, and each
+  test's log as it is written. Its **Grid** layout shows every browser a running test has open, side
+  by side. The page opens on this tab. See [What you see](#what-you-see) and [Grid](#grid).
 - **Projects** lists the test projects on your machine. From there you read a test's source and run
   a test, a suite or a whole project. See [Projects](#projects).
-- **Live runs** shows each run's tests as they start and finish, their outcome and retries, and each
-  test's log as it is written. See [What you see](#what-you-see).
-- **Grid** shows every browser a running test has open, side by side. See [Grid](#grid).
 
 ## Install it
 
@@ -92,10 +92,24 @@ no such line.
 Before the first run the tab says "No runs yet". Start one from **Projects**, or run your tests as
 usual.
 
+### Filtering tests
+
+The toolbar at the top of **Live runs** narrows the tests you see. It applies to both layouts, the
+list and the Grid, and stays set when you switch between them.
+
+| Control | What it does |
+| --- | --- |
+| **List**, **Grid** | Switches the layout. The count on **Grid** is the number of live browsers. |
+| **All**, **Failed**, **Passed**, **Skipped** | Shows only tests with that outcome. **Skipped** includes inconclusive tests. Each button shows how many tests it would show. |
+| Search | Shows only tests whose name or class contains the text. Press `/` to jump to it. |
+
+Running tests always stay visible whatever outcome you pick, so a run in progress never looks empty.
+When nothing matches, **Clear filter** resets both.
 ## Grid
 
-The **Grid** tab shows every Chromium browser that a running test has open, across all runs. Use
-it to watch a parallel run at a glance. The count on the tab is the number of live browsers.
+The **Grid** layout of **Live runs** shows every Chromium browser that a running test has open,
+across all runs. Use it to watch a parallel run at a glance. Click **Grid** in the toolbar to switch
+to it. The count on the button is the number of live browsers.
 
 Only Chromium browsers appear for now. Firefox and WebKit get no tile yet, as in **Live runs**.
 
@@ -114,10 +128,10 @@ There is one tile per browser. A test with two browser sessions has two tiles.
 Hover over a tile, or move the focus to it, to see the test's latest log line.
 
 **Focus a tile.** Click it to open it large, with the page at full size and the test's log beside
-it. **Open in Live runs →** takes you to the test in the **Live runs** tab. Press `Esc` or ✕ to
+it. **Open in list →** takes you to the test in the list layout. Press `Esc` or ✕ to
 close it.
 
-The toolbar above the tiles:
+The toolbar shows these controls next to the filter while the Grid is on screen:
 
 | Control | What it does |
 | --- | --- |
@@ -130,7 +144,7 @@ Limits:
 
 - The page asks for pictures for at most 48 tiles at a time, and only for tiles on screen. Scroll to
   bring others into view.
-- With nothing running, the tab says "Nothing running".
+- With nothing running, the Grid says "Nothing running".
 
 ## Projects
 

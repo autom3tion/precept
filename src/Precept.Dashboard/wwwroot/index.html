@@ -24,9 +24,8 @@
   <header class="bar">
     <span class="brand"><img src="/icon.svg" alt="" width="26" height="26" class="brand-icon">Precept</span>
     <nav id="views" class="tabs" aria-label="Views">
-      <a id="tab-projects" href="#/projects" aria-current="page">Projects</a>
-      <a id="tab-live" href="#/live">Live runs <span id="live-count" class="count" hidden></span></a>
-      <a id="tab-grid" href="#/grid">Grid <span id="grid-count" class="count" hidden></span></a>
+      <a id="tab-live" href="#/live" aria-current="page">Live runs <span id="live-count" class="count" hidden></span></a>
+      <a id="tab-projects" href="#/projects">Projects</a>
     </nav>
     <span id="connection" class="pill">connecting…</span>
     <button id="settings" class="icon-btn keep-online" type="button" aria-controls="settings-menu" aria-expanded="false" aria-label="Settings">⚙</button>
@@ -44,7 +43,7 @@
     </section>
   </main>
   <main id="app">
-    <section id="view-projects" class="projects" aria-label="Projects">
+    <section id="view-projects" class="projects" aria-label="Projects" hidden>
       <div id="projects-toolbar" class="toolbar">
         <h1 class="page-title">Projects</h1>
         <input id="project-search" type="search" placeholder="Search by name or path" aria-label="Search projects" autocomplete="off">
@@ -53,15 +52,29 @@
       </div>
       <div id="projects"></div>
     </section>
-    <section id="view-live" class="panes" aria-label="Live runs" hidden>
-      <div id="live-empty" class="empty live-empty" hidden>
-        <p>No runs yet. Start one from <a href="#/projects">Projects</a>, or run your tests as usual. Local runs appear here by themselves.</p>
+    <section id="view-live" class="live-view" aria-label="Live runs" hidden>
+      <div class="toolbar live-toolbar">
+        <h1 class="page-title">Live runs</h1>
+        <div class="seg" role="group" aria-label="Layout">
+          <button id="mode-list" class="seg-btn" type="button" data-key="mode:list" aria-pressed="true">List</button>
+          <button id="mode-grid" class="seg-btn" type="button" data-key="mode:grid" aria-pressed="false">Grid <span id="grid-count" class="count" hidden></span></button>
+        </div>
+        <div class="live-filters">
+          <div id="status-filter" class="seg" role="group" aria-label="Show tests"></div>
+          <input id="test-search" type="search" placeholder="Search tests" aria-label="Search tests" autocomplete="off" data-key="test-search">
+        </div>
+        <div id="grid-controls" class="grid-controls" hidden></div>
       </div>
-      <section class="pane" aria-label="Runs"><h2>Runs</h2><ol id="sessions" class="list"></ol></section>
-      <section class="pane" aria-label="Tests"><h2 id="tests-title">Tests</h2><div id="tests"></div></section>
-      <section class="pane detail" aria-label="Test detail"><div id="detail"><p class="faint">Pick a test to see its log.</p></div></section>
+      <div id="live-list" class="panes">
+        <div id="live-empty" class="empty live-empty" hidden>
+          <p>No runs yet. Start one from <a href="#/projects">Projects</a>, or run your tests as usual. Local runs appear here by themselves.</p>
+        </div>
+        <section class="pane" aria-label="Runs"><h2>Runs</h2><ol id="sessions" class="list"></ol></section>
+        <section class="pane" aria-label="Tests"><h2 id="tests-title">Tests</h2><div id="tests"></div></section>
+        <section class="pane detail" aria-label="Test detail"><div id="detail"><p class="faint">Pick a test to see its log.</p></div></section>
+      </div>
+      <div id="view-grid" class="grid-view" aria-label="Grid" hidden><div id="grid"></div></div>
     </section>
-    <section id="view-grid" class="grid-view" aria-label="Grid" hidden><div id="grid"></div></section>
   </main>
   <div id="toasts" class="toasts">
     <div id="toast-alerts" class="toast-stack" role="alert"></div>

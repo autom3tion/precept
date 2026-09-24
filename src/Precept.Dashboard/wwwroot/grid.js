@@ -1,5 +1,5 @@
 "use strict";
-// The Grid: one tile per browser a running test has open, across every run. Built with el() from
+// The Grid: Live runs laid out as one tile per browser a running test has open, across every run. Built with el() from
 // app.js, so a test name or a log line is only ever text.
 window.grid = (() => {
   // Under the dashboard's 64 watches per page, with room left for a focused tile in full.
@@ -64,8 +64,8 @@ window.grid = (() => {
 
   const countText = el("span", { class: "grid-live muted", role: "status" });
 
-  view.prepend(el("div", { class: "toolbar grid-toolbar" },
-    el("h1", { class: "page-title" }, "Grid"), runSelect, sizeControl, keepLabel, countText));
+  // In Live runs' toolbar, beside the filter the tiles share with the list, shown only in this layout.
+  document.getElementById("grid-controls").append(runSelect, sizeControl, keepLabel, countText);
 
   function setSize(name) {
     size = name;
@@ -107,12 +107,14 @@ window.grid = (() => {
     return "skipped";
   }
 
-  function collect(now) {
+  // Unfiltered only to tell an empty wall's two causes apart: nothing running, or nothing matching.
+  function collect(now, filtered = true) {
     const running = [];
     const finished = [];
     for (const [runId, s] of state.sessions) {
       if (runFilter && runId !== runFilter) continue;
       for (const t of s.tests.values()) {
+        if (filtered && !matchesLiveFilter(t)) continue;
         if (t.state === "running") {
           for (const [name, kind] of t.browsers) running.push({ key: frameKey(runId, t.id, name), runId, s, t, name, kind, running: true });
         } else if (t.endedAt !== null && t.seen.size > 0) {
@@ -220,7 +222,7 @@ window.grid = (() => {
     renderRuns();
     current = collect(now);
 
-    const nextSignature = JSON.stringify([keepFinished, current.map(x => [x.key, x.t.state, x.t.outcome, x.t.attempt, x.kept, x.t.name, x.kind, x.s.view?.projectPath, x.s.view?.startTime])]);
+    const nextSignature = JSON.stringify([keepFinished, emptyReason(now), current.map(x => [x.key, x.t.state, x.t.outcome, x.t.attempt, x.kept, x.t.name, x.kind, x.s.view?.projectPath, x.s.view?.startTime])]);
     if (nextSignature !== signature) {
       signature = nextSignature;
       const keys = new Set(current.map(x => x.key));
@@ -230,7 +232,7 @@ window.grid = (() => {
         updateTile(entry, tile, now);
         return entry.node;
       });
-      host.replaceChildren(...(nodes.length ? [el("div", { class: "tiles" }, nodes)] : [emptyState()]));
+      host.replaceChildren(...(nodes.length ? [el("div", { class: "tiles" }, nodes)] : [emptyState(now)]));
     }
     for (const tile of current) refreshTile(tiles.get(tile.key), tile, now);
 
@@ -239,7 +241,13 @@ window.grid = (() => {
     renderFocus();
   }
 
-  function emptyState() {
+  function emptyReason(now) {
+    if (current.length) return null;
+    return liveFilterActive() && collect(now, false).length ? "filter" : "idle";
+  }
+
+  function emptyState(now) {
+    if (emptyReason(now) === "filter") return noMatch();
     return el("div", { class: "empty" }, "Nothing running. Tiles appear here while tests have a browser open.");
   }
 
@@ -322,7 +330,7 @@ window.grid = (() => {
     const log = el("pre", { class: "gf-log" });
     const failure = el("div", { class: "notice bad", hidden: "" });
     const closeButton = el("button", { type: "button", class: "icon-btn keep-online", "aria-label": "Close", "data-key": "grid-focus-close", onclick: () => close(true) }, "✕");
-    const openLive = el("button", { type: "button", class: "btn ghost keep-online", "data-key": "grid-focus-live", onclick: openInLive }, "Open in Live runs →");
+    const openLive = el("button", { type: "button", class: "btn ghost keep-online", "data-key": "grid-focus-live", onclick: openInLive }, "Open in list →");
     const panel = el("div", { class: "gf-panel", role: "dialog", "aria-modal": "true", "aria-label": "Focused browser" },
       el("div", { class: "gf-head" },
         el("div", { class: "gf-heading" }, title, el("div", { class: "gf-meta" }, status, where)),
@@ -393,7 +401,7 @@ window.grid = (() => {
 
   // Esc belongs to the overlay on this tab; a dialog above it, or a menu, takes it first.
   document.addEventListener("keydown", e => {
-    if (e.key !== "Escape" || !focus || e.defaultPrevented || route().tab !== "grid") return;
+    if (e.key !== "Escape" || !focus || e.defaultPrevented || route().mode !== "grid") return;
     if (document.querySelector(".dialog-backdrop")) return;
     e.preventDefault();
     close(true);
@@ -431,5 +439,5 @@ window.grid = (() => {
     host.replaceChildren();
   }
 
-  return { render, desiredWatches, liveCount, setShown };
+  return { render, desiredWatches, liveCount, setShown, runScope: () => runFilter };
 })();
