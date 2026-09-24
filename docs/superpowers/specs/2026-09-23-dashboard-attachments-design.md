@@ -163,6 +163,11 @@ its subtitle the test name and the trace's file name, and its body an iframe of 
 The viewer loads the trace itself, once, from its own origin. The page posts nothing to it and
 waits for nothing.
 
+**Safari.** WebKit gives the viewer's service worker no client for a framed page, so the viewer
+fails to fetch the trace ("Sub-resource without a client", 500), whatever serves it. As a page of
+its own it works. The dialog therefore has **Open in new tab** (`window.open` with `noopener`) and
+a one-line note saying Safari needs it.
+
 ## Documentation
 
 `docs/site/dashboard.md`:
