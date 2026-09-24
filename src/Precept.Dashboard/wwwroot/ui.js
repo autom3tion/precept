@@ -58,10 +58,10 @@ window.ui = (() => {
     else if (e.key === "Tab") trapTab(top.box, e);
   });
 
-  function dialog({ title, subtitle = null, body, actions, onClose = null }) {
+  function dialog({ title, subtitle = null, body, actions, onClose = null, size = null }) {
     const opener = document.activeElement;
     const foot = el("div", { class: "dialog-foot" });
-    const box = el("div", { class: "dialog", role: "dialog", "aria-modal": "true", "aria-label": title, tabindex: "-1" },
+    const box = el("div", { class: `dialog${size ? " " + size : ""}`, role: "dialog", "aria-modal": "true", "aria-label": title, tabindex: "-1" },
       el("div", { class: "dialog-head" }, el("h2", {}, title), subtitle ? el("p", { class: "muted" }, subtitle) : null),
       el("div", { class: "dialog-body" }, body), foot);
     const backdrop = el("div", { class: "dialog-backdrop" }, box);
@@ -72,8 +72,9 @@ window.ui = (() => {
       for (const a of list) {
         const kind = a.kind || "ghost";
         // Cancel still has to work while the dashboard is unreachable. It is marked rather than read off
-        // the look: a ghost action that sends a command must stay blocked offline like any other.
-        const b = el("button", { class: `btn ${kind}${a.dismiss ? " keep-online" : ""}`, type: "button", onclick: a.onClick }, a.label);
+        // the look: a ghost action that sends a command must stay blocked offline like any other. An
+        // action on data the page already holds (saving a fetched file) is marked the same way.
+        const b = el("button", { class: `btn ${kind}${a.dismiss || a.keepOnline ? " keep-online" : ""}`, type: "button", onclick: a.onClick }, a.label);
         if (a.disabled) b.disabled = true;
         buttons.set(a.label, b);
         foot.append(b);

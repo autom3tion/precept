@@ -192,4 +192,25 @@ public class DashboardArtifactTests
 
         Check.Equal(HttpStatusCode.OK, (await http.GetAsync(Url(server, run, file))).StatusCode, "escaped once by the page, matched as written");
     }
+
+    private static async Task<Dictionary<string, string>> PagePolicyAsync(DashboardServer server)
+    {
+        using var http = new HttpClient();
+        var response = await http.GetAsync(server.Address.PageUrl);
+        var policy = string.Join(";", response.Headers.GetValues("Content-Security-Policy"));
+        return policy.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .ToDictionary(d => d.Split(' ')[0], d => d);
+    }
+
+    [Test("The page may play a video from a blob it made, and nothing else changes")]
+    public async Task PagePolicyAllowsBlobMedia()
+    {
+        await using var server = await DashboardServer.StartAsync(0, AddressFile(), CancellationToken.None);
+
+        var directives = await PagePolicyAsync(server);
+
+        Check.Equal("media-src 'self' blob:", directives["media-src"], "a video plays from the blob the page fetched");
+        Check.Equal("default-src 'self'", directives["default-src"], "everything else stays same-origin");
+        Check.Equal("frame-ancestors 'none'", directives["frame-ancestors"], "and nothing frames the dashboard");
+    }
 }

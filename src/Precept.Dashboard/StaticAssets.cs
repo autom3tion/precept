@@ -12,6 +12,7 @@ internal static class StaticAssets
         ("/", "wwwroot/index.html", "text/html; charset=utf-8"),
         ("/app.css", "wwwroot/app.css", "text/css; charset=utf-8"),
         ("/app.js", "wwwroot/app.js", "text/javascript; charset=utf-8"),
+        ("/attachments.js", "wwwroot/attachments.js", "text/javascript; charset=utf-8"),
         ("/detail.js", "wwwroot/detail.js", "text/javascript; charset=utf-8"),
         ("/editor.js", "wwwroot/editor.js", "text/javascript; charset=utf-8"),
         ("/folders.js", "wwwroot/folders.js", "text/javascript; charset=utf-8"),
@@ -28,8 +29,9 @@ internal static class StaticAssets
 
     // The page shows test output, which can contain anything. The policy is the second line of
     // defence behind the page writing text with textContent: no inline script, nothing from elsewhere.
+    // A video artifact plays from a blob the page fetched, which media-src has to name.
     private const string ContentSecurityPolicy =
-        "default-src 'self'; img-src 'self' blob: data:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; frame-ancestors 'none'";
+        "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; frame-ancestors 'none'";
 
     public static void Map(WebApplication app)
     {

@@ -470,8 +470,8 @@ function renderDetail() {
   if (f?.artifacts?.length) {
     nodes.push(el("h4", {}, "Artifacts"));
     nodes.push(el("ul", { class: "artifacts" }, f.artifacts.map((a, i) =>
-      el("li", {}, el("span", {}, a.description), el("code", {}, a.path),
-        el("button", { "data-key": `copy:${t.id}:${i}`, onclick: () => navigator.clipboard?.writeText(a.path) }, "Copy path")))));
+      attachments.row({ runId: state.selectedSession, artifact: a, key: `artifact:${t.id}:${i}`, testName: t.name,
+        onCopy: () => navigator.clipboard?.writeText(a.path) }))));
   }
   host.replaceChildren(...nodes);
 }
