@@ -29,9 +29,10 @@ internal static class StaticAssets
 
     // The page shows test output, which can contain anything. The policy is the second line of
     // defence behind the page writing text with textContent: no inline script, nothing from elsewhere.
-    // A video artifact plays from a blob the page fetched, which media-src has to name.
+    // A video artifact plays from a blob the page fetched, which media-src has to name, and a trace
+    // opens in Playwright's hosted viewer, the one site the page may frame.
     private const string ContentSecurityPolicy =
-        "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; frame-ancestors 'none'";
+        "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; frame-src https://trace.playwright.dev; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; frame-ancestors 'none'";
 
     public static void Map(WebApplication app)
     {

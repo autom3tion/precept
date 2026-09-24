@@ -61,7 +61,7 @@ window.ui = (() => {
   function dialog({ title, subtitle = null, body, actions, onClose = null, size = null }) {
     const opener = document.activeElement;
     const foot = el("div", { class: "dialog-foot" });
-    const box = el("div", { class: `dialog${size ? " " + size : ""}`, role: "dialog", "aria-modal": "true", "aria-label": title, tabindex: "-1" },
+    const box = el("div", { class: `dialog${size ? ` dialog-${size}` : ""}`, role: "dialog", "aria-modal": "true", "aria-label": title, tabindex: "-1" },
       el("div", { class: "dialog-head" }, el("h2", {}, title), subtitle ? el("p", { class: "muted" }, subtitle) : null),
       el("div", { class: "dialog-body" }, body), foot);
     const backdrop = el("div", { class: "dialog-backdrop" }, box);

@@ -213,4 +213,14 @@ public class DashboardArtifactTests
         Check.Equal("default-src 'self'", directives["default-src"], "everything else stays same-origin");
         Check.Equal("frame-ancestors 'none'", directives["frame-ancestors"], "and nothing frames the dashboard");
     }
+
+    [Test("The page may frame the trace viewer, and no other site")]
+    public async Task PagePolicyAllowsOnlyTheTraceViewer()
+    {
+        await using var server = await DashboardServer.StartAsync(0, AddressFile(), CancellationToken.None);
+
+        var directives = await PagePolicyAsync(server);
+
+        Check.Equal("frame-src https://trace.playwright.dev", directives["frame-src"], "one site may be framed");
+    }
 }

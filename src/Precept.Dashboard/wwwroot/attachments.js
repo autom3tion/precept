@@ -4,6 +4,11 @@
 // blob and shown from it, and nothing a test wrote is ever parsed as HTML on this page.
 window.attachments = (() => {
   const textLimit = 1024 * 1024;
+  const traceViewer = "https://trace.playwright.dev";
+  // The viewer adds its message listener only once its service worker controls the page, which on a
+  // first visit is after the frame's load event. A probe lost every post sent at load and none sent
+  // 200 ms or more after it; 750 ms leaves room for a slower machine.
+  const traceDelay = 750;
   const extensions = {
     image: ["png", "jpg", "jpeg", "gif", "webp", "svg"],
     video: ["webm", "mp4"],
@@ -65,7 +70,7 @@ window.attachments = (() => {
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
 
-  function viewer(artifact, blob, body, { size = "wide", subtitle = fileName(artifact.path), onClose = null } = {}) {
+  function viewer(artifact, blob, body, { size = "wide", subtitle = fileName(artifact.path), onClose = null, actions = [] } = {}) {
     const d = ui.dialog({
       title: artifact.description || fileName(artifact.path),
       subtitle,
@@ -73,6 +78,7 @@ window.attachments = (() => {
       size,
       onClose,
       actions: [
+        ...actions,
         { label: "Download", keepOnline: true, onClick: () => save(blob, artifact.path) },
         { label: "Close", kind: "primary", dismiss: true, onClick: () => d.close() },
       ],
@@ -101,9 +107,23 @@ window.attachments = (() => {
       el("pre", { class: "av-text" }, text)));
   }
 
-  // Replaced by the trace viewer in the next task.
+  // The viewer answers nothing, and nothing it shows can be read across origins, so the page cannot
+  // tell whether a post arrived. It posts once, on a timer, and leaves any second post to the user:
+  // a post the viewer has already taken loads the trace again and loses what the user selected in it.
   function showTrace(blob, artifact, testName) {
-    save(blob, artifact.path);
+    let closed = false;
+    const frame = el("iframe", { src: `${traceViewer}/`, title: "Playwright trace viewer", class: "av-trace" });
+    const post = () => frame.contentWindow?.postMessage({ method: "load", params: { trace: blob } }, traceViewer);
+    // Once: the viewer's own navigations must not post the trace again.
+    frame.addEventListener("load", () => setTimeout(() => { if (!closed) post(); }, traceDelay), { once: true });
+    const note = el("p", { class: "faint small" },
+      "The trace viewer loads from trace.playwright.dev and needs internet access. The trace opens in your browser and is not uploaded. If it does not appear, press Load trace again.");
+    viewer(artifact, blob, el("div", { class: "av-trace-body" }, note, frame), {
+      size: "full",
+      subtitle: `${testName} · ${fileName(artifact.path)}`,
+      onClose: () => { closed = true; },
+      actions: [{ label: "Load trace again", keepOnline: true, onClick: post }],
+    });
   }
 
   async function open(runId, artifact, button, testName) {
