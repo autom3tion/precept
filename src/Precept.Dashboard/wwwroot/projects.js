@@ -1025,8 +1025,9 @@
     const keys = pickedKeys(p.id, by);
     let selected = groups.filter(g => keys.includes(g.key));
     if (!selected.length && groups.length) selected = [groups[0]];
-    const pick = key => setPicked(p.id, by, [key]);
+    const pick = key => { v.sub = null; setPicked(p.id, by, [key]); };
     const toggle = key => {
+      v.sub = null;
       const now = selected.map(g => g.key);
       setPicked(p.id, by, now.includes(key) ? now.filter(k => k !== key) : [...now, key]);
     };
@@ -1054,7 +1055,10 @@
         // A selected tag lists its suites beneath it: a click finds that suite among the tests on the right.
         if (by !== "tag" || !on) return [row];
         return [row, el("div", { class: "pv-children", role: "group", "aria-label": `Suites with ${g.name}` }, groupsOf({ tests: g.tests }, "suite").map(sg => {
-          const props = { type: "button", class: "pv-suite", "data-key": `sub:${g.key}:${sg.name}`, onclick: () => showSub(v, g.key, sg.name) };
+          const sub = JSON.stringify([g.key, sg.name]);
+          const props = { type: "button", class: "pv-suite" + (v.sub === sub ? " selected" : ""), "data-key": `sub:${g.key}:${sg.name}`,
+            "data-sub": sub, onclick: () => showSub(v, sub) };
+          if (v.sub === sub) props["aria-current"] = "true";
           if (sg.className && sg.className !== sg.name) props.title = sg.className;
           const runProps = { type: "button", class: "btn ghost pv-run", "data-key": `run-sub:${g.key}:${sg.name}`, "aria-label": `Run ${g.name} in ${sg.name}`,
             onclick: () => runTagInSuite(p.id, complete.get(g.key), sg, `run-sub:${g.key}:${sg.name}`) };
@@ -1106,19 +1110,33 @@
       }
       // Under a tag, by suite, in the order the list beside shows them.
       for (const sg of groupsOf({ tests: g.tests }, "suite")) {
-        blocks.push(el("div", { class: "pv-sub-head", "data-sub": JSON.stringify([g.key, sg.name]) }, sg.name,
-          el("span", { class: "n" }, String(sg.tests.length))));
-        blocks.push(el("ol", { class: "list" }, sg.tests.map(t => testRow(p, t))));
+        const sub = JSON.stringify([g.key, sg.name]);
+        blocks.push(el("section", { class: "pv-sub" + (v.sub === sub ? " focused" : ""), "data-sub": sub },
+          el("div", { class: "pv-sub-head" }, sg.name, el("span", { class: "n" }, String(sg.tests.length))),
+          el("ol", { class: "list" }, sg.tests.map(t => testRow(p, t)))));
       }
     }
     v.tests.replaceChildren(select, ...blocks);
   }
 
-  function showSub(v, tagKey, suiteName) {
-    const key = JSON.stringify([tagKey, suiteName]);
+  // Marks the suite on both sides, so it can still be told apart when it is too near the end to scroll to the top.
+  // Kept on the view rather than only in the DOM, because a run's progress re-renders both lists.
+  function showSub(v, key) {
+    v.sub = key;
+    for (const b of v.suites.querySelectorAll(".pv-child .pv-suite")) {
+      const on = b.dataset.sub === key;
+      b.classList.toggle("selected", on);
+      if (on) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+    }
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    for (const head of v.tests.querySelectorAll(".pv-sub-head")) {
-      if (head.dataset.sub === key) { head.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" }); return; }
+    for (const section of v.tests.querySelectorAll(".pv-sub")) {
+      const on = section.dataset.sub === key;
+      section.classList.toggle("focused", on);
+      section.classList.remove("flash");
+      if (!on) continue;
+      void section.offsetWidth; // restarts the flash when the same suite is picked twice
+      section.classList.add("flash");
+      section.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
     }
   }
 

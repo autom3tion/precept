@@ -463,8 +463,14 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
 .list + .pv-suite-head { margin-top: 16px; }
 .pv-children { margin: 0 0 6px 22px; padding-left: 8px; border-left: 1px solid var(--line-2); }
 .pv-child .pv-suite { padding: 3px 8px; font-size: 12px; }
-.pv-sub-head { display: flex; align-items: baseline; gap: 8px; margin: 10px 8px 2px; font-size: 12px; font-weight: 600; color: var(--muted); overflow-wrap: anywhere; scroll-margin-top: 8px; }
+.pv-sub-head { display: flex; align-items: baseline; gap: 8px; margin: 4px 8px 2px; font-size: 12px; font-weight: 600; color: var(--muted); overflow-wrap: anywhere; }
 .pv-sub-head .n { font-weight: 400; }
+.pv-sub { margin: 6px 0; padding: 2px 0 4px; border-radius: var(--r-control); scroll-margin-top: 8px; transition: background var(--fast), box-shadow var(--fast); }
+.pv-sub.focused { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.pv-sub.focused > .pv-sub-head { color: var(--accent); }
+.pv-sub.flash { animation: sub-flash 900ms ease-out; }
+@keyframes sub-flash { 0%, 30% { box-shadow: inset 2px 0 0 var(--accent), 0 0 0 2px var(--accent); } }
+@media (prefers-reduced-motion: reduce) { .pv-sub.flash { animation: none; } }
 .pv-suite { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; color: var(--muted); border-radius: var(--r-control); padding: 6px 8px; transition: background var(--fast), color var(--fast); }
 .pv-suite:hover { background: var(--bg-2); color: var(--text); }
 .pv-suite.selected { background: var(--bg-2); color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
