@@ -1,0 +1,432 @@
+# Precept dashboard — moving the page to Blazor WebAssembly
+
+Status: **proposed**. Nothing here is built yet. Date: 2026-09-24.
+
+This document proposes replacing the dashboard's page (`src/Precept.Dashboard/wwwroot/*.js`) with a
+Blazor WebAssembly app written in C#. The server, the run protocol and the security model stay as
+they are. How the dashboard works today is described in
+[`2026-09-24-dashboard-implementation-spec.md`](2026-09-24-dashboard-implementation-spec.md), and
+this document refers to its sections as "impl §n".
+
+---
+
+## 1. Why
+
+The page does its job, but it is hard for a person to change:
+
+- **About 4,000 lines of plain JavaScript** in ten files. `projects.js` alone is 1,284 lines and
+  `app.js` 817.
+- **The markup is built by hand.** Every view is a tree of `el("div", {...}, ...)` calls, rebuilt in
+  code. You can't read the shape of a screen anywhere.
+- **The state is global.** `state`, `version`, `renderQueued` and the like live at the top of
+  `app.js`, and any file can change them.
+- **Nothing is typed.** The page reads `message.kind`, `session.view.status` and so on, written in
+  C# records on the server. Renaming a field in `SessionView` or `UiMessages` compiles, passes every
+  test and breaks the page.
+- **The page has no tests.** Every rule in impl §11 is tested on the server side. What the page does
+  with a message is checked only by looking at it.
+
+The people who own this code write C# and think in classes. A page in C# would give them:
+
+- components that show their markup,
+- state held in classes with names,
+- one definition of every message, shared with the server and checked by the compiler,
+- page logic they can unit test like the rest of the repository.
+
+That makes features cheaper to ship.
+
+### 1.1 Options considered
+
+| Option | Why not chosen |
+|---|---|
+| **MVC or Razor Pages** | Each navigation is a new request, and a browser can't attach `X-Precept-Key` to one. That leaves a cookie, which the design rules out (impl §6.3), or the key in every URL. Server-rendered HTML also can't show live runs without the same JavaScript client the page has today. |
+| **Blazor Server** | It opens a second real-time connection (SignalR) beside `/ui`, and its circuit authentication runs into the same no-cookie rule. The server would also render every live update for every page. |
+| **Blazor Web App with prerendering** | Prerendering renders data on the server for a plain GET, which needs the key on that GET. Same problem as MVC. |
+| **htmx with Razor partials** | Nearly all the code would be C#, but the server would have to track what each page shows. The live log and the frames still need custom JavaScript, and rendering HTML for every event is costly at the rates a run produces. |
+| **TypeScript with Lit, Vue or Angular** | It adds types and components, but also an npm toolchain in the repo and CI, and a second language to maintain. Message types would have to be generated from the C# records. |
+| **Blazor WebAssembly, standalone** (chosen) | It builds to static files, so the page is still a public shell that talks to a keyed API (impl §2.4). The security model doesn't change. The code is C#, and the message records can be shared. |
+
+Blazor is Microsoft's main web UI framework. It has shipped since .NET Core 3.0 (2019), WebAssembly
+since 2020, and the .NET Aspire dashboard, a local live dashboard much like this one, is built with it.
+
+---
+
+## 2. What stays the same
+
+- **The server:** Kestrel, the two middlewares, `/runs`, `/ui`, `/api/*`, `SessionStore`, `UiHub`,
+  `WatchBoard`, `ProjectsHub` and the trace viewer on its own port. None of it changes.
+- **The wire:** the `/ui` messages and commands (impl §5) and the binary frame layout (impl §5.4).
+  Only the type definitions move (§4).
+- **The security model:** no cookie, the key in `localStorage`, `?key=` on `/ui` only,
+  `X-Precept-Key` on `/api`, the key taken out of the address at once, the `/api/key` check on close,
+  and the viewer on a second origin (impl §6).
+- **The look:** `app.css` is reused as it is, with the same class names, so the new page looks like
+  the old one without any design work.
+- **Hash routes:** `#/live`, `#/live/grid`, `#/projects` and `#/projects/<id>`. Links people saved
+  keep working, and the server doesn't need a catch-all route that would widen `PublicPaths`.
+- **One tool assembly.** The client is embedded in `Precept.Dashboard.dll` like the page is today, so
+  the tool can't serve a stale page from disk.
+- **The run side.** Nothing in `Precept.Core`, `Precept.TestPlatform` or `Precept.Web` changes
+  behaviour.
+
+---
+
+## 3. Projects
+
+```mermaid
+flowchart LR
+    CORE["Precept.Core<br/>Dashboard/*.cs<br/>(run protocol, internal)"]
+    SHARED["Precept.Dashboard.Shared<br/>(new, not packed)<br/>SessionView, ProjectView,<br/>LaunchView, UiCommand, UiMessage…"]
+    CLIENT["Precept.Dashboard.Client<br/>(new, BlazorWebAssembly SDK,<br/>not packed)"]
+    SERVER["Precept.Dashboard<br/>(the tool)"]
+    CORE -- "ProjectReference" --> SERVER
+    SHARED -- "ProjectReference" --> SERVER
+    SHARED -- "ProjectReference" --> CLIENT
+    CORE -. "source files linked<br/>(Compile Include)" .-> CLIENT
+    CLIENT -. "published output embedded<br/>as resources at build" .-> SERVER
+```
+
+| Project | SDK | Holds |
+|---|---|---|
+| `src/Precept.Dashboard.Shared` | `Microsoft.NET.Sdk`, `net10.0` | The records the dashboard and its page exchange: `SessionView`, `ProjectView`, `LaunchView`, `TestListing`, `FolderView`, `UiCommand` and a `UiMessage` hierarchy, one record per `kind` in impl §5.2. Plus one `JsonSerializerContext` for all of them. Never packed, like `Precept.Tooling`: the tool carries its dll. |
+| `src/Precept.Dashboard.Client` | `Microsoft.NET.Sdk.BlazorWebAssembly` | The page: components, state classes, the connection, and a few small JavaScript modules (§6). Never packed on its own. |
+| `src/Precept.Dashboard` | `Microsoft.NET.Sdk` (unchanged) | The server. It now builds the client and embeds its output (§8). |
+
+**Why the run protocol is linked, not referenced.** The client needs the run's message records
+(`TestStartingMessage`, `LogMessage` and so on), because `/ui` passes the run's JSON through byte
+for byte (impl §5.2, `message`). Those records must stay in `Precept.Core`, because a run
+references Core and nothing else. The client can't reference Core: Core brings configuration,
+dependency injection and file-system code into the browser. The client compiles
+`src/Precept.Core/Dashboard/*.cs` into itself with `<Compile Include="…" Link="…" />`. That's one
+source file and two compilations, so a field renamed in Core fails the client's build. The records
+are `internal`, which is fine, because the client uses its own copy.
+
+The server's UI records move from `UiHub.cs`, `SessionStore.cs`, `ProjectCatalog.cs`,
+`RunLauncher.cs` and `TestLister.cs` into `Shared`. `UiMessages` switches from anonymous objects to
+`UiMessage` records. The JSON stays byte-identical, which a round-trip test pins down (§10).
+
+---
+
+## 4. Typed messages
+
+Today the page does this:
+
+```js
+if (msg.kind === "session") { … msg.session.status … }
+```
+
+In the client, every text frame deserializes into one polymorphic type:
+
+```csharp
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+[JsonDerivedType(typeof(SessionMessage), "session")]
+[JsonDerivedType(typeof(RemovedMessage), "removed")]
+[JsonDerivedType(typeof(RunMessage), "message")]
+[JsonDerivedType(typeof(ReplayedMessage), "replayed")]
+[JsonDerivedType(typeof(ProjectMessage), "project")]
+// … one line per kind in impl §5.2
+internal abstract record UiMessage;
+
+internal sealed record SessionMessage(SessionView Session) : UiMessage;
+internal sealed record RunMessage(string Session, DashboardMessage Message) : UiMessage;
+```
+
+`RunMessage.Message` is the run's own `DashboardMessage` hierarchy from Core, which is already
+polymorphic. A `kind` or a run message type this build doesn't know deserializes as the base record
+and is ignored. That's the rule the protocol already follows (the comment on `DashboardMessage`).
+
+The server writes `kind` first in every message. It can do that because the discriminator is the
+first property of every record. .NET needs it first unless `AllowOutOfOrderMetadataProperties` is
+set, and the client sets that anyway so it can't break by accident.
+
+All serialization goes through a source-generated `JsonSerializerContext`, because reflection-based
+serialization and trimming don't mix (§8).
+
+---
+
+## 5. The client's structure
+
+The shape follows how the page already divides its work. Each piece is now a class with a name.
+
+```mermaid
+flowchart TB
+    subgraph Services["Services (plain C# classes, singletons, unit-testable)"]
+        CONN["DashboardConnection<br/>socket, key, reconnect, lock"]
+        DISP["MessageDispatcher<br/>UiMessage → the store that owns it"]
+        RUNS["RunsState<br/>sessions, tests, logs, versions"]
+        PROJ["ProjectsState<br/>catalog, folders, listings, launches, output"]
+        FRAMES["FrameView<br/>which frame key goes where"]
+        WATCH["WatchPlanner<br/>what the page should watch now"]
+        PREFS["Preferences<br/>theme, widths, sort, editor"]
+        NAV["HashRouter<br/>#/live, #/projects/…"]
+        RS["RenderSchedule<br/>coalesces redraws"]
+    end
+    subgraph Components["Components (.razor)"]
+        APP["App / TopBar"]
+        LIVE["LiveRuns: RunList, TestList,<br/>TestDetail, LogView, Attachments"]
+        GRID["Grid: GridView, GridTile"]
+        PJ["Projects: ProjectCards, ProjectPage,<br/>TestTree, RunDialog, OutputPane,<br/>SourceView, FolderPicker"]
+        UI["Shared: Toasts, Splitter, Pill"]
+    end
+    CONN --> DISP --> RUNS & PROJ & FRAMES
+    RUNS & PROJ --> RS --> Components
+    Components -- "commands" --> CONN
+    NAV & RUNS & PROJ --> WATCH --> CONN
+```
+
+### 5.1 Services
+
+| Class | Replaces | Responsibility |
+|---|---|---|
+| `DashboardConnection` | the socket code, `takeKey`, `showLocked` in `app.js` | Opens `/ui?key=…`, reads frames and hands them to the dispatcher, sends `UiCommand`s. On close it clears all state and reconnects after 1 s, asking `/api/key` first; a `401` raises `Locked` (impl §6.4). Watches `localStorage` for a new key so a locked tab unlocks. |
+| `MessageDispatcher` | the `switch (msg.kind)` in `app.js` and `projects.js` | Sends each `UiMessage` to the state class that owns it. Pattern matching on the record type, so a new kind that nobody handles shows up as a missing `case`. |
+| `RunsState` | `state.sessions`, `version` | Sessions, their tests and log lines, and the per-test version counter the detail pane uses to skip redundant redraws. |
+| `ProjectsState` | the module state in `projects.js` and `folders.js` | Catalog, folders, listings, launches, output lines, pending folder previews and source requests (matched by `previewId` and `requestId`). |
+| `FrameView` | `state.frames` and the blob handling in `app.js` | Which elements show which stream. The frames themselves never enter .NET (§6.2). |
+| `WatchPlanner` | `syncWatches()` in `app.js`, the observer in `grid.js` | Works out the watch set from the route, the selection, the filter, visible Grid tiles and page visibility, and sends unwatches before watches (impl §7.6). This is the most rule-heavy code on the page, and here it becomes a pure function of its inputs. |
+| `Preferences` | the `localStorage` reads in five files | Named, typed settings with defaults. Reads and writes are wrapped the way they are today, because storage can throw. |
+| `HashRouter` | `route()` and `navigate()` | Parses the fragment into a `Route` record and raises `Changed`. It includes the old `#/grid` redirect. |
+| `RenderSchedule` | `renderQueued` and `queueRender()` | Coalesces changes so a burst of 500 log lines causes one redraw, not 500 (§7). |
+
+State classes raise a `Changed` event. Components subscribe in `OnInitialized` and unsubscribe in
+`Dispose`. That's the plain observer pattern, with no state library.
+
+### 5.2 Components
+
+The ten JavaScript files map onto components by what they already contain. Here is roughly what one
+looks like, to judge readability:
+
+```razor
+@* TestRow.razor — one row of the test list *@
+@implements IDisposable
+@inject RunsState Runs
+
+<li class="test @Test.Outcome.CssClass()" aria-selected="@Selected" @onclick="Select">
+    <span class="name">@Test.DisplayName</span>
+    <span class="duration">@Test.Duration.ToShortText()</span>
+    @if (Test.Attempts > 1)
+    {
+        <span class="pill">attempt @Test.Attempt of @Test.Attempts</span>
+    }
+</li>
+
+@code {
+    [Parameter, EditorRequired] public required TestRowView Test { get; set; }
+    [Parameter] public bool Selected { get; set; }
+    [Parameter] public EventCallback<string> OnSelect { get; set; }
+
+    private Task Select() => OnSelect.InvokeAsync(Test.Id);
+}
+```
+
+The names are for illustration. The point is that the markup reads like the finished HTML, the
+inputs are typed properties, and `@Test.DisplayName` is HTML-encoded by Razor with no extra work.
+
+---
+
+## 6. The JavaScript that remains
+
+Blazor doesn't reach every browser API from C#. What's left is small, lives in
+`Precept.Dashboard.Client/wwwroot/js/`, and each module has one job:
+
+| Module | Why it can't be C# |
+|---|---|
+| `theme.js` (kept as is) | Has to run before the body paints so a dark-mode reader never sees a light flash, which is before .NET has loaded. |
+| `storage.js` | `localStorage` get, set and remove, and the `storage` event. |
+| `frames.js` | Turns frame bytes into a `blob:` URL on an `<img>`, and revokes the previous one (§6.2). |
+| `observe.js` | `IntersectionObserver` for Grid tiles, `visibilitychange`, and `matchMedia`. Each reports back through a callback into C#. |
+| `clipboard.js` | `navigator.clipboard.writeText`. |
+
+Each is a few dozen lines, called through `[JSImport]`. The target is **under 300 lines of
+JavaScript in total**, down from about 4,000.
+
+### 6.1 The key, in the client
+
+`DashboardConnection` does exactly what `app.js` does today (impl §6.4), in C#:
+
+1. Read `key` from the address through `NavigationManager`.
+2. Remove it with `NavigationManager.NavigateTo(uri, replace: true)`, which calls
+   `history.replaceState`, before anything else is requested.
+3. Save it through `storage.js`, then open `/ui?key=…` and send `X-Precept-Key` on every `HttpClient`
+   call to `/api`.
+
+### 6.2 Frames
+
+Frames are the page's hot path: up to 48 thumbnails plus one full view, several times a second each.
+They should never become .NET objects:
+
+- The socket is .NET's `ClientWebSocket`. In the browser that's a thin wrapper over the browser's
+  WebSocket. A binary message's bytes are read into a pooled buffer.
+- The dispatcher parses only the small JSON header (impl §5.4) and passes the JPEG to
+  `frames.js` as a `Span<byte>`. `[JSImport]` marshals a span as a view onto .NET memory. The only
+  copy is the one into the `Blob`, which the old page made too.
+- `frames.js` sets `src` on the `<img>` for that key. Blazor renders the `<img>`, and JavaScript owns
+  its `src`. Razor never re-renders a frame.
+
+The spike (§11) measures this against keeping the whole socket in a JavaScript module. If the .NET
+socket can't keep up, the fallback is a JavaScript socket that passes text frames to C# and handles
+binary frames itself.
+
+---
+
+## 7. Performance
+
+The existing benchmark (`eng/dashboard-benchmark.sh`) measures what the dashboard costs **a run**,
+and its `Viewer` is a C# client, not a browser. It doesn't change, and it doesn't cover the page at
+all. The page has one hard limit of its own: `UiHub.MaxBacklog` (20,000 messages) closes a page that
+falls behind. So a page that is too slow doesn't just stutter, it gets disconnected.
+
+Measures to take from the start:
+
+- **Coalesced rendering.** State changes mark components dirty. `RenderSchedule` calls
+  `StateHasChanged` at most once per animation frame. The old page does the same with `renderQueued`.
+- **Virtualized lists.** The test list, the log view and the output pane use `<Virtualize>`, so
+  10,000 log lines render as the 50 you can see.
+- **Replay in slices.** A reconnect replays every stored session. The dispatcher applies messages in
+  batches and yields between them (`await Task.Yield()`), so the tab stays responsive and the socket
+  keeps being read.
+- **Row components with `ShouldRender`.** Rows compare a version number, the way the detail pane
+  uses `version` today, so a new log line doesn't redraw 2,000 rows.
+
+**New acceptance check, added to `eng/dashboard-benchmark.sh` as an informational row.** A headless
+Chromium, driven by Playwright (already in the repo), opens the page while the benchmark suite runs
+in stress mode. It must record:
+
+- no disconnect for backlog,
+- a replay of 20 sessions of 2,000 tests that becomes interactive in under 2 s,
+- the full view showing at least 90 % of the frames the dashboard forwarded.
+
+---
+
+## 8. Build and packaging
+
+- **Debug builds.** `Precept.Dashboard` references the client with
+  `ReferenceOutputAssembly="false"`, so it's built first. In Debug, `StaticAssets` serves the client's
+  build output **from disk** (the client's `bin/.../wwwroot`). Rebuild the client, refresh the page,
+  no server restart. `dotnet run --project src/Precept.Dashboard -- --no-browser` keeps working.
+- **Release builds and `pack`.** A target in `Precept.Dashboard.csproj` runs `dotnet publish` on the
+  client (trimmed, no AOT) into `obj/`, and embeds every published file as `wwwroot/<path>`.
+  `StaticAssets` stops listing files by hand. It serves every embedded `wwwroot/*` resource, with a
+  content-type table (`.wasm` → `application/wasm`, `.dat`, `.json`, `.js`, `.css`) and the
+  precompressed `.br` copy when the request accepts Brotli.
+- **Caching.** Files under `_framework/` have fingerprints in their names from .NET 9 on, so they can
+  be `Cache-Control: immutable`. `index.html` stays `no-store`, as the shell does today.
+- **`PublicPaths`.** It gains `/_framework/*` and `/js/*`. These are static code with no data, like
+  the current shell. The allow-list is still matched before routing (impl §6.3), and a test pins the
+  new entries (§10).
+- **No workload.** Trimmed Blazor WebAssembly without AOT needs no `wasm-tools` workload, so CI and
+  contributors need nothing new installed. AOT is out of scope: it needs the workload and makes the
+  download larger.
+- **Globalization.** `InvariantGlobalization=true` removes the ICU data (about 1 MB). The page formats
+  times and durations with explicit patterns in the browser's local time zone, which .NET WebAssembly
+  reads from the browser.
+- **Size.** Expected: 2–3 MB compressed for the client, added to the tool package. The spike
+  measures the real number.
+
+### 8.1 Content Security Policy
+
+WebAssembly compiles code, and a CSP without the permission for it blocks the runtime. The page
+policy (impl §2.4) gains exactly one source:
+
+```
+default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; frame-ancestors 'none'
+```
+
+`'wasm-unsafe-eval'` allows compiling WebAssembly only. It doesn't allow `eval` or inline script. The
+page must not use an inline import map or inline boot script. Blazor's standalone template can emit
+both, and the `index.html` for this project leaves them out. A test asserts the served `index.html`
+has no inline `<script>`.
+
+---
+
+## 9. Security rules that move with the page
+
+The old page promised "every string that came from a test is written with `textContent`" (impl
+§6.3, last row). The new page keeps the same promise another way:
+
+- **Razor encodes everything it renders.** `@value` is always text.
+- **`MarkupString` is banned** in `Precept.Dashboard.Client`. So is any interop that sets
+  `innerHTML`. A test scans the client's sources and fails on either, the same way the key tests
+  scan the page today (`DashboardPageKeyTests`).
+- **The source view highlighter** (`highlight.js` today) becomes a C# tokenizer that produces a list
+  of `(cssClass, text)` spans for Razor to render. It stays text-only by construction.
+- **The key** follows §6.1, and the existing key tests are rewritten against the client's
+  `DashboardConnection` instead of `app.js`.
+
+---
+
+## 10. Testing
+
+The page becomes testable in two layers. That's the main thing the move buys beyond readability.
+
+| Layer | How | Examples |
+|---|---|---|
+| **State and rules** | Plain unit tests in `tests/Precept.Tests`, with the `Check` helper, no browser. The state classes and `WatchPlanner` take messages in and expose state out. | Replay then live gives no duplicates. `WatchPlanner` sends unwatches before watches and never goes over 48 thumbnails. A `401` on `/api/key` locks, a network error retries. Unknown `kind` is ignored. |
+| **Components** | bUnit (a new test package, version in `Directory.Packages.props`). It renders a component in memory and inspects the markup. | A test name that contains `<script>` renders as text. The detail pane shows attempt headers. The run dialog builds the right `run` command. |
+| **Wire contract** | Round-trip tests in `Precept.Tests`. | Every `UiMessage` serializes to the same JSON the anonymous objects produced. A captured `/ui` replay deserializes with no unknown kinds. |
+| **End to end** | One Playwright smoke test (optional, not on CI at first). | Open the page with a key, see a run appear, open a test, see its log. |
+
+The fixtures follow the repository's rule: the framework's own tests don't use Precept's assertions.
+
+---
+
+## 11. Migration plan
+
+A page can't be half JavaScript and half Blazor on the same DOM: both would own the same socket and
+render into the same elements. So the new page is built **beside** the old one and replaces it in a
+single switch at the end.
+
+- During the migration the Blazor page is served at **`/next/`**, with its own `<base href>`.
+  `/` stays the JavaScript page, and it's the only one the tool opens.
+- The JavaScript page is **frozen except for fixes**. New features wait for the Blazor page, or go
+  into both if they can't wait.
+- Each phase ends with its part of `/next/` matching `/` for the same run.
+
+| Phase | Scope | Done when |
+|---|---|---|
+| **0. Spike** | The client project, packaging, CSP, key flow, connection, and one view: the test detail pane with a live log (`detail.js`). | Go/no-go (§11.1). |
+| **1. Foundation** | `Shared` project and typed messages on the server, `HashRouter`, `Preferences`, theme, toasts, `RenderSchedule`, source-scanning security test. | The server sends typed records with unchanged JSON, and every server test passes. |
+| **2. Live runs** | Run list, test list with filter, detail pane, logs, attachments, trace link. | Parity with `/#/live` for a finished and a running run. |
+| **3. Live browser** | Frames, thumbnails, the full view, `WatchPlanner`, the Grid. | The page acceptance check (§7) passes. |
+| **4. Projects** | Cards, folders and the folder picker, the test tree, the run dialog, output, the source view with "Open in". | Parity with `/#/projects`. |
+| **5. Switch** | `/` serves the Blazor page, `/next/` is removed, the old `wwwroot/*.js` is deleted. | Docs updated (§12). |
+
+### 11.1 Go/no-go after the spike
+
+Continue only if all of these hold:
+
+1. **Readability.** The owner reads the detail pane's components and state classes and finds them
+   easier to change than `detail.js`. This is the reason for the move, so it comes first.
+2. **Size.** The compressed download is at most 3 MB.
+3. **Startup.** The page is interactive within 1.5 s of a cold load on a developer machine.
+4. **Throughput.** The page keeps up with a stress-mode benchmark run with no backlog disconnect.
+5. **Build.** `dotnet build Precept.slnx` and `eng/verify-packages.sh` pass with no new workload.
+
+If readability or throughput fails, stop and keep the JavaScript page. The fallback plan is the
+TypeScript option in §1.1, applied to the same structure as §5: the classes and components transfer.
+
+---
+
+## 12. Documentation to update at the switch
+
+- `docs/superpowers/specs/2026-09-24-dashboard-implementation-spec.md`: the page row in §1
+  ("Plain JS, no framework"), the static routes and CSP in §2.4, the key lifecycle in §6.4
+  (`app.js takeKey` → `DashboardConnection`), §7.6 (`syncWatches` → `WatchPlanner`), and the test
+  table in §11. The Russian copy alongside it too.
+- `CLAUDE.md`: the dashboard bullet (`app.js takes ?key=…` and "the page writes text only through
+  `textContent`"), and the command list if the dev loop changes.
+- `docs/site/dashboard.md`: only if something visible changes. The goal is that nothing does.
+- `eng/dashboard-benchmark.sh`: the new page row (§7).
+
+---
+
+## 13. Risks
+
+| Risk | Effect | Mitigation |
+|---|---|---|
+| The page falls behind a large run | `MaxBacklog` disconnects it, and it replays again | Coalesced rendering, virtualized lists, sliced replay (§7). Measured in the spike. |
+| First load feels slow | The tool opens to a spinner for a second | Fingerprinted `_framework` files cached as `immutable` after the first visit. The shell shows the header and "connecting…" while .NET loads. |
+| The CSP has to loosen | `'wasm-unsafe-eval'` added | It only allows WebAssembly compilation. No `unsafe-eval`, no inline script, checked by a test (§8.1). |
+| A trimmed build drops types that are only used through reflection | Messages fail to deserialize in Release only | Source-generated JSON. The end-to-end smoke test runs against a Release build. |
+| Two pages during the migration | Features land in one and not the other | The JavaScript page is frozen except for fixes (§11). |
+| Debugging WebAssembly | Harder than debugging server code | Most logic is in plain state classes, tested and debugged without a browser (§10). |
