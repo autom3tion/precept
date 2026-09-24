@@ -227,23 +227,39 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 pre.log { font: 12px/1.55 var(--mono); background: var(--code-bg); }
 pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 35%, var(--line)); background: color-mix(in srgb, var(--fail) 6%, var(--code-bg)); }
 .group { margin: 12px 0 4px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-.artifacts { list-style: none; padding: 0; margin: 0; }
-.artifacts li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0; }
-.artifacts code { overflow-wrap: anywhere; color: var(--muted); }
-.artifacts button { height: 24px; padding: 0 8px; font-size: 12px; border-radius: var(--r-control); border: 1px solid var(--line-2); color: var(--muted); }
-.artifacts button:hover { color: var(--text); }
+/* Artifacts: a tile for each file that opens, a row for each that cannot. The whole tile is the open
+   button; the copy button sits over its corner as a sibling, since a button cannot hold another. */
+.attachments ul { list-style: none; padding: 0; margin: 0; }
+.at-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.at-tile { position: relative; min-width: 0; }
+.at-open { display: flex; flex-direction: column; width: 100%; padding: 0; text-align: left; color: var(--text); background: var(--bg-1); border: 1px solid var(--line-2); border-radius: var(--r-card); overflow: hidden; cursor: pointer; }
+.at-open:hover { border-color: var(--muted); }
+.at-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.at-open[aria-busy="true"] { cursor: progress; opacity: .7; }
+.at-thumb { display: grid; place-items: center; height: 92px; background: var(--bg-2); border-bottom: 1px solid var(--line); color: var(--muted); overflow: hidden; }
+.at-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top left; }
+.at-meta { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; min-width: 0; }
+.at-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.at-sub { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); }
+.at-icon { width: 16px; height: 16px; flex: none; }
+.at-icon.big { width: 28px; height: 28px; }
+.at-icon.tiny { width: 11px; height: 11px; }
+.at-copy { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 26px; min-width: 26px; padding: 0 5px; font-size: 12px; color: var(--muted); background: var(--bg-1); border: 1px solid var(--line-2); border-radius: var(--r-control); cursor: pointer; }
+.at-copy:hover { color: var(--text); }
+.at-copy.done { color: var(--pass); }
+.at-copy.labelled { padding: 0 8px; }
+.at-tile .at-copy { position: absolute; top: 6px; right: 6px; }
+.at-rows { display: flex; flex-direction: column; gap: 6px; }
+.attachments .at-grid + .at-rows { margin-top: 8px; }
+.at-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: var(--bg-1); border: 1px solid var(--line-2); border-radius: var(--r-card); color: var(--muted); }
+.at-row .at-meta { flex: 1; padding: 0; color: var(--text); }
 .dialog-wide { width: min(1100px, 100%); }
-.dialog-full { width: 100%; height: calc(100dvh - 32px); }
-.dialog-full .dialog-body { flex: 1; display: flex; flex-direction: column; gap: 8px; }
 .av-frame { display: grid; place-items: center; overflow: auto; }
 /* Fitted to the window until clicked; a checkerboard shows where a transparent screenshot ends. */
 .av-image { max-width: 100%; max-height: calc(100dvh - 220px); cursor: zoom-in; border-radius: var(--r-control); background: repeating-conic-gradient(var(--bg-2) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
 .av-image.actual { max-width: none; max-height: none; cursor: zoom-out; }
 .av-video { max-width: 100%; max-height: calc(100dvh - 220px); border-radius: var(--r-control); background: #000; }
 .av-text { margin: 0; font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.av-trace-body { flex: 1; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
-/* White in both themes: the viewer paints its own colours and has no transparent background. */
-.av-trace { flex: 1; width: 100%; min-height: 0; border: 1px solid var(--line); border-radius: var(--r-control); background: #fff; }
 .thumb { display: block; width: 176px; aspect-ratio: 16 / 10; object-fit: contain; margin-top: 6px; border-radius: var(--r-control); background: var(--bg); border: 1px solid var(--line); }
 .full { display: block; width: 100%; max-height: 70vh; object-fit: contain; border-radius: var(--r-card); background: var(--bg); border: 1px solid var(--line); }
 /* The browser tabs in the detail pane. */

@@ -35,8 +35,8 @@ in `precept.json` stops a project from looking. It needs no code in the test pro
 that drives Chromium can be watched live from the dashboard, and nothing about the test project
 changes for that either.
 A finished test's artifacts open from its detail panel: a Playwright trace in Playwright's own
-trace viewer, which the dashboard serves itself; screenshots, videos and text files in the page;
-anything else as a download.
+trace viewer, which the dashboard serves itself, in a new tab; screenshots, videos and text files in
+the page. Every artifact's path can be copied.
 
 The dashboard's **Projects** tab lists the Precept test projects on this machine (from folders the
 user adds, and from projects run while it is open) and runs one test, a suite or all of them in a

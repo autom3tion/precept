@@ -329,9 +329,8 @@
     }
 
     if (f?.artifacts?.length) {
-      nodes.push(el("h4", {}, "Artifacts"));
-      nodes.push(el("ul", { class: "artifacts" }, f.artifacts.map((a, i) =>
-        attachments.row({ runId: found.runId, artifact: a, key: `detail-artifact:${i}`, testName: t.name, onCopy: () => copy(a.path) }))));
+      nodes.push(el("h4", {}, `Artifacts · ${f.artifacts.length}`));
+      nodes.push(attachments.list({ runId: found.runId, artifacts: f.artifacts, key: "detail-artifact" }));
     }
     body.replaceChildren(...nodes);
     if (logPre && t.state === "running") logPre.scrollTop = logPre.scrollHeight;

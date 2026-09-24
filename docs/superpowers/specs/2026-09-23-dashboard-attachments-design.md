@@ -117,14 +117,18 @@ On the viewer port:
 A new script, `attachments.js`, owns opening an artifact. Both detail panels call it, so they
 behave the same.
 
-### The artifact row
+### The artifacts section (revised 2026-09-24)
 
-Each row keeps the description, the path and **Copy path**, and gains two buttons:
+`attachments.list` renders the section, the same in both panels. The local path is not shown, and
+nothing is downloaded: the file is already on the machine.
 
-- **Open**: labelled **View trace** for a trace. It is shown for every kind except "other".
-- **Download**: always shown.
-
-Both use the existing busy-button state while the file is fetched.
+- Every file that opens is a **tile** in a grid: a thumbnail area, the name, and a line saying what
+  a click does ("PNG · opens here", "opens in a new tab ↗", "HAR · opens as text"). The whole tile
+  is the open button. A screenshot's thumbnail is the image itself, fetched quietly and cached per
+  page; the other kinds show an icon.
+- A file that cannot be shown is a slim **row** below the grid, with **Copy path**.
+- Every tile has a copy icon in its corner. It copies the path and shows a check for 1.5 s.
+- A retried test's `[Attempt n of m]` prefix becomes "Attempt n of m" in the tile's line.
 
 ### Fetching
 
@@ -142,31 +146,23 @@ The kind comes from the file extension, lowercased:
 | Image | `.png` `.jpg` `.jpeg` `.gif` `.webp` `.svg` | An image modal: the image fits the window; clicking it toggles actual size |
 | Video | `.webm` `.mp4` | A video modal with `<video controls>` |
 | Text | `.txt` `.log` `.json` `.xml` `.har` `.csv` `.md` `.html` `.htm` | A text modal: the content in a `<pre>`, set through `textContent` |
-| Other | anything else | No **Open**. **Download** only |
+| Other | anything else | A row with **Copy path** only |
 
 - Images and videos are shown from a blob URL made with `URL.createObjectURL`. The modal revokes
   it when it closes. An SVG shown through `<img>` cannot run script.
-- A text file over 1 MB shows its first 1 MB, with a line saying so and a **Download** button for
-  the rest. HTML is shown as source, never rendered.
-- **Download** makes a blob URL and clicks a temporary `<a download="{file name}">`.
+- A text file over 1 MB shows its first 1 MB, with a line saying so. HTML is shown as source, never rendered.
 - Every modal uses the dialog from `ui.js`: Esc and the close button close it, and focus returns to
   the button that opened it. Its title is the artifact's description and file name, and it has
-  **Download** and **Close** at the bottom, like every other dialog.
+  **Close** at the bottom, like every other dialog.
 
-### The trace viewer overlay
+### The trace in a tab (revised 2026-09-24)
 
-**View trace** asks `POST /api/trace` for a URL, with the busy state on the button. A 404 shows the
-same toast as **Open**. Then a full-window dialog opens: its title is the artifact's description,
-its subtitle the test name and the trace's file name, and its body an iframe of that URL.
-**Download** (fetched when pressed, through `/api/artifact`) and **Close** are at the bottom.
-
-The viewer loads the trace itself, once, from its own origin. The page posts nothing to it and
-waits for nothing.
-
-**Safari.** WebKit gives the viewer's service worker no client for a framed page, so the viewer
-fails to fetch the trace ("Sub-resource without a client", 500), whatever serves it. As a page of
-its own it works. The dialog therefore has **Open in new tab** (`window.open` with `noopener`) and
-a one-line note saying Safari needs it.
+A click on a trace tile opens a new tab inside the click, cuts its `opener`, asks
+`POST /api/trace` for the viewer URL, and navigates the tab there. A tab opened after an await is
+no longer the user's doing, and browsers block it as a pop-up. A 404 closes the tab and shows the
+usual toast. There is no dialog: WebKit gives the viewer's service worker no client for a framed
+page ("Sub-resource without a client", 500), so the viewer only works as a page of its own. The
+viewer port therefore sends `frame-ancestors 'none'`, and the page CSP has no `frame-src`.
 
 ## Documentation
 
@@ -199,7 +195,7 @@ tests:
 - the page CSP's `frame-src` names the viewer's origin.
 
 The page has no JavaScript test setup. It is checked by hand against a real run of a web scenario
-with tracing, video, screenshots and HAR switched on: each kind opens, **Download** saves the file,
+with tracing, video, screenshots and HAR switched on: each kind opens, **Copy path** copies the path,
 a 404 shows its toast, and the trace viewer shows the trace, also in a browser that blocks
 third-party cookies. The check covers both detail
 panels and both themes.

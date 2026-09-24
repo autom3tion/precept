@@ -13,8 +13,7 @@ namespace Precept.Dashboard;
 /// <remarks>
 /// The viewer renders the tested application's page snapshots in frames on its own origin, unsandboxed,
 /// relying on stripping their scripts. On the dashboard's origin anything that slipped through could read
-/// the page key out of localStorage; a second port is a second origin with nothing in it to read, yet the
-/// same site, so a browser that blocks third-party storage still lets the viewer run its service worker.
+/// the page key out of localStorage; a second port is a second origin with nothing in it to read.
 /// </remarks>
 internal sealed class TraceViewer(TimeProvider time)
 {
@@ -44,15 +43,15 @@ internal sealed class TraceViewer(TimeProvider time)
     }
 
     /// <summary>Everything the viewer port answers. No route of the dashboard's own is reachable from here.</summary>
-    public async Task HandleAsync(HttpContext context, int dashboardPort)
+    public async Task HandleAsync(HttpContext context)
     {
         var headers = context.Response.Headers;
         headers.XContentTypeOptions = "nosniff";
         headers["Referrer-Policy"] = "no-referrer";
 
-        // Nothing stricter: the viewer needs inline styles, blobs and frames of its own. What matters is
-        // that no page but the dashboard can frame it.
-        headers.ContentSecurityPolicy = $"frame-ancestors http://127.0.0.1:{dashboardPort} http://localhost:{dashboardPort}";
+        // Nothing stricter: the viewer needs inline styles, blobs and frames of its own. It is opened as a
+        // page of its own - WebKit cannot run it framed - so no page may frame it.
+        headers.ContentSecurityPolicy = "frame-ancestors 'none'";
 
         var path = context.Request.Path.Value ?? "/";
         if (!HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method))

@@ -139,7 +139,7 @@ internal sealed class DashboardServer : IAsyncDisposable
             // dashboard's and the dashboard's answers nothing of the viewer's.
             if (local == viewerPort)
             {
-                await viewer.HandleAsync(context, boundPort);
+                await viewer.HandleAsync(context);
                 return;
             }
 
@@ -187,7 +187,7 @@ internal sealed class DashboardServer : IAsyncDisposable
         app.MapPost("/api/trace", (string? run, string? path) =>
             ArtifactEndpoint.IssueTrace(store, viewer, viewerPort, run, path));
 
-        StaticAssets.Map(app, () => viewerPort);
+        StaticAssets.Map(app);
 
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
 

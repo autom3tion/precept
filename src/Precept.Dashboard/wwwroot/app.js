@@ -468,10 +468,8 @@ function renderDetail() {
   }
 
   if (f?.artifacts?.length) {
-    nodes.push(el("h4", {}, "Artifacts"));
-    nodes.push(el("ul", { class: "artifacts" }, f.artifacts.map((a, i) =>
-      attachments.row({ runId: state.selectedSession, artifact: a, key: `artifact:${t.id}:${i}`, testName: t.name,
-        onCopy: () => navigator.clipboard?.writeText(a.path) }))));
+    nodes.push(el("h4", {}, `Artifacts · ${f.artifacts.length}`));
+    nodes.push(attachments.list({ runId: state.selectedSession, artifacts: f.artifacts, key: `artifact:${t.id}` }));
   }
   host.replaceChildren(...nodes);
 }

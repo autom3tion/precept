@@ -214,14 +214,15 @@ public class DashboardArtifactTests
         Check.Equal("frame-ancestors 'none'", directives["frame-ancestors"], "and nothing frames the dashboard");
     }
 
-    [Test("The page may frame the trace viewer the dashboard serves, and nothing else")]
-    public async Task PagePolicyAllowsOnlyTheTraceViewer()
+    [Test("The page frames nothing: the trace viewer opens in a tab of its own")]
+    public async Task PagePolicyFramesNothingElsewhere()
     {
         await using var server = await DashboardServer.StartAsync(0, AddressFile(), CancellationToken.None);
 
         var directives = await PagePolicyAsync(server);
 
-        Check.Equal($"frame-src http://127.0.0.1:{server.ViewerPort}", directives["frame-src"], "only the viewer's own port may be framed");
+        Check.False(directives.ContainsKey("frame-src"), "no frame-src widens default-src 'self'");
+        Check.Equal("default-src 'self'", directives["default-src"], "frames fall back to same-origin");
     }
 
     private static string ViewerUrl(DashboardServer server, string pathAndQuery) =>
@@ -283,7 +284,7 @@ public class DashboardArtifactTests
         Check.Equal(HttpStatusCode.NotFound, (await bare.GetAsync(ViewerUrl(server, "/t/not-a-token"))).StatusCode, "an unknown token");
     }
 
-    [Test("The viewer port serves Playwright's viewer, framable by the dashboard only")]
+    [Test("The viewer port serves Playwright's viewer, which nothing may frame")]
     public async Task ViewerPortServesTheViewer()
     {
         await using var server = await DashboardServer.StartAsync(0, AddressFile(), CancellationToken.None);
@@ -294,7 +295,7 @@ public class DashboardArtifactTests
             var response = await bare.GetAsync(ViewerUrl(server, path));
             Check.Equal(HttpStatusCode.OK, response.StatusCode, $"{path} is embedded");
             var policy = string.Join(";", response.Headers.GetValues("Content-Security-Policy"));
-            Check.Equal($"frame-ancestors http://127.0.0.1:{server.Address.Port} http://localhost:{server.Address.Port}", policy, $"{path}: only the dashboard frames it");
+            Check.Equal("frame-ancestors 'none'", policy, $"{path}: opened as a page of its own, never framed");
             Check.Equal("nosniff", string.Join(",", response.Headers.GetValues("X-Content-Type-Options")), $"{path}: nosniff");
             Check.Equal("no-referrer", string.Join(",", response.Headers.GetValues("Referrer-Policy")), $"{path}: no referrer");
         }

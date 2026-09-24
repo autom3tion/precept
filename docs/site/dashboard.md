@@ -245,26 +245,24 @@ The choice is remembered in this browser. Your browser may ask before it opens t
 
 #### Artifacts
 
-A finished test lists the files it recorded: screenshots, videos, traces, network logs and
-downloads. Each one opens from the dashboard.
+A finished test shows the files it recorded as tiles: screenshots, videos, traces and network logs.
+Click a tile to open it. A screenshot's tile shows the picture itself.
 
-| File | What **Open** does |
+| File | What a click does |
 | --- | --- |
-| Playwright trace (`trace.zip`) | **View trace** opens it in the Playwright trace viewer, over the whole page. |
+| Playwright trace (`trace.zip`) | Opens it in Playwright's trace viewer, in a new browser tab. |
 | Image (`.png`, `.jpg`, `.gif`, `.webp`, `.svg`) | Shows it fitted to the window. Click the image for actual size. |
 | Video (`.webm`, `.mp4`) | Plays it. |
-| Text (`.txt`, `.log`, `.json`, `.xml`, `.har`, `.csv`, `.md`, `.html`) | Shows it as text. An HTML file is shown as source. A file over 1 MB shows its first 1 MB. |
-| Anything else | No **Open**. Use **Download**. |
+| Text (`.txt`, `.log`, `.json`, `.xml`, `.har`, `.csv`, `.md`, `.html`, `.htm`) | Shows it as text. An HTML file is shown as source. A file over 1 MB shows its first 1 MB. |
 
-**Download** saves any artifact. **Copy path** copies where it is on disk.
+A file the dashboard cannot show, such as a PDF a test downloaded, is listed below the tiles. The
+copy button on every tile and row copies the file's path, so you can open it from disk. A retried
+test's files are labelled with the attempt that wrote them.
 
 The trace viewer is Playwright's own, served by the dashboard. It works offline, and the trace
-never leaves your machine.
-
-- **Safari** cannot show the viewer inside the dashboard. Press **Open in new tab**.
-- **A trace from a newer Playwright** than the dashboard's own may not open. Download it and run
-  `pwsh bin/Debug/net10.0/playwright.ps1 show-trace <file>` in the test project, which uses the
-  project's own Playwright.
+never leaves your machine. A trace from a newer Playwright than the dashboard's own may not open.
+Copy its path and run `pwsh bin/Debug/net10.0/playwright.ps1 show-trace <file>` in the test
+project, which uses the project's own Playwright.
 
 The dashboard opens only files a run reported, and only while it remembers that run. After the
 dashboard restarts, or once a run falls out of the last 20, use the path instead.
