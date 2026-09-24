@@ -1,7 +1,5 @@
 namespace Precept.Dashboard.Projects;
 
-internal sealed record FolderSuggestions(IReadOnlyList<string> Names, string? Problem);
-internal sealed record PreviewedProject(string Name, string Folder);
 // Folder is the path the search resolved to, the form a FolderView carries. The page cannot expand
 // "~" itself, and without it could not tell that ~/work is the /Users/me/work already on the list.
 internal sealed record FolderPreview(int Found, bool Truncated, string? Problem, string? Folder = null);

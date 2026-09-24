@@ -1,6 +1,6 @@
 # Precept dashboard — moving the page to Blazor WebAssembly
 
-Status: **proposed**. Nothing here is built yet. Date: 2026-09-24.
+Status: **in progress**. Phases 0 and 1 are built on `feat/live-dashboard-blazor` (§14, §15). Date: 2026-09-24.
 
 This document proposes replacing the dashboard's page (`src/Precept.Dashboard/wwwroot/*.js`) with a
 Blazor WebAssembly app written in C#. The server, the run protocol and the security model stay as
@@ -490,11 +490,7 @@ console errors.
 - **Interop uses `IJSRuntime`, not `[JSImport]` (§6).** One interop style for the whole page is
   easier to follow. In WebAssembly the calls are synchronous (`IJSInProcessObjectReference`), and a
   `byte[]` crosses as a `Uint8Array` without base64. Frames did not need anything faster.
-- **`UiMessage` lives in the client, not `Shared` (§3, §4).** Its `message` kind carries Core's
-  `DashboardMessage`, which `Shared` cannot reference. Linking Core's files into `Shared` would give
-  the server two copies of the same internal types. `Shared` holds what both sides compile with no
-  Core types: `SessionView`, `SessionStatus`, `UiCommand`. The server still writes its messages with
-  anonymous objects, and the new tests pin that JSON to the client's records.
+- **`UiMessage` was in the client during the spike.** Phase 1 moved it to `Shared` (§15).
 - **Razor components are always public.** So is every type used as a component parameter
   (`RunView`, `TestView`, `ConnectionState`, `SessionView`). Members that expose internal wire types,
   such as `TestView.Final`, are `internal`, which components in the same assembly can still read.
@@ -511,3 +507,38 @@ console errors.
 bUnit component tests, the source-scanning security test (§9), the reconnect banner, the Grid,
 Projects, attachment thumbnails and the trace link, hash routing, the settings menu, virtualized
 lists (not needed at 2,000 tests), and a Release end-to-end smoke test.
+
+---
+
+## 15. Phase 1 results
+
+- **Typed messages on the server.** Every page message is a record in `Precept.Dashboard.Shared`
+  (`UiMessage.cs`), and `UiMessages` builds those records instead of anonymous objects. The payload
+  records they carry (`ProjectView`, `TestListing`, `TestSource`, `LaunchView` and the rest) moved to
+  `Shared/Projects` with their namespace unchanged. `DashboardUiMessagesTests` recorded the exact
+  JSON of every kind *before* the change, and still passes after it: the bytes did not change.
+- **One kind stays outside `Shared`:** `message`, a run's own message, whose payload is Core's
+  `DashboardMessage`. `Shared` cannot reference Core, since the page must not bring Core into the
+  browser. The server splices it in as bytes, as before. The page declares `RunMessage` for it, and
+  `PageMessages.Read` looks at `kind` first to pick between that and `Shared`'s list.
+  `DashboardClientPageTests` checks that the page reads every kind the server sends as its own record.
+- **`Shared`'s types are public**, because Razor components are, and a component parameter cannot
+  be less visible than its component. Nothing in `Shared` is internal, so it needs no
+  `InternalsVisibleTo`.
+- **`HashRouter` and `Route`** read and write the JavaScript page's `#/…` forms, including the old
+  `#/grid` link, which is rewritten in place. Blazor's `NavigateTo` ignores a change to the hash
+  alone, so the router changes the hash through the browser and follows it through
+  `NavigationManager.LocationChanged`. Projects and the Grid show a link to the same view on the
+  JavaScript page until their phases.
+- **`Preferences`** reads and writes the JavaScript page's storage names, so a choice made on either
+  page carries over. It sits on `IPageStorage`, which `BrowserPage` implements and tests replace with
+  a dictionary. `PageKey` uses it too.
+- **Toasts** (`Feedback/Toasts.cs`, `ToastHost.razor`): two live regions, errors sticky, others gone
+  after 5 s, and an action that returns false keeps its toast open. First use: "Copy path" on an
+  artifact. **The connection banner** and `body.offline` follow the connection state, and command
+  buttons are blocked while offline, as on the JavaScript page.
+- **`DashboardClientSecurityTests`** scans the page's sources for anything that parses text as markup
+  or runs it as code (`MarkupString`, `innerHTML`, `eval(` and the like), and checks that
+  `index.html` has no inline script, style or event handler.
+- **Checked in a browser:** tab links, Back, a route in the opening link (kept when the key is
+  removed), the old Grid link, the banner and the offline state when the dashboard stops.

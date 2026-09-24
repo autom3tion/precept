@@ -11,7 +11,7 @@ namespace Precept.Dashboard.Client.Connection;
 /// Never a cookie: cookies ignore the port, so one would be sent to every other service on 127.0.0.1.
 /// localStorage is scoped to the origin, port included.
 /// </remarks>
-internal sealed class PageKey(NavigationManager navigation, BrowserPage browser)
+internal sealed class PageKey(NavigationManager navigation, BrowserPage browser, IPageStorage storage)
 {
     /// <summary>The same name the JavaScript page uses, so either page finds a key the other stored.</summary>
     public const string StorageName = "precept-dashboard-key";
@@ -37,26 +37,26 @@ internal sealed class PageKey(NavigationManager navigation, BrowserPage browser)
             if (fromAddress.Length > 0)
             {
                 // Without storage (a private window that refuses it) the key still works for this tab.
-                browser.Write(StorageName, fromAddress);
+                storage.Write(StorageName, fromAddress);
                 Current = fromAddress;
                 return;
             }
         }
 
-        Current = browser.Read(StorageName);
+        Current = storage.Read(StorageName);
     }
 
     /// <summary>What storage holds now: another tab may have stored a newer key since this one read it.</summary>
-    public string? Stored() => browser.Read(StorageName);
+    public string? Stored() => storage.Read(StorageName);
 
     public void Use(string key) => Current = key;
 
     /// <summary>Forgets the key the dashboard refused, unless another tab has already replaced it.</summary>
     public void ForgetRefused()
     {
-        if (browser.Read(StorageName) == Current)
+        if (storage.Read(StorageName) == Current)
         {
-            browser.Remove(StorageName);
+            storage.Remove(StorageName);
         }
 
         Current = null;

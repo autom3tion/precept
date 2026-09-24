@@ -2,18 +2,6 @@ using System.Text.Json;
 
 namespace Precept.Dashboard.Projects;
 
-internal enum ProjectSource
-{
-    Folder,
-    Run,
-}
-
-/// <summary>
-/// The latest run of a project, as its card shows it. <c>Environment</c> and <c>StartedAt</c> are
-/// optional because catalogs saved before they were recorded have neither.
-/// </summary>
-internal sealed record LastRun(int Passed, int Failed, int Skipped, DateTimeOffset At, string? Environment = null, DateTimeOffset? StartedAt = null);
-
 internal sealed record CatalogData(
     IReadOnlyList<string> Folders,
     IReadOnlyList<CatalogEntry> Projects)

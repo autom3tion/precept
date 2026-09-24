@@ -1,5 +1,7 @@
 using Precept.Dashboard.Client.Browser;
 using Precept.Dashboard.Client.Connection;
+using Precept.Dashboard.Client.Feedback;
+using Precept.Dashboard.Client.Navigation;
 using Precept.Dashboard.Client.State;
 using Precept.Dashboard.Client.Wire;
 
@@ -16,14 +18,17 @@ internal sealed class PageController(
     WatchPlanner watches,
     FrameDisplay frames,
     RenderSchedule schedule,
-    BrowserPage browser)
+    BrowserPage browser,
+    HashRouter router,
+    Toasts toasts)
 {
     public void Start()
     {
         connection.MessageReceived += OnMessage;
         connection.FrameReceived += frames.Show;
         connection.Closed += OnClosed;
-        connection.StateChanged += schedule.Request;
+        connection.StateChanged += OnConnectionStateChanged;
+        router.Changed += schedule.Request;
         runs.Changed += schedule.Request;
         runs.FramesEnded += OnFramesEnded;
         selection.Changed += schedule.Request;
@@ -66,6 +71,21 @@ internal sealed class PageController(
         frames.Forget(run, testId);
     }
 
+    private void OnConnectionStateChanged()
+    {
+        // A locked page is not reconnecting: it waits for a new link, and is not "offline" either.
+        browser.SetOffline(connection.State is ConnectionState.Connecting or ConnectionState.Reconnecting);
+
+        // What was open answered the old dashboard, and its buttons would send to one that no longer
+        // knows this page.
+        if (connection.State == ConnectionState.Locked)
+        {
+            toasts.Clear();
+        }
+
+        schedule.Request();
+    }
+
     // A hidden tab watches nothing: every source in every run stops until it is shown again.
     private void OnVisibilityChanged(bool visible)
     {
@@ -84,7 +104,10 @@ internal sealed class PageController(
             return;
         }
 
-        foreach (var command in watches.Plan(browser.IsVisible))
+        // Only Live runs' list shows browsers until the Grid is on this page; on any other view the
+        // page watches nothing, and every stream it had stops.
+        var showsBrowsers = router.Current is { Tab: PageTab.Live, Layout: LiveLayout.List };
+        foreach (var command in watches.Plan(browser.IsVisible && showsBrowsers))
         {
             connection.Send(command);
         }

@@ -1,0 +1,17 @@
+@* Says the page cannot reach the dashboard. A locked page says nothing here: it waits for a new link. *@
+@if (Text is { } text)
+{
+    <div class="banner" role="status"><span class="spinner" aria-hidden="true"></span><span>@text</span></div>
+}
+
+@code {
+    [Parameter]
+    public ConnectionState State { get; set; }
+
+    private string? Text => State switch
+    {
+        ConnectionState.Connecting => "Connecting…",
+        ConnectionState.Reconnecting => "Connection lost. Reconnecting…",
+        _ => null,
+    };
+}

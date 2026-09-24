@@ -28,6 +28,23 @@ export function listen(page) {
   });
 }
 
+// Blazor's NavigateTo does not act on a change to the hash alone. Setting location.hash adds a history
+// entry and fires popstate, which Blazor reports as a location change; replaceState changes the
+// address without one, for an old address the page has already understood.
+export function goToHash(fragment) {
+  location.hash = fragment;
+}
+
+export function replaceHash(fragment) {
+  history.replaceState(history.state, "", fragment);
+}
+
+// False when the browser does not allow it: a page on http is not a secure context everywhere.
+export async function copyText(text) {
+  if (!navigator.clipboard) return false;
+  try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
+}
+
 export function toggleTheme() {
   const root = document.documentElement;
   const dark = root.dataset.theme
@@ -36,6 +53,20 @@ export function toggleTheme() {
   root.dataset.theme = dark ? "light" : "dark";
   storageSet("precept-theme", root.dataset.theme);
 }
+
+// While the dashboard is unreachable, a command would be lost: app.css greys command buttons out
+// under body.offline. pointer-events only stops the mouse, and Enter or Space on a focused button
+// arrives as a click too, so one capturing check stops every way of firing one.
+const offlineControls = ".btn:not(.keep-online), .icon-btn:not(.keep-online), .chip-x";
+
+export function setOffline(offline) {
+  document.body.classList.toggle("offline", offline);
+}
+
+document.addEventListener("click", e => {
+  if (!document.body.classList.contains("offline")) return;
+  if (e.target instanceof Element && e.target.closest(offlineControls)) { e.preventDefault(); e.stopImmediatePropagation(); }
+}, true);
 
 // Frames never become markup or .NET objects on screen: each key keeps one blob: URL, the previous one
 // is revoked, and every <img data-frame="key"> shows the newest. An <img> Blazor adds later is given

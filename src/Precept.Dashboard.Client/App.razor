@@ -1,7 +1,14 @@
 @inherits LiveComponent
 @inject DashboardConnection Connection
+@inject HashRouter Router
+@inject RunsState Runs
 
-<TopBar State="Connection.State" />
+@{
+    var route = Router.Current;
+}
+
+<TopBar State="Connection.State" Tab="route.Tab" RunningCount="Runs.Runs.Count(r => r.Session?.Status == SessionStatus.Running)" />
+<ConnectionBanner State="Connection.State" />
 @if (Connection.State == ConnectionState.Locked)
 {
     <LockedNotice />
@@ -9,6 +16,18 @@
 else
 {
     <main>
-        <LiveRuns />
+        @switch (route)
+        {
+            case { Tab: PageTab.Projects }:
+                <NotHereYet What="Projects" OldPage="@route.ToFragment()" />
+                break;
+            case { Layout: LiveLayout.Grid }:
+                <NotHereYet What="The Grid" OldPage="@route.ToFragment()" />
+                break;
+            default:
+                <LiveRuns />
+                break;
+        }
     </main>
 }
+<ToastHost />

@@ -1,12 +1,11 @@
 extern alias client;
 
-using System.Text.Json;
 using Precept.Dashboard;
 using ClientFrameKey = client::Precept.Dashboard.Client.State.FrameKey;
 using LiveSelection = client::Precept.Dashboard.Client.State.LiveSelection;
 using RunsState = client::Precept.Dashboard.Client.State.RunsState;
 using WatchPlanner = client::Precept.Dashboard.Client.State.WatchPlanner;
-using WireJson = client::Precept.Dashboard.Client.Wire.WireJson;
+using PageMessages = client::Precept.Dashboard.Client.Wire.PageMessages;
 
 namespace Precept.Tests;
 
@@ -140,7 +139,7 @@ public class DashboardClientStateTests
     }
 
     private static void Apply(RunsState runs, byte[] json) =>
-        runs.Apply(JsonSerializer.Deserialize(json, WireJson.Default.UiMessage) ?? throw new InvalidOperationException("no message"));
+        runs.Apply(PageMessages.Read(json) ?? throw new InvalidOperationException("no message"));
 
     private static byte[] RunMessage(DashboardMessage message) =>
         UiMessages.Message(RunId, DashboardProtocol.Serialize(message));

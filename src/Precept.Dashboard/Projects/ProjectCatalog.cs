@@ -2,22 +2,6 @@ using Precept.Tooling.Projects;
 
 namespace Precept.Dashboard.Projects;
 
-internal sealed record ProjectView(
-    string Id,
-    string Path,
-    ProjectSource Source,
-    string State,
-    string? Error,
-    ProjectFacts? Facts,
-    LastRun? LastRun,
-    int? TestCount);
-
-/// <summary>How far a folder's own scan has gotten: folders read so far, and projects found so far.</summary>
-internal sealed record FolderSearch(int Looked, int Found);
-
-/// <summary>A folder on the list, with what it holds and whether it is being searched right now.</summary>
-internal sealed record FolderView(string Path, int ProjectCount, DateTimeOffset? SearchedAt, FolderSearch? Searching);
-
 /// <summary>
 /// The projects the dashboard offers: found under folders the user added, or learned from runs that
 /// connected. Every method may be called from any thread; <c>changed</c>, <c>removed</c> and

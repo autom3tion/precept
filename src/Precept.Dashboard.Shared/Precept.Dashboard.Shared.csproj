@@ -9,15 +9,10 @@
       whichever side still uses the old name, at build time rather than in a browser. Carried inside
       the tool package as a referenced assembly, never a package of its own. It references nothing,
       because the page runs in the browser and must not bring Core's configuration and file-system
-      code with it.
+      code with it. Its types are public because Razor components are: a record a component takes
+      as a parameter cannot be less visible than the component.
     -->
     <IsPackable>false</IsPackable>
   </PropertyGroup>
-
-  <ItemGroup>
-    <InternalsVisibleTo Include="Precept.Dashboard" />
-    <InternalsVisibleTo Include="Precept.Dashboard.Client" />
-    <InternalsVisibleTo Include="Precept.Tests" />
-  </ItemGroup>
 
 </Project>

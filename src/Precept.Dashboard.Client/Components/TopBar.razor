@@ -5,7 +5,14 @@
     @if (State != ConnectionState.Locked)
     {
         <nav class="tabs" aria-label="Views">
-            <a href="" aria-current="page">Live runs</a>
+            <a href="@Route.LiveList.ToFragment()" aria-current="@Current(PageTab.Live)">
+                Live runs
+                @if (RunningCount > 0)
+                {
+                    <span class="count">@RunningCount</span>
+                }
+            </a>
+            <a href="@Route.Projects.ToFragment()" aria-current="@Current(PageTab.Projects)">Projects</a>
         </nav>
         <span class="pill @(State == ConnectionState.Live ? "live" : "")">@PillText</span>
     }
@@ -19,10 +26,20 @@
     [Parameter]
     public ConnectionState State { get; set; }
 
+    [Parameter]
+    public PageTab Tab { get; set; }
+
+    /// <summary>Runs streaming now, shown on the Live runs tab so a run is noticed from Projects.</summary>
+    [Parameter]
+    public int RunningCount { get; set; }
+
     private string PillText => State switch
     {
         ConnectionState.Live => "live",
         ConnectionState.Reconnecting => "reconnecting…",
         _ => "connecting…",
     };
+
+    // Blazor leaves out an attribute whose value is null, which is what aria-current needs off the page.
+    private string? Current(PageTab tab) => tab == Tab ? "page" : null;
 }

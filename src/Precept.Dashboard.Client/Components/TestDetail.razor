@@ -1,4 +1,6 @@
 @inject LiveSelection Selection
+@inject BrowserPage Browser
+@inject Toasts Toasts
 
 @if (Run is null || Test is null)
 {
@@ -68,7 +70,10 @@ else
         <ul class="list">
             @foreach (var artifact in final.Artifacts)
             {
-                <li><code>@(artifact.Description.Length > 0 ? artifact.Description : artifact.Path)</code></li>
+                <li>
+                    <code title="@artifact.Path">@(artifact.Description.Length > 0 ? artifact.Description : artifact.Path)</code>
+                    <button type="button" class="link-btn keep-online" @onclick="() => CopyAsync(artifact.Path)">Copy path</button>
+                </li>
             }
         </ul>
     }
@@ -88,6 +93,18 @@ else
         "running" => "run",
         _ => "skip",
     };
+
+    private async Task CopyAsync(string path)
+    {
+        if (await Browser.CopyAsync(path))
+        {
+            Toasts.Show("Copied", ToastKind.Success);
+        }
+        else
+        {
+            Toasts.Show("This browser does not allow copying from the page.", ToastKind.Error);
+        }
+    }
 
     private static string FailureText(DashboardFailure failure) =>
         failure.StackTrace is null

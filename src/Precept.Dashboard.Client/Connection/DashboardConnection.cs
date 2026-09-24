@@ -201,18 +201,8 @@ internal sealed class DashboardConnection(NavigationManager navigation, PageKey 
 
     private void OnText(ReadOnlySpan<byte> json)
     {
-        UiMessage? message;
-        try
-        {
-            message = JsonSerializer.Deserialize(json, WireJson.Default.UiMessage);
-        }
-        catch (JsonException)
-        {
-            // One unreadable message is skipped; the next one may be fine.
-            return;
-        }
-
-        if (message is not null)
+        // One unreadable message is skipped; the next one may be fine.
+        if (PageMessages.Read(json) is { } message)
         {
             MessageReceived?.Invoke(message);
         }

@@ -3,25 +3,6 @@ using System.Text.Json;
 
 namespace Precept.Dashboard.Projects;
 
-/// <summary>What the page shows of a project's tests, and how far to trust it.</summary>
-internal sealed record TestListing(
-    IReadOnlyList<ListedTestView> Tests,
-    string? PreceptVersion,
-    bool NamesOnly,
-    bool FromLastGoodBuild,
-    string? Note,
-    DateTimeOffset ListedAt);
-
-internal sealed record ListedTestView(
-    string Id,
-    string Name,
-    string Suite,
-    string ClassName,
-    IReadOnlyList<string> Tags,
-    string? File,
-    int? Line,
-    int MaxAttempts);
-
 /// <summary>Builds a project and asks the built app which tests it has, the way a run would discover them.</summary>
 internal sealed class TestLister(IProcessRunner runner, Func<string> tempFile)
 {

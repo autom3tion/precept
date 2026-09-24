@@ -1,0 +1,26 @@
+@implements IDisposable
+@inject Toasts Toasts
+
+@* Two live regions: a toast is announced once, by the region it lands in, and an error interrupts. *@
+<div class="toasts">
+    <div class="toast-stack" role="alert">
+        @foreach (var toast in Toasts.Items.Where(t => t.Kind == ToastKind.Error))
+        {
+            <ToastView @key="toast" Toast="toast" />
+        }
+    </div>
+    <div class="toast-stack" role="status" aria-live="polite">
+        @foreach (var toast in Toasts.Items.Where(t => t.Kind != ToastKind.Error))
+        {
+            <ToastView @key="toast" Toast="toast" />
+        }
+    </div>
+</div>
+
+@code {
+    protected override void OnInitialized() => Toasts.Changed += Redraw;
+
+    public void Dispose() => Toasts.Changed -= Redraw;
+
+    private void Redraw() => _ = InvokeAsync(StateHasChanged);
+}

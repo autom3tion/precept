@@ -1,7 +1,7 @@
 namespace Precept.Dashboard;
 
 /// <summary>One page command, over the wire. Not every field applies to every <see cref="Kind"/>.</summary>
-internal sealed record UiCommand(string? Kind, string? Run, string? TestId, string? Name, string? Mode, string? Path, string? Id)
+public sealed record UiCommand(string? Kind, string? Run, string? TestId, string? Name, string? Mode, string? Path, string? Id)
 {
     /// <summary>A run's environment; null for the project's default.</summary>
     public string? Environment { get; init; }

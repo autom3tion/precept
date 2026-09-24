@@ -6,20 +6,6 @@ using Precept.Tooling.Projects;
 
 namespace Precept.Dashboard.Projects;
 
-internal sealed record ProjectFacts(
-    string Name,
-    string? PreceptVersion,
-    string DefaultEnvironment,
-    string DefaultEnvironmentOrigin,
-    IReadOnlyList<string> Environments,
-    string TargetPath,
-    IReadOnlyList<string> TargetFrameworks,
-    [property: JsonIgnore] bool IsTestProject = true)
-{
-    /// <summary>The verdict on a project that builds but has no tests to run; the catalog lists none of these.</summary>
-    public static ProjectFacts NotATestProject(string name) => new(name, null, "", "", [], "", [], IsTestProject: false);
-}
-
 internal delegate Task<ProjectFacts> ProjectInspect(string projectPath, CancellationToken ct);
 
 /// <summary>What the dashboard needs to know about a project before it can list or run its tests.</summary>

@@ -11,7 +11,7 @@ namespace Precept.Dashboard.Client.Browser;
 /// In WebAssembly the calls are synchronous (<see cref="IJSInProcessObjectReference"/>): .NET and the
 /// page share one thread, so nothing is gained by awaiting a call that returns at once.
 /// </remarks>
-internal sealed class BrowserPage(IJSRuntime js) : IAsyncDisposable
+internal sealed class BrowserPage(IJSRuntime js) : IPageStorage, IAsyncDisposable
 {
     private IJSInProcessObjectReference? _module;
     private DotNetObjectReference<BrowserPage>? _self;
@@ -41,6 +41,19 @@ internal sealed class BrowserPage(IJSRuntime js) : IAsyncDisposable
     public void Remove(string name) => Module.InvokeVoid("storageRemove", name);
 
     public void ToggleTheme() => Module.InvokeVoid("toggleTheme");
+
+    public void GoToHash(string fragment) => Module.InvokeVoid("goToHash", fragment);
+
+    public void ReplaceHash(string fragment) => Module.InvokeVoid("replaceHash", fragment);
+
+    /// <summary>False when the browser refused: the caller says so, rather than claiming it copied.</summary>
+    public ValueTask<bool> CopyAsync(string text) => Module.InvokeAsync<bool>("copyText", text);
+
+    /// <summary>
+    /// Marks the page offline or online. The class goes on <c>body</c>, outside the part of the page
+    /// Blazor draws, and app.css disables every command button under it.
+    /// </summary>
+    public void SetOffline(bool offline) => Module.InvokeVoid("setOffline", offline);
 
     /// <summary>Shows a JPEG on every <c>img[data-frame=key]</c>, now and when one is added later.</summary>
     public void ShowFrame(string key, byte[] jpeg) => Module.InvokeVoid("showFrame", key, jpeg);

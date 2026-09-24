@@ -1,0 +1,15 @@
+@inject Toasts Toasts
+
+<div class="toast @Toast.Kind.ToString().ToLowerInvariant() @(Toast.Leaving ? "leaving" : "")">
+    <span class="toast-text">@Toast.Text</span>
+    @if (Toast.Action is { } action)
+    {
+        <button class="btn ghost" type="button" @onclick="() => Toasts.Click(Toast)">@action.Label</button>
+    }
+    <button class="icon-btn keep-online" type="button" aria-label="Dismiss" @onclick="() => Toasts.CloseAsync(Toast)">✕</button>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public Toast Toast { get; set; } = null!;
+}

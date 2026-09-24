@@ -2,19 +2,6 @@ using System.Text.RegularExpressions;
 
 namespace Precept.Dashboard.Projects;
 
-internal sealed record SourceBlock(int StartLine, IReadOnlyList<string> Lines, int? MarkLine);
-
-internal sealed record TestSource(
-    string Language,
-    string File,
-    string AbsolutePath,
-    int Line,
-    SourceBlock Block,
-    SourceBlock? Background,
-    SourceBlock? Whole,
-    int? ExampleRow,
-    bool Approximate);
-
 internal sealed record SourceResult(TestSource? Source, string? Problem);
 
 /// <summary>

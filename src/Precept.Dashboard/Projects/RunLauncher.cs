@@ -14,13 +14,6 @@ internal sealed record RunRequest(string ProjectId, string? Environment, string 
 }
 
 /// <summary>
-/// A run the dashboard started, as the page sees it. <see cref="State"/> is "building", "running",
-/// "finished", "failed" or "stopped"; <see cref="RunId"/> is set once the run connects. <see cref="Scope"/>
-/// names what was asked to run ("All tests", a suite, a test), so a page that did not click Run can still say.
-/// </summary>
-internal sealed record LaunchView(string Id, string ProjectId, string State, string? RunId, int? ExitCode, string? Reason, DateTimeOffset StartedAt, string Scope);
-
-/// <summary>
 /// Builds a project and runs its tests, one launch per project at a time. Every argument comes from
 /// the catalog's facts or the project's listing, never from the page: a request only picks among them.
 /// <c>changed</c> and <c>output</c> are raised outside the launcher's lock, so a handler may call back in.
