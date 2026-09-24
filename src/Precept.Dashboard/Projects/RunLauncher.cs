@@ -136,6 +136,15 @@ internal sealed class RunLauncher(
 
                 testIds = [.. ids.Distinct(StringComparer.Ordinal)];
                 scope = testIds.Count == 1 ? listing.Tests.First(test => test.Id == testIds[0]).Name : $"{testIds.Count} tests";
+
+                // A Precept from before --precept-tests refuses the option, and its listing has names for ids,
+                // so it is asked by name. A '"' cannot be quoted and a '?' matches it; tests sharing the name run too.
+                if (listing.NamesOnly)
+                {
+                    filter = string.Join(" or ", testIds.Select(name => Quoted("name", name.Replace('"', '?'))));
+                    testIds = null;
+                }
+
                 break;
 
             default:

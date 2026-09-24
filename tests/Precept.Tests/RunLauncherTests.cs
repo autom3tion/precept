@@ -210,6 +210,28 @@ public class RunLauncherTests
         Check.False(File.Exists(file), "the ids file is gone");
     }
 
+    [Test("An older Precept, listed by name only, runs picked tests by a name filter rather than an ids file")]
+    public async Task NamesOnlyTestRun()
+    {
+        var older = new TestListing(
+            [new("Pays", "Pays", "Acme.Tests", "", [], null, null, 1), new("Says \"hi\"", "Says \"hi\"", "Acme.Tests", "", [], null, null, 1)],
+            "0.12.0", true, false, null, DateTimeOffset.UtcNow);
+        var (launcher, runner, _) = Launcher(listing: older);
+
+        Check.True(launcher.Start(new RunRequest("p1", null, "tests", null, ["Pays", "Says \"hi\""])) is null, "accepted");
+        await Eventually.Until(() => runner.Started.Count == 1, "building");
+        runner.Started[0].Process.Exit(0);
+        await Eventually.Until(() => runner.Started.Count == 2, "running");
+
+        var app = runner.Started[1].Spec;
+        Check.True(Pair(app, "--precept-filter", "name:\"Pays\" or name:\"Says ?hi?\""), "each by name, a quote matched by '?'");
+        Check.False(app.Arguments.Contains("--precept-tests"), "no option the older runner refuses");
+        var expression = TestFilterExpression.Parse(app.Arguments[app.Arguments.ToList().IndexOf("--precept-filter") + 1]);
+        Check.True(expression.Matches(new TestFilterSubject("Says \"hi\"", "Acme.Tests", "Acme.Tests", [])), "the quoted name still matches");
+        Check.False(expression.Matches(new TestFilterSubject("Refunds", "Acme.Tests", "Acme.Tests", [])), "a test not picked");
+        runner.Started[1].Process.Exit(0);
+    }
+
     [Test("Anything not in the catalog or the listing is refused, and nothing starts")]
     public void Refusals()
     {

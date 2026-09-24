@@ -450,5 +450,5 @@ On the page itself:
 | The page says | What to do |
 | --- | --- |
 | Open the link `precept-dashboard` printed | Open the full link, key included. Run `precept-dashboard` again to print it. A tab left open while the dashboard restarted shows this too. |
-| Update Precept to see suites and tags | The project uses an older Precept. Its tests are listed by name only. Update its Precept packages. |
+| Update Precept to see suites and tags | The project uses an older Precept. Its tests are listed by name only, and **Run** on a test runs every test with that name. Update its Precept packages. |
 | Live status is unavailable | The run uses an older Precept, or the project sets `Dashboard:Enabled` to `false`. **Output** still shows everything. |
