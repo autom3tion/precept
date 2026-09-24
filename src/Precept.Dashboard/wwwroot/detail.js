@@ -167,20 +167,8 @@
 
   function selectedFor(projectId) { return sel?.projectId === projectId ? sel.testId : null; }
 
-  // The linked run of the project's latest launch; else the newest run of this same project file that ran
-  // the test, such as one started from a terminal. Only the same file: two checkouts of one project share
-  // every test id, and one's failure is not the other's last run. A run that did not say where it was
-  // built from matches nothing.
-  function lastRun() {
-    const linked = window.projects.linkedRun(window.projects.launches.get(sel.projectId));
-    if (linked?.tests.has(sel.testId)) return { runId: window.projects.launches.get(sel.projectId).runId, t: linked.tests.get(sel.testId) };
-    const path = window.projects.pathOf(sel.projectId);
-    if (!path) return null;
-    for (const [runId, s] of [...live.sessions.entries()].reverse()) {
-      if (s.view?.projectPath === path && s.tests.has(sel.testId)) return { runId, t: s.tests.get(sel.testId) };
-    }
-    return null;
-  }
+  // The test's latest run in this project, whoever started it: the list's dots read the same one.
+  function lastRun() { return window.projects.latestRun(sel.projectId, sel.testId); }
 
   const chipClass = { passed: "chip pass", failed: "chip fail", skipped: "chip skip", running: "chip env" };
 

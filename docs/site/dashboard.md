@@ -225,6 +225,10 @@ Opening a card builds the project and lists its tests, grouped by suite. The fir
 seconds. The page says "Building and listing tests…" and shows how long it has taken. Each test
 shows its tags, its retries and its source file and line.
 
+Each test's dot, duration and **Log →** come from its latest run in this project. That can be a run
+you started here, from a terminal or from an IDE. A run of a few tags or suites updates only the
+tests it ran. The dot of a suite or tag shows the worst status of its tests.
+
 Press **Refresh** to build and list again after you change the code. If the build fails, the page
 keeps the tests from the last good build and says so. **Output**, at the bottom of the page, shows
 the build's messages. It opens by itself when a build fails.

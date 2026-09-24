@@ -309,14 +309,40 @@
 
   function onRowSelect(projectId, testId) { window.detail?.open(projectId, testId); }
 
-  function liveTest(projectId, testId) { return linkedRun(state.launches.get(projectId))?.tests.get(testId); }
+  // The runs of this project, newest first: the linked run of its latest launch, and every run of the same
+  // project file, such as one started from a terminal or an IDE. Only the same file: two checkouts of one
+  // project share every test id, and one's failure is not the other's last run. A run that did not say
+  // where it was built from matches nothing but its launch.
+  function projectRuns(projectId) {
+    const linkedId = state.launches.get(projectId)?.runId;
+    const path = state.projects.get(projectId)?.path;
+    const runs = [];
+    for (const [runId, s] of live.sessions) {
+      if (runId === linkedId || (path && s.view?.projectPath === path)) runs.push({ runId, s });
+    }
+    return runs.reverse();
+  }
+
+  // The test's latest run in this project, whoever started it; a run of a few tags leaves the others alone.
+  function latestRun(projectId, testId) {
+    for (const { runId, s } of projectRuns(projectId)) {
+      const t = s.tests.get(testId);
+      if (t) return { runId, s, t };
+    }
+    return null;
+  }
 
   function statusOf(projectId, testId) {
-    const launch = state.launches.get(projectId);
-    const t = linkedRun(launch)?.tests.get(testId);
-    if (!t) return "idle";
-    // A process that is gone runs nothing, whatever the run last said about the test.
-    if (t.state === "running") return isActive(launch) ? "running" : "stopped";
+    const found = latestRun(projectId, testId);
+    if (!found) return "idle";
+    const { runId, s, t } = found;
+    // A process that is gone runs nothing, whatever the run last said about the test. A launch says so
+    // as soon as it is stopped; any other run once its connection closes.
+    if (t.state === "running") {
+      const launch = state.launches.get(projectId);
+      const alive = s.view?.status === "running" && (launch?.runId !== runId || isActive(launch));
+      return alive ? "running" : "stopped";
+    }
     return t.outcome === "passed" || t.outcome === "failed" ? t.outcome : "skipped";
   }
 
@@ -332,13 +358,14 @@
     return result;
   }
 
-  // What the panes show of the linked run, and nothing else: a log line changes none of it, and a
+  // What the panes show of the project's runs, and nothing else: a log line changes none of it, and a
   // rebuild on every one would take the buttons away from under the reader's click for the whole run.
-  function runSignature(launch) {
-    const run = linkedRun(launch);
-    if (!run) return null;
+  function runSignature(projectId) {
     let signature = "";
-    for (const t of run.tests.values()) signature += `${t.id}|${t.state}|${t.outcome}|${t.durationMs}\n`;
+    for (const { runId, s } of projectRuns(projectId)) {
+      signature += `${runId}|${s.view?.status}\n`;
+      for (const t of s.tests.values()) signature += `${t.id}|${t.state}|${t.outcome}|${t.durationMs}\n`;
+    }
     return signature;
   }
 
@@ -934,7 +961,7 @@
     const filter = state.filter.trim().toLowerCase();
     const launch = state.launches.get(p.id);
     const key = JSON.stringify([changes.get(p.id) ?? 0, filter, groupByOf(p.id), sortAz, state.picked.get(p.id) ?? null, canRun(p),
-      runSignature(launch), window.detail?.selectedFor(p.id) ?? null]);
+      runSignature(p.id), window.detail?.selectedFor(p.id) ?? null]);
     if (key === v.panesKey) return;
     v.panesKey = key;
     renderStatus(v, p);
@@ -1031,14 +1058,14 @@
         g.className && g.className !== g.name ? el("span", { class: "faint pv-class" }, g.className) : null,
         groupRunButton(p, by, [complete.get(g.key)], { "data-key": `run-group-head:${by}:${g.key}` }, `▶ Run ${noun}`)));
       if (by !== "tag") {
-        blocks.push(el("ol", { class: "list" }, g.tests.map(t => testRow(p, launch, t))));
+        blocks.push(el("ol", { class: "list" }, g.tests.map(t => testRow(p, t))));
         continue;
       }
       // Under a tag, by suite, in the order the list beside shows them.
       for (const sg of groupsOf({ tests: g.tests }, "suite")) {
         blocks.push(el("div", { class: "pv-sub-head", "data-sub": JSON.stringify([g.key, sg.name]) }, sg.name,
           el("span", { class: "n" }, String(sg.tests.length))));
-        blocks.push(el("ol", { class: "list" }, sg.tests.map(t => testRow(p, launch, t))));
+        blocks.push(el("ol", { class: "list" }, sg.tests.map(t => testRow(p, t))));
       }
     }
     v.tests.replaceChildren(select, ...blocks);
@@ -1052,19 +1079,20 @@
     }
   }
 
-  function testRow(p, launch, t) {
+  function testRow(p, t) {
     const facts = [];
     for (const tag of t.tags ?? []) facts.push(el("span", { class: "tag" }, tag));
     if (t.maxAttempts > 1) facts.push(el("span", { class: "tag" }, `retries ${t.maxAttempts - 1}`));
     const where = t.file ? el("span", { class: "pv-where", title: t.file }, t.line != null ? `${fileName(t.file)}:${t.line}` : fileName(t.file)) : null;
     const status = statusOf(p.id, t.id);
-    const ran = liveTest(p.id, t.id);
+    const found = latestRun(p.id, t.id);
+    const ran = found?.t;
     const outcome = [];
     if (status === "stopped") outcome.push(el("span", { class: "faint" }, "stopped"));
     else if (ran?.state === "finished") outcome.push(el("span", { class: "faint" }, `${ran.durationMs} ms`));
     if (ran) {
       outcome.push(el("a", { href: "#/live", class: "pv-log-link", "data-key": `log:${t.id}`,
-        onclick: () => { live.selectedSession = launch.runId; live.selectedTest = t.id; live.selectedBrowser = null; } }, "Log →"));
+        onclick: () => { live.selectedSession = found.runId; live.selectedTest = t.id; live.selectedBrowser = null; } }, "Log →"));
     }
     const props = { type: "button", class: "btn ghost pv-run", "data-key": `run-test:${t.id}`, "aria-label": `Run ${t.name}`, onclick: () => runTest(p.id, t) };
     if (!canRun(p)) props.disabled = "";
@@ -1186,7 +1214,7 @@
 
   // Read-only views for the detail panel, which shows one test of the open project.
   window.projects = {
-    onMessage, render, reset, launches: state.launches, statusOf, ago, linkedRun, testOf,
+    onMessage, render, reset, launches: state.launches, statusOf, latestRun, ago, linkedRun, testOf,
     pathOf: id => state.projects.get(id)?.path ?? null,
     canRun: id => { const p = state.projects.get(id); return !!p && canRun(p); },
     isPending: (id, key) => pending.get(id)?.key === key,
