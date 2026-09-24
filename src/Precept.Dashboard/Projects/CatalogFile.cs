@@ -8,7 +8,11 @@ internal enum ProjectSource
     Run,
 }
 
-internal sealed record LastRun(int Passed, int Failed, int Skipped, DateTimeOffset At);
+/// <summary>
+/// The latest run of a project, as its card shows it. <c>Environment</c> and <c>StartedAt</c> are
+/// optional because catalogs saved before they were recorded have neither.
+/// </summary>
+internal sealed record LastRun(int Passed, int Failed, int Skipped, DateTimeOffset At, string? Environment = null, DateTimeOffset? StartedAt = null);
 
 internal sealed record CatalogData(
     IReadOnlyList<string> Folders,
@@ -21,7 +25,7 @@ internal sealed record CatalogData(
 /// One project the dashboard knows, as saved. A removed project is kept with <c>Removed</c> set rather
 /// than deleted, so it stays off the list when a folder scan or a run finds it again.
 /// </summary>
-internal sealed record CatalogEntry(string Path, ProjectSource Source, bool Removed, LastRun? LastRun);
+internal sealed record CatalogEntry(string Path, ProjectSource Source, bool Removed, LastRun? LastRun, int? TestCount = null);
 
 /// <summary>The folders and projects the dashboard remembers across restarts.</summary>
 internal static class CatalogFile

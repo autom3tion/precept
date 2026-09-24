@@ -82,7 +82,7 @@
           if (send({ kind: "removeProject", id: p.id })) ui.toast({ text: `${name} removed from the list`, kind: "success" });
         } },
       ],
-      // The ⋯ that opened it is rebuilt by any render meanwhile, so a cancelled confirm finds its successor.
+      // The bin button that opened it is rebuilt by any render meanwhile, so a cancelled confirm finds its successor.
       onClose: () => {
         const more = [...document.querySelectorAll(".card-wrap .more[data-key]")].find(b => b.dataset.key === key);
         if (more && document.activeElement !== more && !document.querySelector(".dialog-backdrop")) more.focus({ preventScroll: true });
@@ -432,60 +432,103 @@
     return `${Math.floor(seconds / 86400)} d ago`;
   }
 
-  function lastRun(p) {
-    const r = p.lastRun;
-    if (!r) return el("span", { class: "card-run faint" }, "Not run yet");
-    const passed = el("span", { class: "run-bar-passed" });
-    const failed = el("span", { class: "run-bar-failed" });
+  function svg(tag, attrs, ...children) {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+    node.append(...children);
+    return node;
+  }
+
+  function trashIcon() {
+    return svg("svg", { viewBox: "0 0 20 20", class: "icon", "aria-hidden": "true" },
+      svg("path", { d: "M3.5 5.5h13M8 5.5V4a1 1 0 011-1h2a1 1 0 011 1v1.5M5 5.5l.8 10.6a1 1 0 001 .9h6.4a1 1 0 001-.9L15 5.5M8.5 9v5M11.5 9v5" }));
+  }
+
+  // A share that is not nothing never reads 0%, and one that is not everything never reads 100%.
+  function percent(part, whole) {
+    if (whole <= 0) return 0;
+    const pct = Math.round((part / whole) * 100);
+    return part > 0 && part < whole ? Math.min(99, Math.max(1, pct)) : pct;
+  }
+
+  // The latest run's pass rate: passed out of every result the run reported.
+  function ring(r) {
     const total = r.passed + r.failed + r.skipped;
-    // Through the style object: the policy allows no style attributes, and what is left is the skipped share.
-    if (total > 0) {
-      passed.style.width = `${(r.passed / total) * 100}%`;
-      failed.style.width = `${(r.failed / total) * 100}%`;
-    }
-    const parts = [el("span", { class: "passed-text" }, `${r.passed} passed`), " · ", el("span", { class: "failed-text" }, `${r.failed} failed`)];
-    if (r.skipped > 0) parts.push(" · ", el("span", { class: "skipped-text" }, `${r.skipped} skipped`));
-    parts.push(" · ", el("span", { class: "faint" }, ago(r.at)));
-    return el("span", { class: "card-last" }, el("span", { class: "run-bar", "aria-hidden": "true" }, passed, failed),
-      el("span", { class: "card-run" }, parts));
+    if (total === 0) return null;
+    const pct = percent(r.passed, total);
+    const tone = r.failed > 0 ? "fail" : "pass";
+    return el("span", { class: `card-ring ${tone}`, role: "img", "aria-label": `${pct}% passed in the latest run` },
+      svg("svg", { viewBox: "0 0 56 56", "aria-hidden": "true" },
+        svg("circle", { class: "ring-track", cx: "28", cy: "28", r: "24", pathLength: "100" }),
+        svg("circle", { class: "ring-fill", cx: "28", cy: "28", r: "24", pathLength: "100", "stroke-dasharray": `${pct} 100` })),
+      el("span", { class: "ring-text", "aria-hidden": "true" }, `${pct}%`));
+  }
+
+  function breakdown(r) {
+    const total = r.passed + r.failed + r.skipped;
+    return el("span", { class: "card-rows" }, [["Passed", r.passed, "pass"], ["Failed", r.failed, "fail"], ["Skipped", r.skipped, "skip"]].map(([label, count, tone]) => {
+      const fill = el("span", { class: "row-fill" });
+      // Through the style object: the policy allows no style attributes.
+      fill.style.width = `${total > 0 ? (count / total) * 100 : 0}%`;
+      return el("span", { class: `card-row ${tone}` },
+        el("span", { class: "row-label" }, el("span", { class: "row-dot", "aria-hidden": "true" }), label),
+        el("span", { class: "row-bar", "aria-hidden": "true" }, fill),
+        el("span", { class: "row-count" }, String(count)),
+        el("span", { class: "row-pct" }, `${percent(count, total)}%`));
+    }));
+  }
+
+  function latest(p) {
+    const r = p.lastRun;
+    if (!r) return el("span", { class: "card-latest" }, el("span", { class: "card-latest-title faint" }, "Not run yet"));
+    const ran = r.passed + r.failed + r.skipped;
+    const facts = [r.environment ? `Latest on ${r.environment}` : "Latest", ago(r.at)];
+    const took = r.startedAt ? new Date(r.at).getTime() - new Date(r.startedAt).getTime() : NaN;
+    if (Number.isFinite(took)) facts.push(duration(took));
+    if (p.testCount != null && ran < p.testCount) facts.push(`${ran} of ${p.testCount} run`);
+    return el("span", { class: "card-latest" }, el("span", { class: "card-latest-title" }, facts.join(" · ")), breakdown(r));
   }
 
   function card(p) {
     const name = nameOf(p);
-    const chips = [el("span", { class: "chip" }, `Precept ${p.facts?.preceptVersion ?? "?"}`)];
-    if (p.facts?.defaultEnvironment) chips.push(el("span", { class: "chip env" }, p.facts.defaultEnvironment));
+    const meta = [];
+    if (p.facts?.preceptVersion) meta.push(`Precept ${p.facts.preceptVersion}`);
+    if (p.source === "run") meta.push("learned from a run");
 
-    let status = null;
-    if (p.state === "inspecting") {
-      status = el("span", { class: "card-reading" }, ui.spinner(), "Reading project…");
+    // Building, running, reading and errors take the latest run's place, so the card keeps its height.
+    let body;
+    const launch = state.launches.get(p.id);
+    if (isActive(launch)) {
+      const progress = launch.state === "building" ? { text: "Building…", fraction: null } : launchProgress(launch);
+      body = el("span", { class: "card-running" }, el("span", {}, el("span", { class: "dot running" }), progress.text), ui.progress(progress.fraction));
+    } else if (p.state === "inspecting") {
+      body = el("span", { class: "card-reading" }, ui.spinner(), "Reading project…");
     } else if (p.state === "error") {
       // The whole message can be an MSBuild log; the card has room for its first line only.
       const text = p.error ?? "";
-      status = el("span", { class: "card-error", title: text }, `Error: ${text.split(/\r?\n/)[0]}`);
+      body = el("span", { class: "card-error", title: text }, `Error: ${text.split(/\r?\n/)[0]}`);
+    } else {
+      body = latest(p);
     }
 
-    const launch = state.launches.get(p.id);
-    let running = null;
-    if (isActive(launch)) {
-      const progress = launch.state === "building" ? { text: "Building…", fraction: null } : launchProgress(launch);
-      running = el("span", { class: "card-running" }, el("span", {}, el("span", { class: "dot running" }), progress.text), ui.progress(progress.fraction));
-    }
+    const count = p.testCount == null
+      ? el("span", { class: "card-count unknown" }, el("span", { class: "count-number" }, "—"), el("span", { class: "count-label" }, "tests · open to count"))
+      : el("span", { class: "card-count" }, el("span", { class: "count-number" }, p.testCount.toLocaleString()), el("span", { class: "count-label" }, p.testCount === 1 ? "test" : "tests"));
 
     const button = el("button", { type: "button", class: "card", "data-key": `project:${p.id}`, title: p.path,
         onclick: () => navigate("#/projects/" + encodeURIComponent(p.id)) },
-        el("span", { class: "card-name" }, name),
-        el("span", { class: "card-path" }, shortPath(p.path)),
-        el("span", { class: "chips" }, chips),
-        lastRun(p),
-        running,
-        status,
-        p.source === "run" ? el("span", { class: "card-note faint" }, "learned from a run") : null);
+        el("span", { class: "card-head" },
+          el("span", { class: "card-name" }, name),
+          el("span", { class: "card-path" }, shortPath(p.path)),
+          meta.length ? el("span", { class: "card-meta" }, meta.join(" · ")) : null),
+        el("span", { class: "card-hero" }, count, p.lastRun ? ring(p.lastRun) : null),
+        body);
     markNew(button, p.id);
 
     return el("div", { class: "card-wrap" },
       button,
       el("button", { type: "button", class: "icon-btn more", "data-key": `remove:${p.id}`, title: "Remove from the list",
-          "aria-label": `Remove ${name} from the list`, "aria-haspopup": "dialog", onclick: () => confirmRemove(p, name) }, "⋯"));
+          "aria-label": `Remove ${name} from the list`, "aria-haspopup": "dialog", onclick: () => confirmRemove(p, name) }, trashIcon()));
   }
 
   function markNew(button, id) {

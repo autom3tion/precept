@@ -349,21 +349,43 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
 #project-search { flex: 1 1 220px; }
 #projects > .notice:first-child, #projects > .cards:first-child { margin-top: 12px; }
 .empty .btn { margin-top: 4px; }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; }
 .card-wrap { position: relative; min-width: 0; }
-.card-wrap > .card { display: flex; flex-direction: column; gap: 6px; width: 100%; height: 100%; text-align: left; padding: 12px 40px 12px 14px; transition: border-color var(--fast), background var(--fast); }
+.card-wrap > .card { display: flex; flex-direction: column; gap: 16px; width: 100%; height: 100%; text-align: left; padding: 18px 20px 20px; border-radius: 14px; transition: border-color var(--fast), background var(--fast); }
 .card-wrap > .card:hover { border-color: var(--line-2); background: var(--bg-2); }
-.card-name, .card-path, .card-run, .card-note, .card-error { display: block; }
+.card-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-right: 32px; }
 .card-name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
-.card-path { font: 12px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-path, .card-meta { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-path { font-family: var(--mono); }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
-.card-run, .card-note, .card-running, .card-reading { font-size: 12px; }
-.card-last { display: flex; flex-direction: column; gap: 4px; }
-.run-bar { display: flex; height: 4px; border-radius: 4px; overflow: hidden; background: var(--line-2); }
-.run-bar-passed { background: var(--pass); }
-.run-bar-failed { background: var(--fail); }
+/* The headline: how many tests the project has, and the latest run's pass rate beside it. */
+.card-hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; }
+.card-count { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.count-number { font-size: 40px; font-weight: 600; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.count-label { font-size: 13px; color: var(--muted); }
+.card-count.unknown .count-number { color: var(--muted); }
+.card-ring { position: relative; flex: none; width: 56px; height: 56px; color: var(--pass); }
+.card-ring.fail { color: var(--fail); }
+.card-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.card-ring circle { fill: none; stroke-width: 5; }
+.ring-track { stroke: var(--line-2); }
+.ring-fill { stroke: currentColor; stroke-linecap: round; }
+.ring-text { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* The latest run, or whatever is happening to the project instead. */
+.card-latest, .card-running, .card-reading, .card-error { border-top: 1px solid var(--line); padding-top: 14px; font-size: 12px; }
+.card-latest { display: flex; flex-direction: column; gap: 10px; }
+.card-latest-title { color: var(--muted); }
+.card-rows { display: flex; flex-direction: column; gap: 6px; }
+.card-row { display: grid; grid-template-columns: 76px minmax(0, 1fr) 4ch 4ch; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
+.card-row.pass { --tone: var(--pass); } .card-row.fail { --tone: var(--fail); } .card-row.skip { --tone: var(--skip); }
+.row-label { display: flex; align-items: center; gap: 6px; }
+.row-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--tone); }
+.row-bar { height: 5px; border-radius: 5px; background: var(--line-2); overflow: hidden; }
+.row-fill { display: block; height: 100%; border-radius: inherit; background: var(--tone); }
+.row-count { text-align: right; }
+.row-pct { text-align: right; color: var(--muted); }
 .card-reading { display: flex; align-items: center; gap: 6px; color: var(--muted); }
-.card-running { display: flex; flex-direction: column; gap: 4px; color: var(--accent); }
+.card-running { display: flex; flex-direction: column; gap: 6px; color: var(--accent); }
 /* A card new since the page opened fades in and keeps an accent ring for a moment. The page rebuilds
    cards as messages arrive, and a rebuilt one resumes the animation through a negative delay. */
 .card-wrap > .card.new { animation: card-new 2000ms ease-out both; }
@@ -374,8 +396,10 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
   100% { box-shadow: 0 0 0 2px transparent; }
 }
 @media (prefers-reduced-motion: reduce) { .card-wrap > .card.new { animation: none; box-shadow: 0 0 0 2px var(--accent); } }
-.card-error { font-size: 12px; color: var(--fail); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.more { position: absolute; top: 8px; right: 8px; }
+.card-error { display: block; color: var(--fail); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.more { position: absolute; top: 12px; right: 12px; }
+.more .icon { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.more:not(:disabled):hover { color: var(--fail); }
 .inspecting { display: block; position: relative; height: 3px; border-radius: 3px; overflow: hidden; background: var(--line-2); }
 .card .inspecting { margin-top: 4px; }
 .inspecting::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 30%; background: var(--accent); animation: sweep 1.4s ease-in-out infinite; }

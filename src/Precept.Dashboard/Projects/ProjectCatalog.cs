@@ -138,6 +138,7 @@ internal sealed class ProjectCatalog(
                 {
                     Removed = saved.Removed,
                     LastRun = saved.LastRun,
+                    TestCount = saved.TestCount,
                 };
             }
         }
@@ -378,10 +379,17 @@ internal sealed class ProjectCatalog(
                 return;
             }
 
+            if (entry.TestCount == count)
+            {
+                return;
+            }
+
             entry.TestCount = count;
             view = entry.View();
         }
 
+        // Saved so the card can show the count after a restart, before the project is opened again.
+        Save();
         Changed(view);
     }
 
@@ -656,7 +664,7 @@ internal sealed class ProjectCatalog(
                     [.. _entries.Values
                         .Where(e => !e.NotATest || e.Removed)
                         .OrderBy(e => e.Path, StringComparer.Ordinal)
-                        .Select(e => new CatalogEntry(e.Path, e.Source, e.Removed, e.LastRun))]);
+                        .Select(e => new CatalogEntry(e.Path, e.Source, e.Removed, e.LastRun, e.TestCount))]);
             }
 
             try

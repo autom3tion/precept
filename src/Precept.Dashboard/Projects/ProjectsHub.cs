@@ -579,7 +579,10 @@ internal sealed class ProjectsHub
 
     /// <summary>What the project card's "last run" shows next.</summary>
     public void OnRunFinished(HelloMessage hello, RunFinishedMessage summary) =>
-        _catalog.RecordRun(hello.ProjectPath, new LastRun(summary.Passed, summary.Failed, summary.Skipped + summary.Inconclusive, summary.EndTime));
+        _catalog.RecordRun(hello.ProjectPath, new LastRun(
+            summary.Passed, summary.Failed, summary.Skipped + summary.Inconclusive, summary.EndTime,
+            string.IsNullOrEmpty(hello.Environment) ? null : hello.Environment,
+            hello.StartTime == default ? null : hello.StartTime));
 
     /// <summary>
     /// The catalog's callback for any change to a folder's view: a search starting, its progress, or it

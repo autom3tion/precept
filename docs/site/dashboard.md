@@ -171,7 +171,7 @@ a restore shows what it is.
 The search skips `bin`, `obj`, `.git`, `node_modules` and hidden folders, goes 8 levels deep, and
 stops after 500 projects in one folder.
 
-To take a project off the list, press **⋯** on its card and confirm with **Remove**. It stays
+To take a project off the list, press the bin button on its card and confirm with **Remove**. It stays
 hidden when the folder is searched again. Adding its folder again brings it back. To stop watching a folder, remove it in
 [Manage folders](#manage-folders). Its projects leave the list too, unless another folder you added
 still holds them. When a project leaves the list, or its project file is deleted, a run the
@@ -210,12 +210,16 @@ The dialog also has **+ Add folder**.
 | --- | --- |
 | Name and path | The project and its folder. |
 | `Precept x.y.z` | The Precept version the project uses. |
-| Environment | The project's default environment. |
-| Last run | A bar with the passed and failed share, the counts and when, or "Not run yet". |
+| "learned from a run" | The project was added because you ran it. |
+| Test count | How many tests the project has. The dashboard counts them when you open the project, and remembers the number. Until then the card shows "—". |
+| Ring | The pass rate of the latest run: passed tests out of all its results. Green when nothing failed, red otherwise. |
+| Latest run | Where and when it ran, and how long it took, for example "Latest on dev · 12 min ago · 2 min 42 s". Then the passed, failed and skipped counts, each with a bar and a percentage. A run that covered only some tests says so, for example "6 of 38 run". A project never run shows "Not run yet". |
 | "Building…", "Running n / m" | A run started from the dashboard is in progress. |
 | "Reading project…" | The dashboard is asking MSBuild about the project. |
-| "learned from a run" | The project was added because you ran it. |
 | `Error: …` | Why the project could not be read. Hover for the full message. |
+
+The latest run includes runs started from a terminal or an IDE. A run saved by an older version of
+the dashboard shows no environment or duration.
 
 Search the list by name or path with the box at the top.
 

@@ -362,11 +362,50 @@ public class ProjectCatalogTests
         await catalog.StartAsync(CancellationToken.None);
         catalog.Learn(project);
 
-        catalog.RecordRun(project, new LastRun(3, 1, 0, DateTimeOffset.UnixEpoch));
+        var run = new LastRun(3, 1, 0, DateTimeOffset.UnixEpoch.AddMinutes(2), "dev", DateTimeOffset.UnixEpoch);
+        catalog.RecordRun(project, run);
         var (again, _) = Catalog(home);
         await again.StartAsync(CancellationToken.None);
 
-        Check.Equal(new LastRun(3, 1, 0, DateTimeOffset.UnixEpoch), again.Projects.Single().LastRun!, "survives a restart");
+        Check.Equal(run, again.Projects.Single().LastRun!, "survives a restart, with its environment and start");
+    }
+
+    [Test("A project's test count is remembered once its tests have been listed")]
+    public async Task TestCountPersists()
+    {
+        var root = Root();
+        var home = Root();
+        var project = Project(root, "Acme.Tests/Acme.Tests.csproj");
+        var (catalog, _) = Catalog(home);
+        await catalog.StartAsync(CancellationToken.None);
+        catalog.Learn(project);
+        await Settled(catalog, "inspected");
+
+        catalog.SetTestCount(catalog.Projects.Single().Id, 142);
+        var (again, _) = Catalog(home);
+        await again.StartAsync(CancellationToken.None);
+
+        Check.Equal(142, again.Projects.Single().TestCount!.Value, "survives a restart");
+    }
+
+    [Test("A catalog saved before runs had an environment and a count still loads")]
+    public async Task OlderCatalogLoads()
+    {
+        var root = Root();
+        var home = Root();
+        var project = Project(root, "Acme.Tests/Acme.Tests.csproj");
+        File.WriteAllText(Path.Combine(home.FullName, CatalogFile.FileName), $$"""
+            { "folders": [], "projects": [ { "path": {{System.Text.Json.JsonSerializer.Serialize(project)}}, "source": "run", "removed": false,
+              "lastRun": { "passed": 3, "failed": 1, "skipped": 0, "at": "1970-01-01T00:00:00+00:00" } } ] }
+            """);
+        var (catalog, _) = Catalog(home);
+
+        await catalog.StartAsync(CancellationToken.None);
+
+        Check.True(catalog.LoadProblem is null, "no problem reported");
+        var view = catalog.Projects.Single();
+        Check.Equal(new LastRun(3, 1, 0, DateTimeOffset.UnixEpoch), view.LastRun!, "the run, with no environment or start");
+        Check.True(view.TestCount is null, "no count yet");
     }
 
     [Test("An unreadable catalog file is kept aside and the dashboard starts empty")]
