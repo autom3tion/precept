@@ -1,8 +1,10 @@
 @inject LiveSelection Selection
+@inject ProjectsState Projects
 
 @{
     var session = Run.Session!;
     var counts = Run.Counts();
+    var origin = Projects.OriginOf(Run.Id);
 }
 
 <li class="card run-card @(Selected ? "selected" : "")">
@@ -21,6 +23,11 @@
             @if (counts == default) { <span class="faint small">No results yet</span> }
         </span>
     </button>
+    @* A sibling of the card's button, not inside it: a link within a button is neither one nor the other. *@
+    @if (origin is not null)
+    {
+        <a class="run-from" href="@Route.Project(origin.ProjectId).ToFragment()" title="@Projects.Project(origin.ProjectId)?.Path">from Projects · @origin.Scope</a>
+    }
 </li>
 
 @code {

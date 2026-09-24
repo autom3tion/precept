@@ -9,3 +9,6 @@
 
 /* One element per log line, so a new line is an append and a selection in the old ones survives. */
 pre.log .ln { display: block; }
+
+/* Behind an open ⚙ menu, above everything else: a click outside the menu lands here and closes it. */
+.menu-scrim { position: fixed; inset: 0; z-index: 39; }

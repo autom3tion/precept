@@ -1,0 +1,44 @@
+@* A test's artifacts: tiles for what the page can open, rows for the rest. *@
+@{
+    var tiles = Artifacts.Where(a => a.Kind != ArtifactKind.Other).ToList();
+    var rows = Artifacts.Where(a => a.Kind == ArtifactKind.Other).ToList();
+}
+
+<div class="attachments">
+    @if (tiles.Count > 0)
+    {
+        <ul class="at-grid">
+            @foreach (var artifact in tiles)
+            {
+                <ArtifactTile @key="artifact.Path" RunId="@RunId" Artifact="artifact" />
+            }
+        </ul>
+    }
+    @if (rows.Count > 0)
+    {
+        <ul class="at-rows">
+            @foreach (var artifact in rows)
+            {
+                <li @key="artifact.Path" class="at-row">
+                    <Icon Name="file" />
+                    <span class="at-meta">
+                        <span class="at-name">@artifact.Name</span>
+                        <span class="at-sub">@RowFacts(artifact)</span>
+                    </span>
+                    <CopyPathButton Path="@artifact.Path" Name="@artifact.Name" WithLabel="true" />
+                </li>
+            }
+        </ul>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public string RunId { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<ArtifactInfo> Artifacts { get; set; } = [];
+
+    private static string RowFacts(ArtifactInfo artifact) =>
+        string.Join(" · ", new[] { artifact.Attempt, artifact.Extension.Length > 0 ? artifact.Extension : "File", "can't be shown here" }.OfType<string>());
+}

@@ -34,6 +34,9 @@ internal sealed class FrameDisplay(BrowserPage browser, WatchPlanner watches)
 
     public bool HasFrame(FrameKey key) => _shown.ContainsKey(key);
 
+    /// <summary>Whether any of a test's browsers has shown a frame since the test started.</summary>
+    public bool HasFramesFor(string run, string testId) => _shown.Keys.Any(k => k.Run == run && k.TestId == testId);
+
     /// <summary>Forgets the frames of a test that ended, or of every test of a run (<paramref name="testId"/> null).</summary>
     public void Forget(string run, string? testId)
     {

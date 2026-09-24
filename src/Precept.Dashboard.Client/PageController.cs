@@ -14,6 +14,7 @@ namespace Precept.Dashboard.Client;
 internal sealed class PageController(
     DashboardConnection connection,
     RunsState runs,
+    ProjectsState projects,
     LiveSelection selection,
     WatchPlanner watches,
     FrameDisplay frames,
@@ -30,6 +31,7 @@ internal sealed class PageController(
         connection.StateChanged += OnConnectionStateChanged;
         router.Changed += schedule.Request;
         runs.Changed += schedule.Request;
+        projects.Changed += schedule.Request;
         runs.FramesEnded += OnFramesEnded;
         selection.Changed += schedule.Request;
         browser.VisibilityChanged += OnVisibilityChanged;
@@ -41,8 +43,12 @@ internal sealed class PageController(
     private void OnMessage(UiMessage message)
     {
         runs.Apply(message);
+        projects.Apply(message);
         switch (message)
         {
+            case ReplayedMessage:
+                projects.ForgetRunsOtherThan(runs.Runs.Select(r => r.Id));
+                break;
             case SessionMessage m:
                 selection.SelectRunIfNone(m.Session.Id);
                 break;
@@ -59,6 +65,7 @@ internal sealed class PageController(
         watches.Reset();
         frames.Clear();
         runs.Clear();
+        projects.Clear();
     }
 
     private void OnFramesEnded(string run, string? testId)

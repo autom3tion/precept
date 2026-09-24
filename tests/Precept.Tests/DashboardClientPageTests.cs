@@ -1,9 +1,14 @@
 extern alias client;
 
 using Precept.Dashboard;
+using Precept.Dashboard.Projects;
+using ArtifactInfo = client::Precept.Dashboard.Client.Attachments.ArtifactInfo;
+using ArtifactKind = client::Precept.Dashboard.Client.Attachments.ArtifactKind;
+using ClientArtifact = client::Precept.Dashboard.DashboardArtifact;
 using IPageStorage = client::Precept.Dashboard.Client.Browser.IPageStorage;
 using PageMessages = client::Precept.Dashboard.Client.Wire.PageMessages;
 using PageTab = client::Precept.Dashboard.Client.Navigation.PageTab;
+using ProjectsState = client::Precept.Dashboard.Client.State.ProjectsState;
 using Preferences = client::Precept.Dashboard.Client.Browser.Preferences;
 using Route = client::Precept.Dashboard.Client.Navigation.Route;
 using RunMessage = client::Precept.Dashboard.Client.Wire.RunMessage;
@@ -117,6 +122,52 @@ public class DashboardClientPageTests
         Check.Equal(0, toasts.Items.Count, "then it is gone");
         Check.Equal(1, closed, "and the caller heard once");
     }
+
+    [Test("An artifact is shown by what it is: a trace, an image, a video, text, or a path")]
+    public void ArtifactKinds()
+    {
+        Check.Equal(ArtifactKind.Trace, Info("out/trace.zip").Kind, "Precept.Web's trace by its name");
+        Check.Equal(ArtifactKind.Trace, Info("out/session.zip", "Playwright trace").Kind, "or by its description");
+        Check.Equal(ArtifactKind.Other, Info("out/logs.zip").Kind, "any other zip is only a path");
+        Check.Equal(ArtifactKind.Image, Info(@"C:\out\Screen.PNG").Kind, "an image, whatever the case of its extension");
+        Check.Equal(ArtifactKind.Video, Info("out/video.webm").Kind, "a video");
+        Check.Equal(ArtifactKind.Text, Info("out/network.har").Kind, "a HAR opens as text");
+        Check.Equal("network", Info("out/network.har").Icon, "with its own picture");
+        Check.Equal("Screen.PNG", Info(@"C:\out\Screen.PNG").FileName, "a Windows path's file name");
+    }
+
+    [Test("A retried test's artifact says which attempt wrote it")]
+    public void ArtifactAttempt()
+    {
+        var info = Info("out/attempt-2/screenshot.png", "[Attempt 2 of 3] Failure screenshot");
+
+        Check.Equal("Failure screenshot", info.Name, "the name without the prefix");
+        Check.Equal("Attempt 2 of 3", info.Attempt, "the attempt on its own");
+        Check.Equal("screenshot.png", Info("out/screenshot.png").Name, "no description: the file name");
+    }
+
+    [Test("A run links to the project it was launched from while the project is listed")]
+    public void RunOrigin()
+    {
+        var projects = new ProjectsState();
+        var project = new ProjectView("p1", "C:/shop/Shop.Tests.csproj", ProjectSource.Folder, "ready", null, null, null, null);
+        var launch = new LaunchView("l1", "p1", "running", "r1", null, null, DateTimeOffset.Now, "Cart");
+
+        projects.Apply(new LaunchMessage("p1", launch));
+        Check.True(projects.OriginOf("r1") is null, "no link to a project the page does not list");
+
+        projects.Apply(new ProjectMessage(project));
+        Check.Equal("Cart", projects.OriginOf("r1")?.Scope, "the scope it was launched with");
+
+        projects.Apply(new LaunchMessage("p1", launch with { Scope = "All tests" }));
+        Check.Equal("Cart", projects.OriginOf("r1")?.Scope, "the first word on a run stands");
+
+        projects.ForgetRunsOtherThan(["r2"]);
+        Check.True(projects.OriginOf("r1") is null, "a run the dashboard no longer holds is forgotten");
+    }
+
+    private static ArtifactInfo Info(string path, string description = "") =>
+        ArtifactInfo.From(new ClientArtifact { Path = path, Description = description });
 
     private sealed class MemoryStorage : IPageStorage
     {

@@ -1,6 +1,7 @@
 @inherits LiveComponent
 @inject RunsState Runs
 @inject LiveSelection Selection
+@inject BrowserPage Browser
 
 @{
     var runs = Runs.Runs.ToList();
@@ -12,7 +13,7 @@
         <h1 class="page-title">Live runs</h1>
         <div class="live-filters">
             <StatusFilterBar Run="run" />
-            <input type="search" placeholder="Search tests" aria-label="Search tests" autocomplete="off"
+            <input @ref="_search" type="search" placeholder="Search tests" aria-label="Search tests" autocomplete="off"
                    value="@Selection.Search" @oninput="e => Selection.SearchFor(e.Value as string ?? string.Empty)">
         </div>
     </div>
@@ -20,7 +21,7 @@
         @if (runs.Count == 0)
         {
             <div class="empty live-empty">
-                <p>No runs yet. Run your tests as usual: local runs appear here by themselves.</p>
+                <p>No runs yet. Start one from <a href="@Route.Projects.ToFragment()">Projects</a>, or run your tests as usual. Local runs appear here by themselves.</p>
             </div>
         }
         <section class="pane" aria-label="Runs">
@@ -44,3 +45,16 @@
         </section>
     </div>
 </section>
+
+@code {
+    private ElementReference _search;
+
+    // "/" moves the cursor here while Live runs is on screen.
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            Browser.SetSearch(_search);
+        }
+    }
+}

@@ -1,0 +1,56 @@
+@implements IDisposable
+@inject BrowserPage Browser
+@inject Toasts Toasts
+
+@* Copies a file's path, and says so on the button itself for a moment rather than in a toast. *@
+<button type="button" class="@CssClass"
+        title="@(_copied ? "Copied" : "Copy path")" aria-label="Copy the path of @Name" @onclick="CopyAsync">
+    <Icon Name="@(_copied ? "check" : "copy")" />
+    @if (WithLabel)
+    {
+        @(_copied ? "Copied" : "Copy path")
+    }
+</button>
+
+@code {
+    private static readonly TimeSpan ShowCopied = TimeSpan.FromMilliseconds(1500);
+
+    private bool _copied;
+    private CancellationTokenSource? _reset;
+
+    [Parameter, EditorRequired]
+    public string Path { get; set; } = "";
+
+    /// <summary>What the path is of, for a screen reader: the button itself shows only an icon.</summary>
+    [Parameter, EditorRequired]
+    public string Name { get; set; } = "";
+
+    [Parameter]
+    public bool WithLabel { get; set; }
+
+    private string CssClass => "at-copy keep-online" + (WithLabel ? " labelled" : "") + (_copied ? " done" : "");
+
+    public void Dispose() => _reset?.Cancel();
+
+    private async Task CopyAsync()
+    {
+        if (!await Browser.CopyAsync(Path))
+        {
+            Toasts.Show("The path could not be copied.", ToastKind.Error);
+            return;
+        }
+
+        _copied = true;
+        _reset?.Cancel();
+        _reset = new CancellationTokenSource();
+        try
+        {
+            await Task.Delay(ShowCopied, _reset.Token);
+            _copied = false;
+        }
+        catch (TaskCanceledException)
+        {
+            // Copied again, or gone: the newer click or nothing at all shows the state now.
+        }
+    }
+}

@@ -1,6 +1,6 @@
 # Precept dashboard — moving the page to Blazor WebAssembly
 
-Status: **in progress**. Phases 0 and 1 are built on `feat/live-dashboard-blazor` (§14, §15). Date: 2026-09-24.
+Status: **in progress**. Phases 0 to 2 are built on `feat/live-dashboard-blazor` (§14 to §16). Date: 2026-09-24.
 
 This document proposes replacing the dashboard's page (`src/Precept.Dashboard/wwwroot/*.js`) with a
 Blazor WebAssembly app written in C#. The server, the run protocol and the security model stay as
@@ -542,3 +542,33 @@ lists (not needed at 2,000 tests), and a Release end-to-end smoke test.
   `index.html` has no inline script, style or event handler.
 - **Checked in a browser:** tab links, Back, a route in the opening link (kept when the key is
   removed), the old Grid link, the banner and the offline state when the dashboard stops.
+
+---
+
+## 16. Phase 2 results
+
+Live runs on `/next/` now matches `/#/live`, compared side by side on the same run: a failed test
+retried once with four artifacts, a skipped test with a reason, and a test still running with a
+growing log.
+
+- **Artifacts** (`Attachments/`, not `Artifacts/`: `.gitignore` ignores any folder by that name, and on Windows in any case): `ArtifactInfo` classifies a file as a trace, image, video, text or
+  anything else, and reads the attempt out of a retried test's description. That is plain C#, and
+  `DashboardClientPageTests` covers it. `ArtifactFiles` fetches files in the browser with the key and
+  hands the page a `blob:` URL, keeps up to 120 image thumbnails, and says in a toast why a file could
+  not be read. `ArtifactTile`, `ArtifactViewer` and `CopyPathButton` are the old tiles, viewer and
+  copy button. A text file is shown through Razor, so markup in it stays text (checked with
+  `<b>not markup</b>` in a log file).
+- **The trace tab** opens inside the click and is pointed at the viewer once its token arrives, as
+  on the JavaScript page. Checked: the token is issued and Playwright's viewer loads from its own
+  port.
+- **`Dialog`** (`Feedback/Dialog.razor`) is the old `ui.dialog`: Esc, a click outside and Close
+  all close it, Tab stays inside, and focus goes back to the button that opened it. A button that
+  was disabled while its file loaded gets focus back before the viewer opens, as on the old page.
+- **"from Projects · scope" on a run card**: `ProjectsState` remembers which launch became which
+  run, and links a run to its project while the catalog lists the project. It forgets runs the
+  dashboard no longer holds at the end of a replay.
+- **Smaller parity items:** the ⚙ menu (editor choice and documentation link, closed by Esc or a
+  click outside), the empty state's link to Projects, "The browser session ended." for a running
+  test whose browser closed, and `/` to put the cursor in the search box.
+- **One Razor pitfall found:** `class="keep-online@(...)"` reads as an email address, not an
+  expression. Every conditional class is now written as one expression, `class="@(...)"`.

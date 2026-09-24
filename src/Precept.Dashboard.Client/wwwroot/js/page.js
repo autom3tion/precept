@@ -118,3 +118,112 @@ export function follow(element) {
   }).observe(element, { childList: true, subtree: true, characterData: true });
   element.scrollTop = element.scrollHeight;
 }
+
+// A test's files are served only behind the page key, which a plain link or <img src> cannot carry.
+// So a file is fetched here and shown from a blob: URL, and nothing a test wrote is ever parsed as
+// markup. The status comes back as a number: 0 when the dashboard could not be reached.
+async function askArtifact(key, route, run, path, method) {
+  try {
+    const response = await fetch(`${route}?run=${encodeURIComponent(run)}&path=${encodeURIComponent(path)}`,
+      { method, headers: { "X-Precept-Key": key }, cache: "no-store" });
+    return response;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchArtifactUrl(key, run, path) {
+  const response = await askArtifact(key, "/api/artifact", run, path, "GET");
+  if (!response?.ok) return { status: response?.status ?? 0, url: null };
+  return { status: response.status, url: URL.createObjectURL(await response.blob()) };
+}
+
+export async function fetchArtifactText(key, run, path, limit) {
+  const response = await askArtifact(key, "/api/artifact", run, path, "GET");
+  if (!response?.ok) return { status: response?.status ?? 0, text: null, size: 0 };
+  const blob = await response.blob();
+  return { status: response.status, text: await blob.slice(0, limit).text(), size: blob.size };
+}
+
+export function revokeUrl(url) {
+  URL.revokeObjectURL(url);
+}
+
+// A tab opened after an await is no longer the reader's doing, and browsers block it as a pop-up.
+// So the trace's tab is opened inside the click, cut loose from this page (the viewer shows pages of
+// the application under test), and pointed at the viewer once its token has arrived.
+const pendingTabs = new Map();
+let nextTab = 0;
+
+export function openPendingTab() {
+  const tab = window.open("", "_blank");
+  if (!tab) return 0;
+  tab.opener = null;
+  pendingTabs.set(++nextTab, tab);
+  return nextTab;
+}
+
+export function sendPendingTab(id, url) {
+  const tab = pendingTabs.get(id);
+  pendingTabs.delete(id);
+  if (tab) tab.location.replace(url);
+  else window.open(url, "_blank", "noopener");
+}
+
+export function closePendingTab(id) {
+  pendingTabs.get(id)?.close();
+  pendingTabs.delete(id);
+}
+
+// Open dialogs, innermost last. Only the top one takes Esc and keeps Tab inside itself; closing one
+// hands focus back to whatever opened it.
+const dialogs = [];
+const focusable = "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex='0']";
+
+export function openDialog(box, dialog) {
+  dialogs.push({ box, dialog, opener: document.activeElement });
+  const first = box.querySelector("input:not([disabled])") ?? box.querySelector("button.primary:not([disabled])") ?? box.querySelector("button:not([disabled])") ?? box;
+  first.focus();
+}
+
+export function closeDialog(box) {
+  const at = dialogs.findIndex(d => d.box === box);
+  if (at < 0) return;
+  const [entry] = dialogs.splice(at, 1);
+  if (entry.opener?.isConnected && entry.opener !== document.body) entry.opener.focus();
+  else dialogs.at(-1)?.box.focus();
+}
+
+function trapTab(box, e) {
+  const items = [...box.querySelectorAll(focusable)];
+  if (items.length === 0) { e.preventDefault(); box.focus(); return; }
+  const first = items[0], last = items.at(-1);
+  if (!box.contains(document.activeElement)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+  else if (e.shiftKey && (document.activeElement === first || document.activeElement === box)) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+}
+
+// In the capturing phase, so the top dialog hears Esc before anything behind it does.
+document.addEventListener("keydown", e => {
+  const top = dialogs.at(-1);
+  if (!top) return;
+  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); top.dialog.invokeMethodAsync("Close"); }
+  else if (e.key === "Tab") trapTab(top.box, e);
+}, true);
+
+// "/" puts the cursor in the search box, as on a project's page. Typed into a field it is only a
+// slash, and a dialog on top keeps it.
+let search = null;
+
+export function setSearch(input) {
+  search = input;
+}
+
+document.addEventListener("keydown", e => {
+  if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+  if (!search?.isConnected || dialogs.length > 0) return;
+  if (document.activeElement?.closest("input, textarea, select, [contenteditable=''], [contenteditable='true']")) return;
+  e.preventDefault();
+  search.focus();
+  search.select();
+});

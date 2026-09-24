@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Precept.Dashboard.Client;
+using Precept.Dashboard.Client.Attachments;
 using Precept.Dashboard.Client.Browser;
 using Precept.Dashboard.Client.Connection;
 using Precept.Dashboard.Client.Feedback;
@@ -18,8 +19,10 @@ builder.Services.AddSingleton<Preferences>();
 builder.Services.AddSingleton<HashRouter>();
 builder.Services.AddSingleton(_ => new Toasts());
 builder.Services.AddSingleton<PageKey>();
+builder.Services.AddSingleton<ArtifactFiles>();
 builder.Services.AddSingleton<DashboardConnection>();
 builder.Services.AddSingleton<RunsState>();
+builder.Services.AddSingleton<ProjectsState>();
 builder.Services.AddSingleton<LiveSelection>();
 builder.Services.AddSingleton<WatchPlanner>();
 builder.Services.AddSingleton<FrameDisplay>();

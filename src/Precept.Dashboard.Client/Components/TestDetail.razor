@@ -1,6 +1,5 @@
 @inject LiveSelection Selection
-@inject BrowserPage Browser
-@inject Toasts Toasts
+@inject FrameDisplay Frames
 
 @if (Run is null || Test is null)
 {
@@ -43,6 +42,11 @@ else
             <p class="faint small">Live. Shows whatever the application shows, test credentials included.</p>
         </div>
     }
+    else if (Test.IsRunning && Frames.HasFramesFor(Run.Id, Test.Id))
+    {
+        <h4>Browser</h4>
+        <p class="faint">The browser session ended.</p>
+    }
 
     @if (final?.Failure is { } failure)
     {
@@ -67,15 +71,7 @@ else
     @if (final is { Artifacts.Count: > 0 })
     {
         <h4>Artifacts · @final.Artifacts.Count</h4>
-        <ul class="list">
-            @foreach (var artifact in final.Artifacts)
-            {
-                <li>
-                    <code title="@artifact.Path">@(artifact.Description.Length > 0 ? artifact.Description : artifact.Path)</code>
-                    <button type="button" class="link-btn keep-online" @onclick="() => CopyAsync(artifact.Path)">Copy path</button>
-                </li>
-            }
-        </ul>
+        <ArtifactList RunId="@Run.Id" Artifacts="final.Artifacts.Select(ArtifactInfo.From).ToList()" />
     }
 }
 
@@ -93,18 +89,6 @@ else
         "running" => "run",
         _ => "skip",
     };
-
-    private async Task CopyAsync(string path)
-    {
-        if (await Browser.CopyAsync(path))
-        {
-            Toasts.Show("Copied", ToastKind.Success);
-        }
-        else
-        {
-            Toasts.Show("This browser does not allow copying from the page.", ToastKind.Error);
-        }
-    }
 
     private static string FailureText(DashboardFailure failure) =>
         failure.StackTrace is null

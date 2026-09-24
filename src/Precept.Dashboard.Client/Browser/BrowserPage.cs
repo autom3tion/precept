@@ -64,6 +64,31 @@ internal sealed class BrowserPage(IJSRuntime js) : IPageStorage, IAsyncDisposabl
 
     public void Follow(ElementReference log) => Module.InvokeVoid("follow", log);
 
+    public ValueTask<FetchedUrl> FetchArtifactUrlAsync(string key, string run, string path) =>
+        Module.InvokeAsync<FetchedUrl>("fetchArtifactUrl", key, run, path);
+
+    public ValueTask<FetchedText> FetchArtifactTextAsync(string key, string run, string path, int limit) =>
+        Module.InvokeAsync<FetchedText>("fetchArtifactText", key, run, path, limit);
+
+    public void RevokeUrl(string url) => Module.InvokeVoid("revokeUrl", url);
+
+    /// <summary>Opens an empty tab now, inside the click; 0 when the browser blocked it.</summary>
+    public int OpenPendingTab() => Module.Invoke<int>("openPendingTab");
+
+    public void SendPendingTab(int tab, string url) => Module.InvokeVoid("sendPendingTab", tab, url);
+
+    public void ClosePendingTab(int tab) => Module.InvokeVoid("closePendingTab", tab);
+
+    /// <summary>Takes focus into a dialog and keeps Tab inside it; Esc calls the dialog's <c>Close</c>.</summary>
+    public void OpenDialog<T>(ElementReference box, DotNetObjectReference<T> dialog)
+        where T : class => Module.InvokeVoid("openDialog", box, dialog);
+
+    /// <summary>Hands focus back to whatever opened the dialog.</summary>
+    public void CloseDialog(ElementReference box) => Module.InvokeVoid("closeDialog", box);
+
+    /// <summary>The input "/" moves the cursor to.</summary>
+    public void SetSearch(ElementReference input) => Module.InvokeVoid("setSearch", input);
+
     [JSInvokable]
     public void OnVisibilityChanged(bool visible) => VisibilityChanged?.Invoke(visible);
 
@@ -79,3 +104,9 @@ internal sealed class BrowserPage(IJSRuntime js) : IPageStorage, IAsyncDisposabl
         }
     }
 }
+
+/// <summary>A file fetched into a <c>blob:</c> URL. <see cref="Status"/> is 0 when the dashboard could not be reached.</summary>
+public sealed record FetchedUrl(int Status, string? Url);
+
+/// <summary>The start of a text file, and how long the whole file is.</summary>
+public sealed record FetchedText(int Status, string? Text, long Size);
