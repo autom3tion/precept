@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.StaticFiles;
 
@@ -23,9 +24,26 @@ internal static class ArtifactEndpoint
         // no script under the dashboard's origin however a browser comes to open it.
         headers.ContentSecurityPolicy = "sandbox";
 
-        if (string.IsNullOrEmpty(run) || string.IsNullOrEmpty(path))
+        if (!IsServable(store, run, path))
         {
             return Results.NotFound();
+        }
+
+        var contentType = ContentTypes.TryGetContentType(path, out var known) ? known : "application/octet-stream";
+        return Results.File(path, contentType, enableRangeProcessing: true);
+    }
+
+    /// <summary>A trace the viewer may load: the same allow-list, answered with a viewer URL instead of the file.</summary>
+    public static IResult IssueTrace(SessionStore store, TraceViewer viewer, int viewerPort, string? run, string? path) =>
+        IsServable(store, run, path)
+            ? Results.Json(new { url = $"http://127.0.0.1:{viewerPort}/index.html?trace=/t/{viewer.Issue(path)}" })
+            : Results.NotFound();
+
+    public static bool IsServable(SessionStore store, string? run, [NotNullWhen(true)] string? path)
+    {
+        if (string.IsNullOrEmpty(run) || string.IsNullOrEmpty(path))
+        {
+            return false;
         }
 
         bool reported;
@@ -37,12 +55,6 @@ internal static class ArtifactEndpoint
         // One answer for an unknown run, an unreported path and a deleted file, so the route never
         // tells anyone which files exist. The path is matched as sent and never normalized, so a
         // detour through ".." cannot turn into a match.
-        if (!reported || !File.Exists(path))
-        {
-            return Results.NotFound();
-        }
-
-        var contentType = ContentTypes.TryGetContentType(path, out var known) ? known : "application/octet-stream";
-        return Results.File(path, contentType, enableRangeProcessing: true);
+        return reported && File.Exists(path);
     }
 }

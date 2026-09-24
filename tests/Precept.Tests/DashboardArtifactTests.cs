@@ -223,4 +223,100 @@ public class DashboardArtifactTests
 
         Check.Equal("frame-src https://trace.playwright.dev", directives["frame-src"], "one site may be framed");
     }
+
+    private static string ViewerUrl(DashboardServer server, string pathAndQuery) =>
+        $"http://127.0.0.1:{server.ViewerPort}{pathAndQuery}";
+
+    private static async Task<HttpResponseMessage> IssueAsync(HttpClient http, DashboardServer server, string run, string path) =>
+        await http.PostAsync($"{server.Address.PageUrl}api/trace?run={Uri.EscapeDataString(run)}&path={Uri.EscapeDataString(path)}", null);
+
+    private static async Task<string> TraceUrlAsync(HttpClient http, DashboardServer server, string run, string path)
+    {
+        var response = await IssueAsync(http, server, run, path);
+        Check.Equal(HttpStatusCode.OK, response.StatusCode, "a token is issued for a reported trace");
+        using var json = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return json.RootElement.GetProperty("url").GetString()!;
+    }
+
+    [Test("A reported trace gets a viewer URL on the viewer port, and that URL's trace is the file")]
+    public async Task TraceTokenServesTheFile()
+    {
+        byte[] content = [0x50, 0x4B, 3, 4, 9, 9];
+        var file = WriteFile("trace.zip", content);
+        var address = AddressFile();
+        await using var server = await DashboardServer.StartAsync(0, address, CancellationToken.None);
+        var run = await RunAsync(server, address, file);
+        using var http = DashboardTestPage.Http(server);
+
+        var url = new Uri(await TraceUrlAsync(http, server, run, file));
+
+        Check.Equal(server.ViewerPort, url.Port, "the viewer has a port of its own");
+        Check.True(server.ViewerPort != server.Address.Port, "not the dashboard's port");
+        Check.Equal("/index.html", url.AbsolutePath, "the viewer's page");
+        var trace = System.Web.HttpUtility.ParseQueryString(url.Query)["trace"]!;
+        Check.True(trace.StartsWith("/t/", StringComparison.Ordinal), "the viewer fetches the trace from its own origin");
+        using var bare = new HttpClient();
+        var response = await bare.GetAsync(ViewerUrl(server, trace));
+        Check.Equal(HttpStatusCode.OK, response.StatusCode, "the token needs no key: it is the key");
+        Check.True((await response.Content.ReadAsByteArrayAsync()).SequenceEqual(content), "byte for byte");
+        Check.True(response.Headers.CacheControl?.NoStore == true, "never cached");
+        Check.True((await bare.GetAsync($"{server.Address.PageUrl.TrimEnd('/')}{trace}")).StatusCode != HttpStatusCode.OK, "the dashboard port does not redeem tokens");
+        Check.True((await http.GetAsync($"{server.Address.PageUrl.TrimEnd('/')}{trace}")).StatusCode != HttpStatusCode.OK, "not even with the key");
+    }
+
+    [Test("A token is issued only for a reported file, and only with the key")]
+    public async Task TraceTokenNeedsAReportedFileAndTheKey()
+    {
+        var file = WriteFile("trace.zip", [1]);
+        var neighbour = Path.Combine(Path.GetDirectoryName(file)!, "other.zip");
+        File.WriteAllBytes(neighbour, [2]);
+        var address = AddressFile();
+        await using var server = await DashboardServer.StartAsync(0, address, CancellationToken.None);
+        var run = await RunAsync(server, address, file);
+        using var http = DashboardTestPage.Http(server);
+        using var bare = new HttpClient();
+
+        Check.Equal(HttpStatusCode.NotFound, (await IssueAsync(http, server, run, neighbour)).StatusCode, "an unreported file");
+        Check.Equal(HttpStatusCode.NotFound, (await IssueAsync(http, server, "no-such-run", file)).StatusCode, "an unknown run");
+        Check.Equal(HttpStatusCode.Unauthorized, (await IssueAsync(bare, server, run, file)).StatusCode, "no key");
+        Check.Equal(HttpStatusCode.OK, (await IssueAsync(http, server, run, file)).StatusCode, "the reported file with the key");
+        Check.Equal(HttpStatusCode.NotFound, (await bare.GetAsync(ViewerUrl(server, "/t/not-a-token"))).StatusCode, "an unknown token");
+    }
+
+    [Test("The viewer port serves Playwright's viewer, framable by the dashboard only")]
+    public async Task ViewerPortServesTheViewer()
+    {
+        await using var server = await DashboardServer.StartAsync(0, AddressFile(), CancellationToken.None);
+        using var bare = new HttpClient();
+
+        foreach (var path in new[] { "/index.html", "/sw.bundle.js" })
+        {
+            var response = await bare.GetAsync(ViewerUrl(server, path));
+            Check.Equal(HttpStatusCode.OK, response.StatusCode, $"{path} is embedded");
+            var policy = string.Join(";", response.Headers.GetValues("Content-Security-Policy"));
+            Check.Equal($"frame-ancestors http://127.0.0.1:{server.Address.Port} http://localhost:{server.Address.Port}", policy, $"{path}: only the dashboard frames it");
+            Check.Equal("nosniff", string.Join(",", response.Headers.GetValues("X-Content-Type-Options")), $"{path}: nosniff");
+            Check.Equal("no-referrer", string.Join(",", response.Headers.GetValues("Referrer-Policy")), $"{path}: no referrer");
+        }
+
+        Check.Equal("text/html", (await bare.GetAsync(ViewerUrl(server, "/index.html"))).Content.Headers.ContentType?.MediaType, "typed");
+        Check.Equal(HttpStatusCode.NoContent, (await bare.GetAsync(ViewerUrl(server, "/ping"))).StatusCode, "the viewer's keep-alive");
+        Check.Equal(HttpStatusCode.NotFound, (await bare.GetAsync(ViewerUrl(server, "/nothing.js"))).StatusCode, "nothing else");
+    }
+
+    [Test("The viewer port answers none of the dashboard's routes, and refuses a foreign Host")]
+    public async Task ViewerPortIsSealed()
+    {
+        await using var server = await DashboardServer.StartAsync(0, AddressFile(), CancellationToken.None);
+        using var http = DashboardTestPage.Http(server);
+
+        Check.Equal(HttpStatusCode.NotFound, (await http.GetAsync(ViewerUrl(server, "/api/sessions"))).StatusCode, "no dashboard API, key or not");
+        Check.Equal(HttpStatusCode.OK, (await http.GetAsync($"{server.Address.PageUrl}api/sessions")).StatusCode, "which the dashboard port does answer");
+        Check.True((await http.GetAsync(ViewerUrl(server, "/app.js"))).StatusCode != HttpStatusCode.OK, "no dashboard page files");
+        Check.True((await http.GetAsync($"{server.Address.PageUrl}sw.bundle.js")).StatusCode != HttpStatusCode.OK, "and no viewer files on the dashboard port");
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, ViewerUrl(server, "/index.html"));
+        request.Headers.Host = $"attacker.example:{server.ViewerPort}";
+        Check.Equal(HttpStatusCode.BadRequest, (await http.SendAsync(request)).StatusCode, "a rebound hostname is refused");
+    }
 }

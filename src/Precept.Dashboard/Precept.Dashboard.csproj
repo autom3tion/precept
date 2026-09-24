@@ -25,6 +25,15 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!--
+      Build time only, for the trace viewer's static files: the tool serves Playwright's own viewer so a
+      trace opens offline and on an origin of the dashboard's choosing. Nothing of the package is
+      referenced or shipped, above all not its driver.
+    -->
+    <PackageReference Include="Microsoft.Playwright" ExcludeAssets="all" PrivateAssets="all" GeneratePathProperty="true" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../Precept.Core/Precept.Core.csproj" />
     <ProjectReference Include="../Precept.Tooling/Precept.Tooling.csproj" />
   </ItemGroup>
@@ -35,6 +44,7 @@
     <!-- Linked at the repository's assets, not copied into wwwroot, so the logo has one source. -->
     <EmbeddedResource Include="../../assets/precept-icon.svg" LogicalName="wwwroot/icon.svg" />
     <EmbeddedResource Include="../../assets/precept-icon.png" LogicalName="wwwroot/icon.png" />
+    <EmbeddedResource Include="$(PkgMicrosoft_Playwright)/.playwright/package/lib/vite/traceViewer/**" LogicalName="traceviewer/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

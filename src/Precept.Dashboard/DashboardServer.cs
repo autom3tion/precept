@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -46,9 +47,10 @@ internal sealed class DashboardServer : IAsyncDisposable
     private readonly string _addressFile;
     private readonly ProjectsHub _projects;
 
-    private DashboardServer(WebApplication app, DashboardAddress address, string addressFile, SessionStore store, ProjectsHub projects)
+    private DashboardServer(WebApplication app, DashboardAddress address, string addressFile, SessionStore store, ProjectsHub projects, int viewerPort)
     {
         _app = app;
+        ViewerPort = viewerPort;
         _projects = projects;
         _addressFile = addressFile;
         Address = address;
@@ -61,6 +63,9 @@ internal sealed class DashboardServer : IAsyncDisposable
 
     public DashboardAddress Address { get; }
 
+    /// <summary>The port Playwright's trace viewer is served on; see <see cref="TraceViewer"/>.</summary>
+    public int ViewerPort { get; }
+
     public SessionStore Store { get; }
 
     /// <summary>The owner-only page that forwards a browser to the keyed link; see <see cref="BrowserOpenFile"/>.</summary>
@@ -71,7 +76,12 @@ internal sealed class DashboardServer : IAsyncDisposable
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
+        ListenOptions? viewerListen = null;
+        builder.WebHost.UseKestrel(options =>
+        {
+            options.Listen(IPAddress.Loopback, port);
+            options.Listen(IPAddress.Loopback, 0, listen => viewerListen = listen);
+        });
 
         var app = builder.Build();
         var stopping = app.Lifetime.ApplicationStopping;
@@ -79,6 +89,7 @@ internal sealed class DashboardServer : IAsyncDisposable
         var key = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
         var store = new SessionStore();
         var hub = new UiHub(store, stopping);
+        var viewer = new TraceViewer(TimeProvider.System);
 
         // Assigned right below, before the catalog is started: nothing can remove a project until then.
         ProjectsHub? projects = null;
@@ -108,6 +119,7 @@ internal sealed class DashboardServer : IAsyncDisposable
         // Assigned once Kestrel has bound. Nothing can request /ui before then: the port is not
         // known to anyone until the address file below is written.
         var boundPort = 0;
+        var viewerPort = 0;
 
         // Refuses every request before any endpoint sees it, browser or run alike. Without this, a
         // page on another origin can rebind its hostname to 127.0.0.1 and the Host header alone would
@@ -116,9 +128,18 @@ internal sealed class DashboardServer : IAsyncDisposable
         app.Use(async (context, requestNext) =>
         {
             var host = context.Request.Headers.Host.ToString();
-            if (host != $"127.0.0.1:{boundPort}" && host != $"localhost:{boundPort}")
+            var local = context.Connection.LocalPort;
+            if ((local != boundPort && local != viewerPort) || (host != $"127.0.0.1:{local}" && host != $"localhost:{local}"))
             {
                 context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                return;
+            }
+
+            // Branched off before the key and every route, so the viewer's port answers nothing of the
+            // dashboard's and the dashboard's answers nothing of the viewer's.
+            if (local == viewerPort)
+            {
+                await viewer.HandleAsync(context, boundPort);
                 return;
             }
 
@@ -163,13 +184,19 @@ internal sealed class DashboardServer : IAsyncDisposable
         // Not in PublicPaths: the key is checked above like every other /api route.
         app.MapGet("/api/artifact", (HttpContext context, string? run, string? path) =>
             ArtifactEndpoint.Serve(context, store, run, path));
+        app.MapPost("/api/trace", (string? run, string? path) =>
+            ArtifactEndpoint.IssueTrace(store, viewer, viewerPort, run, path));
 
         StaticAssets.Map(app);
 
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
 
-        boundPort = new Uri(app.Services.GetRequiredService<IServer>().Features
-            .GetRequiredFeature<IServerAddressesFeature>().Addresses.First()).Port;
+        // Kestrel writes the port it bound back onto the listen options; the addresses feature lists
+        // both ports with nothing to say which is which.
+        viewerPort = viewerListen!.IPEndPoint!.Port;
+        boundPort = app.Services.GetRequiredService<IServer>().Features
+            .GetRequiredFeature<IServerAddressesFeature>().Addresses
+            .Select(a => new Uri(a).Port).First(p => p != viewerPort);
 
         var address = new DashboardAddress(boundPort, token, DashboardProtocol.Version, Environment.ProcessId, Version, key);
 
@@ -192,7 +219,7 @@ internal sealed class DashboardServer : IAsyncDisposable
         // write - it records the problem on the catalog instead - so this only guards a genuine bug.
         _ = StartCatalogAsync(catalog, stopping);
 
-        return new DashboardServer(app, address, addressFile, store, projects);
+        return new DashboardServer(app, address, addressFile, store, projects, viewerPort);
     }
 
     private static async Task StartCatalogAsync(ProjectCatalog catalog, CancellationToken stopping)
