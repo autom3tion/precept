@@ -198,6 +198,7 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 #test-search { width: 220px; }
 .seg-count { margin-left: 5px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
 .seg-btn[aria-pressed=true] .seg-count { color: var(--text); }
+.watch-browsers { margin-left: auto; }
 .grid-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-left: auto; }
 .grid-controls select { max-width: 280px; }
 .no-match { margin: 32px auto; }
@@ -226,7 +227,7 @@ main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .run-from:hover { text-decoration: underline; }
 .run-from:focus-visible { outline-offset: -2px; }
 .live-empty { grid-column: 1 / -1; align-self: start; }
-.live-view.no-runs .pane, .live-view.no-runs .live-filters, .live-view.no-runs .grid-controls { display: none; }
+.live-view.no-runs .pane, .live-view.no-runs .live-filters, .live-view.no-runs .grid-controls, .live-view.no-runs .watch-browsers { display: none; }
 /* A test row, laid out like the project view's: status dot, name with its facts, duration. */
 .lr-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; gap: 8px; width: 100%; text-align: left; padding: 5px 8px; border-radius: var(--r-control); transition: background var(--fast); }
 .lr-row:hover { background: var(--bg-2); }
@@ -589,7 +590,7 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
   /* One or two columns on a narrow screen, whatever the size: S takes two, M and L fall to one below 600 px. */
   #grid[data-size=S] .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .grid-live { margin-left: 0; flex-basis: 100%; }
-  .grid-controls { margin-left: 0; }
+  .grid-controls, .watch-browsers { margin-left: 0; }
   .live-filters { flex-basis: 100%; }
   #test-search { flex: 1 1 140px; width: auto; }
   .grid-focus { padding: 0; }

@@ -114,7 +114,7 @@ window.grid = (() => {
     for (const [runId, s] of state.sessions) {
       if (runFilter && runId !== runFilter) continue;
       for (const t of s.tests.values()) {
-        if (filtered && !matchesLiveFilter(t)) continue;
+        if (filtered && !matchesSearch(t)) continue;
         if (t.state === "running") {
           for (const [name, kind] of t.browsers) running.push({ key: frameKey(runId, t.id, name), runId, s, t, name, kind, running: true });
         } else if (t.endedAt !== null && t.seen.size > 0) {
@@ -243,12 +243,13 @@ window.grid = (() => {
 
   function emptyReason(now) {
     if (current.length) return null;
-    return liveFilterActive() && collect(now, false).length ? "filter" : "idle";
+    return liveFilter.search.trim() && collect(now, false).length ? "filter" : "idle";
   }
 
   function emptyState(now) {
     if (emptyReason(now) === "filter") return noMatch();
-    return el("div", { class: "empty" }, "Nothing running. Tiles appear here while tests have a browser open.");
+    return el("div", { class: "empty" }, el("p", {}, "No browsers open. Tiles appear here while tests have a browser open."),
+      el("button", { type: "button", class: "btn", "data-key": "grid-back", onclick: () => navigate("#/live") }, "← Results"));
   }
 
   function renderRuns() {
@@ -330,7 +331,7 @@ window.grid = (() => {
     const log = el("pre", { class: "gf-log" });
     const failure = el("div", { class: "notice bad", hidden: "" });
     const closeButton = el("button", { type: "button", class: "icon-btn keep-online", "aria-label": "Close", "data-key": "grid-focus-close", onclick: () => close(true) }, "✕");
-    const openLive = el("button", { type: "button", class: "btn ghost keep-online", "data-key": "grid-focus-live", onclick: openInLive }, "Open in list →");
+    const openLive = el("button", { type: "button", class: "btn ghost keep-online", "data-key": "grid-focus-live", onclick: openInLive }, "Open in results →");
     const panel = el("div", { class: "gf-panel", role: "dialog", "aria-modal": "true", "aria-label": "Focused browser" },
       el("div", { class: "gf-head" },
         el("div", { class: "gf-heading" }, title, el("div", { class: "gf-meta" }, status, where)),
@@ -439,5 +440,5 @@ window.grid = (() => {
     host.replaceChildren();
   }
 
-  return { render, desiredWatches, liveCount, setShown, runScope: () => runFilter };
+  return { render, desiredWatches, liveCount, setShown };
 })();

@@ -54,16 +54,14 @@
     </section>
     <section id="view-live" class="live-view" aria-label="Live runs" hidden>
       <div class="toolbar live-toolbar">
+        <button id="back-to-results" class="btn ghost" type="button" data-key="back-to-results" hidden>← Results</button>
         <h1 class="page-title">Live runs</h1>
-        <div class="seg" role="group" aria-label="Layout">
-          <button id="mode-list" class="seg-btn" type="button" data-key="mode:list" aria-pressed="true">List</button>
-          <button id="mode-grid" class="seg-btn" type="button" data-key="mode:grid" aria-pressed="false">Grid <span id="grid-count" class="count" hidden></span></button>
-        </div>
         <div class="live-filters">
           <div id="status-filter" class="seg" role="group" aria-label="Show tests"></div>
           <input id="test-search" type="search" placeholder="Search tests" aria-label="Search tests" autocomplete="off" data-key="test-search">
         </div>
         <div id="grid-controls" class="grid-controls" hidden></div>
+        <button id="watch-browsers" class="btn watch-browsers" type="button" data-key="watch-browsers" hidden>Watch browsers <span id="grid-count" class="count"></span></button>
       </div>
       <div id="live-list" class="panes">
         <div id="live-empty" class="empty live-empty" hidden>

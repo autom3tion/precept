@@ -426,8 +426,8 @@ const statusButtons = filterStatuses.map(([value, label]) =>
     label, el("span", { class: "seg-count" })));
 document.getElementById("status-filter").append(...statusButtons);
 document.getElementById("test-search").addEventListener("input", e => { liveFilter.search = e.target.value; queueRender(); });
-document.getElementById("mode-list").addEventListener("click", () => navigate("#/live"));
-document.getElementById("mode-grid").addEventListener("click", () => navigate("#/live/grid"));
+document.getElementById("watch-browsers").addEventListener("click", () => navigate("#/live/grid"));
+document.getElementById("back-to-results").addEventListener("click", () => navigate("#/live"));
 
 // "/" is the search's shortcut here too, as on a project's page; typed into a field, it is only a slash.
 document.addEventListener("keydown", e => {
@@ -440,22 +440,36 @@ document.addEventListener("keydown", e => {
   search.select();
 });
 
-// The counts are of what the search leaves, in whatever the layout shows: the selected run in the
-// list, the Grid's chosen run (or every run) in the Grid.
+// The Grid is for watching, not for results: it is entered only while a browser is open, and its
+// finished tiles fade in seconds, so an outcome filter there would match almost nothing. It keeps the
+// search, and stays on screen after the last browser closes until the reader goes back.
+let toolbarMode = null;
+
 function renderLiveToolbar(mode) {
   const grid = mode === "grid";
-  document.getElementById("mode-list").setAttribute("aria-pressed", grid ? "false" : "true");
-  document.getElementById("mode-grid").setAttribute("aria-pressed", grid ? "true" : "false");
+  const switched = toolbarMode !== null && toolbarMode !== mode;
+  toolbarMode = mode;
+  const browsers = window.grid?.liveCount() ?? 0;
+  document.getElementById("watch-browsers").hidden = grid || browsers === 0;
+  document.getElementById("grid-count").textContent = String(browsers);
+  document.getElementById("back-to-results").hidden = !grid;
+  document.getElementById("status-filter").hidden = grid;
   document.getElementById("live-list").hidden = grid;
   document.getElementById("view-grid").hidden = !grid;
+  // The button that switched hides itself, which would drop keyboard focus to <body>.
+  if (switched && [null, document.body].includes(document.activeElement)) {
+    const watch = document.getElementById("watch-browsers");
+    (grid ? document.getElementById("back-to-results") : watch.hidden ? document.getElementById("test-search") : watch).focus();
+  }
   document.getElementById("grid-controls").hidden = !grid;
   const hasRuns = [...state.sessions.values()].some(s => s.view);
   document.getElementById("view-live").classList.toggle("no-runs", !hasRuns);
 
-  const scope = grid ? window.grid?.runScope() ?? "" : state.selectedSession;
+  if (grid) return;
+  // Of what the search leaves in the selected run.
   const tally = { all: 0, passed: 0, failed: 0, skipped: 0 };
   for (const [runId, s] of state.sessions) {
-    if (scope && runId !== scope) continue;
+    if (runId !== state.selectedSession) continue;
     for (const t of s.tests.values()) {
       if (!matchesSearch(t)) continue;
       tally.all++;
@@ -594,10 +608,6 @@ function renderChrome() {
   const count = document.getElementById("live-count");
   count.textContent = String(running);
   count.hidden = running === 0;
-  const browsers = window.grid?.liveCount() ?? 0;
-  const gridCount = document.getElementById("grid-count");
-  gridCount.textContent = String(browsers);
-  gridCount.hidden = browsers === 0;
 }
 
 // A frame callback alone never runs in a hidden document, and a throttled one can lag by seconds: the
