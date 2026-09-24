@@ -39,8 +39,8 @@ trace viewer, which the dashboard serves itself, in a new tab; screenshots, vide
 the page. Every artifact's path can be copied.
 
 The dashboard's **Projects** tab lists the Precept test projects on this machine (from folders the
-user adds, and from projects run while it is open) and runs one test, a suite or all of them in a
-chosen environment, building the project first. It drives the runner through two options any script
+user adds, and from projects run while it is open) and runs one test, one or more suites or tags, or
+all of them in a chosen environment, building the project first. It drives the runner through two options any script
 can use too: `--list-tests --precept-list-json <file>` writes the discovered tests as JSON (their
 `id`s among them), and `--precept-tests <file>` runs only the ids listed in the file, one per line,
 ANDed with any `--precept-filter`.

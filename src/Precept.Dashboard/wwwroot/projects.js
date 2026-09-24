@@ -11,7 +11,9 @@
     // Per project, its latest launch and the reason its last run request was refused.
     launches: new Map(), refused: new Map(),
     // The reader's choices, kept across reconnects: the replay brings back the data, not these.
-    selectedSuite: new Map(), environment: new Map(), filter: "",
+    // groupBy: per project, whether the left list shows suites or tags. picked: per project and per
+    // grouping, the rows the reader selected, by key; the first row stands in when none is.
+    groupBy: new Map(), picked: new Map(), environment: new Map(), filter: "",
   };
   // The dashboard keeps this many lines of a build's output, and so does the page. It trims only once
   // the slack is used up: every trim rewrites the whole <pre>, which on each batch would cost the
@@ -504,20 +506,85 @@
     return chosen !== undefined && envs.includes(chosen) ? chosen : (p.facts?.defaultEnvironment ?? envs[0] ?? "");
   }
 
-  function suitesOf(listing) {
-    const suites = new Map();
+  // The left list's rows: suites, or tags. A suite name can span classes, and running it runs them all.
+  // A test with two tags is in both tag rows; the empty key is the row of tests with no tag.
+  function groupsOf(listing, by) {
+    const groups = new Map();
+    const add = (key, make, t) => {
+      let g = groups.get(key);
+      if (!g) groups.set(key, g = make());
+      g.tests.push(t);
+      return g;
+    };
     for (const t of listing?.tests ?? []) {
-      const name = t.suite || t.className || "Tests";
-      let suite = suites.get(name);
-      if (!suite) suites.set(name, suite = { name, className: t.className, classNames: [], tests: [] });
-      // A suite name can span classes; a run names one class.
-      if (t.className && !suite.classNames.includes(t.className)) suite.classNames.push(t.className);
-      suite.tests.push(t);
+      if (by === "tag") {
+        if (!t.tags?.length) add("", () => ({ key: "", name: "No tag", tag: "", tests: [] }), t);
+        for (const tag of t.tags ?? []) add(tag, () => ({ key: tag, name: `@${tag.replace(/^@/, "")}`, tag, tests: [] }), t);
+      } else {
+        const name = t.suite || t.className || "Tests";
+        const g = add(name, () => ({ key: name, name, className: t.className, classNames: [], tests: [] }), t);
+        if (t.className && !g.classNames.includes(t.className)) g.classNames.push(t.className);
+      }
     }
-    return [...suites.values()];
+    const list = [...groups.values()];
+    // Suites in the order discovery found them; tags alphabetically, with the untagged last.
+    if (by === "tag") list.sort((a, b) => (a.tag === "") - (b.tag === "") || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+    return list;
+  }
+
+  function groupByOf(id) { return state.groupBy.get(id) ?? "suite"; }
+
+  function pickedKeys(id, by) { return state.picked.get(id)?.[by] ?? []; }
+
+  function setPicked(id, by, keys) {
+    state.picked.set(id, { ...(state.picked.get(id) ?? {}), [by]: keys });
+    queueRender();
   }
 
   function fileName(path) { return segments(path).pop() ?? path; }
+
+  // The list beside the tests, resized by dragging its edge like the detail panel, and remembered in this browser.
+  const sideKey = "precept-dashboard-side";
+  const sideMin = 180, sideMax = 480, sideDefault = 300;
+
+  function sideWidth() {
+    let w = null;
+    try { w = Number(localStorage.getItem(sideKey)); } catch { }
+    return Number.isFinite(w) && w >= sideMin ? Math.min(w, sideMax) : sideDefault;
+  }
+
+  function applySide(body, w) {
+    const clamped = Math.round(Math.min(Math.max(w, sideMin), sideMax));
+    body.style.setProperty("--side-w", `${clamped}px`);
+    return clamped;
+  }
+
+  function saveSide(w) { try { localStorage.setItem(sideKey, String(w)); } catch { } }
+
+  function sideHandle(body, side) {
+    const handle = el("div", { class: "pv-side-handle", role: "separator", "aria-orientation": "vertical", "aria-label": "Resize the list", tabindex: "0" });
+    handle.addEventListener("pointerdown", e => {
+      e.preventDefault();
+      handle.setPointerCapture(e.pointerId);
+      let last = sideWidth();
+      const move = ev => { last = applySide(body, ev.clientX - side.getBoundingClientRect().left); };
+      // Capture can end without an up (the window losing focus); lostpointercapture says so every time.
+      const up = () => {
+        handle.removeEventListener("pointermove", move);
+        handle.removeEventListener("lostpointercapture", up);
+        saveSide(last);
+      };
+      handle.addEventListener("pointermove", move);
+      handle.addEventListener("lostpointercapture", up);
+    });
+    handle.addEventListener("keydown", e => {
+      const step = e.key === "ArrowRight" ? 16 : e.key === "ArrowLeft" ? -16 : 0;
+      if (!step) return;
+      e.preventDefault();
+      saveSide(applySide(body, sideWidth() + step));
+    });
+    return handle;
+  }
 
   function progress(label) {
     return el("div", { class: "notice pv-busy" }, label, el("span", { class: "inspecting", role: "progressbar", "aria-label": label }));
@@ -550,7 +617,15 @@
       pre: el("pre", { class: "pv-log" }),
       body: null, details: null, headKey: null, panesKey: null, barKey: null, barClock: null, outputGeneration: null, outputShown: 0,
     };
-    v.body = el("div", { class: "pv-body" }, v.suites, v.tests);
+    v.groupButtons = [["suite", "Suites"], ["tag", "Tags"]].map(([by, label]) =>
+      el("button", { type: "button", class: "seg-btn", "data-by": by, "data-key": `group-by:${by}`,
+        onclick: () => { state.groupBy.set(id, by); queueRender(); } }, label));
+    v.side = el("div", { class: "pv-side" },
+      el("div", { class: "seg pv-group-by", role: "group", "aria-label": "Group tests by" }, v.groupButtons),
+      v.suites);
+    v.body = el("div", { class: "pv-body" }, v.side, v.tests);
+    v.side.append(sideHandle(v.body, v.side));
+    applySide(v.body, sideWidth());
     // The panel outlives the view: it is moved into each new one rather than rebuilt, like its state.
     if (window.detail) v.body.append(window.detail.element);
     v.details = el("details", { class: "pv-output drawer" }, el("summary", {}, el("span", { class: "pv-output-label" }, "Output"), v.summary), v.pre);
@@ -666,21 +741,36 @@
     run(id, { scope: "all" }, { scope: "All tests", total: count ?? null }, "run-all");
   }
 
-  function runSuite(id, suite, key) {
-    const className = suite.classNames[0];
-    const count = (state.listings.get(id)?.tests ?? []).filter(t => t.className === className).length;
-    run(id, { scope: "suite", className }, { scope: suite.name, total: count }, key);
+  // Several rows run every test in any of them. Suites run by class and tags by tag, not by the listed
+  // ids, so a test added since the listing runs too.
+  function runGroups(id, by, groups, key) {
+    const total = new Set(groups.flatMap(g => g.tests.map(t => t.id))).size;
+    const command = by === "tag"
+      ? { scope: "tag", tags: groups.map(g => g.tag) }
+      : { scope: "suite", classNames: [...new Set(groups.flatMap(g => g.classNames))] };
+    run(id, command, { scope: groupsLabel(by, groups), total }, key);
+  }
+
+  // A tag's share of one suite: the suite's classes, but only the tests carrying the tag.
+  function runTagInSuite(id, tagGroup, suite, key) {
+    const total = tagGroup.tests.filter(t => (t.suite || t.className || "Tests") === suite.name).length;
+    run(id, { scope: "tag", tags: [tagGroup.tag], classNames: suite.classNames }, { scope: `${tagGroup.name} · ${suite.name}`, total }, key);
+  }
+
+  // The words the dashboard puts on the launch, so the run bar does not change its mind when it hears back.
+  function groupsLabel(by, groups) {
+    if (groups.length === 1) return groups[0].name;
+    if (by === "tag") return groups.length <= 3 ? groups.map(g => g.name).join(", ") : `${groups.length} tags`;
+    return `${groups.length} suites`;
   }
 
   function runTest(id, test, key = `run-test:${test.id}`) { run(id, { scope: "tests", testIds: [test.id] }, { scope: test.name, total: 1 }, key); }
 
   function testOf(projectId, testId) { return state.listings.get(projectId)?.tests.find(t => t.id === testId) ?? null; }
 
-  function suiteRunButton(p, suite, props, label) {
-    const several = suite.classNames.length > 1;
-    const attributes = { type: "button", class: "btn ghost pv-run", onclick: () => runSuite(p.id, suite, props["data-key"]), ...props };
-    if (several) attributes.title = `Runs ${suite.classNames[0]}`;
-    if (!canRun(p) || !suite.classNames.length) attributes.disabled = "";
+  function groupRunButton(p, by, groups, props, label) {
+    const attributes = { type: "button", class: "btn ghost pv-run", onclick: () => runGroups(p.id, by, groups, props["data-key"]), ...props };
+    if (!canRun(p) || (by === "suite" && !groups.some(g => g.classNames.length))) attributes.disabled = "";
     return pressed(p.id, el("button", attributes, label));
   }
 
@@ -824,7 +914,7 @@
     const listing = state.listings.get(p.id);
     const filter = state.filter.trim().toLowerCase();
     const launch = state.launches.get(p.id);
-    const key = JSON.stringify([changes.get(p.id) ?? 0, filter, state.selectedSuite.get(p.id) ?? null, canRun(p),
+    const key = JSON.stringify([changes.get(p.id) ?? 0, filter, groupByOf(p.id), state.picked.get(p.id) ?? null, canRun(p),
       runSignature(launch), window.detail?.selectedFor(p.id) ?? null]);
     if (key === v.panesKey) return;
     v.panesKey = key;
@@ -835,28 +925,57 @@
     v.first.hidden = !first;
     v.body.hidden = first;
 
-    const all = suitesOf(listing);
-    const suites = filter
-      ? all.map(s => ({ ...s, tests: s.tests.filter(t => t.name.toLowerCase().includes(filter)) })).filter(s => s.tests.length)
+    const by = groupByOf(p.id);
+    for (const b of v.groupButtons) b.setAttribute("aria-pressed", b.dataset.by === by ? "true" : "false");
+    v.suites.setAttribute("aria-label", by === "tag" ? "Tags" : "Suites");
+    const all = groupsOf(listing, by);
+    const groups = filter
+      ? all.map(g => ({ ...g, tests: g.tests.filter(t => t.name.toLowerCase().includes(filter)) })).filter(g => g.tests.length)
       : all;
-    const stored = state.selectedSuite.get(p.id);
-    const selected = suites.find(s => s.name === stored) ?? suites[0];
-    const pick = name => { state.selectedSuite.set(p.id, name); queueRender(); };
+    const keys = pickedKeys(p.id, by);
+    let selected = groups.filter(g => keys.includes(g.key));
+    if (!selected.length && groups.length) selected = [groups[0]];
+    const pick = key => setPicked(p.id, by, [key]);
+    const toggle = key => {
+      const now = selected.map(g => g.key);
+      setPicked(p.id, by, now.includes(key) ? now.filter(k => k !== key) : [...now, key]);
+    };
 
-    // A suite's status is its whole class's, whatever the filter hides.
-    const suiteStatus = new Map(all.map(s => [s.name, worst(s.tests.map(t => statusOf(p.id, t.id)))]));
-    const complete = new Map(all.map(s => [s.name, s]));
+    // A row's status and its run are its whole group's, whatever the filter hides.
+    const groupStatus = new Map(all.map(g => [g.key, worst(g.tests.map(t => statusOf(p.id, t.id)))]));
+    const complete = new Map(all.map(g => [g.key, g]));
+    const noun = by === "tag" ? "tag" : "suite";
 
-    v.suites.replaceChildren(...suites.map(s => {
-      const on = s === selected;
-      const props = { type: "button", class: "pv-suite" + (on ? " selected" : ""), "aria-pressed": on ? "true" : "false",
-        "data-key": `suite:${s.name}`, onclick: () => pick(s.name) };
-      if (s.className && s.className !== s.name) props.title = s.className;
-      return el("div", { class: "pv-suite-row" },
-        el("button", props, dot(suiteStatus.get(s.name)), el("span", { class: "pv-suite-name" }, s.name),
-          el("span", { class: "n" }, String(s.tests.length))),
-        suiteRunButton(p, complete.get(s.name), { "data-key": `run-suite:${s.name}`, "aria-label": `Run ${s.name}` }, "▶"));
-    }));
+    if (by === "tag" && listing?.namesOnly) {
+      v.suites.replaceChildren(el("p", { class: "faint small pv-side-note" }, "Update Precept to see tags."));
+    } else {
+      v.suites.replaceChildren(...groups.flatMap(g => {
+        const on = selected.includes(g);
+        const props = { type: "button", class: "pv-suite" + (on ? " selected" : ""), "aria-pressed": on ? "true" : "false",
+          "data-key": `group:${by}:${g.key}`, onclick: () => pick(g.key) };
+        if (g.className && g.className !== g.name) props.title = g.className;
+        const box = el("input", { type: "checkbox", class: "pv-check", "aria-label": `Select ${g.name}`, "data-key": `check:${by}:${g.key}` });
+        box.checked = on;
+        box.addEventListener("change", () => toggle(g.key));
+        const row = el("div", { class: "pv-suite-row" }, box,
+          el("button", props, dot(groupStatus.get(g.key)), el("span", { class: "pv-suite-name" }, g.name),
+            el("span", { class: "n" }, String(g.tests.length))),
+          groupRunButton(p, by, [complete.get(g.key)], { "data-key": `run-group:${by}:${g.key}`, "aria-label": `Run ${g.name}` }, "▶"));
+        // A selected tag lists its suites beneath it: a click finds that suite among the tests on the right.
+        if (by !== "tag" || !on) return [row];
+        return [row, el("div", { class: "pv-children", role: "group", "aria-label": `Suites with ${g.name}` }, groupsOf({ tests: g.tests }, "suite").map(sg => {
+          const props = { type: "button", class: "pv-suite", "data-key": `sub:${g.key}:${sg.name}`, onclick: () => showSub(v, g.key, sg.name) };
+          if (sg.className && sg.className !== sg.name) props.title = sg.className;
+          const runProps = { type: "button", class: "btn ghost pv-run", "data-key": `run-sub:${g.key}:${sg.name}`, "aria-label": `Run ${g.name} in ${sg.name}`,
+            onclick: () => runTagInSuite(p.id, complete.get(g.key), sg, `run-sub:${g.key}:${sg.name}`) };
+          if (!canRun(p) || !sg.classNames.length) runProps.disabled = "";
+          return el("div", { class: "pv-suite-row pv-child" },
+            el("button", props, dot(worst(sg.tests.map(t => statusOf(p.id, t.id)))), el("span", { class: "pv-suite-name" }, sg.name),
+              el("span", { class: "n" }, String(sg.tests.length))),
+            pressed(p.id, el("button", runProps, "▶")));
+        }))];
+      }));
+    }
 
     if (!listing) {
       v.tests.replaceChildren(el("p", { class: "faint" }, state.busy.has(p.id) || !p.facts ? "" : "Not listed yet."));
@@ -866,23 +985,51 @@
       v.tests.replaceChildren(el("p", { class: "faint" }, "No tests found."));
       return;
     }
-    if (!selected) {
+    if (!selected.length) {
       v.tests.replaceChildren(el("p", { class: "faint" }, `No test matches "${state.filter.trim()}".`));
       return;
     }
 
-    // Narrow screens show this instead of the suite list; the stylesheet decides which one is visible.
-    const select = el("select", { class: "pv-suite-select", "aria-label": "Suite", "data-key": "suite-select" },
-      suites.map(s => el("option", { value: s.name }, `${s.name} (${s.tests.length})`)));
-    select.value = selected.name;
+    // Narrow screens show this instead of the list beside it; the stylesheet decides which one is visible.
+    const select = el("select", { class: "pv-suite-select", "aria-label": by === "tag" ? "Tag" : "Suite", "data-key": "suite-select" },
+      groups.map(g => el("option", { value: g.key }, `${g.name} (${g.tests.length})`)));
+    select.value = selected[0].key;
     select.addEventListener("change", () => pick(select.value));
 
-    const heading = el("div", { class: "pv-suite-head" },
-      el("h3", {}, selected.name),
-      selected.className && selected.className !== selected.name ? el("span", { class: "faint pv-class" }, selected.className) : null,
-      suiteRunButton(p, complete.get(selected.name), { "data-key": `run-suite-head:${selected.name}` }, "▶ Run suite"));
+    const blocks = [];
+    if (selected.length > 1) {
+      const whole = selected.map(g => complete.get(g.key));
+      const total = new Set(whole.flatMap(g => g.tests.map(t => t.id))).size;
+      blocks.push(el("div", { class: "pv-selection" },
+        el("span", { class: "pv-selection-text" }, `${selected.length} ${noun}s · ${total} test${total === 1 ? "" : "s"}`),
+        el("button", { type: "button", class: "link-btn", "data-key": "clear-selection", onclick: () => pick(selected[0].key) }, "Clear"),
+        groupRunButton(p, by, whole, { class: "btn primary", "data-key": "run-selection" }, `▶ Run ${selected.length} ${noun}s`)));
+    }
+    for (const g of selected) {
+      blocks.push(el("div", { class: "pv-suite-head" },
+        el("h3", {}, g.name),
+        g.className && g.className !== g.name ? el("span", { class: "faint pv-class" }, g.className) : null,
+        groupRunButton(p, by, [complete.get(g.key)], { "data-key": `run-group-head:${by}:${g.key}` }, `▶ Run ${noun}`)));
+      if (by !== "tag") {
+        blocks.push(el("ol", { class: "list" }, g.tests.map(t => testRow(p, launch, t))));
+        continue;
+      }
+      // Under a tag, by suite, in the order the list beside shows them.
+      for (const sg of groupsOf({ tests: g.tests }, "suite")) {
+        blocks.push(el("div", { class: "pv-sub-head", "data-sub": JSON.stringify([g.key, sg.name]) }, sg.name,
+          el("span", { class: "n" }, String(sg.tests.length))));
+        blocks.push(el("ol", { class: "list" }, sg.tests.map(t => testRow(p, launch, t))));
+      }
+    }
+    v.tests.replaceChildren(select, ...blocks);
+  }
 
-    v.tests.replaceChildren(select, heading, el("ol", { class: "list" }, selected.tests.map(t => testRow(p, launch, t))));
+  function showSub(v, tagKey, suiteName) {
+    const key = JSON.stringify([tagKey, suiteName]);
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    for (const head of v.tests.querySelectorAll(".pv-sub-head")) {
+      if (head.dataset.sub === key) { head.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" }); return; }
+    }
   }
 
   function testRow(p, launch, t) {

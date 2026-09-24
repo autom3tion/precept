@@ -14,10 +14,12 @@ internal sealed record UiCommand(string? Kind, string? Run, string? TestId, stri
     /// <summary>A run's environment; null for the project's default.</summary>
     public string? Environment { get; init; }
 
-    /// <summary>A run's scope: "all", "suite" or "tests".</summary>
+    /// <summary>A run's scope: "all", "suite", "tag" or "tests".</summary>
     public string? Scope { get; init; }
 
-    public string? ClassName { get; init; }
+    public IReadOnlyList<string>? ClassNames { get; init; }
+
+    public IReadOnlyList<string>? Tags { get; init; }
 
     public IReadOnlyList<string>? TestIds { get; init; }
 

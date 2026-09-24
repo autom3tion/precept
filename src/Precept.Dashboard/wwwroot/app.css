@@ -425,8 +425,22 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
 .pv-actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .pv-filter { width: 180px; }
 .pv-busy { display: flex; flex-direction: column; gap: 6px; }
-.pv-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(180px, 260px) minmax(0, 1fr); }
-.pv-suites { overflow: auto; padding: 8px 8px 8px 0; border-right: 1px solid var(--line); }
+.pv-body { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--side-w, 300px) minmax(0, 1fr); }
+.pv-side { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--line); }
+.pv-group-by { align-self: flex-start; margin: 8px 8px 4px 0; }
+.pv-suites { flex: 1; overflow: auto; padding: 4px 8px 8px 0; min-height: 0; }
+.pv-side-note { margin: 8px; }
+.pv-side-handle { position: absolute; right: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 2; touch-action: none; }
+.pv-side-handle:hover, .pv-side-handle:focus-visible { background: var(--accent-soft); outline: none; }
+.pv-check { flex: none; width: 14px; height: 14px; margin: 0 2px 0 4px; accent-color: var(--accent); cursor: pointer; }
+.pv-selection { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 4px 8px 12px; padding: 8px 10px; background: var(--bg-2); border: 1px solid var(--line-2); border-radius: var(--r-card); }
+.pv-selection-text { font-weight: 500; }
+.pv-selection .btn { margin-left: auto; }
+.list + .pv-suite-head { margin-top: 16px; }
+.pv-children { margin: 0 0 6px 22px; padding-left: 8px; border-left: 1px solid var(--line-2); }
+.pv-child .pv-suite { padding: 3px 8px; font-size: 12px; }
+.pv-sub-head { display: flex; align-items: baseline; gap: 8px; margin: 10px 8px 2px; font-size: 12px; font-weight: 600; color: var(--muted); overflow-wrap: anywhere; scroll-margin-top: 8px; }
+.pv-sub-head .n { font-weight: 400; }
 .pv-suite { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; color: var(--muted); border-radius: var(--r-control); padding: 6px 8px; transition: background var(--fast), color var(--fast); }
 .pv-suite:hover { background: var(--bg-2); color: var(--text); }
 .pv-suite.selected { background: var(--bg-2); color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
@@ -475,7 +489,7 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
 .pv-log { max-height: 35vh; margin: 8px 0 4px; }
 
 /* The detail panel: a third column beside the tests, resized by the handle on its left edge. */
-.pv-body.has-panel { grid-template-columns: minmax(180px, 260px) minmax(0, 1fr) var(--panel-w, 420px); }
+.pv-body.has-panel { grid-template-columns: var(--side-w, 300px) minmax(0, 1fr) var(--panel-w, 480px); }
 .dp-wrap { display: flex; min-height: 0; min-width: 0; }
 .dp-backdrop { display: none; }
 .detail-panel { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--bg-1); border-left: 1px solid var(--line); animation: fade-in var(--fast) ease-out; }
@@ -575,7 +589,8 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
   .pv-body { flex: 1 0 auto; grid-template-columns: minmax(0, 1fr); }
   .pv-actions { margin-left: 0; width: 100%; }
   .pv-filter { flex: 1 1 140px; width: auto; }
-  .pv-suites { display: none; }
+  .pv-side { border-right: 0; }
+  .pv-suites, .pv-side-handle { display: none; }
   .pv-suite-select { display: block; }
   .pv-tests { overflow: visible; padding-left: 0; }
   /* The panel becomes a sheet over the view, full height, with the view dimmed behind it. */

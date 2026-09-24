@@ -2,8 +2,16 @@ using System.Security.Cryptography;
 
 namespace Precept.Dashboard.Projects;
 
-/// <summary>What a page asks to run. <see cref="Scope"/> is "all", "suite" or "tests".</summary>
-internal sealed record RunRequest(string ProjectId, string? Environment, string Scope, string? ClassName, IReadOnlyList<string>? TestIds);
+/// <summary>
+/// What a page asks to run. <see cref="Scope"/> is "all", "suite" (<see cref="ClassNames"/>), "tag"
+/// (<see cref="Tags"/>, where an empty name stands for the tests with no tag) or "tests" (<see cref="TestIds"/>).
+/// Several suites or tags run every test in any of them. A tag run that also names classes runs that
+/// one tag within those classes: a suite's share of a tag.
+/// </summary>
+internal sealed record RunRequest(string ProjectId, string? Environment, string Scope, IReadOnlyList<string>? ClassNames, IReadOnlyList<string>? TestIds)
+{
+    public IReadOnlyList<string>? Tags { get; init; }
+}
 
 /// <summary>
 /// A run the dashboard started, as the page sees it. <see cref="State"/> is "building", "running",
@@ -60,7 +68,7 @@ internal sealed class RunLauncher(
         }
 
         var listing = listingFor(request.ProjectId);
-        string? className = null;
+        string? filter = null;
         IReadOnlyList<string>? testIds = null;
         string scope;
         switch (request.Scope)
@@ -70,14 +78,48 @@ internal sealed class RunLauncher(
                 break;
 
             case "suite":
-                if (string.IsNullOrEmpty(request.ClassName) || listing is null ||
-                    !listing.Tests.Any(test => test.ClassName == request.ClassName))
+                if (request.ClassNames is not { Count: > 0 } classNames || listing is null ||
+                    !classNames.All(name => listing.Tests.Any(test => test.ClassName == name)))
                 {
                     return "The suite is not in the project's list of tests.";
                 }
 
-                className = request.ClassName;
-                scope = listing.Tests.First(test => test.ClassName == className).Suite is { Length: > 0 } suite ? suite : className;
+                string[] classes = [.. classNames.Distinct(StringComparer.Ordinal)];
+                // Run by class rather than by the listed ids, so a test added since the listing runs too.
+                filter = string.Join(" or ", classes.Select(name => Quoted("class", name)));
+                scope = SuitesLabel(listing, classes);
+                break;
+
+            case "tag":
+                if (request.Tags is not { Count: > 0 } tagNames || listing is null ||
+                    !tagNames.All(tag => listing.Tests.Any(test => HasTag(test, tag))))
+                {
+                    return "The tag is not in the project's list of tests.";
+                }
+
+                // A quoted operand is taken verbatim up to the next quote, and nothing escapes one.
+                if (tagNames.Any(tag => tag.Contains('"', StringComparison.Ordinal)))
+                {
+                    return "A tag with a double quote in it cannot be run by tag.";
+                }
+
+                string[] tags = [.. tagNames.Distinct(StringComparer.Ordinal)];
+                filter = string.Join(" or ", tags.Select(TagFilter));
+                scope = tags.Length <= 3 ? string.Join(", ", tags.Select(TagLabel)) : $"{tags.Length} tags";
+
+                if (request.ClassNames is { Count: > 0 } within)
+                {
+                    if (tags.Length != 1 || !within.All(name => listing.Tests.Any(test => test.ClassName == name && HasTag(test, tags[0]))))
+                    {
+                        return "The suite has no test with that tag.";
+                    }
+
+                    string[] inClasses = [.. within.Distinct(StringComparer.Ordinal)];
+                    var classFilter = string.Join(" or ", inClasses.Select(name => Quoted("class", name)));
+                    filter = $"{filter} and {(inClasses.Length == 1 ? classFilter : $"({classFilter})")}";
+                    scope = $"{scope} · {SuitesLabel(listing, inClasses)}";
+                }
+
                 break;
 
             case "tests":
@@ -122,7 +164,7 @@ internal sealed class RunLauncher(
                 project.Path,
                 facts,
                 chosen,
-                className,
+                filter,
                 testIds,
                 scope,
                 DateTimeOffset.UtcNow);
@@ -273,10 +315,10 @@ internal sealed class RunLauncher(
                 arguments.AddRange(["--precept-environment", environment]);
             }
 
-            if (launch.ClassName is { } className)
+            if (launch.Filter is { } filter)
             {
-                // One argument: ArgumentList quotes it, and quotes added here would reach the filter.
-                arguments.AddRange(["--precept-filter", $"class:{className}"]);
+                // One argument: ArgumentList quotes it for the shell, and the filter's own quotes reach the parser.
+                arguments.AddRange(["--precept-filter", filter]);
             }
 
             if (launch.TestIds is { } ids)
@@ -462,6 +504,24 @@ internal sealed class RunLauncher(
         changed(view);
     }
 
+    private static bool HasTag(ListedTestView test, string tag) =>
+        tag.Length == 0 ? test.Tags.Count == 0 : test.Tags.Contains(tag, StringComparer.Ordinal);
+
+    private static string TagFilter(string tag) => tag.Length == 0 ? "not tag:*" : Quoted("tag", tag);
+
+    private static string TagLabel(string tag) => tag.Length == 0 ? "No tag" : $"@{tag.TrimStart('@')}";
+
+    // Named as the page names its rows: a suite whose name spans classes is still one suite.
+    private static string SuitesLabel(TestListing listing, IEnumerable<string> classes)
+    {
+        string[] suites = [.. classes.Select(name => listing.Tests.First(test => test.ClassName == name))
+            .Select(test => test.Suite is { Length: > 0 } suite ? suite : test.ClassName).Distinct(StringComparer.Ordinal)];
+        return suites.Length == 1 ? suites[0] : $"{suites.Length} suites";
+    }
+
+    // Quoted so a generic class's name, with its commas and spaces, stays one operand.
+    private static string Quoted(string predicate, string value) => $"{predicate}:\"{value}\"";
+
     /// <summary>One launch. Everything but the pending output is read and written under the launcher's lock.</summary>
     private sealed class Launch(
         string id,
@@ -469,7 +529,7 @@ internal sealed class RunLauncher(
         string projectPath,
         ProjectFacts facts,
         string? environment,
-        string? className,
+        string? filter,
         IReadOnlyList<string>? testIds,
         string scope,
         DateTimeOffset startedAt)
@@ -486,7 +546,7 @@ internal sealed class RunLauncher(
 
         public string? Environment { get; } = environment;
 
-        public string? ClassName { get; } = className;
+        public string? Filter { get; } = filter;
 
         public IReadOnlyList<string>? TestIds { get; } = testIds;
 

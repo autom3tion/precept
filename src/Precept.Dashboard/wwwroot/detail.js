@@ -38,13 +38,15 @@
   function storedWidth() {
     let w = null;
     try { w = Number(localStorage.getItem(widthKey)); } catch { }
-    return Number.isFinite(w) && w >= minWidth ? w : 420;
+    return Number.isFinite(w) && w >= minWidth ? w : 480;
   }
 
   // The body keeps at least room for the list beside the panel, whatever width was saved on a wider screen.
   function applyWidth(w) {
     const grid = wrap.parentElement;
-    const max = Math.max(minWidth, (grid?.clientWidth ?? window.innerWidth) - 380);
+    // Room for the list beside the tests as well, which the reader can widen too.
+    const side = parseFloat(grid?.style.getPropertyValue("--side-w")) || 300;
+    const max = Math.max(minWidth, (grid?.clientWidth ?? window.innerWidth) - side - 360);
     const clamped = Math.round(Math.min(Math.max(w, minWidth), max));
     grid?.style.setProperty("--panel-w", `${clamped}px`);
     applied = clamped;

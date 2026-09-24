@@ -66,7 +66,8 @@ public class RunLauncherTests
         new ProjectFacts("Acme.Tests", "0.13.0", "local", "default", ["local", "staging"], "/src/Acme/bin/Debug/net10.0/Acme.Tests.dll", ["net10.0"]), null, 2);
 
     private static readonly TestListing Listing = new(
-        [new("t1", "Pays", "Checkout", "Acme.Checkout", [], null, null, 1), new("t2", "Refunds", "Checkout", "Acme.Checkout", [], null, null, 1)],
+        [new("t1", "Pays", "Checkout", "Acme.Checkout", ["smoke"], null, null, 1), new("t2", "Refunds", "Checkout", "Acme.Checkout", ["smoke", "slow"], null, null, 1),
+         new("t3", "Signs in", "Login", "Acme.Login", [], null, null, 1)],
         "0.13.0", false, false, null, DateTimeOffset.UtcNow);
 
     private static (RunLauncher Launcher, HeldRunner Runner, List<LaunchView> Changes) Launcher(ProjectView? project = null, TestListing? listing = null)
@@ -92,7 +93,7 @@ public class RunLauncherTests
     {
         var (launcher, runner, changes) = Launcher();
 
-        Check.True(launcher.Start(new RunRequest("p1", "staging", "suite", "Acme.Checkout", null)) is null, "accepted");
+        Check.True(launcher.Start(new RunRequest("p1", "staging", "suite", ["Acme.Checkout"], null)) is null, "accepted");
         await Eventually.Until(() => runner.Started.Count == 1, "building");
         runner.Started[0].Process.Exit(0);
         await Eventually.Until(() => runner.Started.Count == 2, "the app started");
@@ -100,7 +101,7 @@ public class RunLauncherTests
         var app = runner.Started[1].Spec;
         Check.Equal(Ready.Facts!.TargetPath, app.Arguments[0], "the built app");
         Check.True(Pair(app, "--precept-environment", "staging"), "the picked environment");
-        Check.True(Pair(app, "--precept-filter", "class:Acme.Checkout"), "the suite");
+        Check.True(Pair(app, "--precept-filter", "class:\"Acme.Checkout\""), "the suite");
         Check.True(Pair(app, "--results-directory", Path.Combine("/src/Acme", "TestResults")), "results beside the project");
         Check.True(app.Environment.TryGetValue("PRECEPT_DASHBOARD_LAUNCH", out var launch) && launch.Length == 16, "the launch id");
         Check.Equal("/home/me/.precept/dashboard.json", app.Environment["PRECEPT_DASHBOARD_FILE"], "this dashboard, not another");
@@ -119,12 +120,61 @@ public class RunLauncherTests
         }
 
         Check.Equal("All tests", ScopeOf(new RunRequest("p1", null, "all", null, null)), "all");
-        Check.Equal("Checkout", ScopeOf(new RunRequest("p1", null, "suite", "Acme.Checkout", null)), "a suite by its listed name");
+        Check.Equal("Checkout", ScopeOf(new RunRequest("p1", null, "suite", ["Acme.Checkout"], null)), "a suite by its listed name");
         Check.Equal("Refunds", ScopeOf(new RunRequest("p1", null, "tests", null, ["t2"])), "one test by its name");
         Check.Equal("2 tests", ScopeOf(new RunRequest("p1", null, "tests", null, ["t1", "t2"])), "several tests by count");
+        Check.Equal("2 suites", ScopeOf(new RunRequest("p1", null, "suite", ["Acme.Checkout", "Acme.Login"], null)), "several suites by count");
+        Check.Equal("@smoke", ScopeOf(new RunRequest("p1", null, "tag", null, null) { Tags = ["smoke"] }), "a tag");
+        Check.Equal("@smoke, No tag", ScopeOf(new RunRequest("p1", null, "tag", null, null) { Tags = ["smoke", ""] }), "a few tags by name");
+        Check.Equal("@smoke · Checkout", ScopeOf(new RunRequest("p1", null, "tag", ["Acme.Checkout"], null) { Tags = ["smoke"] }), "a tag within a suite");
 
         var unnamed = Listing with { Tests = [new("t1", "Pays", "", "Acme.Checkout", [], null, null, 1)] };
-        Check.Equal("Acme.Checkout", ScopeOf(new RunRequest("p1", null, "suite", "Acme.Checkout", null), unnamed), "a suite with no name by its class");
+        Check.Equal("Acme.Checkout", ScopeOf(new RunRequest("p1", null, "suite", ["Acme.Checkout"], null), unnamed), "a suite with no name by its class");
+    }
+
+    [Test("Several suites run as one filter over their classes")]
+    public async Task SeveralSuitesRun()
+    {
+        var app = await StartedApp(new RunRequest("p1", null, "suite", ["Acme.Checkout", "Acme.Login", "Acme.Login"], null));
+        Check.True(Pair(app, "--precept-filter", "class:\"Acme.Checkout\" or class:\"Acme.Login\""), "either class, each once");
+    }
+
+    [Test("Tags run as one filter, and the empty tag stands for the tests that have none")]
+    public async Task TagsRun()
+    {
+        var app = await StartedApp(new RunRequest("p1", null, "tag", null, null) { Tags = ["smoke", ""] });
+        var filter = app.Arguments[app.Arguments.ToList().IndexOf("--precept-filter") + 1];
+        Check.Equal("tag:\"smoke\" or not tag:*", filter, "the filter");
+
+        // What the run will do with it: the filter selects exactly the tests the page showed under those tags.
+        var expression = TestFilterExpression.Parse(filter);
+        Check.True(expression.Matches(new TestFilterSubject("Pays", "Checkout", "Acme.Checkout", ["smoke"])), "a smoke test");
+        Check.True(expression.Matches(new TestFilterSubject("Signs in", "Login", "Acme.Login", [])), "an untagged test");
+        Check.False(expression.Matches(new TestFilterSubject("Waits", "Checkout", "Acme.Checkout", ["slow"])), "a test with only another tag");
+    }
+
+    [Test("A tag run that names a suite runs that tag within the suite, the untagged included")]
+    public async Task TagWithinSuiteRun()
+    {
+        var app = await StartedApp(new RunRequest("p1", null, "tag", ["Acme.Checkout"], null) { Tags = ["slow"] });
+        Check.True(Pair(app, "--precept-filter", "tag:\"slow\" and class:\"Acme.Checkout\""), "the tag within the class");
+
+        app = await StartedApp(new RunRequest("p1", null, "tag", ["Acme.Login"], null) { Tags = [""] });
+        var filter = app.Arguments[app.Arguments.ToList().IndexOf("--precept-filter") + 1];
+        Check.Equal("not tag:* and class:\"Acme.Login\"", filter, "the untagged within the class");
+        var expression = TestFilterExpression.Parse(filter);
+        Check.True(expression.Matches(new TestFilterSubject("Signs in", "Login", "Acme.Login", [])), "an untagged test of the class");
+        Check.False(expression.Matches(new TestFilterSubject("Pays", "Checkout", "Acme.Checkout", [])), "an untagged test of another class");
+    }
+
+    private static async Task<ProcessSpec> StartedApp(RunRequest request)
+    {
+        var (launcher, runner, _) = Launcher();
+        Check.True(launcher.Start(request) is null, "accepted");
+        await Eventually.Until(() => runner.Started.Count == 1, "building");
+        runner.Started[0].Process.Exit(0);
+        await Eventually.Until(() => runner.Started.Count == 2, "the app started");
+        return runner.Started[1].Spec;
     }
 
     [Test("The default environment is not passed, so the run resolves it the way a terminal run would")]
@@ -167,8 +217,14 @@ public class RunLauncherTests
 
         Check.True(launcher.Start(new RunRequest("nope", null, "all", null, null)) is not null, "unknown project");
         Check.True(launcher.Start(new RunRequest("p1", "prod", "all", null, null)) is not null, "unknown environment");
-        Check.True(launcher.Start(new RunRequest("p1", null, "suite", "Evil.Class", null)) is not null, "unknown class");
+        Check.True(launcher.Start(new RunRequest("p1", null, "suite", ["Evil.Class"], null)) is not null, "unknown class");
         Check.True(launcher.Start(new RunRequest("p1", null, "suite", null, null)) is not null, "no class");
+        Check.True(launcher.Start(new RunRequest("p1", null, "suite", ["Acme.Checkout", "Evil.Class"], null)) is not null, "one unknown class among known ones");
+        Check.True(launcher.Start(new RunRequest("p1", null, "tag", null, null) { Tags = ["nightly"] }) is not null, "unknown tag");
+        Check.True(launcher.Start(new RunRequest("p1", null, "tag", null, null) { Tags = [] }) is not null, "no tags");
+        Check.True(launcher.Start(new RunRequest("p1", null, "tag", null, null)) is not null, "no tag list");
+        Check.True(launcher.Start(new RunRequest("p1", null, "tag", ["Acme.Login"], null) { Tags = ["smoke"] }) is not null, "a suite without that tag");
+        Check.True(launcher.Start(new RunRequest("p1", null, "tag", ["Acme.Checkout"], null) { Tags = ["smoke", "slow"] }) is not null, "a suite with several tags");
         Check.True(launcher.Start(new RunRequest("p1", null, "tests", null, ["t9"])) is not null, "unknown test");
         Check.True(launcher.Start(new RunRequest("p1", null, "tests", null, [])) is not null, "no tests");
         Check.True(launcher.Start(new RunRequest("p1", null, "tests", null, null)) is not null, "no test list");

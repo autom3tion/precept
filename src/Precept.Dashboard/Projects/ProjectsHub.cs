@@ -481,7 +481,7 @@ internal sealed class ProjectsHub
         {
             refused = StateFor(id).Busy
                 ? "The project is being listed."
-                : _launcher.Start(new RunRequest(id, command.Environment, command.Scope ?? "", command.ClassName, command.TestIds));
+                : _launcher.Start(new RunRequest(id, command.Environment, command.Scope ?? "", command.ClassNames, command.TestIds) { Tags = command.Tags });
         }
 
         if (refused is not null)

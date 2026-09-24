@@ -231,6 +231,25 @@ the build's messages. It opens by itself when a build fails.
 
 Press `/` to jump to the filter box.
 
+#### Suites and tags
+
+The list on the left groups the tests. **Suites** and **Tags** above it switch between the two.
+
+- **Suites** has one row per suite.
+- **Tags** has one row per tag, such as `@smoke`. A test with two tags is under both. **No tag**, at
+  the end, holds the tests with none.
+
+Click a row to see its tests. Tick the boxes of several rows to see them all, one after another.
+The panel above them then says how many tests they hold, and **▶ Run 3 tags** runs every test in any
+of them. **Clear** goes back to one row.
+
+A selected tag lists its suites beneath it, and its tests are grouped by those suites on the right.
+Click a suite under the tag to scroll to it. Its **▶** runs only the tests with that tag in that
+suite, for example "@smoke · Checkout".
+
+Drag the list's right edge to make it wider or narrower. The width is remembered in this browser.
+On a screen narrower than 900 px the list becomes a drop-down.
+
 #### The detail panel
 
 Click a test to open the detail panel on the right. With the list focused, ↑/↓ moves through the
@@ -286,8 +305,13 @@ dashboard restarts, or once a run falls out of the last 20, use the path instead
 | To run | Press |
 | --- | --- |
 | One test | **▶** on its row. |
-| A suite | **▶** on the suite. |
+| A suite or a tag | **▶** on its row in the list. |
+| A tag within one suite | **▶** on the suite under the selected tag. |
+| Several suites or tags | Tick them, then **▶ Run** above the tests. |
 | Every test | **▶ Run all**. |
+
+A suite or tag run starts every test the run finds in it, including tests added since the list was
+last built.
 
 - **Environment.** Pick one from the list beside the buttons. It offers the default environment and
   every `precept.{environment}.json` in the project.
