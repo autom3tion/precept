@@ -5,7 +5,6 @@
   "files.associations": {
     "*.feature": "cucumber"
   },
-
   // Cucumber (cucumberopen.cucumber-official) resolves Gherkin steps to Reqnroll
   // [Binding] classes. Its defaults look for `*specs*/` and `src/test/` layouts,
   // which match nothing here, so both globs are spelled out.
@@ -18,7 +17,6 @@
     "tests/**/Features/**/*.feature",
     "src/**/Features/**/*.feature"
   ],
-
   // Any .cs file that may carry [Given]/[When]/[Then]/[StepDefinition] or
   // [StepArgumentTransformation]. Reqnroll's generated *.feature.cs code-behind is
   // deliberately in scope but contributes nothing -- it holds no binding attributes.
@@ -26,9 +24,30 @@
     "samples/**/*.cs",
     "tests/**/*.cs"
   ],
-
   // Built-in parameter types ({int}, {string}, {word}, {float}) need no declaration.
   // Add custom ones here only if they are defined outside the cucumber.glue globs;
   // [StepArgumentTransformation] methods inside those globs are picked up already.
-  "cucumber.parameterTypes": []
+  "cucumber.parameterTypes": [],
+  // Exclude bin/ and obj/ from the file explorer.
+  "files.exclude": {
+    "**/bin": true,
+    "**/obj": true,
+    "**/.vs": true,
+    "**/*.user": true,
+    "**/*.suo": true
+  },
+  // Exclude bin/ and obj/ from search results.
+  "search.exclude": {
+    "**/bin": true,
+    "**/obj": true,
+    "**/.vs": true,
+    "**/*.user": true,
+    "**/*.suo": true
+  },
+  // Editor settings for C# files. These are applied to all .cs files, including generated
+  "editor.formatOnSave": true,
+  "editor.codeActionsOnSave": {
+    "source.fixAll": "explicit"
+  },
+  "omnisharp.enableRoslynAnalyzers": true
 }
