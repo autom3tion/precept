@@ -2,21 +2,53 @@
 @inject RunsState Runs
 @inject LiveSelection Selection
 @inject BrowserPage Browser
+@inject GridWall Grid
+@inject HashRouter Router
 
 @{
     var runs = Runs.Runs.ToList();
     var run = Runs.Run(Selection.RunId);
+    var grid = Layout == LiveLayout.Grid;
+    var liveBrowsers = Grid.LiveCount;
 }
 
 <section class="live-view @(runs.Count == 0 ? "no-runs" : "")" aria-label="Live runs">
     <div class="toolbar live-toolbar">
+        @if (grid)
+        {
+            <button @ref="_back" type="button" class="btn ghost" @onclick="() => Router.Go(Route.LiveList)">← Results</button>
+        }
         <h1 class="page-title">Live runs</h1>
+        @*
+            The Grid is for watching, not for results: it is entered only while a browser is open, and its
+            finished tiles fade in seconds, so an outcome filter there would match almost nothing. It keeps
+            the search, and stays on screen after the last browser closes until the reader goes back.
+        *@
         <div class="live-filters">
-            <StatusFilterBar Run="run" />
+            @if (!grid)
+            {
+                <StatusFilterBar Run="run" />
+            }
             <input @ref="_search" type="search" placeholder="Search tests" aria-label="Search tests" autocomplete="off"
                    value="@Selection.Search" @oninput="e => Selection.SearchFor(e.Value as string ?? string.Empty)">
         </div>
+        @if (grid)
+        {
+            <GridControls />
+        }
+        else if (liveBrowsers > 0)
+        {
+            <button @ref="_watch" type="button" class="btn watch-browsers" @onclick="() => Router.Go(new Route(PageTab.Live, LiveLayout.Grid))">
+                Watch browsers <span class="count">@liveBrowsers</span>
+            </button>
+        }
     </div>
+    @if (grid)
+    {
+        <GridView />
+    }
+    else
+    {
     <div class="panes">
         @if (runs.Count == 0)
         {
@@ -44,17 +76,33 @@
             <TestDetail Run="run" Test="run?.Test(Selection.TestId)" />
         </section>
     </div>
+    }
 </section>
 
 @code {
     private ElementReference _search;
+    private ElementReference _back;
+    private ElementReference _watch;
+    private LiveLayout? _drawnLayout;
 
-    // "/" moves the cursor here while Live runs is on screen.
-    protected override void OnAfterRender(bool firstRender)
+    [Parameter]
+    public LiveLayout Layout { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
         {
+            // "/" moves the cursor here while Live runs is on screen.
             Browser.SetSearch(_search);
+        }
+
+        // The button that switched the layout hides itself, which would drop keyboard focus to the
+        // page: it goes to the button that switches back instead, or the search when there is none.
+        var switched = _drawnLayout is not null && _drawnLayout != Layout;
+        _drawnLayout = Layout;
+        if (switched)
+        {
+            await (Layout == LiveLayout.Grid ? _back : Grid.LiveCount > 0 ? _watch : _search).FocusAsync();
         }
     }
 }

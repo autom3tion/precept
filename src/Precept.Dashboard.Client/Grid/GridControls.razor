@@ -1,0 +1,56 @@
+@inject GridWall Grid
+@inject RunsState Runs
+@inject Preferences Preferences
+@inject RenderSchedule Schedule
+
+@* In Live runs' toolbar, beside the search the tiles share with the list, shown only in the Grid. *@
+<div class="grid-controls">
+    <select aria-label="Run" value="@(Grid.RunFilter ?? "")" @onchange="PickRun">
+        <option value="">All runs</option>
+        @foreach (var run in Runs.Runs)
+        {
+            <option value="@run.Id">@run.Label</option>
+        }
+    </select>
+    <div class="seg" role="group" aria-label="Tile size">
+        @foreach (var size in Enum.GetValues<TileSize>())
+        {
+            <button type="button" class="seg-btn" aria-label="Tile size @size" aria-pressed="@(Preferences.GridSize == size ? "true" : "false")"
+                    @onclick="() => PickSize(size)">@size</button>
+        }
+    </div>
+    <label class="grid-keep" for="grid-keep">
+        <input type="checkbox" id="grid-keep" checked="@Grid.KeepFinished" @onchange="KeepFinished">
+        Keep finished
+    </label>
+    <span class="grid-live muted" role="status">@LiveText</span>
+</div>
+
+@code {
+    private string LiveText
+    {
+        get
+        {
+            var live = Grid.Tiles(DateTimeOffset.UtcNow).Count(t => t.Running);
+            return $"{live} live browser{(live == 1 ? "" : "s")}";
+        }
+    }
+
+    private void PickRun(ChangeEventArgs e)
+    {
+        Grid.RunFilter = e.Value as string is { Length: > 0 } id ? id : null;
+        Schedule.Request();
+    }
+
+    private void PickSize(TileSize size)
+    {
+        Preferences.GridSize = size;
+        Schedule.Request();
+    }
+
+    private void KeepFinished(ChangeEventArgs e)
+    {
+        Grid.KeepFinished = e.Value is true;
+        Schedule.Request();
+    }
+}

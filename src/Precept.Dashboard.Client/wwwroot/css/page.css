@@ -12,3 +12,8 @@ pre.log .ln { display: block; }
 
 /* Behind an open ⚙ menu, above everything else: a click outside the menu lands here and closes it. */
 .menu-scrim { position: fixed; inset: 0; z-index: 39; }
+
+/* The Grid's tile sizes. The JavaScript page set --tile-min from script; a style attribute would break the page's policy. */
+#grid[data-size="S"] { --tile-min: 200px; }
+#grid[data-size="M"] { --tile-min: 280px; }
+#grid[data-size="L"] { --tile-min: 400px; }

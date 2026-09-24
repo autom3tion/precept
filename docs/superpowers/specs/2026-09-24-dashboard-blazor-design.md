@@ -1,6 +1,6 @@
 # Precept dashboard — moving the page to Blazor WebAssembly
 
-Status: **in progress**. Phases 0 to 2 are built on `feat/live-dashboard-blazor` (§14 to §16). Date: 2026-09-24.
+Status: **in progress**. Phases 0 to 3 are built on `feat/live-dashboard-blazor` (§14 to §17). Date: 2026-09-24.
 
 This document proposes replacing the dashboard's page (`src/Precept.Dashboard/wwwroot/*.js`) with a
 Blazor WebAssembly app written in C#. The server, the run protocol and the security model stay as
@@ -572,3 +572,54 @@ growing log.
   test whose browser closed, and `/` to put the cursor in the search box.
 - **One Razor pitfall found:** `class="keep-online@(...)"` reads as an email address, not an
   expression. Every conditional class is now written as one expression, `class="@(...)"`.
+
+---
+
+## 17. Phase 3 results
+
+Live runs on `/next/` now has the Grid, so everything under `/#/live` is on the Blazor page.
+
+- **`GridWall`** (`State/GridWall.cs`) is `grid.js`'s rules as plain C#. It decides which tiles are
+  on the wall: running tests' browsers oldest first, then finished ones newest first, each for 10 s
+  unless "Keep finished" holds it until its run ends. It filters by run and by the list's search.
+  It picks the streams: a thumbnail for each running Chromium tile near the screen, up to 48, and
+  the focused tile in full; tiles past the limit are marked. The page tells it what time it is and
+  which tiles are near the screen, so all of this is tested without a browser
+  (`DashboardClientStateTests`).
+- **`WatchPlanner`** now only turns a wanted set into commands, unwatches first. The view on screen
+  decides what is wanted: `ListWatches()` for the list, `GridWall.Watches` for the Grid, nothing
+  for any other view or a hidden tab.
+- **Tests keep their start and end times and every browser they opened**, because a finished test
+  keeps its tile after its browser has closed.
+- **Components** (`Grid/`): `GridControls` (run, tile size, keep finished, live count),
+  `GridView`, `GridTileView` and `GridFocus` (one tile large with its log, modal, and "Open in
+  results"). "Watch browsers N" appears on the list while browsers are open. Switching layout moves
+  focus to the button that switches back.
+- **Two things the page's policy decided.** Tile size was a style property set from script; it is
+  now a `data-size` attribute with three rules in `page.css`, because Blazor writes a style
+  attribute and the policy forbids those. A finished tile's fade needs a negative animation delay
+  when the tile is drawn part-way through its 10 s, which `page.js` sets through the style object
+  (the policy allows that). A tile that finishes on screen needs neither: its element survives, and
+  the fade starts when its class changes.
+- **Near-screen tiles** come from an IntersectionObserver in `page.js` that also picks up tiles
+  Blazor adds later. A hidden page runs no layout, so the observer does not fire. That is correct,
+  since a hidden page watches nothing, but it means the Grid can only be verified in a visible
+  page, which is why the checks below run in headless Chromium.
+
+### 17.1 The page check (§7)
+
+`eng/dashboard-benchmark/PageCheck` opens a page's Grid in headless Chromium during a run of the
+8-browser suite and reports frames shown per second, tiles streamed, the longest block of the
+page's thread, reconnects, and the focused tile in full. It takes `blazor` or `javascript`, not a
+path, because Git Bash on Windows rewrites an argument that looks like a path.
+`eng/dashboard-benchmark.sh` runs it for both pages as informational rows at the end.
+
+First results, same machine, same suite:
+
+| Page | Grid frames/s | Tiles streamed | Longest block | Reconnects | Focused frames/s | Longest block |
+|---|---|---|---|---|---|---|
+| Blazor | 8.0 | 8/8 | 13 ms | 0 | 19.6 | 14 ms |
+| JavaScript | 8.0 | 8/8 | 17 ms | 0 | 20.3 | 28 ms |
+
+The Grid's 8 frames/s is eight thumbnails at the thumbnail mode's one frame a second each; the
+focused tile's rate is the full mode's. Both are set by the run, and both pages show all of them.

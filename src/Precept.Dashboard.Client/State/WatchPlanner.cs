@@ -1,15 +1,25 @@
 namespace Precept.Dashboard.Client.State;
 
 /// <summary>One browser session of one test of one run: what a watch and a frame are addressed to.</summary>
-internal readonly record struct FrameKey(string Run, string TestId, string Name)
+public readonly record struct FrameKey(string Run, string TestId, string Name)
 {
-    /// <summary>The <c>data-frame</c> value of the <c>img</c> elements that show this stream.</summary>
-    public string Id => $"{Run}\u001f{TestId}\u001f{Name}";
+    private const char Separator = '\u001f';
+
+    /// <summary>
+    /// The <c>data-frame</c> value of the <c>img</c> elements that show this stream, and the
+    /// <c>data-tile</c> of a Grid tile. The separator is a control character, which no run id, test id
+    /// or session name contains.
+    /// </summary>
+    public string Id => $"{Run}{Separator}{TestId}{Separator}{Name}";
+
+    public static FrameKey? Parse(string id) =>
+        id.Split(Separator) is [var run, var testId, var name] ? new FrameKey(run, testId, name) : null;
 }
 
 /// <summary>
-/// Decides which browsers the page watches and turns each change into commands. It has no socket and
-/// no browser: it takes what the page shows and returns what to send, so its rules are testable alone.
+/// Turns what the page wants to watch into commands, and remembers what it asked for. It has no socket
+/// and no browser, so its rules are testable alone. What to watch comes from the view on screen:
+/// <see cref="ListWatches"/> for Live runs' list, <see cref="GridWall.Watches"/> for the Grid.
 /// </summary>
 internal sealed class WatchPlanner(RunsState runs, LiveSelection selection)
 {
@@ -23,9 +33,8 @@ internal sealed class WatchPlanner(RunsState runs, LiveSelection selection)
     /// first: the dashboard refuses a page's 65th watch outright, so swapping many streams for many
     /// others must never pass through both at once.
     /// </summary>
-    public IReadOnlyList<UiCommand> Plan(bool visible)
+    public IReadOnlyList<UiCommand> Plan(IReadOnlyDictionary<FrameKey, string> want)
     {
-        var want = visible ? Wanted() : [];
         var commands = new List<UiCommand>();
         foreach (var key in _sent.Keys.Where(k => !want.ContainsKey(k)).ToList())
         {
@@ -67,9 +76,11 @@ internal sealed class WatchPlanner(RunsState runs, LiveSelection selection)
 
     public IReadOnlyCollection<FrameKey> Watched => _sent.Keys;
 
-    // Thumbnails for every running test with a browser that the filter shows, and the full view for
-    // the selected test's selected browser.
-    private Dictionary<FrameKey, string> Wanted()
+    /// <summary>
+    /// What Live runs' list watches: a thumbnail for every running test with a browser that the filter
+    /// shows, and the full view for the selected test's selected browser.
+    /// </summary>
+    public Dictionary<FrameKey, string> ListWatches()
     {
         var want = new Dictionary<FrameKey, string>();
         var run = runs.Run(selection.RunId);

@@ -6,8 +6,10 @@ namespace Precept.Dashboard.Client.State;
 /// Every run the dashboard told this page about, kept up to date from its messages. The dashboard
 /// replays everything on connect, so a dropped connection throws this away rather than merging.
 /// </summary>
-internal sealed class RunsState
+internal sealed class RunsState(Func<DateTimeOffset>? clock = null)
 {
+    private readonly Func<DateTimeOffset> _now = clock ?? (() => DateTimeOffset.UtcNow);
+
     // In arrival order; Runs reverses it so the newest run is on top.
     private readonly List<RunView> _order = [];
     private readonly Dictionary<string, RunView> _runs = [];
@@ -109,7 +111,10 @@ internal sealed class RunsState
                 test.Attempt = 1;
                 test.MaxAttempts = m.MaxAttempts;
                 test.Final = null;
+                test.StartedAt = m.StartTime;
+                test.EndedAt = null;
                 test.ClearLive();
+                test.ForgetSeen();
                 break;
             }
 
@@ -135,6 +140,7 @@ internal sealed class RunsState
                 test.MaxAttempts = m.MaxAttempts;
                 test.DurationMs = m.DurationMs;
                 test.Final = m;
+                test.EndedAt = m.EndTime;
                 test.ClearLive();
                 FramesEnded?.Invoke(run.Id, m.TestId);
                 break;
@@ -170,7 +176,7 @@ internal sealed class RunsState
     // Every change to a test goes through here, so every one is seen by whatever compares versions.
     private TestView Touch(RunView run, string testId)
     {
-        var test = run.GetOrAddTest(testId);
+        var test = run.Test(testId) ?? run.AddTest(testId, _now());
         test.Version = ++_version;
         return test;
     }

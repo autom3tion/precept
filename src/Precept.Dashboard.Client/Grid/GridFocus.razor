@@ -1,0 +1,110 @@
+@implements IDisposable
+@inject GridWall Grid
+@inject RunsState Runs
+@inject LiveSelection Selection
+@inject HashRouter Router
+@inject BrowserPage Browser
+
+@* One tile large, streamed in full, with its log beside it. Modal: Tab stays in it and Esc closes it. *@
+@if (Runs.Run(Key.Run) is { } run && run.Test(Key.TestId) is { } test)
+{
+    var live = test.IsRunning && test.Browsers.ContainsKey(Key.Name);
+    <div class="grid-focus">
+        <div class="gf-backdrop" @onclick="Close"></div>
+        <div @ref="_panel" class="gf-panel" role="dialog" aria-modal="true" aria-label="Focused browser" tabindex="-1">
+            <div class="gf-head">
+                <div class="gf-heading">
+                    <h2 class="gf-title">@(Key.Name.Length == 0 ? test.Name : $"{test.Name} · {Key.Name}")</h2>
+                    <div class="gf-meta">
+                        <span class="chip @Tone(test.Status)">@test.Status</span>
+                        <span class="gf-where muted">@Where(run, test)</span>
+                    </div>
+                </div>
+                <div class="gf-actions">
+                    <button type="button" class="btn ghost keep-online" @onclick="() => OpenInResults(run, test)">Open in results →</button>
+                    <button type="button" class="icon-btn keep-online" aria-label="Close" @onclick="Close">✕</button>
+                </div>
+            </div>
+            <div class="gf-body">
+                <div class="gf-frame">
+                    @if (live)
+                    {
+                        <span class="tile-wait">Waiting for a frame…</span>
+                        <img class="gf-img" data-frame="@Key.Id" alt="">
+                        <p class="gf-note faint small">Live. Shows whatever the application shows, test credentials included.</p>
+                    }
+                    else
+                    {
+                        <p class="gf-gone muted">@(test.IsRunning ? "The browser session ended." : "The test finished. Its browser is closed.")</p>
+                    }
+                </div>
+                <div class="gf-side">
+                    <h4>Log</h4>
+                    @if (test.Final?.Failure is { } failure)
+                    {
+                        <div class="notice bad">@failure.Type: @failure.Message</div>
+                    }
+                    @if (!test.IsRunning && test.Final is null)
+                    {
+                        <pre class="log gf-log">This test finished before the dashboard connected. Its log is in the run's TRX report.</pre>
+                    }
+                    else
+                    {
+                        <LogView Class="log gf-log" Lines="test.LogLines()" Version="test.Version" />
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private ElementReference _panel;
+    private DotNetObjectReference<GridFocus>? _self;
+
+    [Parameter, EditorRequired]
+    public FrameKey Key { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    /// <summary>Called by the page script on Esc, and by the backdrop and ✕. Focus goes back to the tile.</summary>
+    [JSInvokable]
+    public Task Close() => OnClose.InvokeAsync();
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _self = DotNetObjectReference.Create(this);
+            Browser.OpenDialog(_panel, _self);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_self is not null)
+        {
+            Browser.CloseDialog(_panel);
+            _self.Dispose();
+        }
+    }
+
+    private void OpenInResults(RunView run, TestView test)
+    {
+        Selection.Show(run.Id, test.Id, Key.Name);
+        Grid.Unfocus();
+        Router.Go(Route.LiveList);
+    }
+
+    private static string Where(RunView run, TestView test) =>
+        test.MaxAttempts > 1 ? $"{run.Label} · attempt {test.Attempt} of {test.MaxAttempts}" : run.Label;
+
+    private static string Tone(string status) => status switch
+    {
+        "passed" => "pass",
+        "failed" => "fail",
+        "running" => "env",
+        _ => "skip",
+    };
+}

@@ -227,3 +227,38 @@ document.addEventListener("keydown", e => {
   search.focus();
   search.select();
 });
+
+// The Grid streams only tiles near the screen. Reports every [data-tile] under root that comes within
+// 200 px of it, or leaves, including tiles Blazor adds or removes later, in one call per batch.
+export function observeTiles(root, grid) {
+  const came = [], left = [];
+  let queued = false;
+  const flush = () => {
+    queued = false;
+    grid.invokeMethod("OnNear", came.splice(0), left.splice(0));
+  };
+  const queue = () => { if (!queued) { queued = true; queueMicrotask(flush); } };
+  const intersections = new IntersectionObserver(entries => {
+    for (const entry of entries) (entry.isIntersecting ? came : left).push(entry.target.dataset.tile);
+    queue();
+  }, { root, rootMargin: "200px" });
+  const tilesIn = node => node instanceof Element ? [...(node.matches("[data-tile]") ? [node] : []), ...node.querySelectorAll("[data-tile]")] : [];
+  for (const tile of tilesIn(root)) intersections.observe(tile);
+  const mutations = new MutationObserver(records => {
+    for (const record of records) {
+      for (const node of record.addedNodes) for (const tile of tilesIn(node)) intersections.observe(tile);
+      for (const node of record.removedNodes) {
+        for (const tile of tilesIn(node)) { intersections.unobserve(tile); left.push(tile.dataset.tile); }
+      }
+    }
+    if (left.length) queue();
+  });
+  mutations.observe(root, { childList: true, subtree: true });
+  return { stop() { intersections.disconnect(); mutations.disconnect(); } };
+}
+
+// A finished tile fades over 10 s (app.css). One drawn part-way through carries on from where it
+// would be; set through the style object, which the page's policy allows where a style attribute is not.
+export function startFadeAt(tile, elapsedMs) {
+  tile.style.animationDelay = `-${Math.max(0, elapsedMs)}ms`;
+}

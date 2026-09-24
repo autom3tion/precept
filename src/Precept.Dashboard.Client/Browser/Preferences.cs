@@ -1,4 +1,5 @@
 using System.Globalization;
+using Precept.Dashboard.Client.State;
 
 namespace Precept.Dashboard.Client.Browser;
 
@@ -58,21 +59,11 @@ internal sealed class Preferences(IPageStorage storage)
         set => storage.Write(SortName, value ? "az" : "source");
     }
 
-    /// <summary>The Grid's tile size as the JavaScript page names it, or null for its default.</summary>
-    public string? GridSize
+    /// <summary>The Grid's tile size; stored as "S", "M" or "L", the JavaScript page's names.</summary>
+    public TileSize GridSize
     {
-        get => storage.Read(GridSizeName);
-        set
-        {
-            if (value is null)
-            {
-                storage.Remove(GridSizeName);
-            }
-            else
-            {
-                storage.Write(GridSizeName, value);
-            }
-        }
+        get => Enum.TryParse<TileSize>(storage.Read(GridSizeName), out var size) && Enum.IsDefined(size) ? size : TileSize.M;
+        set => storage.Write(GridSizeName, value.ToString());
     }
 
     private int? ReadPixels(string name) =>

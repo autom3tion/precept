@@ -21,11 +21,8 @@ else
             case { Tab: PageTab.Projects }:
                 <NotHereYet What="Projects" OldPage="@route.ToFragment()" />
                 break;
-            case { Layout: LiveLayout.Grid }:
-                <NotHereYet What="The Grid" OldPage="@route.ToFragment()" />
-                break;
             default:
-                <LiveRuns />
+                <LiveRuns Layout="route.Layout" />
                 break;
         }
     </main>

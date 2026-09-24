@@ -20,15 +20,30 @@ public sealed class RunView(string id)
 
     public TestView? Test(string? id) => id is not null && _tests.TryGetValue(id, out var test) ? test : null;
 
-    public TestView GetOrAddTest(string id)
+    public TestView AddTest(string id, DateTimeOffset firstHeard)
     {
-        if (!_tests.TryGetValue(id, out var test))
-        {
-            test = new TestView(id);
-            _tests.Add(id, test);
-        }
-
+        var test = new TestView(id) { StartedAt = firstHeard };
+        _tests.Add(id, test);
         return test;
+    }
+
+    /// <summary>Still streaming: its tests can still start and finish. A Grid tile kept after its test ends is kept only this long.</summary>
+    public bool IsActive => Session?.Status == SessionStatus.Running && Summary is null;
+
+    /// <summary>
+    /// What the Grid calls the run: its project's file name, or the assembly for a run that could not
+    /// tell its project, then its start time.
+    /// </summary>
+    public string Label
+    {
+        get
+        {
+            var path = Session?.ProjectPath;
+            var name = string.IsNullOrEmpty(path)
+                ? Session?.Assembly ?? "Run"
+                : System.IO.Path.GetFileNameWithoutExtension(path.Replace('\\', '/').Split('/')[^1]);
+            return Session is null ? name : $"{name} · {Session.StartTime.ToLocalTime():HH:mm:ss}";
+        }
     }
 
     /// <summary>The run's overall state for its card: a refused or broken run counts as failed.</summary>

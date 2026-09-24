@@ -13,9 +13,11 @@ export PRECEPT_DASHBOARD_FILE="$work/dashboard.json"
 
 dotnet build "$root/Benchmark.Tests/Benchmark.Tests.csproj" -c Release -v q -nologo
 dotnet build "$root/Viewer/Viewer.csproj" -c Release -v q -nologo
+dotnet build "$root/PageCheck/PageCheck.csproj" -c Release -v q -nologo
 dotnet build src/Precept.Dashboard/Precept.Dashboard.csproj -c Release -v q -nologo
 suite="$root/Benchmark.Tests/bin/Release/net10.0/Benchmark.Tests"
 viewer="$root/Viewer/bin/Release/net10.0/Viewer"
+pagecheck="$root/PageCheck/bin/Release/net10.0/PageCheck"
 # The apphost is named after the assembly, not the tool command, so run the dll.
 dashboard=(dotnet src/Precept.Dashboard/bin/Release/net10.0/Precept.Dashboard.dll)
 
@@ -74,6 +76,18 @@ wait "$viewer_pid" 2>/dev/null || true
 sleep 1
 read -r stress stress_min stress_max <<< "$(time_runs)"
 
+echo "page check (informational): each page's Grid, in headless Chromium, during one run"
+# The Viewer measures what the dashboard costs a run; this measures the page itself, which no
+# condition above loads. Nothing else watches meanwhile, so the page's own watches are the only ones.
+kill "$viewer_pid" 2>/dev/null || true
+wait "$viewer_pid" 2>/dev/null || true
+for page in blazor javascript; do
+  "$pagecheck" "$PORT" "$page" 6 >>"$work/pages.log" 2>&1 & check_pid=$!; pids+=("$check_pid")
+  sleep 3
+  "$suite" >/dev/null || true
+  wait "$check_pid" || echo "$page page: the check failed" >>"$work/pages.log"
+done
+
 report() { # label median min max limit%
   python3 - "$1" "$2" "$3" "$4" "$base" "$5" <<'EOF'
 import sys
@@ -100,3 +114,4 @@ report "thumbnails + one full view" "$watched" "$watched_min" "$watched_max" 5
 info "stress: every test in full view" "$stress" "$stress_min" "$stress_max"
 echo "viewer: $(tail -n 1 "$work/viewer.log" 2>/dev/null || echo 'no frames reported')"
 echo "viewer (stress): $(tail -n 1 "$work/viewer-stress.log" 2>/dev/null || echo 'no frames reported')"
+cat "$work/pages.log" 2>/dev/null || echo "pages: no result"

@@ -21,7 +21,8 @@ internal sealed class PageController(
     RenderSchedule schedule,
     BrowserPage browser,
     HashRouter router,
-    Toasts toasts)
+    Toasts toasts,
+    GridWall grid)
 {
     public void Start()
     {
@@ -54,6 +55,7 @@ internal sealed class PageController(
                 break;
             case RemovedMessage m:
                 selection.Forget(m.Id);
+                grid.ForgetRun(m.Id);
                 break;
         }
     }
@@ -111,10 +113,12 @@ internal sealed class PageController(
             return;
         }
 
-        // Only Live runs' list shows browsers until the Grid is on this page; on any other view the
-        // page watches nothing, and every stream it had stops.
-        var showsBrowsers = router.Current is { Tab: PageTab.Live, Layout: LiveLayout.List };
-        foreach (var command in watches.Plan(browser.IsVisible && showsBrowsers))
+        // A hidden tab watches nothing, and neither does a view without browsers: every stream stops.
+        var want = !browser.IsVisible ? []
+            : router.Current is { Tab: PageTab.Live, Layout: LiveLayout.Grid } ? grid.Watches(DateTimeOffset.UtcNow)
+            : router.Current is { Tab: PageTab.Live } ? watches.ListWatches()
+            : [];
+        foreach (var command in watches.Plan(want))
         {
             connection.Send(command);
         }

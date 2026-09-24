@@ -33,6 +33,15 @@ internal sealed class LiveSelection
         Changed?.Invoke();
     }
 
+    /// <summary>Opens one browser of one test in the list, as the Grid's "Open in results" does.</summary>
+    public void Show(string runId, string testId, string browser)
+    {
+        RunId = runId;
+        TestId = testId;
+        Browser = browser;
+        Changed?.Invoke();
+    }
+
     public void SelectBrowser(string session)
     {
         Browser = session;

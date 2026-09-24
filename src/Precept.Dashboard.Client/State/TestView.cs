@@ -5,6 +5,7 @@ public sealed class TestView(string id)
 {
     private readonly List<LogLine> _live = [];
     private readonly Dictionary<string, string> _browsers = [];
+    private readonly Dictionary<string, string> _seen = [];
 
     public string Id { get; } = id;
 
@@ -21,6 +22,15 @@ public sealed class TestView(string id)
     public int MaxAttempts { get; set; } = 1;
 
     public long DurationMs { get; set; }
+
+    /// <summary>
+    /// When the test started, as the run said; until it says, when the page first heard of it: a
+    /// snapshot row carries no times.
+    /// </summary>
+    public DateTimeOffset StartedAt { get; set; }
+
+    /// <summary>When the verdict said the test ended; null while it runs, or when only a snapshot row is known.</summary>
+    public DateTimeOffset? EndedAt { get; set; }
 
     /// <summary>
     /// The verdict, with the test's whole log. Null while it runs, and also for a test known only from
@@ -48,6 +58,12 @@ public sealed class TestView(string id)
         _ => "skipped",
     };
 
+    /// <summary>
+    /// Every browser session the test opened since it started, closed ones included. A browser is
+    /// usually closed before the verdict arrives, and the Grid still shows a finished test's tile.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Seen => _seen;
+
     /// <summary>The session a thumbnail shows: the default one if the test has it, else the first it opened.</summary>
     public string? ThumbSession => _browsers.ContainsKey("") ? "" : _browsers.Keys.FirstOrDefault();
 
@@ -61,7 +77,14 @@ public sealed class TestView(string id)
 
     public void ClearLive() => _live.Clear();
 
-    public void Attach(string session, string kind) => _browsers[session] = kind;
+    public void Attach(string session, string kind)
+    {
+        _browsers[session] = kind;
+        _seen[session] = kind;
+    }
+
+    /// <summary>A new start: the browsers of an earlier run of the same test id are not this one's.</summary>
+    public void ForgetSeen() => _seen.Clear();
 
     public void Detach(string session) => _browsers.Remove(session);
 

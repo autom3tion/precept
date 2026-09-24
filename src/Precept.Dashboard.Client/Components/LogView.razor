@@ -1,7 +1,7 @@
 @inject BrowserPage Browser
 
 @* One element per line: a new line is appended, and a reader's selection in the earlier ones stays. *@
-<pre class="log" @ref="_element">@if (Lines.Count == 0)
+<pre class="@Class" @ref="_element">@if (Lines.Count == 0)
 {
     <span class="faint">Nothing logged yet.</span>
 }
@@ -19,6 +19,9 @@ else
 
     [Parameter, EditorRequired]
     public IReadOnlyList<string> Lines { get; set; } = [];
+
+    [Parameter]
+    public string Class { get; set; } = "log";
 
     /// <summary>The test's version: the lines are drawn again only when it moved.</summary>
     [Parameter]

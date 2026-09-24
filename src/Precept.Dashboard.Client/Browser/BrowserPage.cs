@@ -89,6 +89,12 @@ internal sealed class BrowserPage(IJSRuntime js) : IPageStorage, IAsyncDisposabl
     /// <summary>The input "/" moves the cursor to.</summary>
     public void SetSearch(ElementReference input) => Module.InvokeVoid("setSearch", input);
 
+    /// <summary>Starts reporting which Grid tiles are near the screen; dispose the result to stop.</summary>
+    public TileObserver ObserveTiles<T>(ElementReference root, DotNetObjectReference<T> grid)
+        where T : class => new(Module.Invoke<IJSInProcessObjectReference>("observeTiles", root, grid));
+
+    public void StartFadeAt(ElementReference tile, TimeSpan elapsed) => Module.InvokeVoid("startFadeAt", tile, elapsed.TotalMilliseconds);
+
     [JSInvokable]
     public void OnVisibilityChanged(bool visible) => VisibilityChanged?.Invoke(visible);
 
@@ -102,6 +108,16 @@ internal sealed class BrowserPage(IJSRuntime js) : IPageStorage, IAsyncDisposabl
         {
             await _module.DisposeAsync();
         }
+    }
+}
+
+/// <summary>The page script's IntersectionObserver for the Grid; disposing it stops it.</summary>
+public sealed class TileObserver(IJSInProcessObjectReference observer) : IDisposable
+{
+    public void Dispose()
+    {
+        observer.InvokeVoid("stop");
+        observer.Dispose();
     }
 }
 
