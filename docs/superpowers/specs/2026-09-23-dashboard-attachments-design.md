@@ -1,6 +1,6 @@
 # Dashboard attachments you can open
 
-Status: Designed, not built. Date: 2026-09-23.
+Status: Built; the trace viewer revised 2026-09-24 (see "The trace viewer"). Date: 2026-09-23.
 Builds on: `2026-09-23-dashboard-ux-design.md` (the detail panel) and `2026-09-22-live-dashboard-design.md` (the run protocol).
 Branch: `feat/live-dashboard`.
 
@@ -19,24 +19,34 @@ an image or a video in a modal, a text file as text. Anything else downloads.
 |---|---|
 | How the page gets a local file | The dashboard serves it, under `/api`, behind the page key it already uses |
 | Which files it serves | Only paths a run reported as artifacts, for a run the dashboard still remembers |
-| Where the trace viewer comes from | `https://trace.playwright.dev`, in an iframe. The trace is passed in with `postMessage`, never by URL |
-| Offline | The trace viewer needs internet access. Every viewer has **Download**, which does not |
+| Where the trace viewer comes from | The dashboard serves Playwright's own viewer from a second loopback port, and the viewer loads the trace from there by a one-time token |
+| Offline | Everything works offline. Nothing is loaded from the internet |
 | Which panels | Both: the Live runs detail and the Projects detail panel's **Last run** tab |
 
 Facts this rests on, checked while designing:
 
 - A run already sends each finished test's artifacts as absolute paths
   (`DashboardArtifact` in `TestFinishedMessage`).
-- Playwright's trace viewer (checked in 1.62, the version Precept's projects bundle) listens for
-  `window.postMessage({ method: "load", params: { trace: Blob } })` and loads that blob as
-  `trace.zip`. It does not check the sender's origin.
-- `trace.playwright.dev` sends no `X-Frame-Options` and no CSP, so it can be framed.
-- The trace viewer unpacks the trace in the browser. The trace is not uploaded anywhere.
+- Playwright's trace viewer is a static web app shipped in every Playwright package, under
+  `.playwright/package/lib/vite/traceViewer` (1.6 MB in 1.62). `playwright show-trace --port`
+  serves exactly these files from a small Node server.
+- The viewer runs a service worker (`sw.bundle.js`, registered from its own folder) and waits for
+  it to control the page before it renders. It loads a trace from `index.html?trace=<url>`,
+  fetched by the service worker, or from a posted blob.
+- The viewer renders the tested application's page snapshots in frames on its own origin, with no
+  sandbox. It relies on stripping their scripts.
+- 127.0.0.1 is a potentially trustworthy origin, so a service worker registers there over plain
+  http. Two ports on 127.0.0.1 are two origins (storage is per origin) but one site, so a browser
+  does not treat a frame from the other port as third-party.
 - The page is served with a CSP (`StaticAssets.ContentSecurityPolicy`) whose `default-src 'self'`
-  blocks both a frame from another site and a video from a blob. It gains
-  `frame-src https://trace.playwright.dev` and `media-src 'self' blob:`, and nothing else.
-- The viewer awaits its service worker before it renders, so on a first visit its listener is
-  added after the frame's `load` event. It posts nothing back to its parent.
+  blocks both a frame from another origin and a video from a blob. It gains
+  `media-src 'self' blob:` and a `frame-src` naming the viewer's origin, and nothing else.
+
+**Why not trace.playwright.dev (the first version).** The hosted viewer was framed and handed the
+trace with `postMessage`. A probe showed the page cannot tell when the viewer is listening, and a
+second post resets what the user selected. The fix, one post 750 ms after `load` plus a
+**Load trace again** button, still never showed a trace in the user's own browser. Serving the
+viewer from the dashboard removes the timing, the internet dependency and the third-party frame.
 
 ## Server
 
@@ -70,6 +80,37 @@ fetched.
 
 The route reads a path only after it matches a reported one, so a holder of the key still cannot
 read an arbitrary file through it.
+
+### The trace viewer
+
+The dashboard listens on a **second loopback port**, the viewer port, chosen free at startup. It
+serves only two things there:
+
+- Playwright's trace viewer files, embedded in the dashboard at build time from the
+  Microsoft.Playwright package that `Directory.Packages.props` pins (the version Precept.Web uses);
+- `GET /t/{token}`: the trace file a token was issued for.
+
+The viewer gets its own origin because it renders the tested application's snapshots on that
+origin. On the dashboard's origin, a script that slipped through Playwright's stripping could read
+the page key from `localStorage`. On the viewer's origin there is nothing to read.
+
+`POST /api/trace?run={runId}&path={path}` on the dashboard port issues a token:
+
+- keyed like every `/api` route, and checked against the same allow-list as `/api/artifact` (the
+  same 404 for an unknown run, an unreported path and a missing file);
+- the token is 32 random bytes, base64url. It names that one file for one hour;
+- the answer is `{ "url": "http://127.0.0.1:{viewerPort}/index.html?trace=/t/{token}" }`.
+
+On the viewer port:
+
+- the Host check applies as on the dashboard port (`127.0.0.1:{viewerPort}` or `localhost:…`);
+- no route of the dashboard port answers there, and no viewer route answers on the dashboard port;
+- every response carries `Content-Security-Policy: frame-ancestors` naming the dashboard's origin
+  (both host spellings), `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. No
+  other CSP: the viewer needs inline styles, blobs and its own frames;
+- `/t/{token}` answers 404 for an unknown or expired token, or a file that is gone, and
+  `Cache-Control: no-store`;
+- `/ping`, which the viewer fetches every 10 seconds, answers 204.
 
 ## Page
 
@@ -114,34 +155,13 @@ The kind comes from the file extension, lowercased:
 
 ### The trace viewer overlay
 
-A full-window overlay. Its title is the artifact's description, its subtitle the test name and
-the trace's file name, and **Load trace again**, **Download** and **Close** are at the bottom.
-Its body is an iframe of `https://trace.playwright.dev/`, with a short line above it saying that
-the viewer loads from trace.playwright.dev and needs internet access.
+**View trace** asks `POST /api/trace` for a URL, with the busy state on the button. A 404 shows the
+same toast as **Open**. Then a full-window dialog opens: its title is the artifact's description,
+its subtitle the test name and the trace's file name, and its body an iframe of that URL.
+**Download** (fetched when pressed, through `/api/artifact`) and **Close** are at the bottom.
 
-Handing the trace over:
-
-1. Fetch the trace blob before opening the overlay, so a 404 shows as a toast, not an empty viewer.
-2. Open the overlay and wait for the iframe's `load` event, then 750 ms more.
-3. Post `{ method: "load", params: { trace: blob } }` to `iframe.contentWindow`, with target origin
-   `https://trace.playwright.dev`.
-
-**How the trace is delivered (settled by a probe).** The page posts the trace once, 750 ms after
-the frame's `load` event, and never again on its own. The probe (Playwright 1.62, headless
-Chromium, a 49 KB trace) found:
-
-- on a first visit, a post at `load` was lost 3 times in 3; at 50 and 100 ms it was flaky; at 200,
-  400, 800 and 1500 ms it arrived 3 times in 3. On a later visit a post at `load` arrives;
-- the page cannot see whether the viewer took the trace. The viewer posts nothing back, and the
-  number of frames inside it is 2 with or without a trace;
-- the viewer does not reload itself, so there is no second `load` to wait for;
-- a second post reloads the trace and resets what the user selected in it.
-
-So a retry cannot be automatic. The overlay has a **Load trace again** button that posts the trace
-once more, for a slow machine where the first post was lost. It only runs when the user asks.
-
-If the iframe never loads, for example offline, the overlay keeps its note and **Download** still
-works.
+The viewer loads the trace itself, once, from its own origin. The page posts nothing to it and
+waits for nothing.
 
 ## Documentation
 
@@ -150,8 +170,8 @@ works.
 - the Live runs detail (the line saying artifacts come "with a button to copy each one") and the
   **Last run** row of the detail panel table say that artifacts open from the dashboard;
 - a short section under the detail panel, **Artifacts**, with the table of kinds from this spec in
-  reader form, and the note that traces open in trace.playwright.dev, need internet access, and are
-  not uploaded;
+  reader form, and the note that the trace viewer is Playwright's own, served by the dashboard, and
+  works offline;
 - the page says that only files a run reported can be opened, and only while the dashboard
   remembers that run.
 
@@ -165,16 +185,23 @@ tests:
 - an unknown run gets 404;
 - a reported path whose file was deleted gets 404;
 - a request without the key gets 401;
-- a range request gets 206.
+- a range request gets 206;
+- a token is issued only for a reported trace, only with the key, and its URL serves the file on the
+  viewer port;
+- an unknown token gets 404; a token's file is not served on the dashboard port;
+- the viewer port serves the viewer's files with `frame-ancestors` naming the dashboard, refuses a
+  foreign Host, and answers none of the dashboard's routes;
+- the page CSP's `frame-src` names the viewer's origin.
 
 The page has no JavaScript test setup. It is checked by hand against a real run of a web scenario
 with tracing, video, screenshots and HAR switched on: each kind opens, **Download** saves the file,
-a 404 shows its toast, and the trace viewer shows the trace once. The check covers both detail
+a 404 shows its toast, and the trace viewer shows the trace, also in a browser that blocks
+third-party cookies. The check covers both detail
 panels and both themes.
 
 ## Out of scope
 
-- Hosting the trace viewer locally, from the project's own Playwright copy. That would work offline
-  and could come later. It needs static routes and a service worker, and this design does not.
+- Using the viewer from the project's own Playwright copy instead of the dashboard's. Precept pins
+  one Playwright version for a release, so the two are the same.
 - Artifacts of a run the dashboard has forgotten, or from a TRX file.
 - Previewing a file in place in the row, before it is opened.
