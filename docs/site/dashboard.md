@@ -259,8 +259,12 @@ downloads. Each one opens from the dashboard.
 **Download** saves any artifact. **Copy path** copies where it is on disk.
 
 The trace viewer is Playwright's own, served by the dashboard. It works offline, and the trace
-never leaves your machine. It needs a browser that allows service workers; any current Chrome,
-Edge, Firefox or Safari does.
+never leaves your machine.
+
+- **Safari** cannot show the viewer inside the dashboard. Press **Open in new tab**.
+- **A trace from a newer Playwright** than the dashboard's own may not open. Download it and run
+  `pwsh bin/Debug/net10.0/playwright.ps1 show-trace <file>` in the test project, which uses the
+  project's own Playwright.
 
 The dashboard opens only files a run reported, and only while it remembers that run. After the
 dashboard restarts, or once a run falls out of the last 20, use the path instead.

@@ -71,7 +71,7 @@ window.attachments = (() => {
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
 
-  function viewer(artifact, onDownload, body, { size = "wide", subtitle = fileName(artifact.path), onClose = null } = {}) {
+  function viewer(artifact, onDownload, body, { size = "wide", subtitle = fileName(artifact.path), onClose = null, actions = [] } = {}) {
     const d = ui.dialog({
       title: artifact.description || fileName(artifact.path),
       subtitle,
@@ -79,6 +79,7 @@ window.attachments = (() => {
       size,
       onClose,
       actions: [
+        ...actions,
         { label: "Download", keepOnline: true, onClick: onDownload },
         { label: "Close", kind: "primary", dismiss: true, onClick: () => d.close() },
       ],
@@ -109,11 +110,16 @@ window.attachments = (() => {
 
   // The viewer fetches the trace itself, from its own origin, by the token in the URL: the page hands
   // it nothing and waits for nothing. The file is fetched here only if Download is pressed.
+  // WebKit gives the viewer's service worker no client for a framed page, and the viewer then fails
+  // to fetch the trace; as a page of its own it works. So Safari needs the viewer in a tab.
   function showTrace(url, runId, artifact, testName) {
     viewer(artifact, e => download(runId, artifact, e.currentTarget),
-      el("div", { class: "av-trace-body" }, el("iframe", { src: url, title: "Playwright trace viewer", class: "av-trace" })), {
+      el("div", { class: "av-trace-body" },
+        el("p", { class: "faint small" }, "If the trace does not show (Safari does not show it here), open it in a new tab."),
+        el("iframe", { src: url, title: "Playwright trace viewer", class: "av-trace" })), {
         size: "full",
         subtitle: `${testName} · ${fileName(artifact.path)}`,
+        actions: [{ label: "Open in new tab", keepOnline: true, onClick: () => window.open(url, "_blank", "noopener") }],
       });
   }
 
