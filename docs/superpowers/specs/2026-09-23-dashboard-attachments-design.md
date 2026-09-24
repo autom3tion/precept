@@ -32,7 +32,11 @@ Facts this rests on, checked while designing:
   `trace.zip`. It does not check the sender's origin.
 - `trace.playwright.dev` sends no `X-Frame-Options` and no CSP, so it can be framed.
 - The trace viewer unpacks the trace in the browser. The trace is not uploaded anywhere.
-- The dashboard sends no CSP of its own today, so framing needs no header change.
+- The page is served with a CSP (`StaticAssets.ContentSecurityPolicy`) whose `default-src 'self'`
+  blocks both a frame from another site and a video from a blob. It gains
+  `frame-src https://trace.playwright.dev` and `media-src 'self' blob:`, and nothing else.
+- The viewer awaits its service worker before it renders, so on a first visit its listener is
+  added after the frame's `load` event. It posts nothing back to its parent.
 
 ## Server
 
@@ -85,7 +89,7 @@ Both use the existing busy-button state while the file is fetched.
 
 `fetchArtifact(runId, path)` calls the route with `X-Precept-Key` and returns a `Blob`. On 404 it
 shows a toast: "This file is gone, or the dashboard no longer remembers this run." On a network
-error it shows the dashboard's usual connection message.
+error it shows a toast: "The dashboard could not be reached."
 
 ### Opening, by kind
 
@@ -106,28 +110,35 @@ The kind comes from the file extension, lowercased:
 - **Download** makes a blob URL and clicks a temporary `<a download="{file name}">`.
 - Every modal uses the dialog from `ui.js`: Esc and the close button close it, and focus returns to
   the button that opened it. Its title is the artifact's description and file name, and it has
-  **Download** in its header.
+  **Download** and **Close** at the bottom, like every other dialog.
 
 ### The trace viewer overlay
 
-A full-window overlay. Its header holds the test name, the trace's file name, **Download** and a
-close button. Below the header is an iframe of `https://trace.playwright.dev/`, with a short line
-under the header saying that the viewer loads from trace.playwright.dev and needs internet access.
+A full-window overlay. Its title is the artifact's description, its subtitle the test name and
+the trace's file name, and **Load trace again**, **Download** and **Close** are at the bottom.
+Its body is an iframe of `https://trace.playwright.dev/`, with a short line above it saying that
+the viewer loads from trace.playwright.dev and needs internet access.
 
 Handing the trace over:
 
 1. Fetch the trace blob before opening the overlay, so a 404 shows as a toast, not an empty viewer.
-2. Open the overlay and wait for the iframe's `load` event.
+2. Open the overlay and wait for the iframe's `load` event, then 750 ms more.
 3. Post `{ method: "load", params: { trace: blob } }` to `iframe.contentWindow`, with target origin
    `https://trace.playwright.dev`.
 
-**The one open question.** The viewer adds its `message` listener in a React effect after the page
-loads, so a message sent at `load` may arrive before anyone listens. The first task of the plan is a
-probe that settles how to deliver it. The rule it must meet: the trace loads exactly once. Retrying a
-message the viewer has already handled would load the trace again. If `load` alone proves reliable,
-nothing more is needed. If not, the fallback is a bounded retry, a few attempts over about two
-seconds, that stops as soon as the viewer shows it has the trace. The probe decides how that is
-detected.
+**How the trace is delivered (settled by a probe).** The page posts the trace once, 750 ms after
+the frame's `load` event, and never again on its own. The probe (Playwright 1.62, headless
+Chromium, a 49 KB trace) found:
+
+- on a first visit, a post at `load` was lost 3 times in 3; at 50 and 100 ms it was flaky; at 200,
+  400, 800 and 1500 ms it arrived 3 times in 3. On a later visit a post at `load` arrives;
+- the page cannot see whether the viewer took the trace. The viewer posts nothing back, and the
+  number of frames inside it is 2 with or without a trace;
+- the viewer does not reload itself, so there is no second `load` to wait for;
+- a second post reloads the trace and resets what the user selected in it.
+
+So a retry cannot be automatic. The overlay has a **Load trace again** button that posts the trace
+once more, for a slow machine where the first post was lost. It only runs when the user asks.
 
 If the iframe never loads, for example offline, the overlay keeps its note and **Download** still
 works.
