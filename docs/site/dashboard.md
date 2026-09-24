@@ -258,10 +258,9 @@ downloads. Each one opens from the dashboard.
 
 **Download** saves any artifact. **Copy path** copies where it is on disk.
 
-The trace viewer is Playwright's own, loaded from trace.playwright.dev, so it needs internet
-access. The trace is opened in your browser and is not uploaded. If the viewer stays empty, press
-**Load trace again**. Without internet access, download the trace and open it with
-`pwsh bin/Debug/net10.0/playwright.ps1 show-trace <file>`.
+The trace viewer is Playwright's own, served by the dashboard. It works offline, and the trace
+never leaves your machine. It needs a browser that allows service workers; any current Chrome,
+Edge, Firefox or Safari does.
 
 The dashboard opens only files a run reported, and only while it remembers that run. After the
 dashboard restarts, or once a run falls out of the last 20, use the path instead.
@@ -371,6 +370,10 @@ page key to `~/.precept/dashboard.json`, which only you can read.
 
 The page can open a file only if a run reported it as a test's artifact. It cannot ask the
 dashboard for any other file on the machine.
+
+The trace viewer runs on a second port that the dashboard picks at startup. A trace shows pages
+of the application under test, and on its own port nothing in them can reach the page key. The
+viewer gets a trace through a random link that works for one hour and opens only that file.
 
 The dashboard builds and runs a project only when you open it or press **Run**. Adding a folder
 asks MSBuild to evaluate each project in it, which runs that project's MSBuild files. Add only
