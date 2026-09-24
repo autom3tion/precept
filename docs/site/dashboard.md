@@ -79,8 +79,8 @@ Projects tab.
   dashboard keeps the last 20 runs while it is open. Closing it forgets them.
 - **Tests.** Running tests at the top, with their latest log line. Finished tests grouped by class,
   each with a status dot and its duration. A retried test shows which attempt it is on.
-- **Detail.** The selected test's log, live while it runs. Its failure and stack trace. The paths of
-  its artifacts, with a button to copy each one.
+- **Detail.** The selected test's log, live while it runs. Its failure and stack trace. Its
+  artifacts, which open from the page. See [Artifacts](#artifacts).
 - **Browsers.** A running test that drives Chromium shows a small live picture of its page. Open the
   test to watch it at full size. A test with several browser sessions gets a tab for each. Firefox
   and WebKit are not shown yet.
@@ -226,7 +226,7 @@ tests and Enter opens the panel. Drag the panel's left edge to resize it. On a s
 | Tab | What it shows |
 | --- | --- |
 | **Source** | A Gherkin test shows its scenario, the feature's Background, and the Examples row it ran. **Show whole feature** shows the whole file. A C# test shows its method. The file and line are shown with **Copy path**. |
-| **Last run** | The test's latest run in this project: status, duration, attempts, the failure, the log, and artifact paths. |
+| **Last run** | The test's latest run in this project: status, duration, attempts, the failure, the log, and the [artifacts](#artifacts). |
 
 The panel opens on **Last run** for a test that failed, and on **Source** otherwise.
 
@@ -242,6 +242,29 @@ Open tests in**:
 | None | Hides the button. |
 
 The choice is remembered in this browser. Your browser may ask before it opens the editor.
+
+#### Artifacts
+
+A finished test lists the files it recorded: screenshots, videos, traces, network logs and
+downloads. Each one opens from the dashboard.
+
+| File | What **Open** does |
+| --- | --- |
+| Playwright trace (`trace.zip`) | **View trace** opens it in the Playwright trace viewer, over the whole page. |
+| Image (`.png`, `.jpg`, `.gif`, `.webp`, `.svg`) | Shows it fitted to the window. Click the image for actual size. |
+| Video (`.webm`, `.mp4`) | Plays it. |
+| Text (`.txt`, `.log`, `.json`, `.xml`, `.har`, `.csv`, `.md`, `.html`) | Shows it as text. An HTML file is shown as source. A file over 1 MB shows its first 1 MB. |
+| Anything else | No **Open**. Use **Download**. |
+
+**Download** saves any artifact. **Copy path** copies where it is on disk.
+
+The trace viewer is Playwright's own, loaded from trace.playwright.dev, so it needs internet
+access. The trace is opened in your browser and is not uploaded. If the viewer stays empty, press
+**Load trace again**. Without internet access, download the trace and open it with
+`pwsh bin/Debug/net10.0/playwright.ps1 show-trace <file>`.
+
+The dashboard opens only files a run reported, and only while it remembers that run. After the
+dashboard restarts, or once a run falls out of the last 20, use the path instead.
 
 ### Running
 
@@ -345,6 +368,9 @@ page key to `~/.precept/dashboard.json`, which only you can read.
   never puts the key on a command line: to open your browser it opens a small file that only you
   can read, `dashboard-open.html` next to `dashboard.json`, and that file forwards to the link.
 - **Other websites** open in your browser cannot connect to it.
+
+The page can open a file only if a run reported it as a test's artifact. It cannot ask the
+dashboard for any other file on the machine.
 
 The dashboard builds and runs a project only when you open it or press **Run**. Adding a folder
 asks MSBuild to evaluate each project in it, which runs that project's MSBuild files. Add only
