@@ -30,11 +30,12 @@ internal static class StaticAssets
     // The page shows test output, which can contain anything. The policy is the second line of
     // defence behind the page writing text with textContent: no inline script, nothing from elsewhere.
     // A video artifact plays from a blob the page fetched, which media-src has to name, and a trace
-    // opens in Playwright's hosted viewer, the one site the page may frame.
-    private const string ContentSecurityPolicy =
-        "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; frame-src https://trace.playwright.dev; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; frame-ancestors 'none'";
+    // opens in the trace viewer on the dashboard's second port, the one origin the page may frame.
+    private static string ContentSecurityPolicy(int viewerPort) =>
+        $"default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; frame-src http://127.0.0.1:{viewerPort}; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; frame-ancestors 'none'";
 
-    public static void Map(WebApplication app)
+    /// <summary>Maps the page files. <paramref name="viewerPort"/> is read per request: it is bound after mapping.</summary>
+    public static void Map(WebApplication app, Func<int> viewerPort)
     {
         foreach (var (route, resource, contentType) in Files)
         {
@@ -43,14 +44,14 @@ internal static class StaticAssets
                 continue;
             }
 
-            app.MapGet(route, (HttpContext context) => WithHeaders(context, Results.Bytes(content, contentType)));
+            app.MapGet(route, (HttpContext context) => WithHeaders(context, viewerPort(), Results.Bytes(content, contentType)));
         }
     }
 
-    private static IResult WithHeaders(HttpContext context, IResult result)
+    private static IResult WithHeaders(HttpContext context, int viewerPort, IResult result)
     {
         context.Response.Headers.CacheControl = "no-store";
-        context.Response.Headers.ContentSecurityPolicy = ContentSecurityPolicy;
+        context.Response.Headers.ContentSecurityPolicy = ContentSecurityPolicy(viewerPort);
         context.Response.Headers.XContentTypeOptions = "nosniff";
 
         // The page is opened with its key in the address, for the moment before it takes it out;

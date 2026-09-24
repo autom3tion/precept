@@ -187,7 +187,7 @@ internal sealed class DashboardServer : IAsyncDisposable
         app.MapPost("/api/trace", (string? run, string? path) =>
             ArtifactEndpoint.IssueTrace(store, viewer, viewerPort, run, path));
 
-        StaticAssets.Map(app);
+        StaticAssets.Map(app, () => viewerPort);
 
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
 

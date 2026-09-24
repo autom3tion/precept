@@ -214,14 +214,14 @@ public class DashboardArtifactTests
         Check.Equal("frame-ancestors 'none'", directives["frame-ancestors"], "and nothing frames the dashboard");
     }
 
-    [Test("The page may frame the trace viewer, and no other site")]
+    [Test("The page may frame the trace viewer the dashboard serves, and nothing else")]
     public async Task PagePolicyAllowsOnlyTheTraceViewer()
     {
         await using var server = await DashboardServer.StartAsync(0, AddressFile(), CancellationToken.None);
 
         var directives = await PagePolicyAsync(server);
 
-        Check.Equal("frame-src https://trace.playwright.dev", directives["frame-src"], "one site may be framed");
+        Check.Equal($"frame-src http://127.0.0.1:{server.ViewerPort}", directives["frame-src"], "only the viewer's own port may be framed");
     }
 
     private static string ViewerUrl(DashboardServer server, string pathAndQuery) =>

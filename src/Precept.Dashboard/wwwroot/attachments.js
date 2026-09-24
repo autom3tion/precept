@@ -1,14 +1,10 @@
 "use strict";
 // Opening a test's artifacts. The dashboard serves only the files a run reported (/api/artifact),
 // behind the page key, which a plain link or <img src> cannot carry. So every file is fetched as a
-// blob and shown from it, and nothing a test wrote is ever parsed as HTML on this page.
+// blob and shown from it, and nothing a test wrote is ever parsed as HTML on this page. A trace is the
+// exception: Playwright's viewer, on the dashboard's second port, fetches it itself by a token.
 window.attachments = (() => {
   const textLimit = 1024 * 1024;
-  const traceViewer = "https://trace.playwright.dev";
-  // The viewer adds its message listener only once its service worker controls the page, which on a
-  // first visit is after the frame's load event. A probe lost every post sent at load and none sent
-  // 200 ms or more after it; 750 ms leaves room for a slower machine.
-  const traceDelay = 750;
   const extensions = {
     image: ["png", "jpg", "jpeg", "gif", "webp", "svg"],
     video: ["webm", "mp4"],
@@ -35,11 +31,11 @@ window.attachments = (() => {
   const megabytes = bytes => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
   // Null once a toast has said why.
-  async function fetchArtifact(runId, path) {
+  async function ask(route, runId, path, method = "GET") {
     let response;
     try {
-      response = await fetch(`/api/artifact?run=${encodeURIComponent(runId)}&path=${encodeURIComponent(path)}`,
-        { headers: { "X-Precept-Key": pageKey }, cache: "no-store" });
+      response = await fetch(`${route}?run=${encodeURIComponent(runId)}&path=${encodeURIComponent(path)}`,
+        { method, headers: { "X-Precept-Key": pageKey }, cache: "no-store" });
     } catch {
       ui.toast({ text: "The dashboard could not be reached.", kind: "error" });
       return null;
@@ -52,8 +48,13 @@ window.attachments = (() => {
       ui.toast({ text: `The file could not be read (${response.status}).`, kind: "error" });
       return null;
     }
-    return await response.blob();
+    return response;
   }
+
+  const fetchArtifact = async (runId, path) => (await ask("/api/artifact", runId, path))?.blob() ?? null;
+
+  // The viewer's URL on the dashboard's second port, with a token that names this one trace.
+  const traceUrl = async (runId, path) => (await (await ask("/api/trace", runId, path, "POST"))?.json())?.url ?? null;
 
   async function withBusy(button, work) {
     ui.busy(button, true);
@@ -70,7 +71,7 @@ window.attachments = (() => {
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
 
-  function viewer(artifact, blob, body, { size = "wide", subtitle = fileName(artifact.path), onClose = null, actions = [] } = {}) {
+  function viewer(artifact, onDownload, body, { size = "wide", subtitle = fileName(artifact.path), onClose = null } = {}) {
     const d = ui.dialog({
       title: artifact.description || fileName(artifact.path),
       subtitle,
@@ -78,8 +79,7 @@ window.attachments = (() => {
       size,
       onClose,
       actions: [
-        ...actions,
-        { label: "Download", keepOnline: true, onClick: () => save(blob, artifact.path) },
+        { label: "Download", keepOnline: true, onClick: onDownload },
         { label: "Close", kind: "primary", dismiss: true, onClick: () => d.close() },
       ],
     });
@@ -90,53 +90,45 @@ window.attachments = (() => {
     const url = URL.createObjectURL(blob);
     const image = el("img", { src: url, alt: artifact.description || fileName(artifact.path), class: "av-image" });
     image.addEventListener("click", () => image.classList.toggle("actual"));
-    viewer(artifact, blob, el("div", { class: "av-frame" }, image), { onClose: () => URL.revokeObjectURL(url) });
+    viewer(artifact, () => save(blob, artifact.path), el("div", { class: "av-frame" }, image), { onClose: () => URL.revokeObjectURL(url) });
   }
 
   function showVideo(blob, artifact) {
     const url = URL.createObjectURL(blob);
-    viewer(artifact, blob, el("div", { class: "av-frame" }, el("video", { src: url, controls: "", class: "av-video" })),
+    viewer(artifact, () => save(blob, artifact.path), el("div", { class: "av-frame" }, el("video", { src: url, controls: "", class: "av-video" })),
       { onClose: () => URL.revokeObjectURL(url) });
   }
 
   async function showText(blob, artifact) {
     const cut = blob.size > textLimit;
     const text = await blob.slice(0, textLimit).text();
-    viewer(artifact, blob, el("div", {},
+    viewer(artifact, () => save(blob, artifact.path), el("div", {},
       cut ? el("p", { class: "faint small" }, `Showing the first 1 MB of ${megabytes(blob.size)}. Download the file to see all of it.`) : null,
       el("pre", { class: "av-text" }, text)));
   }
 
-  // The viewer answers nothing, and nothing it shows can be read across origins, so the page cannot
-  // tell whether a post arrived. It posts once, on a timer, and leaves any second post to the user:
-  // a post the viewer has already taken loads the trace again and loses what the user selected in it.
-  function showTrace(blob, artifact, testName) {
-    let closed = false;
-    const frame = el("iframe", { src: `${traceViewer}/`, title: "Playwright trace viewer", class: "av-trace" });
-    const post = () => frame.contentWindow?.postMessage({ method: "load", params: { trace: blob } }, traceViewer);
-    // Once: the viewer's own navigations must not post the trace again.
-    frame.addEventListener("load", () => setTimeout(() => { if (!closed) post(); }, traceDelay), { once: true });
-    const note = el("p", { class: "faint small" },
-      "The trace viewer loads from trace.playwright.dev and needs internet access. The trace opens in your browser and is not uploaded. If it does not appear, press Load trace again.");
-    viewer(artifact, blob, el("div", { class: "av-trace-body" }, note, frame), {
-      size: "full",
-      subtitle: `${testName} · ${fileName(artifact.path)}`,
-      onClose: () => { closed = true; },
-      actions: [{ label: "Load trace again", keepOnline: true, onClick: post }],
-    });
+  // The viewer fetches the trace itself, from its own origin, by the token in the URL: the page hands
+  // it nothing and waits for nothing. The file is fetched here only if Download is pressed.
+  function showTrace(url, runId, artifact, testName) {
+    viewer(artifact, e => download(runId, artifact, e.currentTarget),
+      el("div", { class: "av-trace-body" }, el("iframe", { src: url, title: "Playwright trace viewer", class: "av-trace" })), {
+        size: "full",
+        subtitle: `${testName} · ${fileName(artifact.path)}`,
+      });
   }
 
   async function open(runId, artifact, button, testName) {
-    const blob = await withBusy(button, () => fetchArtifact(runId, artifact.path));
-    if (!blob) return;
+    const kind = kindOf(artifact);
+    const got = await withBusy(button, () => kind === "trace" ? traceUrl(runId, artifact.path) : fetchArtifact(runId, artifact.path));
+    if (!got) return;
     // Disabling the button while busy took focus off it, and the dialog returns focus to whatever had
     // it when it opened.
     if (button.isConnected) button.focus();
-    switch (kindOf(artifact)) {
-      case "trace": showTrace(blob, artifact, testName); break;
-      case "image": showImage(blob, artifact); break;
-      case "video": showVideo(blob, artifact); break;
-      case "text": await showText(blob, artifact); break;
+    switch (kind) {
+      case "trace": showTrace(got, runId, artifact, testName); break;
+      case "image": showImage(got, artifact); break;
+      case "video": showVideo(got, artifact); break;
+      case "text": await showText(got, artifact); break;
     }
   }
 
