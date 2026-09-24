@@ -153,7 +153,7 @@ internal sealed class DashboardServer : IAsyncDisposable
         app.Use(async (context, requestNext) =>
         {
             var path = context.Request.Path.Value ?? "/";
-            if (!PublicPaths.Contains(path) && !PageKey.Allows(context, key))
+            if (!PublicPaths.Contains(path) && !ClientAssets.IsPublic(path) && !PageKey.Allows(context, key))
             {
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 return;
@@ -188,6 +188,7 @@ internal sealed class DashboardServer : IAsyncDisposable
             ArtifactEndpoint.IssueTrace(store, viewer, viewerPort, run, path));
 
         StaticAssets.Map(app);
+        ClientAssets.Map(app);
 
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
 

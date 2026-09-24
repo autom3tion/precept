@@ -1,0 +1,81 @@
+namespace Precept.Dashboard.Client.State;
+
+/// <summary>One run: what the dashboard says about it, and its tests as its messages describe them.</summary>
+public sealed class RunView(string id)
+{
+    private readonly Dictionary<string, TestView> _tests = [];
+
+    public string Id { get; } = id;
+
+    /// <summary>Null until the dashboard's <c>session</c> message arrives; a run without one is not shown.</summary>
+    public SessionView? Session { get; set; }
+
+    /// <summary>Messages the run could not queue, so the page knows its picture has holes.</summary>
+    public int Dropped { get; set; }
+
+    internal RunFinishedMessage? Summary { get; set; }
+
+    /// <summary>In the order the page first heard of them.</summary>
+    public IEnumerable<TestView> Tests => _tests.Values;
+
+    public TestView? Test(string? id) => id is not null && _tests.TryGetValue(id, out var test) ? test : null;
+
+    public TestView GetOrAddTest(string id)
+    {
+        if (!_tests.TryGetValue(id, out var test))
+        {
+            test = new TestView(id);
+            _tests.Add(id, test);
+        }
+
+        return test;
+    }
+
+    /// <summary>The run's overall state for its card: a refused or broken run counts as failed.</summary>
+    public string Status
+    {
+        get
+        {
+            switch (Session?.Status)
+            {
+                case SessionStatus.Running:
+                    return "running";
+                case SessionStatus.Rejected or SessionStatus.Disconnected:
+                    return "failed";
+            }
+
+            var counts = Counts();
+            return counts.Failed > 0 ? "failed" : counts.Passed > 0 ? "passed" : "idle";
+        }
+    }
+
+    public RunCounts Counts()
+    {
+        int passed = 0, failed = 0, skipped = 0, running = 0;
+        foreach (var test in _tests.Values)
+        {
+            if (test.IsRunning)
+            {
+                running++;
+            }
+            else if (test.Outcome == PreceptOutcome.Passed)
+            {
+                passed++;
+            }
+            else if (test.Outcome == PreceptOutcome.Failed)
+            {
+                failed++;
+            }
+            else
+            {
+                skipped++;
+            }
+        }
+
+        var pending = Math.Max(0, (Session?.TestCount ?? 0) - _tests.Count);
+        return new RunCounts(passed, failed, skipped, running, pending);
+    }
+}
+
+/// <summary>Anything that neither passed nor failed counts as skipped, inconclusive included.</summary>
+public readonly record struct RunCounts(int Passed, int Failed, int Skipped, int Running, int Pending);

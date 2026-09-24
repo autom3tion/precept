@@ -1,0 +1,33 @@
+using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using Precept.Dashboard.Client;
+using Precept.Dashboard.Client.Browser;
+using Precept.Dashboard.Client.Connection;
+using Precept.Dashboard.Client.State;
+
+var builder = WebAssemblyHostBuilder.CreateDefault(args);
+builder.RootComponents.Add<App>("#root");
+
+// One page, one of each: in WebAssembly a singleton lives exactly as long as the tab.
+builder.Services.AddSingleton(_ => new HttpClient { BaseAddress = new Uri(builder.HostEnvironment.BaseAddress) });
+builder.Services.AddSingleton<BrowserPage>();
+builder.Services.AddSingleton<PageKey>();
+builder.Services.AddSingleton<DashboardConnection>();
+builder.Services.AddSingleton<RunsState>();
+builder.Services.AddSingleton<LiveSelection>();
+builder.Services.AddSingleton<WatchPlanner>();
+builder.Services.AddSingleton<FrameDisplay>();
+builder.Services.AddSingleton<RenderSchedule>();
+builder.Services.AddSingleton<PageController>();
+
+var host = builder.Build();
+var services = host.Services;
+
+await services.GetRequiredService<BrowserPage>().InitializeAsync();
+
+// The key is taken out of the address before anything else is requested.
+services.GetRequiredService<PageKey>().Take();
+services.GetRequiredService<PageController>().Start();
+_ = services.GetRequiredService<DashboardConnection>().RunAsync(CancellationToken.None);
+
+await host.RunAsync();

@@ -1,0 +1,14 @@
+@inherits LiveComponent
+@inject DashboardConnection Connection
+
+<TopBar State="Connection.State" />
+@if (Connection.State == ConnectionState.Locked)
+{
+    <LockedNotice />
+}
+else
+{
+    <main>
+        <LiveRuns />
+    </main>
+}

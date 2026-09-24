@@ -18,6 +18,11 @@
     <ProjectReference Include="../../src/Precept.Api/Precept.Api.csproj" />
     <ProjectReference Include="../../src/Precept.Core/Precept.Core.csproj" />
     <ProjectReference Include="../../src/Precept.Dashboard/Precept.Dashboard.csproj" />
+    <!--
+      Under an alias: the page compiles Core's dashboard records and PreceptOutcome into itself (see
+      its project file), so without one every PreceptOutcome in this project would be ambiguous.
+    -->
+    <ProjectReference Include="../../src/Precept.Dashboard.Client/Precept.Dashboard.Client.csproj" Aliases="client" />
     <ProjectReference Include="../../src/Precept.Data/Precept.Data.csproj" />
     <ProjectReference Include="../../src/Precept.Files/Precept.Files.csproj" />
     <ProjectReference Include="../../src/Precept.Mcp/Precept.Mcp.csproj" />

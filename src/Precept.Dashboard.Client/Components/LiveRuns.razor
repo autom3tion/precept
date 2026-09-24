@@ -1,0 +1,46 @@
+@inherits LiveComponent
+@inject RunsState Runs
+@inject LiveSelection Selection
+
+@{
+    var runs = Runs.Runs.ToList();
+    var run = Runs.Run(Selection.RunId);
+}
+
+<section class="live-view @(runs.Count == 0 ? "no-runs" : "")" aria-label="Live runs">
+    <div class="toolbar live-toolbar">
+        <h1 class="page-title">Live runs</h1>
+        <div class="live-filters">
+            <StatusFilterBar Run="run" />
+            <input type="search" placeholder="Search tests" aria-label="Search tests" autocomplete="off"
+                   value="@Selection.Search" @oninput="e => Selection.SearchFor(e.Value as string ?? string.Empty)">
+        </div>
+    </div>
+    <div class="panes">
+        @if (runs.Count == 0)
+        {
+            <div class="empty live-empty">
+                <p>No runs yet. Run your tests as usual: local runs appear here by themselves.</p>
+            </div>
+        }
+        <section class="pane" aria-label="Runs">
+            <h2>Runs</h2>
+            <ol class="list">
+                @foreach (var r in runs)
+                {
+                    <RunCard @key="r.Id" Run="r" Selected="r.Id == Selection.RunId" />
+                }
+            </ol>
+        </section>
+        <section class="pane" aria-label="Tests">
+            <h2>Tests</h2>
+            @if (run is not null)
+            {
+                <TestList Run="run" />
+            }
+        </section>
+        <section class="pane detail" aria-label="Test detail">
+            <TestDetail Run="run" Test="run?.Test(Selection.TestId)" />
+        </section>
+    </div>
+</section>

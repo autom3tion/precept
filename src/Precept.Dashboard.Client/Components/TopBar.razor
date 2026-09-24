@@ -1,0 +1,28 @@
+@inject BrowserPage Browser
+
+<header class="bar">
+    <span class="brand"><img src="/icon.svg" alt="" width="26" height="26" class="brand-icon">Precept</span>
+    @if (State != ConnectionState.Locked)
+    {
+        <nav class="tabs" aria-label="Views">
+            <a href="" aria-current="page">Live runs</a>
+        </nav>
+        <span class="pill @(State == ConnectionState.Live ? "live" : "")">@PillText</span>
+    }
+    <button class="icon-btn keep-online theme" type="button" aria-label="Switch between light and dark" @onclick="Browser.ToggleTheme">
+        <svg class="sun" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="4" /><path d="M10 1v2M10 17v2M1 10h2M17 10h2M3.5 3.5l1.5 1.5M15 15l1.5 1.5M16.5 3.5L15 5M5 15l-1.5 1.5" /></svg>
+        <svg class="moon" viewBox="0 0 20 20" aria-hidden="true"><path d="M16 12.5A7 7 0 017.5 4a7 7 0 108.5 8.5z" /></svg>
+    </button>
+</header>
+
+@code {
+    [Parameter]
+    public ConnectionState State { get; set; }
+
+    private string PillText => State switch
+    {
+        ConnectionState.Live => "live",
+        ConnectionState.Reconnecting => "reconnecting…",
+        _ => "connecting…",
+    };
+}

@@ -1,28 +1,5 @@
 namespace Precept.Dashboard;
 
-internal enum SessionStatus
-{
-    Running,
-    Finished,
-    Disconnected,
-    Rejected,
-}
-
-/// <summary>What the page is told about a run before it reads any of the run's messages.</summary>
-internal sealed record SessionView(
-    string Id,
-    string Assembly,
-    string Environment,
-    string PreceptVersion,
-    int Protocol,
-    int TestCount,
-    int MaxParallelism,
-    DateTimeOffset StartTime,
-    SessionStatus Status,
-    string? Detail,
-    bool Truncated,
-    string? ProjectPath);
-
 internal sealed class DashboardSession(HelloMessage hello)
 {
     public HelloMessage Hello { get; } = hello;

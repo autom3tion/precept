@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Precept dashboard</title>
+  <base href="/next/">
+  <!-- The icons, the stylesheet and the theme script are the JavaScript page's own, served beside it. -->
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/icon.png" type="image/png" sizes="128x128">
+  <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="css/page.css">
+  <!-- No defer: this must run before the body paints, so a dark-mode reader never sees a light flash. -->
+  <script src="/theme.js"></script>
+</head>
+<body>
+  <!-- Replaced by the page once .NET has loaded; until then, the bar says what is happening. -->
+  <div id="root">
+    <header class="bar">
+      <span class="brand"><img src="/icon.svg" alt="" width="26" height="26" class="brand-icon">Precept</span>
+      <span class="pill">loading…</span>
+    </header>
+  </div>
+  <div id="blazor-error-ui" role="alert">
+    Something went wrong on this page. <a href="">Reload</a>
+  </div>
+  <script src="_framework/blazor.webassembly.js"></script>
+</body>
+</html>

@@ -1,0 +1,56 @@
+@inject LiveSelection Selection
+
+<li>
+    <button type="button" class="lr-row @(Selected ? "selected" : "")" aria-pressed="@(Selected ? "true" : "false")"
+            @onclick="() => Selection.SelectTest(Test.Id)">
+        <span class="dot @Test.Status" title="@Test.Status"></span>
+        <span class="lr-main">
+            <span class="lr-name">
+                @Test.Name
+                @if (Test.MaxAttempts > 1)
+                {
+                    <span class="tag">attempt @Test.Attempt of @Test.MaxAttempts</span>
+                }
+            </span>
+            @if (ShowLive && Test.Live.Count > 0)
+            {
+                <span class="lr-last">@Test.Live[^1].Text</span>
+            }
+            @if (ShowLive && Test.ThumbSession is { } thumb)
+            {
+                <img class="thumb" alt="" data-frame="@(new FrameKey(RunId, Test.Id, thumb).Id)">
+            }
+        </span>
+        <span class="lr-time faint">@(Test.IsRunning ? "" : $"{Test.DurationMs} ms")</span>
+    </button>
+</li>
+
+@code {
+    private long _drawnVersion = -1;
+    private bool _drawnSelected;
+    private bool _drawnShowLive;
+
+    [Parameter, EditorRequired]
+    public string RunId { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public TestView Test { get; set; } = null!;
+
+    [Parameter]
+    public bool Selected { get; set; }
+
+    [Parameter]
+    public bool ShowLive { get; set; }
+
+    // A run of two thousand tests redraws its list on every tick; a row whose test has not changed
+    // since it was last drawn is skipped, so a log line costs one row, not the list.
+    protected override bool ShouldRender() =>
+        Test.Version != _drawnVersion || Selected != _drawnSelected || ShowLive != _drawnShowLive;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        _drawnVersion = Test.Version;
+        _drawnSelected = Selected;
+        _drawnShowLive = ShowLive;
+    }
+}

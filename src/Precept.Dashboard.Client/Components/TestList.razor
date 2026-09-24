@@ -1,0 +1,56 @@
+@inject LiveSelection Selection
+
+@{
+    var shown = Run.Tests.Where(Selection.Matches).ToList();
+    var running = shown.Where(t => t.IsRunning).ToList();
+    var finishedByClass = shown.Where(t => !t.IsRunning).GroupBy(t => t.ClassName);
+}
+
+@if (Run.Session?.Status is SessionStatus.Rejected or SessionStatus.Disconnected)
+{
+    <div class="notice bad">@Run.Session.Detail</div>
+}
+@if (Run.Session?.Truncated == true)
+{
+    <div class="notice">This run was long, so earlier live log lines were trimmed. Finished tests still show their whole log.</div>
+}
+@if (Run.Dropped > 0)
+{
+    <div class="notice">@Run.Dropped events were missed because the dashboard fell behind.</div>
+}
+
+@if (shown.Count == 0 && Run.Tests.Any() && Selection.FilterActive)
+{
+    <div class="empty no-match">
+        <p>No test matches this filter.</p>
+        <button type="button" class="btn" @onclick="Selection.ClearFilter">Clear filter</button>
+    </div>
+}
+else
+{
+    @if (running.Count > 0)
+    {
+        <div class="group">Running</div>
+        <ol class="list">
+            @foreach (var test in running)
+            {
+                <TestRow @key="test.Id" RunId="@Run.Id" Test="test" Selected="test.Id == Selection.TestId" ShowLive="true" />
+            }
+        </ol>
+    }
+    @foreach (var group in finishedByClass)
+    {
+        <div class="group">@group.Key</div>
+        <ol class="list">
+            @foreach (var test in group)
+            {
+                <TestRow @key="test.Id" RunId="@Run.Id" Test="test" Selected="test.Id == Selection.TestId" ShowLive="false" />
+            }
+        </ol>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public RunView Run { get; set; } = null!;
+}

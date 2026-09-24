@@ -430,3 +430,84 @@ TypeScript option in §1.1, applied to the same structure as §5: the classes an
 | A trimmed build drops types that are only used through reflection | Messages fail to deserialize in Release only | Source-generated JSON. The end-to-end smoke test runs against a Release build. |
 | Two pages during the migration | Features land in one and not the other | The JavaScript page is frozen except for fixes (§11). |
 | Debugging WebAssembly | Harder than debugging server code | Most logic is in plain state classes, tested and debugged without a browser (§10). |
+
+---
+
+## 14. Spike results (phase 0)
+
+Built on `feat/live-dashboard-blazor`. The Blazor page is served at `/next/` beside the JavaScript
+page, which is unchanged.
+
+### 14.1 What was built
+
+The spike ported **Live runs** (run list, test list with status filter and search, detail pane with
+failure, live log, artifact names and the live browser view) instead of the project detail pane
+named in §11. Live runs exercises the questions the go/no-go turns on: typed run messages, message
+throughput, frames and the key. The project detail pane depends on most of `projects.js`, so porting
+it first would have meant porting Projects.
+
+| Part | Where |
+|---|---|
+| Page, 1,850 lines, of which 89 JavaScript | `src/Precept.Dashboard.Client` |
+| Shared records (`SessionView`, `SessionStatus`, `UiCommand`) | `src/Precept.Dashboard.Shared` |
+| Serving `/next/` | `src/Precept.Dashboard/ClientAssets.cs`, and the `_PreceptEmbedClient` target in the tool's project file |
+| Tests: state built from the server's real JSON, watch planning | `tests/Precept.Tests/DashboardClientStateTests.cs` |
+
+### 14.2 Against the go/no-go (§11.1)
+
+| # | Criterion | Result |
+|---|---|---|
+| 1 | Readability | **For the owner to judge.** Start with `State/RunsState.cs`, `State/WatchPlanner.cs`, `Components/TestDetail.razor` and `Components/TestRow.razor`, beside `apply()`, `syncWatches()`, `renderDetail()` and `row()` in `app.js`. |
+| 2 | Size ≤ 3 MB compressed | **Met.** Release publish: 2.2 MB Brotli, 6.8 MB raw. The tool serves it raw, since compression gains nothing on loopback. The tool package grows to 3.55 MB. |
+| 3 | Interactive within 1.5 s | **Borderline.** 1.4–1.7 s from navigation to "live" on a Release build. The files arrive in 55 ms, so the rest is the .NET runtime starting. The JavaScript page is effectively instant. Measured with the browser pane hidden, which can slow timers, so it may be pessimistic. |
+| 4 | Throughput | **Met, and better than the JavaScript page.** See §14.3. |
+| 5 | Build | **Met.** The solution builds with no workload. The full suite passes (927, plus 1 Unix-only skip). The tool packs. `eng/verify-packages.sh` was not run. A no-op build of the tool takes 3.9 s, because it republishes the client each time. |
+
+### 14.3 Measurements
+
+All on one Windows developer machine. Both pages were measured the same way against the same Debug
+dashboard.
+
+| Scenario | JavaScript page | Blazor page |
+|---|---|---|
+| Synthetic run flood: 2,000 tests, 50 lines each (14,002 messages, 100,000 lines) sent in 0.5 s. Time until the page shows every result | 13.2 s | **5.8 s** |
+| Longest main-thread block during that flood | 262 ms | **100 ms** |
+| Disconnects for falling behind (`MaxBacklog`) | 0 | 0 |
+| Reload with about 30,000 stored messages: navigation until the big run is drawn | **2.1 s** | 3.3 s (about 1.5 s of it is .NET starting) |
+| Benchmark suite, 8 headless browsers: frames shown per second (thumbnails and one full view) | 20.6 | 20.6 |
+| Longest main-thread block while showing those frames | 15 ms | 16 ms |
+
+The frame rate is identical because the run's stream modes set it, not the page. Frames reach the
+screen without a .NET-side copy beyond one `byte[]` per frame.
+
+Also checked by hand: the key is taken out of the address and stored; a restarted dashboard locks
+the page; opening the new link in another tab unlocks the locked one without a reload; test output
+containing markup (`<b>not markup</b>`) shows as text; the CSP with `'wasm-unsafe-eval'` produces no
+console errors.
+
+### 14.4 Where the build differs from this design
+
+- **Interop uses `IJSRuntime`, not `[JSImport]` (§6).** One interop style for the whole page is
+  easier to follow. In WebAssembly the calls are synchronous (`IJSInProcessObjectReference`), and a
+  `byte[]` crosses as a `Uint8Array` without base64. Frames did not need anything faster.
+- **`UiMessage` lives in the client, not `Shared` (§3, §4).** Its `message` kind carries Core's
+  `DashboardMessage`, which `Shared` cannot reference. Linking Core's files into `Shared` would give
+  the server two copies of the same internal types. `Shared` holds what both sides compile with no
+  Core types: `SessionView`, `SessionStatus`, `UiCommand`. The server still writes its messages with
+  anonymous objects, and the new tests pin that JSON to the client's records.
+- **Razor components are always public.** So is every type used as a component parameter
+  (`RunView`, `TestView`, `ConnectionState`, `SessionView`). Members that expose internal wire types,
+  such as `TestView.Final`, are `internal`, which components in the same assembly can still read.
+- **The tests reference the client under an alias.** The client compiles Core's `Outcomes.cs`, so
+  `PreceptOutcome` exists twice for a project that references both. `Aliases="client"` on the
+  reference in `Precept.Tests` keeps every existing use unambiguous.
+- **Debug builds embed a publish too (§8).** Serving from disk in Debug was not needed: a no-op
+  build costs 3.9 s, and one code path for Debug and Release is simpler.
+- **The page keeps its DOM between redraws**, so focus and a text selection in the log survive
+  without the JavaScript page's `data-key` focus restoring.
+
+### 14.5 Not done in the spike
+
+bUnit component tests, the source-scanning security test (§9), the reconnect banner, the Grid,
+Projects, attachment thumbnails and the trace link, hash routing, the settings menu, virtualized
+lists (not needed at 2,000 tests), and a Release end-to-end smoke test.

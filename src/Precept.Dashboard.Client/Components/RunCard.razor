@@ -1,0 +1,32 @@
+@inject LiveSelection Selection
+
+@{
+    var session = Run.Session!;
+    var counts = Run.Counts();
+}
+
+<li class="card run-card @(Selected ? "selected" : "")">
+    <button type="button" class="run-select" aria-pressed="@(Selected ? "true" : "false")" @onclick="() => Selection.SelectRun(Run.Id)">
+        <span class="run-name"><span class="dot @Run.Status"></span>@session.Assembly</span>
+        <span class="run-meta">
+            <span class="chip env">@session.Environment</span>
+            <span class="faint">@session.StartTime.ToLocalTime().ToString("HH:mm:ss") · @session.Status.ToString().ToLowerInvariant()</span>
+        </span>
+        <span class="chips">
+            @if (counts.Passed > 0) { <span class="chip pass">@counts.Passed passed</span> }
+            @if (counts.Failed > 0) { <span class="chip fail">@counts.Failed failed</span> }
+            @if (counts.Skipped > 0) { <span class="chip skip">@counts.Skipped skipped</span> }
+            @if (counts.Running > 0) { <span class="chip run">@counts.Running running</span> }
+            @if (counts.Pending > 0) { <span class="chip">@counts.Pending to go</span> }
+            @if (counts == default) { <span class="faint small">No results yet</span> }
+        </span>
+    </button>
+</li>
+
+@code {
+    [Parameter, EditorRequired]
+    public RunView Run { get; set; } = null!;
+
+    [Parameter]
+    public bool Selected { get; set; }
+}

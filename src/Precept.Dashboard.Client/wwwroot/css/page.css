@@ -1,0 +1,11 @@
+/* Only what the Blazor page needs beyond the JavaScript page's app.css. */
+
+/* The root is a wrapper Blazor needs and the layout does not: its children lay out as the body's. */
+#root { display: contents; }
+
+/* Blazor shows this by setting display itself when an unhandled exception reaches it. */
+#blazor-error-ui { display: none; position: fixed; bottom: 0; left: 0; right: 0; padding: 8px 16px; background: var(--fail); color: #fff; z-index: 100; }
+#blazor-error-ui a { color: inherit; }
+
+/* One element per log line, so a new line is an append and a selection in the old ones survives. */
+pre.log .ln { display: block; }

@@ -36,7 +36,37 @@
   <ItemGroup>
     <ProjectReference Include="../Precept.Core/Precept.Core.csproj" />
     <ProjectReference Include="../Precept.Tooling/Precept.Tooling.csproj" />
+    <ProjectReference Include="../Precept.Dashboard.Shared/Precept.Dashboard.Shared.csproj" />
+    <!--
+      Built first, never referenced: the tool serves what the client publishes (below), and a
+      browser app's assembly has no business in a server's references.
+    -->
+    <ProjectReference Include="../Precept.Dashboard.Client/Precept.Dashboard.Client.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
+
+  <!--
+    The Blazor page, published and embedded. Publish, not build: publishing is what trims the app and
+    lays out _framework the way a browser fetches it. NoBuild, because the ProjectReference above has
+    already built the client in this same build; a second, concurrent build of it into the same obj
+    folder is what that avoids. The .gz and .br copies stay out: on loopback, transfer size is
+    nothing, and they would triple what the tool package carries.
+  -->
+  <PropertyGroup>
+    <_PreceptClientPublishDir>$(BaseIntermediateOutputPath)client/$(Configuration)/</_PreceptClientPublishDir>
+  </PropertyGroup>
+
+  <Target Name="_PreceptEmbedClient" BeforeTargets="PrepareResources">
+    <!-- Publishing never deletes: without this, every old fingerprinted file would be embedded too. -->
+    <RemoveDir Directories="$(_PreceptClientPublishDir)" />
+    <MSBuild Projects="../Precept.Dashboard.Client/Precept.Dashboard.Client.csproj"
+             Targets="Publish"
+             Properties="Configuration=$(Configuration);NoBuild=true;PublishDir=$([System.IO.Path]::GetFullPath('$(_PreceptClientPublishDir)'))" />
+    <ItemGroup>
+      <_PreceptClientFile Include="$(_PreceptClientPublishDir)wwwroot/**" Exclude="$(_PreceptClientPublishDir)wwwroot/**/*.gz;$(_PreceptClientPublishDir)wwwroot/**/*.br" />
+      <EmbeddedResource Include="@(_PreceptClientFile)" LogicalName="next/%(RecursiveDir)%(Filename)%(Extension)" WithCulture="false" Type="Non-Resx" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(_PreceptClientPublishDir)wwwroot/index.html')" Text="The dashboard's Blazor page was not published into $(_PreceptClientPublishDir)." />
+  </Target>
 
   <ItemGroup>
     <!-- Embedded rather than copied, so the tool is one assembly and cannot serve a stale page from disk. -->
