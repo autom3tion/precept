@@ -1,0 +1,141 @@
+@implements IDisposable
+@inject ProjectPage Page
+@inject ProjectsState Projects
+@inject TestDetail Detail
+@inject Preferences Preferences
+@inject BrowserPage Browser
+
+@{
+    var by = Page.GroupByOf(Project.Id);
+    var all = TestGroups.Of(Listing?.Tests ?? [], by, Preferences.SortAlphabetically);
+    var filter = Page.Filter.Trim();
+    var groups = filter.Length == 0 ? all
+        : all.Select(g => g.WithTests([.. g.Tests.Where(t => t.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))])).Where(g => g.Tests.Count > 0).ToList();
+    var selected = Page.Selected(Project.Id, groups);
+    var complete = all.ToDictionary(g => g.Key);
+    var noun = by == GroupBy.Tag ? "tag" : "suite";
+}
+
+<section @ref="_pane" class="pv-tests" aria-label="Tests">
+    @if (Listing is null)
+    {
+        <p class="faint">@(Projects.IsListing(Project.Id) || Project.Facts is null ? "" : "Not listed yet.")</p>
+    }
+    else if (all.Count == 0)
+    {
+        <p class="faint">No tests found.</p>
+    }
+    else if (selected.Count == 0)
+    {
+        <p class="faint">No test matches "@filter".</p>
+    }
+    else
+    {
+        @* Narrow screens show this instead of the list beside it; the stylesheet decides which one is visible. *@
+        <select class="pv-suite-select" aria-label="@(by == GroupBy.Tag ? "Tag" : "Suite")" value="@selected[0].Key" @onchange="e => Page.Pick(Project.Id, e.Value as string ?? string.Empty)">
+            @foreach (var group in groups)
+            {
+                <option value="@group.Key">@group.Name (@group.Tests.Count)</option>
+            }
+        </select>
+
+        @if (selected.Count > 1)
+        {
+            var whole = selected.Select(g => complete[g.Key]).ToList();
+            var total = TestGroups.DistinctTests(whole);
+            <div class="pv-selection">
+                <span class="pv-selection-text">@selected.Count @(noun)s · @CatalogText.Plural(total, "test")</span>
+                <button type="button" class="link-btn" @onclick="() => Page.Pick(Project.Id, selected[0].Key)">Clear</button>
+                <ActionButton Class="btn primary" Busy="Page.IsPending(Project.Id, RunSelectionKey)"
+                              Disabled="@(!Page.CanRun(Project) || (by == GroupBy.Suite && !whole.Any(g => g.ClassNames.Count > 0)))"
+                              OnClick="() => Page.RunGroups(Project, by, whole, RunSelectionKey)">▶ Run @selected.Count @(noun)s</ActionButton>
+            </div>
+        }
+
+        <div @ref="_rows">
+            @foreach (var group in selected)
+            {
+                var headKey = $"run-group-head:{by}:{group.Key}";
+                var wholeGroup = complete[group.Key];
+                <div class="pv-suite-head" @key="group.Key">
+                    <h3>@group.Name</h3>
+                    @if (group.ClassName is { } cls && cls != group.Name)
+                    {
+                        <span class="faint pv-class">@cls</span>
+                    }
+                    <ActionButton Class="btn ghost pv-run" Busy="Page.IsPending(Project.Id, headKey)"
+                                  Disabled="@(!Page.CanRun(Project) || (by == GroupBy.Suite && wholeGroup.ClassNames.Count == 0))"
+                                  OnClick="() => Page.RunGroups(Project, by, [wholeGroup], headKey)">▶ Run @noun</ActionButton>
+                </div>
+                @if (by != GroupBy.Tag)
+                {
+                    <ol class="list">
+                        @foreach (var test in group.Tests)
+                        {
+                            <ProjectTestRow @key="test.Id" Project="Project" Test="test" />
+                        }
+                    </ol>
+                }
+                else
+                {
+                    @* Under a tag, by suite, in the order the list beside shows them. *@
+                    @foreach (var suite in TestGroups.Of(group.Tests, GroupBy.Suite, Preferences.SortAlphabetically))
+                    {
+                        var sub = SuiteList.SubKey(group, suite);
+                        <section class="@(Page.FocusedSub == sub ? "pv-sub focused" : "pv-sub")" data-sub="@sub" @key="sub">
+                            <div class="pv-sub-head">@suite.Name<span class="n">@suite.Tests.Count</span></div>
+                            <ol class="list">
+                                @foreach (var test in suite.Tests)
+                                {
+                                    <ProjectTestRow @key="test.Id" Project="Project" Test="test" />
+                                }
+                            </ol>
+                        </section>
+                    }
+                }
+            }
+        </div>
+    }
+</section>
+
+@code {
+    private const string RunSelectionKey = "run-selection";
+
+    private ElementReference _pane;
+    private ElementReference _rows;
+    private DotNetObjectReference<TestsPane>? _self;
+
+    [Parameter, EditorRequired]
+    public ProjectView Project { get; set; } = null!;
+
+    [Parameter]
+    public TestListing? Listing { get; set; }
+
+    /// <summary>A tag's suite picked on the left: its section scrolls into view and flashes.</summary>
+    public void ShowSection(string sub) => Browser.ShowSection(_pane, sub);
+
+    /// <summary>Enter on a focused row opens it in the detail panel.</summary>
+    [JSInvokable]
+    public void RowOpened(string testId) => Detail.Open(Project.Id, testId);
+
+    /// <summary>↑ or ↓ moved to another row: the panel follows the keyboard once it is open, and not before.</summary>
+    [JSInvokable]
+    public void RowMoved(string testId)
+    {
+        if (Detail.SelectedFor(Project.Id) is not null)
+        {
+            Detail.Open(Project.Id, testId);
+        }
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _self = DotNetObjectReference.Create(this);
+            Browser.TestRows(_pane, _self);
+        }
+    }
+
+    public void Dispose() => _self?.Dispose();
+}

@@ -52,7 +52,7 @@
 
     private ElementReference _root;
     private DotNetObjectReference<GridView>? _self;
-    private TileObserver? _observer;
+    private ScriptHandle? _observer;
     private readonly CancellationTokenSource _stop = new();
 
     /// <summary>The page script's IntersectionObserver: tiles that came within reach of the screen, and ones that left.</summary>

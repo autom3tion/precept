@@ -34,7 +34,7 @@ public enum ConnectionState
 /// <see cref="MessageReceived"/> and <see cref="FrameReceived"/>, which keeps this class free of the
 /// page's state and the state free of sockets.
 /// </remarks>
-internal sealed class DashboardConnection(NavigationManager navigation, PageKey key, HttpClient http)
+internal sealed class DashboardConnection(NavigationManager navigation, PageKey key, HttpClient http) : ICommandChannel
 {
     // The dashboard replays everything it holds on connect, which can be tens of thousands of
     // messages that arrive faster than they are read. Every so many, the loop gives the browser a
@@ -63,6 +63,9 @@ internal sealed class DashboardConnection(NavigationManager navigation, PageKey 
     public ConnectionState State { get; private set; } = ConnectionState.Connecting;
 
     public bool IsOpen => _socket?.State == WebSocketState.Open;
+
+    /// <summary>Counts the connections opened so far: what a request remembers to know whether its answer can still come.</summary>
+    public int Generation { get; private set; }
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
@@ -151,6 +154,7 @@ internal sealed class DashboardConnection(NavigationManager navigation, PageKey 
         }
 
         _socket = socket;
+        Generation++;
         SetState(ConnectionState.Live);
 
         var buffer = new ArrayBufferWriter<byte>(64 * 1024);

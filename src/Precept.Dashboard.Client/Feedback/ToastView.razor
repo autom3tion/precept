@@ -4,7 +4,13 @@
     <span class="toast-text">@Toast.Text</span>
     @if (Toast.Action is { } action)
     {
-        <button class="btn ghost" type="button" @onclick="() => Toasts.Click(Toast)">@action.Label</button>
+        <button class="btn ghost" type="button" disabled="@Toast.Busy" aria-busy="@(Toast.Busy ? "true" : "false")" @onclick="() => Toasts.Click(Toast)">
+            @if (Toast.Busy)
+            {
+                <span class="spinner" aria-hidden="true"></span>
+            }
+            @action.Label
+        </button>
     }
     <button class="icon-btn keep-online" type="button" aria-label="Dismiss" @onclick="() => Toasts.CloseAsync(Toast)">✕</button>
 </div>

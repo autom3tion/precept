@@ -1,0 +1,14 @@
+@*
+    A bar filled to a fraction: a card's breakdown row, or a determinate progress bar. Drawn in SVG
+    because its width is an attribute there. The JavaScript page set a style, which Blazor can only
+    write as a style attribute, and the page's policy forbids those.
+*@
+<svg class="bar-svg" viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true">
+    <rect class="bar-fill" width="@Math.Clamp(Fraction * 100, 0, 100).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)" height="1" />
+</svg>
+
+@code {
+    /// <summary>From 0 to 1.</summary>
+    [Parameter]
+    public double Fraction { get; set; }
+}

@@ -1,0 +1,117 @@
+@implements IDisposable
+@inject FolderCatalog Folders
+@inject Toasts Toasts
+@inject BrowserPage Browser
+
+@{
+    var shown = _model.Shown;
+    var preview = _model.Preview;
+}
+
+<Dialog Title="Add a folder with test projects" Subtitle="The dashboard asks MSBuild about each project it finds. Add only folders you trust." OnClose="Folders.CloseAdd">
+    <ChildContent>
+        <div class="add-folder">
+            <div class="combo">
+                <input @ref="_input" type="text" class="folder-input" role="combobox" aria-autocomplete="list"
+                       aria-expanded="@(shown.Count > 0 ? "true" : "false")" aria-controls="folder-suggestions" aria-label="Folder path"
+                       aria-activedescendant="@(shown.Count > 0 && _model.Active >= 0 ? $"folder-suggestion-{_model.Active}" : null)"
+                       placeholder="~/work/acme" autocomplete="off" autocapitalize="off" spellcheck="false" readonly="@_model.IsAdding"
+                       value="@_model.Text" @oninput="e => _model.Changed(e.Value as string ?? string.Empty)">
+                <ul class="suggestions" role="listbox" id="folder-suggestions" aria-label="Folders" hidden="@(shown.Count == 0)">
+                    @for (var i = 0; i < shown.Count; i++)
+                    {
+                        var name = shown[i];
+                        var active = i == _model.Active;
+                        @* Taken on mousedown, with the default cancelled, so the field keeps focus and the reader types on. *@
+                        <li role="option" id="folder-suggestion-@i" class="@(active ? "active" : null)" aria-selected="@(active ? "true" : "false")"
+                            @onmousedown="() => _model.Accept(name)" @onmousedown:preventDefault="true">@name</li>
+                    }
+                </ul>
+            </div>
+            <p class="field-problem" role="alert" hidden="@(_model.ProblemText is null)">@_model.ProblemText</p>
+            <div class="preview-status" role="status">
+                @if (_model.Text.Trim().Length == 0)
+                {
+                    <p class="muted">Type a folder's full path, like ~/work. Suggestions appear as you type.</p>
+                }
+                else if (preview is { Done: false })
+                {
+                    <p class="muted searching"><span class="spinner" aria-hidden="true"></span>Searching… @preview.Found.Count found</p>
+                }
+                else if (preview is { Done: true, Problem: null })
+                {
+                    <p class="@(preview.Count > 0 ? "found-count" : "muted")">@(preview.Count > 0 ? $"{CatalogText.Plural(preview.Count, "test project")} found" : "No test projects here")</p>
+                    @if (preview.Truncated)
+                    {
+                        <p class="warn-text">Stopped after 500. Add a smaller folder.</p>
+                    }
+                    @if (_model.Listed)
+                    {
+                        <p class="muted">This folder is already on the list.</p>
+                    }
+                }
+            </div>
+            <ul class="preview-list">
+                @foreach (var project in preview?.Found ?? [])
+                {
+                    <li>
+                        <span class="ok" aria-hidden="true">✓</span>
+                        <span class="preview-name">@project.Name</span>
+                        @if (project.Folder is { Length: > 0 } folder && folder != ".")
+                        {
+                            <span class="muted preview-folder">@folder</span>
+                        }
+                    </li>
+                }
+            </ul>
+        </div>
+    </ChildContent>
+    <Footer>
+        <button type="button" class="btn ghost keep-online" @onclick="Folders.CloseAdd">Cancel</button>
+        <ActionButton Class="btn primary" Busy="_model.IsAdding" Disabled="!_model.CanAdd" OnClick="() => _model.Add(Folders.CloseAdd)">@_model.AddLabel</ActionButton>
+    </Footer>
+</Dialog>
+
+@code {
+    private ElementReference _input;
+    private AddFolderModel _model = null!;
+    private DotNetObjectReference<AddFolderDialog>? _self;
+
+    protected override void OnInitialized()
+    {
+        _model = new AddFolderModel(Folders, Toasts, () => _ = InvokeAsync(StateHasChanged));
+        Folders.AddDialog = _model;
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _self = DotNetObjectReference.Create(this);
+            Browser.Combobox(_input, _self);
+        }
+    }
+
+    public void Dispose()
+    {
+        _model.Closed();
+        if (Folders.AddDialog == _model)
+        {
+            Folders.AddDialog = null;
+        }
+
+        _self?.Dispose();
+    }
+
+    [JSInvokable]
+    public void Arrow(bool down) => _model.Arrow(down);
+
+    [JSInvokable]
+    public void TakeSuggestion() => _model.TakeSuggestion();
+
+    [JSInvokable]
+    public void Dismiss() => _model.Dismiss();
+
+    [JSInvokable]
+    public void Enter() => _model.Enter();
+}

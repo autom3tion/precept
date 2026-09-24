@@ -18,7 +18,14 @@
         </div>
         <div class="dialog-body">@ChildContent</div>
         <div class="dialog-foot">
-            <button class="btn primary keep-online" type="button" @onclick="CloseAsync">Close</button>
+            @if (Footer is not null)
+            {
+                @Footer
+            }
+            else
+            {
+                <button class="btn primary keep-online" type="button" @onclick="CloseAsync">Close</button>
+            }
         </div>
     </div>
 </div>
@@ -39,6 +46,10 @@
 
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>The dialog's buttons; a single Close when none are given.</summary>
+    [Parameter]
+    public RenderFragment? Footer { get; set; }
 
     [Parameter]
     public EventCallback OnClose { get; set; }

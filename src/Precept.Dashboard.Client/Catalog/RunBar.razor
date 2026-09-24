@@ -1,0 +1,119 @@
+@inject ProjectPage Page
+@inject ProjectRuns Runs
+
+@* The project's latest launch, from its build to its verdict, until the reader closes it. *@
+@if (!Page.BarDismissed(Project.Id, Launch))
+{
+    var run = Runs.LinkedRun(Launch);
+    var counts = run?.Counts();
+    var scope = Page.ScopeOf(Project.Id, Launch);
+    <div class="pv-runbar @Tone(run, counts)">
+        @switch (Launch.State)
+        {
+            case "building" or "running":
+                var (phase, fraction) = Launch.State == "building" ? ("Building…", (double?)null)
+                    : run is null ? (Page.IsUnlinked(Launch) ? "Running" : "Starting…", null)
+                    : Page.Progress(Launch);
+                <span class="dot running"></span>
+                <span class="rb-scope">@scope</span>
+                <span class="rb-phase">@phase</span>
+                <Progress Fraction="fraction" Label="Run progress" />
+                @if (counts is { } c)
+                {
+                    <span class="rb-counts"><Counts Passed="c.Passed" Failed="c.Failed" Skipped="c.Skipped" /></span>
+                }
+                <span class="rb-clock" title="Elapsed">@CatalogText.Clock(DateTimeOffset.UtcNow - Launch.StartedAt)</span>
+                <span class="rb-actions">
+                    <ActionButton Class="btn ghost" Busy="Page.IsStopping(Launch)" OnClick="() => Page.Stop(Project.Id, Launch)">■ Stop</ActionButton>
+                    @if (run is not null)
+                    {
+                        <button type="button" class="btn ghost" @onclick="() => Page.OpenLiveRun(run.Id)">Open live run →</button>
+                    }
+                </span>
+                break;
+            case "finished":
+                var failedExit = run is null && Launch.ExitCode is not null and not 0;
+                <span class="@DotOf(run, counts)"></span>
+                <span class="rb-scope">@scope</span>
+                <span class="rb-summary">
+                    <span class="rb-verdict">Finished</span>
+                    @if (counts is { } done)
+                    {
+                        <Counts Passed="done.Passed" Failed="done.Failed" Skipped="done.Skipped" Separated="true" />
+                        @* A test the run never finished is not a pass: the process that ran it is gone. *@
+                        @if (done.Running > 0)
+                        {
+                            @(" · ")<span class="faint">@done.Running stopped</span>
+                        }
+                    }
+                    @if (failedExit)
+                    {
+                        @(" · ")<span class="failed-text">exit code @Launch.ExitCode</span>
+                    }
+                    @if (RunTime(run) is { } took)
+                    {
+                        @(" · ")<span class="rb-time">@CatalogText.Duration(took)</span>
+                    }
+                </span>
+                <span class="rb-actions">
+                    @if (Launch.RunId is { } runId)
+                    {
+                        <button type="button" class="btn ghost" @onclick="() => Page.OpenLiveRun(runId)">Open live run →</button>
+                    }
+                    <CloseBar Project="Project" Launch="Launch" />
+                </span>
+                break;
+            case "failed":
+                <span class="dot failed"></span>
+                <span class="rb-scope">@scope</span>
+                <span class="rb-reason">@(Launch.Reason ?? "The run could not be started.")</span>
+                <span class="rb-actions">
+                    <button type="button" class="btn ghost keep-online" @onclick="OnShowOutput">Show output</button>
+                    <CloseBar Project="Project" Launch="Launch" />
+                </span>
+                break;
+            default:
+                <span class="dot stopped"></span>
+                <span class="rb-scope">@scope</span>
+                <span class="rb-phase">Stopped</span>
+                <span class="rb-actions"><CloseBar Project="Project" Launch="Launch" /></span>
+                break;
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public ProjectView Project { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public LaunchView Launch { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback OnShowOutput { get; set; }
+
+    private string Tone(RunView? run, RunCounts? counts) => Launch.State switch
+    {
+        "building" or "running" => "active",
+        "failed" => "failed",
+        "finished" => FinishedTone(run, counts),
+        _ => "neutral",
+    };
+
+    private string FinishedTone(RunView? run, RunCounts? c) =>
+        c?.Failed > 0 || (run is null && Launch.ExitCode is not null and not 0) ? "failed"
+        : c?.Running > 0 ? "stopped"
+        : c?.Skipped > 0 ? "skipped"
+        : c?.Passed > 0 ? "passed"
+        : "neutral";
+
+    private string DotOf(RunView? run, RunCounts? counts) =>
+        FinishedTone(run, counts) is var tone && tone == "neutral" ? "dot idle" : "dot " + tone;
+
+    // The run's own time when it said it finished; else from the launch to when this page saw it end,
+    // which a launch replayed after a reconnect does not have.
+    private TimeSpan? RunTime(RunView? run) =>
+        run?.Summary?.EndTime is { } end && run.Session is { } session ? end - session.StartTime
+        : Page.RunBar(Project.Id, Launch)?.EndedAt is { } ended ? ended - Launch.StartedAt
+        : null;
+}

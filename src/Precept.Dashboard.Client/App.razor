@@ -19,7 +19,7 @@ else
         @switch (route)
         {
             case { Tab: PageTab.Projects }:
-                <NotHereYet What="Projects" OldPage="@route.ToFragment()" />
+                <ProjectsView />
                 break;
             default:
                 <LiveRuns Layout="route.Layout" />

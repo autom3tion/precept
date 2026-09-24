@@ -1,0 +1,61 @@
+@inherits LiveComponent
+@inject ProjectsState Projects
+@inject ProjectPage Page
+@inject FolderCatalog Folders
+@inject RenderSchedule Schedule
+
+@{
+    var all = Projects.Projects.OrderBy(CatalogText.NameOf, StringComparer.OrdinalIgnoreCase).ToList();
+    var search = Page.Search.Trim();
+    var shown = search.Length == 0 ? all : all.Where(p => Matches(p, search)).ToList();
+    var now = DateTimeOffset.UtcNow;
+}
+
+<div class="toolbar">
+    <h1 class="page-title">Projects</h1>
+    <input id="project-search" type="search" placeholder="Search by name or path" aria-label="Search projects" autocomplete="off"
+           value="@Page.Search" @oninput="e => { Page.Search = e.Value as string ?? string.Empty; Schedule.Request(); }">
+    <button class="btn ghost" type="button" @onclick="Folders.OpenManage">Manage folders · @Folders.Folders.Count</button>
+    <button class="btn primary" type="button" @onclick="Folders.OpenAdd">+ Add folder</button>
+</div>
+<div id="projects">
+    @if (Projects.Note is { } note)
+    {
+        <div class="notice">@note</div>
+    }
+    @foreach (var problem in Projects.Problems)
+    {
+        <div class="notice bad">@problem</div>
+    }
+
+    @if (all.Count == 0)
+    {
+        <div class="empty">
+            <p>No projects yet. Add a folder that holds your test projects. Projects you run while the dashboard is open also appear here.</p>
+            <button type="button" class="btn primary" @onclick="Folders.OpenAdd">+ Add folder</button>
+        </div>
+    }
+    else
+    {
+        <div class="group">@(search.Length > 0 ? $"{shown.Count} of {all.Count} projects" : CatalogText.Plural(all.Count, "project"))</div>
+        @if (shown.Count > 0)
+        {
+            <div class="cards">
+                @foreach (var project in shown)
+                {
+                    <ProjectCard @key="project.Id" Project="project" Now="now" />
+                }
+            </div>
+        }
+        else
+        {
+            <p class="faint">No project matches "@search".</p>
+        }
+    }
+</div>
+
+@code {
+    private static bool Matches(ProjectView project, string search) =>
+        CatalogText.NameOf(project).Contains(search, StringComparison.OrdinalIgnoreCase) ||
+        project.Path.Contains(search, StringComparison.OrdinalIgnoreCase);
+}

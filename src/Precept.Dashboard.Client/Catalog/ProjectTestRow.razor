@@ -1,0 +1,55 @@
+@inject ProjectPage Page
+@inject ProjectRuns Runs
+@inject TestDetail Detail
+
+@{
+    var status = Runs.StatusOf(Project.Id, Test.Id);
+    var latest = Runs.Latest(Project.Id, Test.Id);
+    var selected = Detail.SelectedFor(Project.Id) == Test.Id;
+    var runKey = $"run-test:{Test.Id}";
+}
+
+@* aria-current, not aria-selected: a plain list item has no selection state to report. *@
+<li class="@(selected ? "pv-row selected" : "pv-row")" tabindex="0" data-row="@Test.Id" aria-current="@(selected ? "true" : null)"
+    @onclick="() => Detail.Open(Project.Id, Test.Id)">
+    <span class="@ProjectRuns.DotClass(status)" title="@(status == TestStatus.Idle ? null : status.ToString().ToLowerInvariant())"></span>
+    <span class="pv-main">
+        <span class="pv-name">@Test.Name</span>
+        @foreach (var tag in Test.Tags)
+        {
+            <span class="tag">@tag</span>
+        }
+        @if (Test.MaxAttempts > 1)
+        {
+            <span class="tag">retries @(Test.MaxAttempts - 1)</span>
+        }
+        @if (Test.File is { } file)
+        {
+            <span class="pv-where" title="@file">@(Test.Line is { } line ? $"{CatalogText.FileName(file)}:{line}" : CatalogText.FileName(file))</span>
+        }
+    </span>
+    <span class="pv-ran">
+        @if (status == TestStatus.Stopped)
+        {
+            <span class="faint">stopped</span>
+        }
+        else if (latest?.Test is { IsRunning: false } ran)
+        {
+            <span class="faint">@ran.DurationMs ms</span>
+        }
+        @if (latest is not null)
+        {
+            <a href="#/live" class="pv-log-link" @onclick="() => Page.OpenLog(latest.Run.Id, Test.Id)" @onclick:preventDefault="true" @onclick:stopPropagation="true">Log →</a>
+        }
+    </span>
+    <ActionButton Class="btn ghost pv-run" AriaLabel="@($"Run {Test.Name}")" Busy="Page.IsPending(Project.Id, runKey)" Disabled="!Page.CanRun(Project)"
+                  OnClick="() => Page.RunTest(Project, Test, runKey)">▶</ActionButton>
+</li>
+
+@code {
+    [Parameter, EditorRequired]
+    public ProjectView Project { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public ListedTestView Test { get; set; } = null!;
+}

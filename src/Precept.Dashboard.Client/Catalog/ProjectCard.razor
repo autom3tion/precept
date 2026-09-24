@@ -1,0 +1,172 @@
+@inject ProjectsState Projects
+@inject ProjectPage Page
+@inject HashRouter Router
+@inject Toasts Toasts
+@inject BrowserPage Browser
+
+@{
+    var name = CatalogText.NameOf(Project);
+    var launch = Projects.Launch(Project.Id);
+    var meta = new[] { Project.Facts?.PreceptVersion is { } v ? $"Precept {v}" : null, Project.Source == ProjectSource.Run ? "learned from a run" : null }.OfType<string>().ToList();
+}
+
+<div class="card-wrap">
+    <button @ref="_card" type="button" class="@(IsNew ? "card new" : "card")" title="@Project.Path" @onclick="() => Router.Go(Route.Project(Project.Id))">
+        <span class="card-head">
+            <span class="card-name">@name</span>
+            <span class="card-path">@CatalogText.ShortPath(Project.Path)</span>
+            @if (meta.Count > 0)
+            {
+                <span class="card-meta">@string.Join(" · ", meta)</span>
+            }
+        </span>
+        <span class="card-hero">
+            @if (Project.TestCount is { } count)
+            {
+                <span class="card-count"><span class="count-number">@count.ToString("N0")</span><span class="count-label">@(count == 1 ? "test" : "tests")</span></span>
+            }
+            else
+            {
+                <span class="card-count unknown"><span class="count-number">—</span><span class="count-label">tests · open to count</span></span>
+            }
+            @if (Project.LastRun is { } ring && ring.Passed + ring.Failed + ring.Skipped > 0)
+            {
+                var pct = CatalogText.Percent(ring.Passed, ring.Passed + ring.Failed + ring.Skipped);
+                <span class="card-ring @(ring.Failed > 0 ? "fail" : "pass")" role="img" aria-label="@pct% passed in the latest run">
+                    <svg viewBox="0 0 56 56" aria-hidden="true">
+                        <circle class="ring-track" cx="28" cy="28" r="24" pathLength="100" />
+                        <circle class="ring-fill" cx="28" cy="28" r="24" pathLength="100" stroke-dasharray="@pct 100" />
+                    </svg>
+                    <span class="ring-text" aria-hidden="true">@pct%</span>
+                </span>
+            }
+        </span>
+        @* Building, running, reading and errors take the latest run's place, so the card keeps its height. *@
+        @if (ProjectsState.IsActive(launch))
+        {
+            var running = launch!.State == "building" ? ("Building…", (double?)null) : Page.Progress(launch);
+            <span class="card-running">
+                <span><span class="dot running"></span>@running.Item1</span>
+                <Progress Fraction="running.Item2" />
+            </span>
+        }
+        else if (Project.State == "inspecting")
+        {
+            <span class="card-reading"><span class="spinner" aria-hidden="true"></span>Reading project…</span>
+        }
+        else if (Project.State == "error")
+        {
+            <span class="card-error" title="@Project.Error">Error: @CatalogText.FirstLine(Project.Error)</span>
+        }
+        else if (Project.LastRun is not { } last)
+        {
+            <span class="card-latest"><span class="card-latest-title faint">Not run yet</span></span>
+        }
+        else
+        {
+            <span class="card-latest">
+                <span class="card-latest-title">@LatestFacts(last)</span>
+                <span class="card-rows">
+                    @foreach (var (label, value, tone) in new[] { ("Passed", last.Passed, "pass"), ("Failed", last.Failed, "fail"), ("Skipped", last.Skipped, "skip") })
+                    {
+                        var total = last.Passed + last.Failed + last.Skipped;
+                        <span class="card-row @tone">
+                            <span class="row-label"><span class="row-dot" aria-hidden="true"></span>@label</span>
+                            <span class="row-bar" aria-hidden="true"><Bar Fraction="@(total > 0 ? (double)value / total : 0)" /></span>
+                            <span class="row-count">@value</span>
+                            <span class="row-pct">@CatalogText.Percent(value, total)%</span>
+                        </span>
+                    }
+                </span>
+            </span>
+        }
+    </button>
+    <button type="button" class="icon-btn more" title="Remove from the list" aria-label="Remove @name from the list" aria-haspopup="dialog"
+            @onclick="() => _confirming = true">
+        <svg viewBox="0 0 20 20" class="icon" aria-hidden="true"><path d="M3.5 5.5h13M8 5.5V4a1 1 0 011-1h2a1 1 0 011 1v1.5M5 5.5l.8 10.6a1 1 0 001 .9h6.4a1 1 0 001-.9L15 5.5M8.5 9v5M11.5 9v5" /></svg>
+    </button>
+</div>
+
+@if (_confirming)
+{
+    @* Taking a project off the list loses its last run and its place on the page, so it asks first. *@
+    <Dialog Title="Remove this project?" OnClose="() => _confirming = false">
+        <ChildContent>
+            <p class="confirm-text" title="@Project.Path">Remove @name from the list? Add its folder again to bring it back.</p>
+        </ChildContent>
+        <Footer>
+            <button type="button" class="btn ghost keep-online" @onclick="() => _confirming = false">Cancel</button>
+            <button type="button" class="btn danger" @onclick="() => Remove(name)">Remove</button>
+        </Footer>
+    </Dialog>
+}
+
+@code {
+    // How long a project that arrived while the page was open is marked new.
+    private static readonly TimeSpan NewFor = TimeSpan.FromSeconds(2);
+
+    private ElementReference _card;
+    private bool _confirming;
+    private bool _startedAnimation;
+
+    [Parameter, EditorRequired]
+    public ProjectView Project { get; set; } = null!;
+
+    [Parameter]
+    public DateTimeOffset Now { get; set; }
+
+    private bool IsNew
+    {
+        get
+        {
+            if (Projects.ArrivedAt(Project.Id) is not { } at)
+            {
+                return false;
+            }
+
+            if (Now - at < NewFor)
+            {
+                return true;
+            }
+
+            Projects.Settle(Project.Id);
+            return false;
+        }
+    }
+
+    // The fade-in carries on from where it would be when the card is drawn again part-way through.
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!_startedAnimation && Projects.ArrivedAt(Project.Id) is { } at && Now - at < NewFor)
+        {
+            _startedAnimation = true;
+            Browser.StartAnimationAt(_card, Now - at);
+        }
+    }
+
+    private string LatestFacts(LastRun run)
+    {
+        var ran = run.Passed + run.Failed + run.Skipped;
+        var facts = new List<string> { run.Environment is { } env ? $"Latest on {env}" : "Latest", CatalogText.Ago(run.At, Now) };
+        if (run.StartedAt is { } started)
+        {
+            facts.Add(CatalogText.Duration(run.At - started));
+        }
+
+        if (Project.TestCount is { } count && ran < count)
+        {
+            facts.Add($"{ran} of {count} run");
+        }
+
+        return string.Join(" · ", facts);
+    }
+
+    private void Remove(string name)
+    {
+        _confirming = false;
+        if (Page.Remove(Project.Id))
+        {
+            Toasts.Show($"{name} removed from the list", ToastKind.Success);
+        }
+    }
+}

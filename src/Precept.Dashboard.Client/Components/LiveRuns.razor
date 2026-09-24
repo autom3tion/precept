@@ -29,7 +29,7 @@
             {
                 <StatusFilterBar Run="run" />
             }
-            <input @ref="_search" type="search" placeholder="Search tests" aria-label="Search tests" autocomplete="off"
+            <input @ref="_search" id="test-search" type="search" placeholder="Search tests" aria-label="Search tests" autocomplete="off"
                    value="@Selection.Search" @oninput="e => Selection.SearchFor(e.Value as string ?? string.Empty)">
         </div>
         @if (grid)
@@ -58,7 +58,7 @@
         }
         <section class="pane" aria-label="Runs">
             <h2>Runs</h2>
-            <ol class="list">
+            <ol id="sessions" class="list">
                 @foreach (var r in runs)
                 {
                     <RunCard @key="r.Id" Run="r" Selected="r.Id == Selection.RunId" />

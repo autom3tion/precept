@@ -8,7 +8,7 @@
 #blazor-error-ui a { color: inherit; }
 
 /* One element per log line, so a new line is an append and a selection in the old ones survives. */
-pre.log .ln { display: block; }
+pre .ln { display: block; }
 
 /* Behind an open ⚙ menu, above everything else: a click outside the menu lands here and closes it. */
 .menu-scrim { position: fixed; inset: 0; z-index: 39; }
@@ -17,3 +17,8 @@ pre.log .ln { display: block; }
 #grid[data-size="S"] { --tile-min: 200px; }
 #grid[data-size="M"] { --tile-min: 280px; }
 #grid[data-size="L"] { --tile-min: 400px; }
+
+/* Bar.razor: an SVG rect sized by attribute, in place of the width the JavaScript page set from script. */
+.bar-svg { display: block; width: 100%; height: 100%; }
+.row-bar .bar-fill { fill: var(--tone); }
+.progress .bar-fill { fill: var(--accent); }

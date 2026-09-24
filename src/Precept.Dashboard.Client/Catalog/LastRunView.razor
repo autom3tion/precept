@@ -1,0 +1,76 @@
+@inherits LiveComponent
+@inject ProjectRuns Runs
+
+@* The detail panel's Last run tab: the test's latest run in this project, whoever started it. *@
+@if (Runs.Latest(ProjectId, TestId) is not { } found)
+{
+    <div class="empty">This test hasn't run here yet.</div>
+}
+else
+{
+    var test = found.Test;
+    var final = test.Final;
+    var status = test.IsRunning ? "running" : test.Status;
+    <div class="dp-facts">
+        <span class="@Chip(status)">@status</span>
+        @if (!test.IsRunning)
+        {
+            <span>@ShortDuration(test.DurationMs)</span>
+        }
+        @if (test.MaxAttempts > 1)
+        {
+            <span>attempt @test.Attempt of @test.MaxAttempts</span>
+        }
+    </div>
+
+    @if (final?.Failure is { } failure)
+    {
+        <h4>Failure</h4>
+        <pre class="dp-failure">@(failure.StackTrace is null ? $"{failure.Type}: {failure.Message}" : $"{failure.Type}: {failure.Message}\n\n{failure.StackTrace}")</pre>
+    }
+    else if (final?.SkipReason is { } reason)
+    {
+        <div class="notice">@reason</div>
+    }
+
+    <h4>@(test.IsRunning ? "Log (live)" : "Log")</h4>
+    @if (!test.IsRunning && final is null)
+    {
+        <p class="faint">This test finished before the dashboard connected. Its log is in the run's TRX report.</p>
+    }
+    else
+    {
+        <LogView @key="(found.Run.Id, test.Id)" Class="dp-log" Lines="test.LogLines()" Version="test.Version" Empty="" />
+    }
+
+    @if (final is { Artifacts.Count: > 0 })
+    {
+        <h4>Artifacts · @final.Artifacts.Count</h4>
+        <ArtifactList RunId="@found.Run.Id" Artifacts="final.Artifacts.Select(ArtifactInfo.From).ToList()" />
+    }
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public string ProjectId { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string TestId { get; set; } = "";
+
+    // A single test's time, where milliseconds matter: "20 ms", "4.2 s", "2 min 05 s".
+    private static string ShortDuration(long ms)
+    {
+        var s = Math.Max(0, ms) / 1000.0;
+        return s < 1 ? $"{ms} ms"
+            : s < 60 ? s.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s"
+            : $"{(int)(s / 60)} min {(int)(s % 60):00} s";
+    }
+
+    private static string Chip(string status) => status switch
+    {
+        "passed" => "chip pass",
+        "failed" => "chip fail",
+        "running" => "chip env",
+        _ => "chip skip",
+    };
+}

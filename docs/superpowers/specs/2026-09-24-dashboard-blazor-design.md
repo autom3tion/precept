@@ -1,6 +1,6 @@
 # Precept dashboard — moving the page to Blazor WebAssembly
 
-Status: **in progress**. Phases 0 to 3 are built on `feat/live-dashboard-blazor` (§14 to §17). Date: 2026-09-24.
+Status: **in progress**. Phases 0 to 4 are built on `feat/live-dashboard-blazor` (§14 to §18); what is left is the switch (phase 5). Date: 2026-09-24.
 
 This document proposes replacing the dashboard's page (`src/Precept.Dashboard/wwwroot/*.js`) with a
 Blazor WebAssembly app written in C#. The server, the run protocol and the security model stay as
@@ -623,3 +623,62 @@ First results, same machine, same suite:
 
 The Grid's 8 frames/s is eight thumbnails at the thumbnail mode's one frame a second each; the
 focused tile's rate is the full mode's. Both are set by the run, and both pages show all of them.
+
+---
+
+## 18. Phase 4 results
+
+Projects on `/next/` is the JavaScript page's `#/projects`, ported whole: the project cards, the
+folder dialogs, the project page with its suites, tags, tests, run bar and output, and the detail
+panel with the test's source and last run. `/next/` now has every view the JavaScript page has.
+
+### 18.1 The rules, as classes (`Catalog/`)
+
+| Class | Replaces | What it decides |
+|---|---|---|
+| `ProjectsState` (grown) | `projects.js`'s `state` | The catalog: projects, folders, listings, output (trimmed at 5,000 lines), launches, refusals. Messages only. |
+| `ProjectRuns` | `projectRuns`, `latestRun`, `statusOf` | Which runs belong to a project (its launch, or the same project file) and a test's status in it, "stopped" included. |
+| `TestGroups` | `groupsOf` | Suites and tags, their order, A to Z with numbers as numbers, and what a run of several rows is called. |
+| `ProjectPage` | the rest of `projects.js` | The reader's choices, the run bar, pending clicks, launch toasts and "Open live run" waiting for its link, refresh, stop. |
+| `TestDetail` | `detail.js` | The open test, its tab, the source request, debounced while ↑/↓ walks the list and asked again after a reconnect. |
+| `FolderCatalog`, `AddFolderModel` | `folders.js` | The dialogs, the path field's suggestions and preview, adding, and "N projects added" once the first search ends. |
+| `SourceHighlighter`, `EditorLinks`, `CatalogText` | `highlight.js`, `editor.js`, the wording helpers | Text-only tokens, "Open in" links, and how times and shares are written. |
+
+`ProjectPage`, `TestDetail` and `FolderCatalog` send through `ICommandChannel`, which the
+connection implements and `DashboardClientCatalogTests` replaces with a recorder. Those tests cover
+grouping, highlighting, links, wording, output trimming, statuses, running (the command, the pending
+button, the run bar's total, the toast), refusals, the detail panel, and the folder field.
+
+### 18.2 What the page's policy and Blazor decided
+
+- **Bars without style attributes.** The breakdown rows on a card and the progress bars were widths
+  set from script. `Bar.razor` draws them as an SVG rect whose width is an attribute; `page.css`
+  gives it the colours app.css gave the old `<i>`.
+- **Script for what C# cannot do**, in `page.js`: resizing the suite list and the panel
+  (`resizeSide`, `resizePanel`, which report the width back to `Preferences`), ↑/↓ between test
+  rows, the folder field's keys, scrolling a tag's suite into view, opening the output drawer, and Esc
+  for the panel. The dialogs' own Esc moved from the capturing to the bubbling phase, so the folder
+  field's open suggestion list takes Esc first, as it did on the old page.
+- **A component with no parameters is drawn once.** Blazor redraws a child only when its parameters
+  change, so a component that reads state from a service and takes nothing stays as first drawn.
+  `ProjectsGrid`, `LastRunView` and, from phase 3, `GridControls` did exactly that in the browser; each
+  is now a `LiveComponent`. This is the pitfall to look for in every new component.
+- **Ids the old CSS styles by.** `#test-search`, `#sessions`, `#project-search` and `#projects` are
+  selectors in app.css, and the Blazor markup now carries them too (the first two were missing since
+  phase 2: the Live runs search box was not 220 px wide).
+
+### 18.3 Checked in a browser
+
+Adding a folder (suggestions, Tab to take one, the preview's count, Enter to add, the toast once),
+the project page's first listing (the building screen with its clock and last output line), 38 tests
+in 6 suites, tags with a selected tag's suites beneath it, the detail panel's highlighted source and
+"Open in VS Code", running a suite (the launch toast, the run bar's "Finished · 7 passed · 3 skipped",
+every row's dot and time, the suite's dot), the Last run tab with the retried test's attempt headers,
+Manage folders with Search again and Esc, and the remove confirmation. The same project on the
+JavaScript page looks the same.
+
+Not checked in a browser: dragging the resize handles (the pane was hidden, and drags need it on
+screen), the narrow-screen sheet, Stop on a running launch, and "Open live run" clicked before the run
+connects. Two things seen that are the server's, not the page's: build output in the SDK's Russian
+console encoding arrives garbled, and a folder whose only project was already learned from a run
+counts 0 projects.

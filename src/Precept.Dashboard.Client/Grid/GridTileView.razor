@@ -90,7 +90,7 @@
     {
         if (firstRender && !Tile.Running && !Tile.Kept && Tile.Test.EndedAt is { } ended)
         {
-            Browser.StartFadeAt(_node, Now - ended);
+            Browser.StartAnimationAt(_node, Now - ended);
         }
     }
 }

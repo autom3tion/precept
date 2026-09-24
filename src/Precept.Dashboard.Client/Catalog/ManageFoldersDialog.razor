@@ -1,0 +1,144 @@
+@implements IDisposable
+@inject FolderCatalog Folders
+@inject Toasts Toasts
+@inject RenderSchedule Schedule
+
+<Dialog Title="Manage folders" Subtitle="The dashboard finds test projects in these folders." OnClose="Folders.CloseManage">
+    <ChildContent>
+        <div>
+            @* Only a note that arrived while the dialog was open is news to its reader. *@
+            <p class="muted manage-note" role="status" hidden="@(NewNote is null)">@NewNote</p>
+            <ul class="folder-rows">
+                @if (Folders.Folders.Count == 0)
+                {
+                    <li class="muted folder-empty">No folders yet. Add one and the dashboard finds the test projects in it.</li>
+                }
+                @foreach (var folder in Folders.Folders)
+                {
+                    var label = Folders.Short(folder.Path);
+                    <li class="folder-row" @key="folder.Path">
+                        @if (folder.Searching is not null)
+                        {
+                            <span class="spinner" aria-hidden="true"></span>
+                        }
+                        else
+                        {
+                            <span class="ok" aria-hidden="true">✓</span>
+                        }
+                        <div class="folder-main">
+                            <div class="folder-path" title="@folder.Path">@label</div>
+                            <div class="muted small">@Detail(folder)</div>
+                        </div>
+                        <ActionButton Class="btn ghost row-btn" Title="Search again" AriaLabel="@($"Search {label} again")"
+                                      Busy="@(folder.Searching is not null || _rescanning.ContainsKey(folder.Path))" OnClick="() => Rescan(folder)">
+                            <span class="row-btn-icon" aria-hidden="true">↻</span><span class="row-btn-label">Search again</span>
+                        </ActionButton>
+                        <ActionButton Class="btn ghost row-btn" Title="Remove from the list" AriaLabel="@($"Remove {label}")"
+                                      Busy="_removing.Contains(folder.Path)" OnClick="() => Remove(folder)">✕</ActionButton>
+                    </li>
+                }
+            </ul>
+        </div>
+    </ChildContent>
+    <Footer>
+        <button type="button" class="btn ghost keep-online" @onclick="Folders.CloseManage">Close</button>
+        <button type="button" class="btn primary" @onclick="Folders.OpenAdd">+ Add folder</button>
+    </Footer>
+</Dialog>
+
+@if (_confirming is { } folder)
+{
+    var count = folder.ProjectCount;
+    <Dialog Title="Remove this folder?" OnClose="() => _confirming = null">
+        <ChildContent>
+            <p class="confirm-text" title="@folder.Path">Remove @Folders.Short(folder.Path)? @(count == 1 ? "Its 1 project leaves the list." : $"Its {count} projects leave the list.")</p>
+        </ChildContent>
+        <Footer>
+            <button type="button" class="btn ghost keep-online" @onclick="() => _confirming = null">Cancel</button>
+            <button type="button" class="btn danger" @onclick="() => { _confirming = null; Go(folder); }">Remove</button>
+        </Footer>
+    </Dialog>
+}
+
+@code {
+    // Path -> the searchedAt the folder had when ↻ was pressed. The button stays busy until a search
+    // newer than that has ended: a fast search can start and finish between two progress messages.
+    private readonly Dictionary<string, DateTimeOffset?> _rescanning = [];
+    private readonly HashSet<string> _removing = [];
+    private string? _noteAtOpen;
+    private FolderView? _confirming;
+
+    private string? NewNote => Folders.Note is { } note && note != _noteAtOpen ? note : null;
+
+    protected override void OnInitialized()
+    {
+        _noteAtOpen = Folders.Note;
+        Folders.FoldersChanged += OnFolders;
+
+        // "searched 2 min ago" moves on while the dialog sits open.
+        Schedule.Tick += Redraw;
+    }
+
+    public void Dispose()
+    {
+        Folders.FoldersChanged -= OnFolders;
+        Schedule.Tick -= Redraw;
+    }
+
+    private void Redraw() => _ = InvokeAsync(StateHasChanged);
+
+    private void OnFolders()
+    {
+        foreach (var (path, since) in _rescanning.ToList())
+        {
+            var view = Folders.ViewOf(path);
+            if (view is null || (view.Searching is null && view.SearchedAt is not null && view.SearchedAt != since))
+            {
+                _rescanning.Remove(path);
+            }
+        }
+
+        foreach (var path in _removing.ToList())
+        {
+            if (Folders.ViewOf(path) is null)
+            {
+                _removing.Remove(path);
+                Toasts.Show($"{Folders.Short(path)} removed from the list", ToastKind.Success);
+            }
+        }
+
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private string Detail(FolderView folder) =>
+        folder.Searching is { } searching
+            ? $"Searching… {CatalogText.Plural(searching.Looked, "folder")} looked at, {searching.Found} found"
+            : folder.SearchedAt is { } at
+                ? $"{CatalogText.Plural(folder.ProjectCount, "project")} · searched {CatalogText.Ago(at, DateTimeOffset.UtcNow)}"
+                : $"{CatalogText.Plural(folder.ProjectCount, "project")} · not searched yet";
+
+    private void Rescan(FolderView folder)
+    {
+        _rescanning[folder.Path] = folder.SearchedAt;
+        Folders.Send("rescanFolder", folder.Path);
+    }
+
+    // A folder with no projects takes nothing off the list, so it goes without asking.
+    private void Remove(FolderView folder)
+    {
+        if (folder.ProjectCount == 0)
+        {
+            Go(folder);
+        }
+        else
+        {
+            _confirming = folder;
+        }
+    }
+
+    private void Go(FolderView folder)
+    {
+        _removing.Add(folder.Path);
+        Folders.Send("removeFolder", folder.Path);
+    }
+}

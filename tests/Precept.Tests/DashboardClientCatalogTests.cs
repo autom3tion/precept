@@ -1,0 +1,272 @@
+extern alias client;
+
+using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
+using Precept.Dashboard;
+using Precept.Dashboard.Projects;
+using AddFolderModel = client::Precept.Dashboard.Client.Catalog.AddFolderModel;
+using BrowserPage = client::Precept.Dashboard.Client.Browser.BrowserPage;
+using CatalogText = client::Precept.Dashboard.Client.Catalog.CatalogText;
+using DetailTab = client::Precept.Dashboard.Client.Catalog.DetailTab;
+using EditorLinks = client::Precept.Dashboard.Client.Catalog.EditorLinks;
+using FolderCatalog = client::Precept.Dashboard.Client.Catalog.FolderCatalog;
+using GroupBy = client::Precept.Dashboard.Client.Catalog.GroupBy;
+using HashRouter = client::Precept.Dashboard.Client.Navigation.HashRouter;
+using ICommandChannel = client::Precept.Dashboard.Client.Connection.ICommandChannel;
+using LiveSelection = client::Precept.Dashboard.Client.State.LiveSelection;
+using PageMessages = client::Precept.Dashboard.Client.Wire.PageMessages;
+using ProjectPage = client::Precept.Dashboard.Client.Catalog.ProjectPage;
+using ProjectRuns = client::Precept.Dashboard.Client.Catalog.ProjectRuns;
+using ProjectsState = client::Precept.Dashboard.Client.State.ProjectsState;
+using RenderSchedule = client::Precept.Dashboard.Client.State.RenderSchedule;
+using RunsState = client::Precept.Dashboard.Client.State.RunsState;
+using SourceHighlighter = client::Precept.Dashboard.Client.Catalog.SourceHighlighter;
+using TestDetail = client::Precept.Dashboard.Client.Catalog.TestDetail;
+using TestGroups = client::Precept.Dashboard.Client.Catalog.TestGroups;
+using TestStatus = client::Precept.Dashboard.Client.Catalog.TestStatus;
+using Toasts = client::Precept.Dashboard.Client.Feedback.Toasts;
+
+namespace Precept.Tests;
+
+/// <summary>The Blazor page's Projects view, without a browser: its rules are plain classes.</summary>
+[TestSuite("Dashboard page projects")]
+[TestCategory("unit")]
+public class DashboardClientCatalogTests
+{
+    private const string ProjectId = "p1";
+    private const string ProjectPath = "C:/shop/Shop.Tests.csproj";
+
+    private static readonly ProjectFacts Facts = new("Shop.Tests", "0.12.0", "local", "default", ["local", "ci"], "C:/shop/bin/Shop.Tests.dll", ["net10.0"]);
+    private static readonly ProjectView Project = new(ProjectId, ProjectPath, ProjectSource.Folder, "ready", null, Facts, null, 3);
+
+    [Test("Suites keep the source's order, and A to Z sorts numbers as numbers")]
+    public void SuiteOrder()
+    {
+        var tests = new[] { Listed("t1", "Test 10", "Cart"), Listed("t2", "Test 2", "Cart"), Listed("t3", "Login", "Auth") };
+
+        Check.Equal(new[] { "Cart", "Auth" }, TestGroups.Of(tests, GroupBy.Suite, alphabetically: false).Select(g => g.Name).ToArray(), "as discovered");
+        var sorted = TestGroups.Of(tests, GroupBy.Suite, alphabetically: true);
+        Check.Equal(new[] { "Auth", "Cart" }, sorted.Select(g => g.Name).ToArray(), "by name");
+        Check.Equal(new[] { "Test 2", "Test 10" }, sorted[1].Tests.Select(t => t.Name).ToArray(), "2 before 10");
+    }
+
+    [Test("Tags are listed by name with the untagged last, and a test with two tags is in both")]
+    public void TagGroups()
+    {
+        var tests = new[] { Listed("t1", "A", "Cart", "smoke", "api"), Listed("t2", "B", "Cart"), Listed("t3", "C", "Cart", "api") };
+        var groups = TestGroups.Of(tests, GroupBy.Tag, alphabetically: false);
+
+        Check.Equal(new[] { "@api", "@smoke", "No tag" }, groups.Select(g => g.Name).ToArray(), "names, then no tag");
+        Check.Equal(2, groups[0].Tests.Count, "both api tests");
+        Check.Equal(2, TestGroups.DistinctTests(groups.Take(2)), "a test in two picked tags counts once");
+        Check.Equal("@api, @smoke", TestGroups.Label(GroupBy.Tag, [.. groups.Take(2)]), "a few tags are named");
+    }
+
+    [Test("Source is coloured as text only, whatever it holds")]
+    public void Highlighting()
+    {
+        var gherkin = SourceHighlighter.Gherkin(["  Given the user \"<b>bob</b>\" has <count> items", "  | a | b |"]);
+        Check.Equal("tok-kw", gherkin[0][1].Class, "the step keyword");
+        Check.True(gherkin[0].Any(t => t.Class == "tok-str" && t.Text == "\"<b>bob</b>\""), "markup in a string is text in a token");
+        Check.True(gherkin[0].Any(t => t.Class == "tok-num" && t.Text == "<count>"), "an outline's placeholder");
+        Check.Equal("tok-table", gherkin[1].Single().Class, "a table row");
+
+        var csharp = SourceHighlighter.CSharp(["[Test(\"x\")] public void A() /* one", "two */ var s = @\"q\";"]);
+        Check.True(csharp[0].Any(t => t.Class == "tok-attr"), "an attribute");
+        Check.True(csharp[0].Any(t => t.Class == "tok-kw" && t.Text == "public"), "a keyword");
+        Check.Equal("tok-cm", csharp[1][0].Class, "a block comment carries over to the next line");
+        Check.True(csharp[1].Any(t => t.Class == "tok-str" && t.Text == "@\"q\""), "a verbatim string");
+        Check.Equal("[Test(\"x\")] public void A() /* one", string.Concat(csharp[0].Select(t => t.Text)), "no character lost or added");
+    }
+
+    [Test("An editor link encodes the path the way each editor reads it")]
+    public void EditorLink()
+    {
+        Check.Equal("vscode://file/C:/my%20dir/Cart.cs:12", EditorLinks.For("vscode", @"C:\my dir\Cart.cs", 12), "a Windows path for VS Code");
+        Check.Equal("cursor://file/home/me/%23shop/Cart.cs:3", EditorLinks.For("cursor", "/home/me/#shop/Cart.cs", 3), "a # cannot end the path early");
+        Check.Equal("jetbrains://rider/navigate/reference?path=%2Fsrc%2FCart.cs&line=7", EditorLinks.For("rider", "/src/Cart.cs", 7), "Rider takes the path as a parameter");
+        Check.True(EditorLinks.For("none", "/src/Cart.cs", 7) is null, "none means no link");
+    }
+
+    [Test("A share never reads 0% or 100% when it is neither, and clocks tick in whole seconds")]
+    public void Wording()
+    {
+        Check.Equal(1, CatalogText.Percent(1, 1000), "a little is not nothing");
+        Check.Equal(99, CatalogText.Percent(999, 1000), "almost is not everything");
+        Check.Equal(100, CatalogText.Percent(5, 5), "everything is");
+        Check.Equal("1:05", CatalogText.Clock(TimeSpan.FromSeconds(65.9)), "a running clock");
+        Check.Equal("2 min 05 s", CatalogText.Duration(TimeSpan.FromSeconds(125)), "a duration that is over");
+        Check.Equal("…/work/shop", CatalogText.ShortPath("C:/work/shop/Shop.Tests.csproj"), "the folder and its parent");
+        Check.Equal("Shop.Tests", CatalogText.NameOf(Project with { Facts = null }), "a project not yet inspected is named after its file");
+    }
+
+    [Test("A long build's output is trimmed to its limit, and drawn again whole when it is")]
+    public void OutputTrim()
+    {
+        var projects = new ProjectsState();
+        projects.Apply(new OutputMessage(ProjectId, ["first"], Reset: true));
+        var generation = projects.OutputGeneration(ProjectId);
+
+        projects.Apply(new OutputMessage(ProjectId, [.. Enumerable.Range(0, ProjectsState.MaxOutputLines + 600).Select(i => $"line {i}")], Reset: false));
+
+        Check.Equal(ProjectsState.MaxOutputLines, projects.Output(ProjectId).Count, "the newest lines are kept");
+        Check.True(projects.OutputGeneration(ProjectId) > generation, "and the page redraws the whole output");
+    }
+
+    [Test("A test's status is its latest run's, and stopped once the process that ran it is gone")]
+    public void Statuses()
+    {
+        var (projects, runs, projectRuns) = World();
+        Feed(runs, UiMessages.Session(Session("r1", SessionStatus.Running)), Run("r1", new TestStartingMessage { TestId = "a" }));
+
+        Check.Equal(TestStatus.Running, projectRuns.StatusOf(ProjectId, "a"), "a run from the same project file counts");
+        Check.Equal(TestStatus.Idle, projectRuns.StatusOf(ProjectId, "b"), "a test no run holds");
+
+        Feed(runs, UiMessages.Session(Session("r1", SessionStatus.Disconnected)));
+        Check.Equal(TestStatus.Stopped, projectRuns.StatusOf(ProjectId, "a"), "its run's connection closed with the test running");
+        Check.Equal(TestStatus.Failed, ProjectRuns.Worst([TestStatus.Passed, TestStatus.Failed, TestStatus.Running]), "one failure makes the group fail");
+    }
+
+    [Test("Run all sends the run, waits for its launch, then announces it on the run bar and in a toast")]
+    public void RunAll()
+    {
+        var (projects, runs, projectRuns) = World();
+        var channel = new RecordingChannel();
+        var toasts = new Toasts(_ => new TaskCompletionSource().Task);
+        var page = Page(projects, projectRuns, channel, toasts);
+
+        page.RunAll(Project);
+        var sent = channel.Sent.Single();
+        Check.Equal("run", sent.Kind, "a run command");
+        Check.Equal("all", sent.Scope, "for every test");
+        Check.True(sent.Environment is null, "the default environment is left to the run to resolve");
+        Check.True(page.IsPending(ProjectId, "run-all"), "the button shows busy");
+        Check.False(page.CanRun(Project), "and no second run starts meanwhile");
+
+        var launch = new LaunchView("l1", ProjectId, "building", null, null, null, DateTimeOffset.Now, "All tests");
+        projects.Apply(new LaunchMessage(ProjectId, launch));
+
+        Check.False(page.IsPending(ProjectId, "run-all"), "the launch answers the click");
+        Check.Equal(3, page.RunBar(ProjectId, launch)?.Total, "the run bar knows how many tests were asked for");
+        Check.Equal("▶ All tests launched · 3 tests", toasts.Items.Single().Text, "and the page that clicked says so");
+    }
+
+    [Test("A refused run says why, once, on the page that asked")]
+    public void RefusedRun()
+    {
+        var (projects, runs, projectRuns) = World();
+        var toasts = new Toasts(_ => new TaskCompletionSource().Task);
+        var page = Page(projects, projectRuns, new RecordingChannel(), toasts);
+
+        projects.Apply(new LaunchRefusedMessage(ProjectId, "Another page asked."));
+        Check.Equal(0, toasts.Items.Count, "a refusal of another page's run is not this page's news");
+
+        page.ChooseEnvironment(ProjectId, "ci");
+        page.RunAll(Project);
+        projects.Apply(new LaunchRefusedMessage(ProjectId, "A run is already going."));
+
+        Check.Equal("The run was not started. A run is already going.", toasts.Items.Single().Text, "the reason, in an error");
+        Check.True(page.CanRun(Project), "and the page can ask again");
+    }
+
+    [Test("The detail panel opens a failed test on its last run, and ignores an answer for a test it left")]
+    public void DetailPanel()
+    {
+        var (projects, runs, projectRuns) = World();
+        Feed(
+            runs,
+            UiMessages.Session(Session("r1", SessionStatus.Finished)),
+            Run("r1", new TestFinishedMessage { TestId = "bad", Outcome = PreceptOutcome.Failed }));
+        var channel = new RecordingChannel();
+        var detail = new TestDetail(channel, projectRuns, new RenderSchedule());
+
+        detail.Open(ProjectId, "bad");
+        Check.Equal(DetailTab.Run, detail.Tab, "a failure opens on why it failed");
+        var first = channel.Sent.Single().RequestId;
+
+        detail.Open(ProjectId, "good");
+        detail.OnSourceResult(new TestSourceResultMessage(first!, true, null, Source()));
+        Check.True(detail.Loading, "the old test's source is not shown for the new one");
+    }
+
+    [Test("The folder field narrows its suggestions as the reader types, and a pick completes the path")]
+    public void FolderSuggestions()
+    {
+        var model = new AddFolderModel(Folders(new RecordingChannel()), new Toasts(), () => { });
+
+        model.Changed("C:/wo");
+        model.OnSuggestions(new FolderSuggestionsMessage("C:/wo", ["work", "world", "Other"], null));
+        Check.Equal(new[] { "work", "world" }, model.Matches.ToArray(), "names starting with what is typed");
+
+        model.Changed("C:/work");
+        Check.Equal(new[] { "work" }, model.Matches.ToArray(), "narrowed on the page before the next answer");
+
+        model.Accept("work");
+        Check.Equal("C:/work/", model.Text, "a pick completes the folder and adds a separator");
+        Check.Equal(0, model.Matches.Count, "and a new folder has no suggestions until it is asked about");
+    }
+
+    private static (ProjectsState Projects, RunsState Runs, ProjectRuns ProjectRuns) World()
+    {
+        var projects = new ProjectsState();
+        projects.Apply(new ProjectMessage(Project));
+        var runs = new RunsState();
+        return (projects, runs, new ProjectRuns(projects, runs));
+    }
+
+    private static ProjectPage Page(ProjectsState projects, ProjectRuns projectRuns, RecordingChannel channel, Toasts toasts) =>
+        new(projects, projectRuns, channel, toasts, Router(), new LiveSelection(), new RenderSchedule(), _ => new TaskCompletionSource().Task);
+
+    private static FolderCatalog Folders(RecordingChannel channel) => new(new ProjectsState(), channel, new Toasts(), new RenderSchedule());
+
+    // The router is only read here; nothing in these tests navigates.
+    private static HashRouter Router() => new(new TestNavigation(), new BrowserPage(new NoScript()));
+
+    private static void Feed(RunsState runs, params byte[][] messages)
+    {
+        foreach (var json in messages)
+        {
+            runs.Apply(PageMessages.Read(json)!);
+        }
+    }
+
+    private static byte[] Run(string runId, DashboardMessage message) => UiMessages.Message(runId, DashboardProtocol.Serialize(message));
+
+    private static SessionView Session(string id, SessionStatus status) =>
+        new(id, "Shop.Tests", "local", "0.12.0", 1, 3, 1, DateTimeOffset.Now, status, null, false, ProjectPath);
+
+    private static ListedTestView Listed(string id, string name, string suite, params string[] tags) =>
+        new(id, name, suite, "Shop." + suite, tags, null, null, 1);
+
+    private static TestSource Source() =>
+        new("csharp", "Cart.cs", "C:/shop/Cart.cs", 1, new SourceBlock(1, ["class Cart {}"], 1), null, null, null, false);
+
+    private sealed class RecordingChannel : ICommandChannel
+    {
+        public List<UiCommand> Sent { get; } = [];
+
+        public bool IsOpen => true;
+
+        public int Generation => 1;
+
+        public bool Send(UiCommand command)
+        {
+            Sent.Add(command);
+            return true;
+        }
+    }
+
+    private sealed class TestNavigation : NavigationManager
+    {
+        public TestNavigation() => Initialize("http://127.0.0.1/next/", "http://127.0.0.1/next/");
+
+        protected override void NavigateToCore(string uri, NavigationOptions options) => Uri = ToAbsoluteUri(uri).ToString();
+    }
+
+    private sealed class NoScript : IJSRuntime
+    {
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => ValueTask.FromResult(default(TValue)!);
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) => ValueTask.FromResult(default(TValue)!);
+    }
+}

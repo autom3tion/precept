@@ -1,0 +1,174 @@
+@implements IDisposable
+@inject TestDetail Detail
+@inject ProjectPage Page
+@inject ProjectRuns Runs
+@inject ProjectsState Projects
+@inject Preferences Preferences
+@inject BrowserPage Browser
+@inject Toasts Toasts
+
+@*
+    One test of the project page: its scenario or method beside its last run. The source is the
+    project's own text and the log the test's own: both are written as text only.
+*@
+<div class="dp-wrap" hidden="@(Detail.SelectedFor(Project.Id) is null)">
+    <div class="dp-backdrop" @onclick="Detail.Close"></div>
+    <aside class="detail-panel" role="complementary" aria-label="Test detail">
+        <div @ref="_handle" class="dp-handle" role="separator" aria-orientation="vertical" aria-label="Resize the detail panel" tabindex="0"></div>
+        @if (Detail.SelectedFor(Project.Id) is { } testId)
+        {
+            var test = Projects.Listing(Project.Id)?.Tests.FirstOrDefault(t => t.Id == testId);
+            var status = Runs.StatusOf(Project.Id, testId);
+            var source = Detail.Source;
+            var line = source is null ? 0 : source.Block.MarkLine ?? source.Line;
+            var link = source is null ? null : EditorLinks.For(Preferences.Editor, source.AbsolutePath, line);
+            var runKey = $"detail-run:{testId}";
+            var where = source is null ? "" : $"{source.AbsolutePath}:{line}";
+            <div class="dp-head">
+                <div class="dp-title-row">
+                    <h3 class="dp-title">@(test?.Name ?? testId)</h3>
+                    <button type="button" class="icon-btn keep-online dp-close" aria-label="Close the detail panel" @onclick="Detail.Close">✕</button>
+                </div>
+                <div class="dp-meta">
+                    <span class="@Chip(status)">@(status == TestStatus.Idle ? "not run" : status.ToString().ToLowerInvariant())</span>
+                    @if (test?.ClassName is { Length: > 0 } cls)
+                    {
+                        <span class="dp-class">@cls</span>
+                    }
+                </div>
+                <div class="dp-actions">
+                    <ActionButton Class="btn primary dp-run" Busy="Page.IsPending(Project.Id, runKey)" Disabled="@(!Page.CanRun(Project) || test is null)"
+                                  OnClick="() => Page.RunTest(Project, test!, runKey)">▶ Run this test</ActionButton>
+                    @if (link is not null)
+                    {
+                        <a class="btn ghost dp-editor" href="@link">Open in @Preferences.Editors.First(e => e.Id == Preferences.Editor).Label ↗</a>
+                    }
+                </div>
+            </div>
+            <div class="dp-tabs" role="tablist" aria-label="Test detail">
+                @foreach (var (tab, label) in new[] { (DetailTab.Source, "Source"), (DetailTab.Run, "Last run") })
+                {
+                    <button type="button" role="tab" class="@(Detail.Tab == tab ? "dp-tab selected" : "dp-tab")" aria-selected="@(Detail.Tab == tab ? "true" : "false")"
+                            @onclick="() => Detail.ShowTab(tab)">@label</button>
+                }
+            </div>
+            <div class="dp-body">
+                @if (Detail.Tab == DetailTab.Source)
+                {
+                    @if (Detail.Loading)
+                    {
+                        <div class="dp-loading"><span class="spinner" aria-hidden="true"></span>Loading source…</div>
+                    }
+                    else if (source is null)
+                    {
+                        <div class="empty">@Detail.Problem</div>
+                    }
+                    else
+                    {
+                        <div class="dp-caption">
+                            <code title="@source.AbsolutePath">@source.File:@line</code>
+                            <button type="button" class="link-btn keep-online" @onclick="() => CopyAsync(where)">Copy path</button>
+                        </div>
+                        @if (source.Language == "gherkin")
+                        {
+                            var canWiden = source.Whole is { } whole && whole.Lines.Count != source.Block.Lines.Count;
+                            @if (canWiden)
+                            {
+                                <button type="button" class="link-btn keep-online dp-whole" @onclick="Detail.ToggleWhole">@(Detail.Whole ? "Show this scenario only" : "Show whole feature")</button>
+                            }
+                            @if (Detail.Whole && canWiden)
+                            {
+                                var first = source.Block.StartLine;
+                                var last = first + source.Block.Lines.Count - 1;
+                                <CodeView Block="source.Whole!" Language="gherkin" Marked="n => n >= first && n <= last" ShowMarked="true" />
+                            }
+                            else
+                            {
+                                @if (source.Background is { } background)
+                                {
+                                    <details class="dp-background" open>
+                                        <summary>Background</summary>
+                                        <CodeView Block="background" Language="gherkin" Marked="_ => false" Class="muted" />
+                                    </details>
+                                }
+                                @* The listed line: an outline's Examples row for this test, or the scenario's own header. *@
+                                <CodeView Block="source.Block" Language="gherkin" Marked="n => n == source.Block.MarkLine" />
+                            }
+                        }
+                        else
+                        {
+                            @if (source.Approximate)
+                            {
+                                <div class="notice">Showing the lines around this test; the method's end could not be found.</div>
+                            }
+                            <CodeView Block="source.Block" Language="csharp" Marked="n => n == source.Block.MarkLine" />
+                        }
+                    }
+                }
+                else
+                {
+                    <LastRunView ProjectId="@Project.Id" TestId="@testId" />
+                }
+            </div>
+        }
+    </aside>
+</div>
+
+@code {
+    private ElementReference _handle;
+    private DotNetObjectReference<DetailPanel>? _self;
+    private ScriptHandle? _escape;
+
+    [Parameter, EditorRequired]
+    public ProjectView Project { get; set; } = null!;
+
+    [JSInvokable]
+    public void Resized(int width) => Preferences.DetailWidth = width;
+
+    /// <summary>Esc closes the panel; a dialog or a field on the page takes it first.</summary>
+    [JSInvokable]
+    public void Escaped()
+    {
+        if (Detail.IsOpen)
+        {
+            Detail.Close();
+        }
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _self = DotNetObjectReference.Create(this);
+            Browser.ResizePanel(_handle, Preferences.DetailWidth ?? 480, _self);
+            _escape = Browser.OnEscape(_self);
+        }
+    }
+
+    public void Dispose()
+    {
+        _escape?.Dispose();
+        _self?.Dispose();
+    }
+
+    private static string Chip(TestStatus status) => status switch
+    {
+        TestStatus.Passed => "chip pass",
+        TestStatus.Failed => "chip fail",
+        TestStatus.Skipped => "chip skip",
+        TestStatus.Running => "chip env",
+        _ => "chip",
+    };
+
+    private async Task CopyAsync(string text)
+    {
+        if (await Browser.CopyAsync(text))
+        {
+            Toasts.Show("Copied", ToastKind.Success);
+        }
+        else
+        {
+            Toasts.Show("This browser does not allow copying from the page.", ToastKind.Error);
+        }
+    }
+}

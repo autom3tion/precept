@@ -31,6 +31,9 @@ public sealed class Toast
 
     public ToastAction? Action { get; }
 
+    /// <summary>Its action's result is on the way: the button shows a spinner and takes no more clicks.</summary>
+    public bool Busy { get; set; }
+
     /// <summary>On its way out: drawn fading for a moment before it is removed.</summary>
     public bool Leaving { get; internal set; }
 

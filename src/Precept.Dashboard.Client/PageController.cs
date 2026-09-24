@@ -1,4 +1,5 @@
 using Precept.Dashboard.Client.Browser;
+using Precept.Dashboard.Client.Catalog;
 using Precept.Dashboard.Client.Connection;
 using Precept.Dashboard.Client.Feedback;
 using Precept.Dashboard.Client.Navigation;
@@ -22,7 +23,10 @@ internal sealed class PageController(
     BrowserPage browser,
     HashRouter router,
     Toasts toasts,
-    GridWall grid)
+    GridWall grid,
+    ProjectPage projectPage,
+    TestDetail detail,
+    FolderCatalog folders)
 {
     public void Start()
     {
@@ -50,6 +54,21 @@ internal sealed class PageController(
             case ReplayedMessage:
                 projects.ForgetRunsOtherThan(runs.Runs.Select(r => r.Id));
                 break;
+            case TestSourceResultMessage m:
+                detail.OnSourceResult(m);
+                break;
+            case TestsMessage { Listing: not null } m:
+                detail.OnListing(m.Id);
+                break;
+            case FolderSuggestionsMessage m:
+                folders.AddDialog?.OnSuggestions(m);
+                break;
+            case FolderPreviewMessage m:
+                folders.AddDialog?.OnPreview(m);
+                break;
+            case FoldersMessage:
+                folders.OnFolders();
+                break;
             case SessionMessage m:
                 selection.SelectRunIfNone(m.Session.Id);
                 break;
@@ -68,6 +87,8 @@ internal sealed class PageController(
         frames.Clear();
         runs.Clear();
         projects.Clear();
+        projectPage.Reset();
+        folders.AddDialog?.OnReconnect();
     }
 
     private void OnFramesEnded(string run, string? testId)
@@ -82,6 +103,12 @@ internal sealed class PageController(
 
     private void OnConnectionStateChanged()
     {
+        // Requests the Add folder dialog made before the page's first connection are sent once it opens.
+        if (connection.State == ConnectionState.Live)
+        {
+            folders.AddDialog?.OnOpen();
+        }
+
         // A locked page is not reconnecting: it waits for a new link, and is not "offline" either.
         browser.SetOffline(connection.State is ConnectionState.Connecting or ConnectionState.Reconnecting);
 
@@ -111,6 +138,16 @@ internal sealed class PageController(
         if (!connection.IsOpen)
         {
             return;
+        }
+
+        // The project page's own requests: its tests, once per visit, and a source asked for again
+        // when its answer died with a connection.
+        projectPage.Sync();
+        // The panel belongs to one project's page: another project's, or the grid, closes it. Live runs
+        // does not, so going to a test's log and back finds the panel as it was left.
+        if (router.Current is { Tab: PageTab.Projects })
+        {
+            detail.Sync(router.Current.ProjectId);
         }
 
         // A hidden tab watches nothing, and neither does a view without browsers: every stream stops.

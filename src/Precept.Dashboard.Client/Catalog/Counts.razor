@@ -1,0 +1,30 @@
+@* "3 passed · 1 failed": only the kinds there are, each in its colour. *@
+@{
+    var parts = new List<(string Class, string Text)>();
+    if (Passed > 0) { parts.Add(("passed-text", $"{Passed} passed")); }
+    if (Failed > 0) { parts.Add(("failed-text", $"{Failed} failed")); }
+    if (Skipped > 0) { parts.Add(("skipped-text", $"{Skipped} skipped")); }
+}
+@foreach (var (cls, text) in parts)
+{
+    @if (Separated || cls != parts[0].Class)
+    {
+        @(" · ")
+    }
+    <span class="@cls">@text</span>
+}
+
+@code {
+    [Parameter]
+    public int Passed { get; set; }
+
+    [Parameter]
+    public int Failed { get; set; }
+
+    [Parameter]
+    public int Skipped { get; set; }
+
+    /// <summary>Each part follows something already said, so the first gets a separator too.</summary>
+    [Parameter]
+    public bool Separated { get; set; }
+}

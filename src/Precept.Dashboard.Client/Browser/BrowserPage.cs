@@ -90,10 +90,37 @@ internal sealed class BrowserPage(IJSRuntime js) : IPageStorage, IAsyncDisposabl
     public void SetSearch(ElementReference input) => Module.InvokeVoid("setSearch", input);
 
     /// <summary>Starts reporting which Grid tiles are near the screen; dispose the result to stop.</summary>
-    public TileObserver ObserveTiles<T>(ElementReference root, DotNetObjectReference<T> grid)
+    public ScriptHandle ObserveTiles<T>(ElementReference root, DotNetObjectReference<T> grid)
         where T : class => new(Module.Invoke<IJSInProcessObjectReference>("observeTiles", root, grid));
 
-    public void StartFadeAt(ElementReference tile, TimeSpan elapsed) => Module.InvokeVoid("startFadeAt", tile, elapsed.TotalMilliseconds);
+    /// <summary>Carries an element's animation on from <paramref name="elapsed"/> in, for one drawn part-way through it.</summary>
+    public void StartAnimationAt(ElementReference element, TimeSpan elapsed) => Module.InvokeVoid("startAnimationAt", element, elapsed.TotalMilliseconds);
+
+    /// <summary>Makes a handle resize the project page's suite list; the owner's <c>Resized</c> hears the new width.</summary>
+    public void ResizeSide<T>(ElementReference handle, int width, DotNetObjectReference<T> owner)
+        where T : class => Module.InvokeVoid("resizeSide", handle, width, owner);
+
+    /// <summary>Makes a handle resize the project page's detail panel; the owner's <c>Resized</c> hears the new width.</summary>
+    public void ResizePanel<T>(ElementReference handle, int width, DotNetObjectReference<T> owner)
+        where T : class => Module.InvokeVoid("resizePanel", handle, width, owner);
+
+    public void TestRows<T>(ElementReference list, DotNetObjectReference<T> owner)
+        where T : class => Module.InvokeVoid("testRows", list, owner);
+
+    public void ShowSection(ElementReference container, string key) => Module.InvokeVoid("showSection", container, key);
+
+    public void OpenAtEnd(ElementReference details, ElementReference log) => Module.InvokeVoid("openAtEnd", details, log);
+
+    public void ShowElement(ElementReference element) => Module.InvokeVoid("showElement", element);
+
+    public void OpenDetails(ElementReference details, ElementReference log) => Module.InvokeVoid("openDetails", details, log);
+
+    /// <summary>Calls the owner's <c>Escaped</c> on Esc, outside dialogs and fields; dispose the result to stop.</summary>
+    public ScriptHandle OnEscape<T>(DotNetObjectReference<T> owner)
+        where T : class => new(Module.Invoke<IJSInProcessObjectReference>("onEscape", owner));
+
+    public void Combobox<T>(ElementReference input, DotNetObjectReference<T> owner)
+        where T : class => Module.InvokeVoid("combobox", input, owner);
 
     [JSInvokable]
     public void OnVisibilityChanged(bool visible) => VisibilityChanged?.Invoke(visible);
@@ -111,8 +138,8 @@ internal sealed class BrowserPage(IJSRuntime js) : IPageStorage, IAsyncDisposabl
     }
 }
 
-/// <summary>The page script's IntersectionObserver for the Grid; disposing it stops it.</summary>
-public sealed class TileObserver(IJSInProcessObjectReference observer) : IDisposable
+/// <summary>Something the page script started and keeps running, such as an observer or a listener; disposing it stops it.</summary>
+public sealed class ScriptHandle(IJSInProcessObjectReference observer) : IDisposable
 {
     public void Dispose()
     {

@@ -203,13 +203,14 @@ function trapTab(box, e) {
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
 }
 
-// In the capturing phase, so the top dialog hears Esc before anything behind it does.
+// Bubbling, so a widget inside the dialog (the folder field's suggestion list) takes Esc first and
+// stops it; everything behind the dialog is outside it, so the dialog still hears Esc before they do.
 document.addEventListener("keydown", e => {
   const top = dialogs.at(-1);
-  if (!top) return;
-  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); top.dialog.invokeMethodAsync("Close"); }
+  if (!top || e.defaultPrevented) return;
+  if (e.key === "Escape") { e.preventDefault(); top.dialog.invokeMethodAsync("Close"); }
   else if (e.key === "Tab") trapTab(top.box, e);
-}, true);
+});
 
 // "/" puts the cursor in the search box, as on a project's page. Typed into a field it is only a
 // slash, and a dialog on top keeps it.
@@ -257,8 +258,127 @@ export function observeTiles(root, grid) {
   return { stop() { intersections.disconnect(); mutations.disconnect(); } };
 }
 
-// A finished tile fades over 10 s (app.css). One drawn part-way through carries on from where it
-// would be; set through the style object, which the page's policy allows where a style attribute is not.
-export function startFadeAt(tile, elapsedMs) {
-  tile.style.animationDelay = `-${Math.max(0, elapsedMs)}ms`;
+// An element drawn part-way through its animation (a Grid tile fading out, a new project card fading
+// in) carries on from where it would be. Set through the style object, which the page's policy allows
+// where a style attribute is not.
+export function startAnimationAt(element, elapsedMs) {
+  element.style.animationDelay = `-${Math.max(0, elapsedMs)}ms`;
+}
+
+// A pane edge dragged or arrowed to resize it. The width lands in a CSS variable on host (through the
+// style object, like the animations above), is kept within min and max (a function, so a narrow window
+// leaves the rest of the page room), and is reported when the drag ends so the page can remember it.
+function resizer(handle, host, variable, width, min, max, fromPointer, grows, owner) {
+  const limit = w => Math.round(Math.min(Math.max(w, min), Math.max(min, max())));
+  let current = width;
+  const apply = w => { current = limit(w); host.style.setProperty(variable, `${current}px`); };
+  apply(width);
+  handle.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    const move = ev => apply(fromPointer(ev));
+    // Capture can end without an up (the window losing focus); lostpointercapture says so every time.
+    const end = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("lostpointercapture", end);
+      owner.invokeMethod("Resized", current);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("lostpointercapture", end);
+  });
+  handle.addEventListener("keydown", e => {
+    const step = e.key === "ArrowRight" ? 16 : e.key === "ArrowLeft" ? -16 : 0;
+    if (!step) return;
+    e.preventDefault();
+    apply(current + step * grows);
+    owner.invokeMethod("Resized", current);
+  });
+  window.addEventListener("resize", () => apply(current));
+}
+
+// The suite list beside the tests: its right edge follows the pointer. The width is set on the page
+// body the handle sits in, which lays out the list, the tests and the panel.
+export function resizeSide(handle, width, owner) {
+  const body = handle.closest(".pv-body");
+  const side = handle.parentElement;
+  resizer(handle, body, "--side-w", width, 180, () => 480, ev => ev.clientX - side.getBoundingClientRect().left, 1, owner);
+}
+
+// The detail panel: its left edge follows the pointer, and it leaves the list and the tests room.
+export function resizePanel(handle, width, owner) {
+  const body = handle.closest(".pv-body");
+  const room = () => body.clientWidth - (parseFloat(body.style.getPropertyValue("--side-w")) || 300) - 360;
+  resizer(handle, body, "--panel-w", width, 320, room, ev => body.getBoundingClientRect().right - ev.clientX, -1, owner);
+}
+
+// The project page's test rows: ↑ and ↓ move between them, Enter opens one, and once the detail
+// panel is open it follows the keyboard. The page says which row is which by data-row.
+export function testRows(list, owner) {
+  list.addEventListener("keydown", e => {
+    const row = e.target instanceof Element ? e.target.closest("[data-row]") : null;
+    if (!row || e.target !== row) return;
+    if (e.key === "Enter") { e.preventDefault(); owner.invokeMethod("RowOpened", row.dataset.row); return; }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const rows = [...list.querySelectorAll("[data-row]")];
+    const next = rows[rows.indexOf(row) + (e.key === "ArrowDown" ? 1 : -1)];
+    if (!next) return;
+    next.focus();
+    owner.invokeMethod("RowMoved", next.dataset.row);
+  });
+}
+
+// A tag's suite picked on the left: its section on the right scrolls to the top and flashes, again
+// if the same one is picked twice.
+export function showSection(container, key) {
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  for (const section of container.querySelectorAll("[data-sub]")) {
+    if (section.dataset.sub !== key) continue;
+    section.classList.remove("flash");
+    void section.offsetWidth;
+    section.classList.add("flash");
+    section.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" });
+  }
+}
+
+// A <details> that opens scrolls its log to the end: a closed panel has no height to keep scrolled,
+// and the end is what its summary line promised.
+export function openAtEnd(details, log) {
+  details.addEventListener("toggle", () => { if (details.open) log.scrollTop = log.scrollHeight; });
+}
+
+export function showElement(element) {
+  element.scrollIntoView({ block: "nearest" });
+}
+
+// The folder field's keys. Whether its list is open is on the field itself (aria-expanded), so this
+// only decides which keys the page takes from the browser; what each one does is the page's call.
+export function combobox(input, owner) {
+  input.addEventListener("keydown", e => {
+    const open = input.getAttribute("aria-expanded") === "true";
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); owner.invokeMethod("Arrow", e.key === "ArrowDown"); }
+    else if (e.key === "Tab" && !e.shiftKey && open) { e.preventDefault(); owner.invokeMethod("TakeSuggestion"); }
+    else if (e.key === "Escape" && open) { e.preventDefault(); owner.invokeMethod("Dismiss"); }
+    else if (e.key === "Enter") { e.preventDefault(); owner.invokeMethod("Enter"); }
+  });
+}
+
+// Opens a <details> from the page (a build that failed opens its output) and shows its log's end.
+export function openDetails(details, log) {
+  details.open = true;
+  log.scrollTop = log.scrollHeight;
+  details.scrollIntoView({ block: "nearest" });
+}
+
+// Esc anywhere on the page, for a panel that closes on it: not while a dialog is open, which takes it
+// first, and not while the reader types in a field, where Esc belongs to the field.
+export function onEscape(owner) {
+  const listener = e => {
+    if (e.key !== "Escape" || e.defaultPrevented || dialogs.length > 0) return;
+    if (e.target instanceof Element && e.target.closest("input, select, textarea")) return;
+    e.preventDefault();
+    owner.invokeMethod("Escaped");
+  };
+  document.addEventListener("keydown", listener);
+  return { stop() { document.removeEventListener("keydown", listener); } };
 }

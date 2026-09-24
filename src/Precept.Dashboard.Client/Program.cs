@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Precept.Dashboard.Client;
 using Precept.Dashboard.Client.Attachments;
 using Precept.Dashboard.Client.Browser;
+using Precept.Dashboard.Client.Catalog;
 using Precept.Dashboard.Client.Connection;
 using Precept.Dashboard.Client.Feedback;
 using Precept.Dashboard.Client.Navigation;
@@ -21,8 +22,23 @@ builder.Services.AddSingleton(_ => new Toasts());
 builder.Services.AddSingleton<PageKey>();
 builder.Services.AddSingleton<ArtifactFiles>();
 builder.Services.AddSingleton<DashboardConnection>();
+builder.Services.AddSingleton<ICommandChannel>(services => services.GetRequiredService<DashboardConnection>());
 builder.Services.AddSingleton(_ => new RunsState());
-builder.Services.AddSingleton<ProjectsState>();
+builder.Services.AddSingleton(_ => new ProjectsState());
+builder.Services.AddSingleton<ProjectRuns>();
+builder.Services.AddSingleton(services => new ProjectPage(
+    services.GetRequiredService<ProjectsState>(),
+    services.GetRequiredService<ProjectRuns>(),
+    services.GetRequiredService<ICommandChannel>(),
+    services.GetRequiredService<Toasts>(),
+    services.GetRequiredService<HashRouter>(),
+    services.GetRequiredService<LiveSelection>(),
+    services.GetRequiredService<RenderSchedule>()));
+builder.Services.AddSingleton(services => new TestDetail(
+    services.GetRequiredService<ICommandChannel>(),
+    services.GetRequiredService<ProjectRuns>(),
+    services.GetRequiredService<RenderSchedule>()));
+builder.Services.AddSingleton<FolderCatalog>();
 builder.Services.AddSingleton<LiveSelection>();
 builder.Services.AddSingleton<WatchPlanner>();
 builder.Services.AddSingleton<GridWall>();
