@@ -527,9 +527,24 @@
       }
     }
     const list = [...groups.values()];
-    // Suites in the order discovery found them; tags alphabetically, with the untagged last.
-    if (by === "tag") list.sort((a, b) => (a.tag === "") - (b.tag === "") || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+    // Tags alphabetically, with the untagged last. Suites and tests in the order discovery found them,
+    // which follows the source, unless the reader asked for A–Z.
+    if (by === "tag") list.sort((a, b) => (a.tag === "") - (b.tag === "") || byName.compare(a.name, b.name));
+    else if (sortAz) list.sort((a, b) => byName.compare(a.name, b.name));
+    if (sortAz) for (const g of list) g.tests.sort((a, b) => byName.compare(a.name, b.name));
     return list;
+  }
+
+  // Numeric, so "Test 2" comes before "Test 10".
+  const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+  const sortKey = "precept-dashboard-sort";
+  let sortAz = false;
+  try { sortAz = localStorage.getItem(sortKey) === "az"; } catch { }
+
+  function setSortAz(on) {
+    sortAz = on;
+    try { localStorage.setItem(sortKey, on ? "az" : "source"); } catch { }
+    queueRender();
   }
 
   function groupByOf(id) { return state.groupBy.get(id) ?? "suite"; }
@@ -620,8 +635,12 @@
     v.groupButtons = [["suite", "Suites"], ["tag", "Tags"]].map(([by, label]) =>
       el("button", { type: "button", class: "seg-btn", "data-by": by, "data-key": `group-by:${by}`,
         onclick: () => { state.groupBy.set(id, by); queueRender(); } }, label));
+    v.sortButton = el("button", { type: "button", class: "seg-btn", "data-key": "sort-az", title: "Sort suites and tests by name",
+      onclick: () => setSortAz(!sortAz) }, "A–Z");
     v.side = el("div", { class: "pv-side" },
-      el("div", { class: "seg pv-group-by", role: "group", "aria-label": "Group tests by" }, v.groupButtons),
+      el("div", { class: "pv-side-bar" },
+        el("div", { class: "seg", role: "group", "aria-label": "Group tests by" }, v.groupButtons),
+        el("div", { class: "seg" }, v.sortButton)),
       v.suites);
     v.body = el("div", { class: "pv-body" }, v.side, v.tests);
     v.side.append(sideHandle(v.body, v.side));
@@ -914,7 +933,7 @@
     const listing = state.listings.get(p.id);
     const filter = state.filter.trim().toLowerCase();
     const launch = state.launches.get(p.id);
-    const key = JSON.stringify([changes.get(p.id) ?? 0, filter, groupByOf(p.id), state.picked.get(p.id) ?? null, canRun(p),
+    const key = JSON.stringify([changes.get(p.id) ?? 0, filter, groupByOf(p.id), sortAz, state.picked.get(p.id) ?? null, canRun(p),
       runSignature(launch), window.detail?.selectedFor(p.id) ?? null]);
     if (key === v.panesKey) return;
     v.panesKey = key;
@@ -928,6 +947,7 @@
     const by = groupByOf(p.id);
     for (const b of v.groupButtons) b.setAttribute("aria-pressed", b.dataset.by === by ? "true" : "false");
     v.suites.setAttribute("aria-label", by === "tag" ? "Tags" : "Suites");
+    v.sortButton.setAttribute("aria-pressed", sortAz ? "true" : "false");
     const all = groupsOf(listing, by);
     const groups = filter
       ? all.map(g => ({ ...g, tests: g.tests.filter(t => t.name.toLowerCase().includes(filter)) })).filter(g => g.tests.length)

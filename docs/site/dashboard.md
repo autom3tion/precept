@@ -247,6 +247,9 @@ A selected tag lists its suites beneath it, and its tests are grouped by those s
 Click a suite under the tag to scroll to it. Its **▶** runs only the tests with that tag in that
 suite, for example "@smoke · Checkout".
 
+**A–Z** sorts suites and tests by name. Without it they are in the order Precept finds them, which
+follows the source files. Tags are always in alphabetical order. The choice is remembered in this browser.
+
 Drag the list's right edge to make it wider or narrower. The width is remembered in this browser.
 On a screen narrower than 900 px the list becomes a drop-down.
 

@@ -427,7 +427,7 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
 .pv-busy { display: flex; flex-direction: column; gap: 6px; }
 .pv-body { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--side-w, 300px) minmax(0, 1fr); }
 .pv-side { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--line); }
-.pv-group-by { align-self: flex-start; margin: 8px 8px 4px 0; }
+.pv-side-bar { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 8px 4px 0; }
 .pv-suites { flex: 1; overflow: auto; padding: 4px 8px 8px 0; min-height: 0; }
 .pv-side-note { margin: 8px; }
 .pv-side-handle { position: absolute; right: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 2; touch-action: none; }
