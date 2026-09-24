@@ -763,7 +763,7 @@ internal sealed class ProjectCatalog(
         }
 
         home ??= Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        return path.Length == 1 ? home : Path.Combine(home, path[2..]);
+        return path.Length == 1 ? home : Path.Combine(home, path[2..].Replace('/', Path.DirectorySeparatorChar));
     }
 
     private static bool IsUnder(string path, string folder) =>

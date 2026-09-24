@@ -7,14 +7,17 @@ namespace Precept.Tests;
 public class ProcessRunnerTests
 {
     private static ProcessSpec Shell(string script) => OperatingSystem.IsWindows()
-        ? new("cmd.exe", ["/c", script], Path.GetTempPath(), new Dictionary<string, string>())
+        ? new("cmd.exe", ["/c", script], Path.GetTempPath(), new Dictionary<string, string> { ["PRECEPT_PROBE"] = "yes" })
         : new("/bin/sh", ["-c", script], Path.GetTempPath(), new Dictionary<string, string> { ["PRECEPT_PROBE"] = "yes" });
 
     [Test("Output arrives line by line and the exit code is reported")]
     public async Task OutputAndExit()
     {
         var lines = new List<string>();
-        var process = new ProcessRunner().Start(Shell("echo one; echo two 1>&2; echo $PRECEPT_PROBE; exit 3"), l => { lock (lines) { lines.Add(l); } });
+        var process = new ProcessRunner().Start(Shell(OperatingSystem.IsWindows()
+            // The redirection goes first: cmd keeps the space before a trailing one as part of the echoed text.
+            ? "echo one&1>&2 echo two&echo %PRECEPT_PROBE%&exit 3"
+            : "echo one; echo two 1>&2; echo $PRECEPT_PROBE; exit 3"), l => { lock (lines) { lines.Add(l); } });
 
         Check.Equal(3, await process.Exited.WaitAsync(TimeSpan.FromSeconds(10)), "the exit code");
         lock (lines)

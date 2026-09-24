@@ -37,7 +37,7 @@ public class ProjectCatalogTests
 
     private static string Project(DirectoryInfo root, string relative, string text = Precept)
     {
-        var path = Path.Combine(root.FullName, relative);
+        var path = Path.Combine(root.FullName, relative.Replace('/', Path.DirectorySeparatorChar));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, text);
         return path;

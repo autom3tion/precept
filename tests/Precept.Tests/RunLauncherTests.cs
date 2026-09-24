@@ -102,10 +102,10 @@ public class RunLauncherTests
         Check.Equal(Ready.Facts!.TargetPath, app.Arguments[0], "the built app");
         Check.True(Pair(app, "--precept-environment", "staging"), "the picked environment");
         Check.True(Pair(app, "--precept-filter", "class:\"Acme.Checkout\""), "the suite");
-        Check.True(Pair(app, "--results-directory", Path.Combine("/src/Acme", "TestResults")), "results beside the project");
+        Check.True(Pair(app, "--results-directory", Path.Combine(ProjectBuild.Folder(Ready.Path), "TestResults")), "results beside the project");
         Check.True(app.Environment.TryGetValue("PRECEPT_DASHBOARD_LAUNCH", out var launch) && launch.Length == 16, "the launch id");
         Check.Equal("/home/me/.precept/dashboard.json", app.Environment["PRECEPT_DASHBOARD_FILE"], "this dashboard, not another");
-        Check.Equal("/src/Acme", app.WorkingDirectory, "in the project folder");
+        Check.Equal(ProjectBuild.Folder(Ready.Path), app.WorkingDirectory, "in the project folder");
         await Eventually.Until(() => Saw(changes, c => c.State == "running"), "the page is told it runs");
     }
 
