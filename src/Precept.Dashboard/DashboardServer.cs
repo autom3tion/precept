@@ -158,6 +158,11 @@ internal sealed class DashboardServer : IAsyncDisposable
         // asks here: a refusal means its key is not this dashboard's (one restarted on the same port
         // has a new key), and the page stops retrying and says how to get in.
         app.MapGet("/api/key", () => Results.NoContent());
+
+        // Not in PublicPaths: the key is checked above like every other /api route.
+        app.MapGet("/api/artifact", (HttpContext context, string? run, string? path) =>
+            ArtifactEndpoint.Serve(context, store, run, path));
+
         StaticAssets.Map(app);
 
         await app.StartAsync(cancellationToken).ConfigureAwait(false);

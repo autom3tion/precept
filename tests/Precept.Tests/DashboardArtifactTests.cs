@@ -1,0 +1,195 @@
+using System.Net;
+using System.Net.Http.Headers;
+using Precept.Dashboard;
+using Precept.TestPlatform.Dashboard;
+using static Precept.Tests.DashboardTestData;
+
+namespace Precept.Tests;
+
+/// <summary>The real tool, in process, serving files a real feed reported.</summary>
+[TestSuite("Dashboard artifacts")]
+[TestCategory("unit")]
+public class DashboardArtifactTests
+{
+    private readonly List<DirectoryInfo> _dirs = [];
+
+    private DirectoryInfo Dir()
+    {
+        var dir = Directory.CreateTempSubdirectory("precept-artifacts");
+        _dirs.Add(dir);
+        return dir;
+    }
+
+    [AfterTest]
+    public void Cleanup()
+    {
+        foreach (var dir in _dirs)
+        {
+            try { dir.Delete(recursive: true); } catch (IOException) { }
+        }
+    }
+
+    private string AddressFile() => Path.Combine(Dir().FullName, "dashboard.json");
+
+    private string WriteFile(string name, byte[] content)
+    {
+        var path = Path.Combine(Dir().FullName, name);
+        File.WriteAllBytes(path, content);
+        return path;
+    }
+
+    /// <summary>Streams one finished run whose only test reported <paramref name="artifacts"/>; returns its run id.</summary>
+    private static async Task<string> RunAsync(DashboardServer server, string addressFile, params string[] artifacts)
+    {
+        var runId = Guid.NewGuid().ToString("N");
+        var feed = new DashboardFeed(
+            new HelloMessage { RunId = runId, Assembly = "Acme.Tests", Protocol = DashboardProtocol.Version },
+            new DashboardLocator(addressFile),
+            WebSocketTransport.ConnectAsync,
+            (_, _, _) => Task.CompletedTask);
+
+        await feed.TickAsync();
+        feed.TestFinished(
+            Report("a", PreceptOutcome.Failed) with { Artifacts = [.. artifacts.Select(p => new PreceptArtifact(p, "Screenshot"))] },
+            1);
+        await feed.CompleteAsync();
+
+        await Eventually.Until(
+            () =>
+            {
+                lock (server.Store.Gate)
+                {
+                    return server.Store.Sessions.Any(s => s.Id == runId && s.Status == SessionStatus.Finished);
+                }
+            },
+            "the run finished");
+        return runId;
+    }
+
+    private static string Url(DashboardServer server, string run, string path) =>
+        $"{server.Address.PageUrl}api/artifact?run={Uri.EscapeDataString(run)}&path={Uri.EscapeDataString(path)}";
+
+    [Test("A file a run reported is served, typed by its extension and with headers that keep it inert")]
+    public async Task ReportedFileIsServed()
+    {
+        byte[] content = [0x89, 0x50, 0x4E, 0x47, 1, 2, 3];
+        var file = WriteFile("failure.png", content);
+        var address = AddressFile();
+        await using var server = await DashboardServer.StartAsync(0, address, CancellationToken.None);
+        var run = await RunAsync(server, address, file);
+        using var http = DashboardTestPage.Http(server);
+
+        var response = await http.GetAsync(Url(server, run, file));
+
+        Check.Equal(HttpStatusCode.OK, response.StatusCode, "a reported file is served");
+        Check.True((await response.Content.ReadAsByteArrayAsync()).SequenceEqual(content), "byte for byte");
+        Check.Equal("image/png", response.Content.Headers.ContentType?.MediaType, "typed by its extension");
+        Check.Equal("nosniff", string.Join(",", response.Headers.GetValues("X-Content-Type-Options")), "the browser trusts that type");
+        Check.Equal("sandbox", string.Join(",", response.Headers.GetValues("Content-Security-Policy")), "an HTML or SVG artifact runs no script here");
+        Check.True(response.Headers.CacheControl?.NoStore == true, "never cached: the next run writes the same name");
+    }
+
+    [Test("A file the run did not report is refused, even beside one it did")]
+    public async Task UnreportedFileIsRefused()
+    {
+        var reported = WriteFile("failure.png", [1]);
+        var neighbour = Path.Combine(Path.GetDirectoryName(reported)!, "secret.txt");
+        File.WriteAllText(neighbour, "not an artifact");
+        var address = AddressFile();
+        await using var server = await DashboardServer.StartAsync(0, address, CancellationToken.None);
+        var run = await RunAsync(server, address, reported);
+        using var http = DashboardTestPage.Http(server);
+
+        Check.Equal(HttpStatusCode.NotFound, (await http.GetAsync(Url(server, run, neighbour))).StatusCode, "only reported paths are served");
+    }
+
+    [Test("A reported file spelled another way is refused: only the exact reported path opens")]
+    public async Task OtherSpellingIsRefused()
+    {
+        var reported = WriteFile("failure.png", [1]);
+        var dir = Path.GetDirectoryName(reported)!;
+        Directory.CreateDirectory(Path.Combine(dir, "sub"));
+        var detour = Path.Combine(dir, "sub", "..", "failure.png");
+        var address = AddressFile();
+        await using var server = await DashboardServer.StartAsync(0, address, CancellationToken.None);
+        var run = await RunAsync(server, address, reported);
+        using var http = DashboardTestPage.Http(server);
+
+        Check.True(File.Exists(detour), "the detour does reach the file");
+        Check.Equal(HttpStatusCode.NotFound, (await http.GetAsync(Url(server, run, detour))).StatusCode, "a path is never normalized into a match");
+        Check.Equal(HttpStatusCode.OK, (await http.GetAsync(Url(server, run, reported))).StatusCode, "the reported spelling still works");
+    }
+
+    [Test("A file is served only under the run that reported it")]
+    public async Task OtherRunIsRefused()
+    {
+        var file = WriteFile("failure.png", [1]);
+        var address = AddressFile();
+        await using var server = await DashboardServer.StartAsync(0, address, CancellationToken.None);
+        var reporter = await RunAsync(server, address, file);
+        var other = await RunAsync(server, address);
+        using var http = DashboardTestPage.Http(server);
+
+        Check.Equal(HttpStatusCode.NotFound, (await http.GetAsync(Url(server, other, file))).StatusCode, "another run's allow-list does not count");
+        Check.Equal(HttpStatusCode.OK, (await http.GetAsync(Url(server, reporter, file))).StatusCode, "the reporting run's does");
+    }
+
+    [Test("An unknown run, and a reported file that was deleted, get 404")]
+    public async Task UnknownRunAndDeletedFileAreNotFound()
+    {
+        var file = WriteFile("failure.png", [1]);
+        var address = AddressFile();
+        await using var server = await DashboardServer.StartAsync(0, address, CancellationToken.None);
+        var run = await RunAsync(server, address, file);
+        using var http = DashboardTestPage.Http(server);
+
+        Check.Equal(HttpStatusCode.NotFound, (await http.GetAsync(Url(server, "no-such-run", file))).StatusCode, "an unknown run");
+        File.Delete(file);
+        Check.Equal(HttpStatusCode.NotFound, (await http.GetAsync(Url(server, run, file))).StatusCode, "a deleted file");
+    }
+
+    [Test("Without the key in its header the route is refused, and a key in the query does not count")]
+    public async Task KeyIsRequired()
+    {
+        var file = WriteFile("failure.png", [1]);
+        var address = AddressFile();
+        await using var server = await DashboardServer.StartAsync(0, address, CancellationToken.None);
+        var run = await RunAsync(server, address, file);
+        using var bare = new HttpClient();
+
+        Check.Equal(HttpStatusCode.Unauthorized, (await bare.GetAsync(Url(server, run, file))).StatusCode, "no key");
+        var keyed = $"{Url(server, run, file)}&key={Uri.EscapeDataString(server.Address.Key)}";
+        Check.Equal(HttpStatusCode.Unauthorized, (await bare.GetAsync(keyed)).StatusCode, "the query form is for the page socket only");
+        using var http = DashboardTestPage.Http(server);
+        Check.Equal(HttpStatusCode.OK, (await http.GetAsync(Url(server, run, file))).StatusCode, "the header form works");
+    }
+
+    [Test("A range request gets only the range, so a long video can seek")]
+    public async Task RangeIsHonoured()
+    {
+        var file = WriteFile("video.webm", [0, 1, 2, 3, 4, 5, 6, 7]);
+        var address = AddressFile();
+        await using var server = await DashboardServer.StartAsync(0, address, CancellationToken.None);
+        var run = await RunAsync(server, address, file);
+        using var http = DashboardTestPage.Http(server);
+        using var request = new HttpRequestMessage(HttpMethod.Get, Url(server, run, file));
+        request.Headers.Range = new RangeHeaderValue(2, 4);
+
+        var response = await http.SendAsync(request);
+
+        Check.Equal(HttpStatusCode.PartialContent, response.StatusCode, "206 for a range");
+        Check.True((await response.Content.ReadAsByteArrayAsync()).SequenceEqual(new byte[] { 2, 3, 4 }), "bytes 2 to 4 only");
+    }
+
+    [Test("A name with spaces, # and & and non-ASCII letters round-trips")]
+    public async Task AwkwardNameRoundTrips()
+    {
+        var file = WriteFile("shot #1 & ü.png", [7]);
+        var address = AddressFile();
+        await using var server = await DashboardServer.StartAsync(0, address, CancellationToken.None);
+        var run = await RunAsync(server, address, file);
+        using var http = DashboardTestPage.Http(server);
+
+        Check.Equal(HttpStatusCode.OK, (await http.GetAsync(Url(server, run, file))).StatusCode, "escaped once by the page, matched as written");
+    }
+}

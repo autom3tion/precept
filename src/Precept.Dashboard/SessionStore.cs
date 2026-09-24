@@ -45,6 +45,12 @@ internal sealed class DashboardSession(HelloMessage hello)
     /// <summary>The run's messages exactly as it sent them, replayed to a page that opens later.</summary>
     public List<(bool IsLog, byte[] Json)> Messages { get; } = [];
 
+    /// <summary>
+    /// Every artifact path the run reported: the only files <see cref="ArtifactEndpoint"/> serves for
+    /// it. Read and written with <see cref="SessionStore.Gate"/> held.
+    /// </summary>
+    public HashSet<string> ArtifactPaths { get; } = new(ArtifactEndpoint.PathComparer);
+
     public SessionView View() => new(
         Id,
         Hello.Assembly,

@@ -118,6 +118,11 @@ internal static class RunEndpoint
                         case StreamEndedMessage ended:
                             link.Streams.Remove(ended.StreamId);
                             break;
+                        case TestFinishedMessage finishedTest:
+                            // Whether or not the store keeps the message: a run trimmed later still has
+                            // pages that showed this test live, and their rows must keep working.
+                            running.ArtifactPaths.UnionWith(finishedTest.Artifacts.Select(a => a.Path));
+                            break;
                     }
 
                     if (store.Append(running, bytes, message is LogMessage))
