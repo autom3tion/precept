@@ -67,8 +67,50 @@ TRX report has them.
 | `--no-browser` | Do not open the page. |
 | `--version` | Print the version. |
 
-Starting it a second time prints the link of the one already running, key included. Use it to open
-the page in another browser, or after you restart yours.
+Starting it a second time prints the link of the one already running, key included, and opens it.
+Use it to open the page in another browser, or after you restart yours.
+
+### Keep it running
+
+You can start the dashboard when you log in, so every local run shows up without you starting
+anything first. Start it with two options:
+
+| Option | Why |
+| --- | --- |
+| `--no-browser` | No browser tab opens at every login. |
+| `--port <n>` | The page keeps the same address. Your browser keeps the theme, the editor and panel widths per address, so with a new port every time they would reset. |
+
+Start it at login, as yourself, not as a Windows service or a system daemon. It runs your projects,
+reads your `~/.precept` folder, and your runs look for it there.
+
+On Windows, create a Task Scheduler task. Run this once in PowerShell:
+
+```powershell
+$action   = New-ScheduledTaskAction -Execute "$env:USERPROFILE\.dotnet\tools\precept-dashboard.exe" -Argument "--no-browser --port 5299"
+$trigger  = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+Register-ScheduledTask -TaskName "Precept dashboard" -Action $action -Trigger $trigger -Settings $settings
+```
+
+Keep `-ExecutionTimeLimit 0`. By default Task Scheduler stops a task after three days.
+
+A simpler alternative is a shortcut in the Startup folder. Press Win+R, type `shell:startup`, and
+create a shortcut with this target. Set its **Run** property to **Minimized**:
+
+```text
+%USERPROFILE%\.dotnet\tools\precept-dashboard.exe --no-browser --port 5299
+```
+
+To open the page, run `precept-dashboard`. It finds the dashboard already running and opens the
+page with the right key.
+
+Good to know:
+
+- The dashboard keeps a console window. Closing it stops the dashboard.
+- The key changes every time the dashboard starts. An old bookmarked link shows the locked page.
+  Run `precept-dashboard` to get in again.
+- Runs are kept in memory, the last 20. They are gone after a restart. The project list is kept on
+  disk. See [Where it keeps the list](#where-it-keeps-the-list).
 
 ## What you see
 
