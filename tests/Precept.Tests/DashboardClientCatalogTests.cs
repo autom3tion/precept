@@ -201,9 +201,31 @@ public class DashboardClientCatalogTests
         model.Changed("C:/work");
         Check.Equal(new[] { "work" }, model.Matches.ToArray(), "narrowed on the page before the next answer");
 
-        model.Accept("work");
-        Check.Equal("C:/work/", model.Text, "a pick completes the folder and adds a separator");
+        model.TakeSuggestion();
+        Check.Equal("C:/work/", model.Text, "Tab completes the folder and adds a separator, to keep going down");
         Check.Equal(0, model.Matches.Count, "and a new folder has no suggestions until it is asked about");
+    }
+
+    // The list covered the projects the preview had just found in the folder picked.
+    [Test("Picking a suggestion closes the list on the folder, and the next keystroke opens it again")]
+    public void FolderPick()
+    {
+        var model = new AddFolderModel(Folders(new RecordingChannel()), new Toasts(), () => { });
+        model.Changed("C:/wo");
+        model.OnSuggestions(new FolderSuggestionsMessage("C:/wo", ["work", "world"], null));
+
+        model.Accept("work");
+        Check.Equal("C:/work", model.Text, "a pick completes the folder, with no separator after it");
+        Check.Equal(0, model.Shown.Count, "and closes the list, so the folder's projects show");
+
+        model.Changed("C:/work/");
+        model.OnSuggestions(new FolderSuggestionsMessage("C:/work/", ["acme"], null));
+        Check.Equal(new[] { "acme" }, model.Shown.ToArray(), "typing / opens it on the folder's subfolders");
+
+        model.Arrow(down: true);
+        model.Enter();
+        Check.Equal("C:/work/acme", model.Text, "Enter on a highlighted name picks it the same way");
+        Check.Equal(0, model.Shown.Count, "and closes the list too");
     }
 
     // Explorer's "Copy as path" wraps the path in quotes, and a path in quotes is not fully qualified:

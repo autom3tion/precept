@@ -95,12 +95,13 @@ internal sealed class AddFolderModel(FolderCatalog folders, Toasts toasts, Actio
     public bool Listed => Preview is { Done: true, Folder: { } folder } && folders.ViewOf(folder) is not null;
 
     /// <summary>
-    /// The problem under the field. A path still being typed is not yet a mistake: while it matches a
-    /// suggestion, or one is on its way, the preview's complaint about it ("No folder here.") waits.
+    /// The problem under the field. A path still being typed is not yet a mistake: while a suggestion
+    /// for it is showing, or one is on its way, the preview's complaint about it ("No folder here.")
+    /// waits. A picked folder has closed the list, so what the preview found wrong with it shows.
     /// </summary>
     public string? ProblemText =>
         AddError
-        ?? (Preview is { Done: true } p && !(Suggesting || Matches.Count > 0) ? p.Problem : null)
+        ?? (Preview is { Done: true } p && !(Suggesting || Shown.Count > 0) ? p.Problem : null)
         ?? SuggestProblem;
 
     public string AddLabel =>
@@ -163,12 +164,15 @@ internal sealed class AddFolderModel(FolderCatalog folders, Toasts toasts, Actio
         redraw();
     }
 
-    /// <summary>Tab takes the highlighted name, or the first: the list is what Tab completes from.</summary>
+    /// <summary>
+    /// Tab takes the highlighted name, or the first, and goes on down into it, the way a shell
+    /// completes a path: the list is what Tab completes from.
+    /// </summary>
     public void TakeSuggestion()
     {
         if (Shown is { Count: > 0 } names)
         {
-            Accept(names[Math.Max(Active, 0)]);
+            Descend(names[Math.Max(Active, 0)]);
         }
     }
 
@@ -191,7 +195,20 @@ internal sealed class AddFolderModel(FolderCatalog folders, Toasts toasts, Actio
         redraw();
     }
 
+    /// <summary>
+    /// A click or Enter picks the folder and closes the list, so the projects the preview finds in it
+    /// are not under the list. The next keystroke opens it again: a separator on its subfolders.
+    /// </summary>
     public void Accept(string name)
+    {
+        Changed(HeadOf(Text) + name);
+        _suggestTimer?.Cancel();
+        Suggesting = false;
+        Dismissed = true;
+        redraw();
+    }
+
+    private void Descend(string name)
     {
         var head = HeadOf(Text);
         var separator = head.EndsWith('\\') ? "\\" : "/";

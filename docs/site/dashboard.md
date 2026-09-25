@@ -179,8 +179,9 @@ dashboard started for it is stopped.
 
 #### The Add folder dialog
 
-1. Type or paste a path. `~` and `~/…` work. Subfolders that match appear under the field. Press Tab, or
-   use ↑/↓ and Enter, to take one and keep going down. To copy a folder's path, Shift+right-click it
+1. Type or paste a path. `~` and `~/…` work. Subfolders that match appear under the field. Click one,
+   or pick it with ↑/↓ and Enter, and the list closes so you can see what is in that folder. Type `/`
+   to open it again on the folder's subfolders. Tab takes one and keeps going down. To copy a folder's path, Shift+right-click it
    in Explorer and choose **Copy as path**, or select it in Finder and press ⌥⌘C. The quotes Explorer
    adds are removed for you.
 2. Stop typing, and the dialog looks for test projects in that folder. It shows each one it finds,

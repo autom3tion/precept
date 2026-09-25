@@ -16,13 +16,15 @@
     }
 </section>
 
-@if (Folders.AddOpen)
-{
-    <AddFolderDialog />
-}
+@* Manage folders opens Add folder over itself, and dialogs share one z-index, so the later in the
+   markup paints on top: Add has to come second. *@
 @if (Folders.ManageOpen)
 {
     <ManageFoldersDialog />
+}
+@if (Folders.AddOpen)
+{
+    <AddFolderDialog />
 }
 
 @code {
