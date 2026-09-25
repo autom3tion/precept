@@ -38,23 +38,11 @@ internal static class BrowserOpenFile
             </html>
             """;
 
-        // Written beside and moved into place, like the address file; deleted first because a create
-        // mode applies only to a file that does not exist yet.
-        var temporary = path + ".tmp";
-        File.Delete(temporary);
-
-        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-        if (!OperatingSystem.IsWindows())
+        OwnerOnlyFile.Write(path, stream =>
         {
-            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        }
-
-        using (var writer = new StreamWriter(temporary, options))
-        {
+            using var writer = new StreamWriter(stream);
             writer.Write(html);
-        }
-
-        File.Move(temporary, path, overwrite: true);
+        });
     }
 
     public static void Delete(string path)

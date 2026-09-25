@@ -14,11 +14,19 @@ public enum ProjectSource
 /// </summary>
 public sealed record LastRun(int Passed, int Failed, int Skipped, DateTimeOffset At, string? Environment = null, DateTimeOffset? StartedAt = null);
 
+/// <summary>Where the dashboard is with a project: asking MSBuild about it, ready to build and run, or unable to read it.</summary>
+public enum ProjectState
+{
+    Inspecting,
+    Ready,
+    Error,
+}
+
 public sealed record ProjectView(
     string Id,
     string Path,
     ProjectSource Source,
-    string State,
+    ProjectState State,
     string? Error,
     ProjectFacts? Facts,
     LastRun? LastRun,

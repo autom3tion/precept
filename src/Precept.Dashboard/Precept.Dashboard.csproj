@@ -53,15 +53,39 @@
     nothing, and they would triple what the tool package carries.
   -->
   <PropertyGroup>
+    <_PreceptClientDir>$(MSBuildThisFileDirectory)../Precept.Dashboard.Client/</_PreceptClientDir>
     <_PreceptClientPublishDir>$(BaseIntermediateOutputPath)client/$(Configuration)/</_PreceptClientPublishDir>
   </PropertyGroup>
 
-  <Target Name="_PreceptEmbedClient" BeforeTargets="PrepareResources">
+  <!--
+    Collected inside a target, not at evaluation: on a clean checkout the client's output does not
+    exist yet when this project is evaluated, and a target whose Inputs evaluate to nothing is skipped.
+  -->
+  <Target Name="_PreceptCollectClientInputs">
+    <ItemGroup>
+      <_PreceptClientInput Include="$(_PreceptClientDir)bin/$(Configuration)/net10.0/**;$(_PreceptClientDir)wwwroot/**" />
+    </ItemGroup>
+  </Target>
+
+  <!--
+    Incremental on the client's build output: a build that changed nothing in the page skips the
+    publish. The output is a stamp rather than a published file, because publishing copies files
+    with their source timestamps, which can be older than the inputs.
+  -->
+  <Target Name="_PreceptPublishClient"
+          DependsOnTargets="_PreceptCollectClientInputs"
+          Inputs="@(_PreceptClientInput)"
+          Outputs="$(_PreceptClientPublishDir)published.stamp">
     <!-- Publishing never deletes: without this, every old fingerprinted file would be embedded too. -->
     <RemoveDir Directories="$(_PreceptClientPublishDir)" />
-    <MSBuild Projects="../Precept.Dashboard.Client/Precept.Dashboard.Client.csproj"
+    <MSBuild Projects="$(_PreceptClientDir)Precept.Dashboard.Client.csproj"
              Targets="Publish"
              Properties="Configuration=$(Configuration);NoBuild=true;PublishDir=$([System.IO.Path]::GetFullPath('$(_PreceptClientPublishDir)'))" />
+    <Touch Files="$(_PreceptClientPublishDir)published.stamp" AlwaysCreate="true" />
+  </Target>
+
+  <!-- Always runs: the item group has to be filled even on a build that skipped the publish. -->
+  <Target Name="_PreceptEmbedClient" DependsOnTargets="_PreceptPublishClient" BeforeTargets="PrepareResources">
     <ItemGroup>
       <_PreceptClientFile Include="$(_PreceptClientPublishDir)wwwroot/**" Exclude="$(_PreceptClientPublishDir)wwwroot/**/*.gz;$(_PreceptClientPublishDir)wwwroot/**/*.br" />
       <EmbeddedResource Include="@(_PreceptClientFile)" LogicalName="wwwroot/%(RecursiveDir)%(Filename)%(Extension)" WithCulture="false" Type="Non-Resx" />

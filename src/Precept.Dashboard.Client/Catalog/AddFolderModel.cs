@@ -45,7 +45,7 @@ internal sealed class AddFolderModel(FolderCatalog folders, Toasts toasts, Actio
 
     // Bumped for every preview sent and every keystroke: a result for any id but the newest is for a
     // path the field no longer holds, and would show one folder's projects under another's name.
-    private static int _previewSequence;
+    private int _previewSequence;
 
     private CancellationTokenSource? _suggestTimer;
     private CancellationTokenSource? _previewTimer;
@@ -377,7 +377,7 @@ internal sealed class AddFolderModel(FolderCatalog folders, Toasts toasts, Actio
         redraw();
     }
 
-    private static string Current() => _previewSequence.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    private string Current() => _previewSequence.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     // Up to and including the last separator: what a suggestion keeps, and what its names are relative to.
     private static string HeadOf(string path) => path[..(Math.Max(path.LastIndexOf('/'), path.LastIndexOf('\\')) + 1)];

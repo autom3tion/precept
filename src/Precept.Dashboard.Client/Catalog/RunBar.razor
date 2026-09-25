@@ -10,8 +10,8 @@
     <div class="pv-runbar @Tone(run, counts)">
         @switch (Launch.State)
         {
-            case "building" or "running":
-                var (phase, fraction) = Launch.State == "building" ? ("Building…", (double?)null)
+            case LaunchState.Building or LaunchState.Running:
+                var (phase, fraction) = Launch.State == LaunchState.Building ? ("Building…", (double?)null)
                     : run is null ? (Page.IsUnlinked(Launch) ? "Running" : "Starting…", null)
                     : Page.Progress(Launch);
                 <span class="dot running"></span>
@@ -31,7 +31,7 @@
                     }
                 </span>
                 break;
-            case "finished":
+            case LaunchState.Finished:
                 var failedExit = run is null && Launch.ExitCode is not null and not 0;
                 <span class="@DotOf(run, counts)"></span>
                 <span class="rb-scope">@scope</span>
@@ -63,7 +63,7 @@
                     <CloseBar Project="Project" Launch="Launch" />
                 </span>
                 break;
-            case "failed":
+            case LaunchState.Failed:
                 <span class="dot failed"></span>
                 <span class="rb-scope">@scope</span>
                 <span class="rb-reason">@(Launch.Reason ?? "The run could not be started.")</span>
@@ -94,9 +94,9 @@
 
     private string Tone(RunView? run, RunCounts? counts) => Launch.State switch
     {
-        "building" or "running" => "active",
-        "failed" => "failed",
-        "finished" => FinishedTone(run, counts),
+        LaunchState.Building or LaunchState.Running => "active",
+        LaunchState.Failed => "failed",
+        LaunchState.Finished => FinishedTone(run, counts),
         _ => "neutral",
     };
 

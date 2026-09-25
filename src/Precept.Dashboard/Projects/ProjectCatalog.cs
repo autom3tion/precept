@@ -14,10 +14,6 @@ internal sealed class ProjectCatalog(
     Action<string> removed,
     Action? foldersChanged = null)
 {
-    public const string Inspecting = "inspecting";
-    public const string Ready = "ready";
-    public const string Failed = "error";
-
     private readonly Lock _gate = new();
 
     // Taken around snapshot-and-write together, so two saves racing cannot land the older list last.
@@ -540,7 +536,7 @@ internal sealed class ProjectCatalog(
             }
 
             entry.Busy = true;
-            entry.State = Inspecting;
+            entry.State = ProjectState.Inspecting;
 
             // A project already found not to be a test project is looked at again quietly: its files
             // changed, but until the new verdict it is still not one, and the page has no card for it.
@@ -595,7 +591,7 @@ internal sealed class ProjectCatalog(
             var current = _entries.TryGetValue(entry.Path, out var live) && ReferenceEquals(live, entry);
             wasListed = current && entry.Listed;
             entry.Busy = false;
-            entry.State = facts is null ? Failed : Ready;
+            entry.State = facts is null ? ProjectState.Error : ProjectState.Ready;
             entry.Error = error;
             entry.NotATest = facts is { IsTestProject: false };
             entry.Facts = entry.NotATest ? null : facts ?? entry.Facts;
@@ -771,7 +767,7 @@ internal sealed class ProjectCatalog(
 
         public LastRun? LastRun { get; set; }
 
-        public string State { get; set; } = Inspecting;
+        public ProjectState State { get; set; } = ProjectState.Inspecting;
 
         public string? Error { get; set; }
 

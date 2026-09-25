@@ -595,19 +595,31 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
     /// </summary>
     private async Task<DashboardFeed?> StartDashboardAsync(int testCount, CancellationToken cancellationToken)
     {
-        var feed = DashboardFeed.Create(
-            _settings,
-            _testAssembly.GetName().Name ?? "tests",
-            testCount,
-            ReportAsync,
-            _services.GetService<LiveViewRegistry>());
-
-        if (feed is not null)
+        try
         {
-            await feed.StartAsync(cancellationToken).ConfigureAwait(false);
-        }
+            var feed = DashboardFeed.Create(
+                _settings,
+                _testAssembly.GetName().Name ?? "tests",
+                testCount,
+                ReportAsync,
+                _services.GetService<LiveViewRegistry>());
 
-        return feed;
+            if (feed is not null)
+            {
+                await feed.StartAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            return feed;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The one dashboard entry point outside the feed's own guards. An exception here would
+            // leave ExecuteRequestAsync, which the platform treats as a crash, for a run that never
+            // needed a dashboard.
+            await ReportAsync($"[Precept] The dashboard feed could not start: {ex.Message}", PreceptReportSeverity.Warning, CancellationToken.None)
+                .ConfigureAwait(false);
+            return null;
+        }
     }
 
     private async Task CompleteDashboardAsync()

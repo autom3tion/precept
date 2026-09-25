@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using Precept.Dashboard;
 
 namespace Precept.TestPlatform.Discovery;
 
@@ -35,16 +36,8 @@ internal static class PreceptTestListing
         var file = new TestListingFile(plus < 0 ? version : version[..plus], [.. tests.Select(From)]);
 
         // Owner-only, like every file the dashboard hands a run: test names and source paths are
-        // nobody else's business. Deleted first because a create mode applies only to a new file.
-        File.Delete(path);
-        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-        if (!OperatingSystem.IsWindows())
-        {
-            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        }
-
-        using var stream = new FileStream(path, options);
-        JsonSerializer.Serialize(stream, file, Json);
+        // nobody else's business.
+        OwnerOnlyFile.Write(path, stream => JsonSerializer.Serialize(stream, file, Json));
     }
 
     public static IReadOnlyList<ListedTest> Read(string path) =>

@@ -150,8 +150,8 @@ public class DashboardClientPageTests
     public void RunOrigin()
     {
         var projects = new ProjectsState();
-        var project = new ProjectView("p1", "C:/shop/Shop.Tests.csproj", ProjectSource.Folder, "ready", null, null, null, null);
-        var launch = new LaunchView("l1", "p1", "running", "r1", null, null, DateTimeOffset.Now, "Cart");
+        var project = new ProjectView("p1", "C:/shop/Shop.Tests.csproj", ProjectSource.Folder, ProjectState.Ready, null, null, null, null);
+        var launch = new LaunchView("l1", "p1", LaunchState.Running, "r1", null, null, DateTimeOffset.Now, "Cart");
 
         projects.Apply(new LaunchMessage("p1", launch));
         Check.True(projects.OriginOf("r1") is null, "no link to a project the page does not list");

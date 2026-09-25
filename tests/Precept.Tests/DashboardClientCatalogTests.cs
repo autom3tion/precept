@@ -37,7 +37,7 @@ public class DashboardClientCatalogTests
     private const string ProjectPath = "C:/shop/Shop.Tests.csproj";
 
     private static readonly ProjectFacts Facts = new("Shop.Tests", "0.12.0", "local", "default", ["local", "ci"], "C:/shop/bin/Shop.Tests.dll", ["net10.0"]);
-    private static readonly ProjectView Project = new(ProjectId, ProjectPath, ProjectSource.Folder, "ready", null, Facts, null, 3);
+    private static readonly ProjectView Project = new(ProjectId, ProjectPath, ProjectSource.Folder, ProjectState.Ready, null, Facts, null, 3);
 
     [Test("Suites keep the source's order, and A to Z sorts numbers as numbers")]
     public void SuiteOrder()
@@ -143,7 +143,7 @@ public class DashboardClientCatalogTests
         Check.True(page.IsPending(ProjectId, "run-all"), "the button shows busy");
         Check.False(page.CanRun(Project), "and no second run starts meanwhile");
 
-        var launch = new LaunchView("l1", ProjectId, "building", null, null, null, DateTimeOffset.Now, "All tests");
+        var launch = new LaunchView("l1", ProjectId, LaunchState.Building, null, null, null, DateTimeOffset.Now, "All tests");
         projects.Apply(new LaunchMessage(ProjectId, launch));
 
         Check.False(page.IsPending(ProjectId, "run-all"), "the launch answers the click");

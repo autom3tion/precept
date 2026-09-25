@@ -22,6 +22,9 @@ internal sealed class DashboardSession(HelloMessage hello)
     /// <summary>The run's messages exactly as it sent them, replayed to a page that opens later.</summary>
     public List<(bool IsLog, byte[] Json)> Messages { get; } = [];
 
+    /// <summary>How many of <see cref="Messages"/> are live log batches, so trimming knows whether there is anything cheap left to drop.</summary>
+    public int LogCount { get; set; }
+
     /// <summary>
     /// Every artifact path the run reported: the only files <see cref="ArtifactEndpoint"/> serves for
     /// it. Read and written with <see cref="SessionStore.Gate"/> held.
@@ -115,13 +118,21 @@ internal sealed class SessionStore
     public void Finish(DashboardSession session)
     {
         session.Status = SessionStatus.Finished;
-        session.Messages.RemoveAll(m => m.IsLog);
+        DropLogs(session);
     }
 
-    /// <summary>Records one message; <see langword="true"/> when this append trimmed the session.</summary>
+    /// <summary>
+    /// Records one message; <see langword="true"/> the first time the session is trimmed. Only that
+    /// first trim is news to a page, and a run past the cap appends thousands more messages.
+    /// </summary>
     public bool Append(DashboardSession session, byte[] json, bool isLog)
     {
         session.Messages.Add((isLog, json));
+        if (isLog)
+        {
+            session.LogCount++;
+        }
+
         if (session.Messages.Count <= MaxMessagesPerSession)
         {
             return false;
@@ -129,13 +140,24 @@ internal sealed class SessionStore
 
         // Live log batches go first: a finished test's message carries its whole log again, so what
         // is lost is only the running commentary of tests that have already ended.
-        session.Messages.RemoveAll(m => m.IsLog);
+        if (session.LogCount > 0)
+        {
+            DropLogs(session);
+        }
+
         if (session.Messages.Count > MaxMessagesPerSession)
         {
             session.Messages.RemoveRange(0, session.Messages.Count - MaxMessagesPerSession);
         }
 
+        var first = !session.Truncated;
         session.Truncated = true;
-        return true;
+        return first;
+    }
+
+    private static void DropLogs(DashboardSession session)
+    {
+        session.Messages.RemoveAll(m => m.IsLog);
+        session.LogCount = 0;
     }
 }

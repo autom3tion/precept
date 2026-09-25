@@ -19,7 +19,7 @@ public class DashboardUiMessagesTests
     {
         var session = new SessionView("r1", "Shop.Tests", "local", "0.12.0", 1, 3, 2, At, SessionStatus.Running, null, false, "C:/shop/Shop.Tests.csproj");
         var facts = new ProjectFacts("Shop.Tests", "0.12.0", "local", "default", ["local", "ci"], "C:/shop/bin/Shop.Tests.dll", ["net10.0"]);
-        var project = new ProjectView("p1", "C:/shop/Shop.Tests.csproj", ProjectSource.Folder, "ready", null, facts, new LastRun(3, 1, 0, At, "local", At), 4);
+        var project = new ProjectView("p1", "C:/shop/Shop.Tests.csproj", ProjectSource.Folder, ProjectState.Ready, null, facts, new LastRun(3, 1, 0, At, "local", At), 4);
         var listing = new TestListing(
             [new ListedTestView("t1", "Checkout", "Cart", "Shop.Cart", ["smoke"], "Cart.feature", 12, 1)],
             "0.12.0", NamesOnly: false, FromLastGoodBuild: false, Note: null, ListedAt: At);
@@ -28,7 +28,7 @@ public class DashboardUiMessagesTests
         yield return ("session", UiMessages.Session(session));
         yield return ("removed", UiMessages.Removed("r1"));
         yield return ("project", UiMessages.Project(project));
-        yield return ("project, nothing known yet", UiMessages.Project(new ProjectView("p2", "C:/x.csproj", ProjectSource.Run, "inspecting", null, null, null, null)));
+        yield return ("project, nothing known yet", UiMessages.Project(new ProjectView("p2", "C:/x.csproj", ProjectSource.Run, ProjectState.Inspecting, null, null, null, null)));
         yield return ("projectRemoved", UiMessages.ProjectRemoved("p1"));
         yield return ("folderSuggestions", UiMessages.FolderSuggestions("C:/wo", new FolderSuggestions(["work", "world"], null)));
         yield return ("folderSuggestions, refused", UiMessages.FolderSuggestions("C:/nope", new FolderSuggestions([], "No such folder.")));
@@ -42,7 +42,7 @@ public class DashboardUiMessagesTests
         yield return ("tests", UiMessages.Tests("p1", listing, busy: false));
         yield return ("tests, busy", UiMessages.Tests("p1", listing, busy: true));
         yield return ("output", UiMessages.Output("p1", ["Build succeeded."], reset: true));
-        yield return ("launch", UiMessages.Launch("p1", new LaunchView("l1", "p1", "running", "r1", null, null, At, "All tests")));
+        yield return ("launch", UiMessages.Launch("p1", new LaunchView("l1", "p1", LaunchState.Running, "r1", null, null, At, "All tests")));
         yield return ("launchRefused", UiMessages.LaunchRefused("p1", "A run is already going."));
         yield return ("replayed", UiMessages.Replayed());
         yield return ("message", UiMessages.Message("r1", Encoding.UTF8.GetBytes("""{"type":"dropped","count":2}""")));

@@ -148,7 +148,7 @@ internal sealed class ProjectPage
 
     /// <summary>The dashboard refuses a run while the project is being listed, is not ready, or already runs.</summary>
     public bool CanRun(ProjectView project) =>
-        project.State == "ready" && project.Facts is not null && !_projects.IsListing(project.Id) &&
+        project.State == ProjectState.Ready && project.Facts is not null && !_projects.IsListing(project.Id) &&
         !ProjectsState.IsActive(_projects.Launch(project.Id)) && !_pending.ContainsKey(project.Id);
 
     /// <summary>The button that asked for a run this page has not heard back about shows busy until it does.</summary>
@@ -383,14 +383,14 @@ internal sealed class ProjectPage
             StopWaiting();
         }
 
-        if (launch.State == "running" && launch.RunId is null)
+        if (launch.State == LaunchState.Running && launch.RunId is null)
         {
             _ = MarkUnlinkedLaterAsync(projectId, launch.Id);
         }
 
         // An app that ran and ended without a run linking to it never will. A build that failed or was
         // stopped ran no app, and a stop is the reader's own doing: neither needs explaining.
-        var ranApp = launch.State == "finished" || (launch.State != "stopped" && previous?.Id == launch.Id && previous.State == "running");
+        var ranApp = launch.State == LaunchState.Finished || (launch.State != LaunchState.Stopped && previous?.Id == launch.Id && previous.State == LaunchState.Running);
         if (!ProjectsState.IsActive(launch) && launch.RunId is null && ranApp)
         {
             _unlinked.Add(launch.Id);
@@ -406,8 +406,8 @@ internal sealed class ProjectPage
 
     // A failed test explains a non-zero exit by itself; without one, the reason is in the output.
     private bool LaunchNeedsOutput(LaunchView launch) =>
-        launch.State == "failed" ||
-        (launch.State == "finished" && launch.ExitCode is not null and not 0 &&
+        launch.State == LaunchState.Failed ||
+        (launch.State == LaunchState.Finished && launch.ExitCode is not null and not 0 &&
          _runs.LinkedRun(launch)?.Tests.Any(t => t.Outcome == PreceptOutcome.Failed) != true);
 
     private void LaunchToast(string projectId, LaunchView launch)
@@ -483,8 +483,8 @@ internal sealed class ProjectPage
     {
         var why = launch.State switch
         {
-            "failed" => launch.Reason ?? "The build failed.",
-            "stopped" => "The run was stopped.",
+            LaunchState.Failed => launch.Reason ?? "The build failed.",
+            LaunchState.Stopped => "The run was stopped.",
             _ => "The run never connected to the dashboard. Output shows everything.",
         };
         _toasts.Show($"There is no live run to open. {why}");
@@ -494,7 +494,7 @@ internal sealed class ProjectPage
     {
         await _wait(NoRunIdAfter);
         var current = _projects.Launch(projectId);
-        if (current?.Id == launchId && current.State == "running" && current.RunId is null)
+        if (current?.Id == launchId && current.State == LaunchState.Running && current.RunId is null)
         {
             _unlinked.Add(launchId);
             _schedule.Request();

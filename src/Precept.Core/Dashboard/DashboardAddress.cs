@@ -65,28 +65,8 @@ internal static class DashboardAddressFile
         }
     }
 
-    public static void Write(string path, DashboardAddress address)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-
-        // Written beside and moved into place, so a run polling the file never reads half of it.
-        // Deleted first because a create mode applies only to a file that does not exist yet.
-        var temporary = path + ".tmp";
-        File.Delete(temporary);
-
-        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-        if (!OperatingSystem.IsWindows())
-        {
-            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        }
-
-        using (var stream = new FileStream(temporary, options))
-        {
-            JsonSerializer.Serialize(stream, address, DashboardProtocol.Json);
-        }
-
-        File.Move(temporary, path, overwrite: true);
-    }
+    public static void Write(string path, DashboardAddress address) =>
+        OwnerOnlyFile.Write(path, stream => JsonSerializer.Serialize(stream, address, DashboardProtocol.Json));
 
     /// <summary>
     /// Removes the file if it still names <paramref name="pid"/>. A second dashboard may have

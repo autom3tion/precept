@@ -72,26 +72,6 @@ internal static class CatalogFile
     /// <summary>
     /// Owner-only, like the address file: the folder paths say where someone keeps their code.
     /// </summary>
-    public static void Write(string path, CatalogData data)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-
-        // Written beside and moved into place, so a crash mid-write leaves the previous list intact.
-        // Deleted first because a create mode applies only to a file that does not exist yet.
-        var temporary = path + ".tmp";
-        File.Delete(temporary);
-
-        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-        if (!OperatingSystem.IsWindows())
-        {
-            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        }
-
-        using (var stream = new FileStream(temporary, options))
-        {
-            JsonSerializer.Serialize(stream, data, DashboardProtocol.Json);
-        }
-
-        File.Move(temporary, path, overwrite: true);
-    }
+    public static void Write(string path, CatalogData data) =>
+        OwnerOnlyFile.Write(path, stream => JsonSerializer.Serialize(stream, data, DashboardProtocol.Json));
 }

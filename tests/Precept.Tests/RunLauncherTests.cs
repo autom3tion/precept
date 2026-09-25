@@ -62,7 +62,7 @@ public class RunLauncherTests
         }
     }
 
-    private static readonly ProjectView Ready = new("p1", "/src/Acme/Acme.Tests.csproj", ProjectSource.Folder, "ready", null,
+    private static readonly ProjectView Ready = new("p1", "/src/Acme/Acme.Tests.csproj", ProjectSource.Folder, ProjectState.Ready, null,
         new ProjectFacts("Acme.Tests", "0.13.0", "local", "default", ["local", "staging"], "/src/Acme/bin/Debug/net10.0/Acme.Tests.dll", ["net10.0"]), null, 2);
 
     private static readonly TestListing Listing = new(
@@ -106,7 +106,7 @@ public class RunLauncherTests
         Check.True(app.Environment.TryGetValue("PRECEPT_DASHBOARD_LAUNCH", out var launch) && launch.Length == 16, "the launch id");
         Check.Equal("/home/me/.precept/dashboard.json", app.Environment["PRECEPT_DASHBOARD_FILE"], "this dashboard, not another");
         Check.Equal(ProjectBuild.Folder(Ready.Path), app.WorkingDirectory, "in the project folder");
-        await Eventually.Until(() => Saw(changes, c => c.State == "running"), "the page is told it runs");
+        await Eventually.Until(() => Saw(changes, c => c.State == LaunchState.Running), "the page is told it runs");
     }
 
     [Test("A launch names what it was asked to run, so a page that did not click Run can say it too")]
@@ -206,7 +206,7 @@ public class RunLauncherTests
         Check.Equal("t2", File.ReadAllText(file).Trim(), "exactly that test");
 
         runner.Started[1].Process.Exit(0);
-        await Eventually.Until(() => Saw(changes, c => c.State == "finished"), "finished");
+        await Eventually.Until(() => Saw(changes, c => c.State == LaunchState.Finished), "finished");
         Check.False(File.Exists(file), "the ids file is gone");
     }
 
@@ -257,7 +257,7 @@ public class RunLauncherTests
     [Test("A project that is not ready is refused")]
     public void NotReadyRefused()
     {
-        var (launcher, runner, _) = Launcher(Ready with { State = ProjectCatalog.Inspecting });
+        var (launcher, runner, _) = Launcher(Ready with { State = ProjectState.Inspecting });
 
         Check.True(launcher.Start(new RunRequest("p1", null, "all", null, null)) is not null, "refused");
         Check.Equal(0, runner.Started.Count, "nothing was started");
@@ -283,10 +283,10 @@ public class RunLauncherTests
 
         runner.Started[0].Process.Exit(1);
 
-        await Eventually.Until(() => launcher.Current("p1")?.State == "failed", "failed");
+        await Eventually.Until(() => launcher.Current("p1")?.State == LaunchState.Failed, "failed");
         Check.Equal("The build failed.", launcher.Current("p1")!.Reason!, "says why");
         Check.Equal(1, runner.Started.Count, "no app");
-        Check.True(Saw(changes, c => c.State == "failed"), "the page is told");
+        Check.True(Saw(changes, c => c.State == LaunchState.Failed), "the page is told");
     }
 
     [Test("A run that exits with failed tests is finished, with its exit code")]
@@ -300,7 +300,7 @@ public class RunLauncherTests
 
         runner.Started[1].Process.Exit(2);
 
-        await Eventually.Until(() => launcher.Current("p1")?.State == "finished", "finished");
+        await Eventually.Until(() => launcher.Current("p1")?.State == LaunchState.Finished, "finished");
         Check.Equal(2, launcher.Current("p1")!.ExitCode!.Value, "the exit code");
     }
 
@@ -313,7 +313,7 @@ public class RunLauncherTests
 
         launcher.Stop("p1");
 
-        await Eventually.Until(() => Saw(changes, c => c.State == "stopped"), "stopped");
+        await Eventually.Until(() => Saw(changes, c => c.State == LaunchState.Stopped), "stopped");
         Check.True(runner.Started[0].Process.Killed, "the build was killed");
         Check.Equal(1, runner.Started.Count, "and the app never started");
         Check.True(launcher.Start(new RunRequest("p1", null, "all", null, null)) is null, "a new run is accepted");
@@ -332,7 +332,7 @@ public class RunLauncherTests
 
         launcher.Stop("p1");
 
-        await Eventually.Until(() => launcher.Current("p1")?.State == "stopped", "stopped");
+        await Eventually.Until(() => launcher.Current("p1")?.State == LaunchState.Stopped, "stopped");
         Check.True(runner.Started[1].Process.Killed, "the app was killed");
         Check.True(launcher.Current("p1")!.ExitCode is null, "a killed run has no exit code worth showing");
         Check.False(File.Exists(file), "the ids file is gone");
@@ -416,7 +416,7 @@ public class RunLauncherTests
                 _ => { },
                 _ => { });
             catalog.Learn(project);
-            await Eventually.Until(() => catalog.Projects.SingleOrDefault()?.State == ProjectCatalog.Ready, "the project is inspected");
+            await Eventually.Until(() => catalog.Projects.SingleOrDefault()?.State == ProjectState.Ready, "the project is inspected");
             var id = catalog.Projects.Single().Id;
 
             var runner = new HeldRunner();
@@ -473,7 +473,7 @@ public class RunLauncherTests
                 _ => { },
                 _ => { });
             catalog.Learn(project);
-            await Eventually.Until(() => catalog.Projects.SingleOrDefault()?.State == ProjectCatalog.Ready, "the project is inspected");
+            await Eventually.Until(() => catalog.Projects.SingleOrDefault()?.State == ProjectState.Ready, "the project is inspected");
             var id = catalog.Projects.Single().Id;
 
             var runner = new HeldRunner();
@@ -522,7 +522,7 @@ public class RunLauncherTests
                 hub = new ProjectsHub(catalog, b => { lock (sent) { sent.Add(b); } }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, "/home/me/.precept/dashboard.json", CancellationToken.None);
 
                 await hub.HandleAsync(new UiCommand("addFolder", null, null, null, null, folder, null), CancellationToken.None);
-                await Eventually.Until(() => catalog.Projects.SingleOrDefault()?.State == ProjectCatalog.Ready, "the project is inspected");
+                await Eventually.Until(() => catalog.Projects.SingleOrDefault()?.State == ProjectState.Ready, "the project is inspected");
                 var id = catalog.Projects.Single().Id;
                 await hub.HandleAsync(new UiCommand("run", null, null, null, null, null, id) { Scope = "all" }, CancellationToken.None);
                 await Eventually.Until(() => runner.Started.Count == 1, "the launch builds");
@@ -545,7 +545,7 @@ public class RunLauncherTests
                 Check.True(Messages(sent).Any(m => m.GetProperty("kind").GetString() == "projectRemoved"), $"and the page was told the {removal} went");
                 await Eventually.Until(
                     () => Messages(sent).Any(m => m.GetProperty("kind").GetString() == "launch" &&
-                                                  m.GetProperty("launch").GetProperty("state").GetString() == RunLauncher.Stopped),
+                                                  m.GetProperty("launch").GetProperty("state").GetString() == "stopped"),
                     $"the launch ended as stopped after removing the {removal}");
 
                 hub.KillProcesses();

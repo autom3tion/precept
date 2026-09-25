@@ -44,17 +44,17 @@
         @* Building, running, reading and errors take the latest run's place, so the card keeps its height. *@
         @if (ProjectsState.IsActive(launch))
         {
-            var running = launch!.State == "building" ? ("Building…", (double?)null) : Page.Progress(launch);
+            var running = launch!.State == LaunchState.Building ? ("Building…", (double?)null) : Page.Progress(launch);
             <span class="card-running">
                 <span><span class="dot running"></span>@running.Item1</span>
                 <Progress Fraction="running.Item2" />
             </span>
         }
-        else if (Project.State == "inspecting")
+        else if (Project.State == ProjectState.Inspecting)
         {
             <span class="card-reading"><span class="spinner" aria-hidden="true"></span>Reading project…</span>
         }
-        else if (Project.State == "error")
+        else if (Project.State == ProjectState.Error)
         {
             <span class="card-error" title="@Project.Error">Error: @CatalogText.FirstLine(Project.Error)</span>
         }

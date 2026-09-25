@@ -91,7 +91,7 @@ internal sealed class ProjectsState(Func<DateTimeOffset>? clock = null)
     /// <summary>When a project that arrived after the replay did: new to the reader, its card fades in.</summary>
     public DateTimeOffset? ArrivedAt(string id) => _arrived.TryGetValue(id, out var at) ? at : null;
 
-    public static bool IsActive(LaunchView? launch) => launch?.State is "building" or "running";
+    public static bool IsActive(LaunchView? launch) => launch?.IsActive == true;
 
     public void Apply(UiMessage message)
     {

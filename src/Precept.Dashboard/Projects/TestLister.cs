@@ -290,12 +290,24 @@ internal sealed class TestLister(IProcessRunner runner, Func<string> tempFile)
             line =>
             {
                 onLine(line);
-                lines.Add(line);
+                lock (lines)
+                {
+                    lines.Add(line);
+                }
             },
             ListTimeout,
             ct);
 
-        return code == 0 ? ProjectBuild.ReadTargetPath(lines) : null;
+        if (code != 0)
+        {
+            return null;
+        }
+
+        // Past the runner's drain grace a line can still arrive, so the parse reads a copy.
+        lock (lines)
+        {
+            return ProjectBuild.ReadTargetPath([.. lines]);
+        }
     }
 
     private static (IReadOnlyList<ListedTestView> Tests, string? Version)? Read(string file, string folder)

@@ -96,6 +96,7 @@ is [`docs/site`](docs/site) in this repository, so every page below is also read
 - [Project templates](docs/site/project-templates.md) — `dotnet new precept-web`
 - [Running](docs/site/running.md) — `dotnet test`, or the platform's own CLI
 - [Working with a coding agent](docs/site/coding-agents.md) — the MCP server and the skills
+- [Watching a run](docs/site/dashboard.md) — `precept-dashboard`: live runs, browser views, and running tests from it
 
 **Writing tests**
 

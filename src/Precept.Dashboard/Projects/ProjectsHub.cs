@@ -413,7 +413,7 @@ internal sealed class ProjectsHub
 
             // A launch's build writes the same bin and obj folders, and two builds of one project at
             // once fail each other. Checked under the same gate a launch is started under.
-            if (state.Busy || _launcher.Current(id) is { State: RunLauncher.Building or RunLauncher.Running })
+            if (state.Busy || _launcher.Current(id) is { IsActive: true })
             {
                 return;
             }

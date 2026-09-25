@@ -63,7 +63,7 @@ public class ProjectCatalogTests
         (path, ct) => answer(Interlocked.Increment(ref calls.Value));
 
     private static async Task Settled(ProjectCatalog catalog, string because) =>
-        await Eventually.Until(() => catalog.Projects.Count > 0 && catalog.Projects.All(p => p.State != "inspecting"), because);
+        await Eventually.Until(() => catalog.Projects.Count > 0 && catalog.Projects.All(p => p.State != ProjectState.Inspecting), because);
 
     [Test("A folder scan finds Precept projects and nothing else")]
     public void ScanFindsCandidates()
@@ -109,7 +109,7 @@ public class ProjectCatalogTests
         await catalog.StartAsync(CancellationToken.None);
 
         Check.True(await catalog.AddFolderAsync(root.FullName, CancellationToken.None) is null, "accepted");
-        await Eventually.Until(() => catalog.Projects.Any(p => p.State == "ready"), "inspected");
+        await Eventually.Until(() => catalog.Projects.Any(p => p.State == ProjectState.Ready), "inspected");
 
         var (again, _) = Catalog(home);
         await again.StartAsync(CancellationToken.None);
@@ -138,7 +138,7 @@ public class ProjectCatalogTests
         await catalog.StartAsync(CancellationToken.None);
 
         catalog.Learn(project);
-        await Eventually.Until(() => catalog.Projects.Any(p => p.Source == ProjectSource.Run && p.State == "ready"), "learned");
+        await Eventually.Until(() => catalog.Projects.Any(p => p.Source == ProjectSource.Run && p.State == ProjectState.Ready), "learned");
 
         catalog.RemoveProject(catalog.Projects.Single().Id);
         catalog.Learn(project);
@@ -280,11 +280,11 @@ public class ProjectCatalogTests
             calls));
         await catalog.StartAsync(CancellationToken.None);
         await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
-        await Eventually.Until(() => catalog.Projects.Any(p => p.State == "error"), "failed first");
+        await Eventually.Until(() => catalog.Projects.Any(p => p.State == ProjectState.Error), "failed first");
 
         await catalog.RefreshAsync(CancellationToken.None);
 
-        await Eventually.Until(() => catalog.Projects.Any(p => p.State == "ready"), "inspected again, and ready");
+        await Eventually.Until(() => catalog.Projects.Any(p => p.State == ProjectState.Ready), "inspected again, and ready");
         Check.Equal(2, calls.Value, "the error was not kept as the answer");
     }
 
@@ -300,7 +300,7 @@ public class ProjectCatalogTests
 
         catalog.Learn(project);
 
-        await Eventually.Until(() => catalog.Projects.Any(p => p.State == "ready"), "inspected all the same");
+        await Eventually.Until(() => catalog.Projects.Any(p => p.State == ProjectState.Ready), "inspected all the same");
         Check.True(catalog.SaveProblem is { Length: > 0 }, "the failed save is reported");
     }
 
@@ -347,7 +347,7 @@ public class ProjectCatalogTests
         await catalog.StartAsync(CancellationToken.None);
 
         await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
-        await Eventually.Until(() => catalog.Projects.Any(p => p.State == "error"), "failed");
+        await Eventually.Until(() => catalog.Projects.Any(p => p.State == ProjectState.Error), "failed");
 
         Check.Equal("MSBuild said no\nmore detail", catalog.Projects.Single().Error!, "the whole message; the page shows the first line");
     }
@@ -457,10 +457,10 @@ public class ProjectCatalogTests
         }, removed);
         await catalog.StartAsync(CancellationToken.None);
         await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
-        await Eventually.Until(() => calls.Value == 2 && catalog.Projects.All(p => p.State == ProjectCatalog.Ready), "both inspected");
+        await Eventually.Until(() => calls.Value == 2 && catalog.Projects.All(p => p.State == ProjectState.Ready), "both inspected");
 
         Check.Equal(tests, catalog.Projects.Single().Path, "only the test project is listed");
-        Check.False(catalog.Projects.Any(p => p.State == ProjectCatalog.Failed), "and the other is no error card");
+        Check.False(catalog.Projects.Any(p => p.State == ProjectState.Error), "and the other is no error card");
         Check.Equal(ProjectInspector.IdFor(library), removed.Single(), "its inspecting card was taken off the page");
         Check.True(catalog.Find(ProjectInspector.IdFor(library)) is null, "and it cannot be run");
 

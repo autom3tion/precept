@@ -62,11 +62,11 @@ else
             }
 
             <div class="pv-status">
-                @if (project.State == "error")
+                @if (project.State == ProjectState.Error)
                 {
                     <div class="notice bad" title="@project.Error">Error: @CatalogText.FirstLine(project.Error)</div>
                 }
-                else if (project.State == "inspecting")
+                else if (project.State == ProjectState.Inspecting)
                 {
                     <div class="notice pv-busy">Inspecting the project…<span class="inspecting" role="progressbar" aria-label="Inspecting the project…"></span></div>
                 }

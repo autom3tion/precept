@@ -26,12 +26,6 @@ internal sealed class RunLauncher(
     Action<LaunchView> changed,
     Action<string, IReadOnlyList<string>, bool> output)
 {
-    public const string Building = "building";
-    public const string Running = "running";
-    public const string Finished = "finished";
-    public const string Failed = "failed";
-    public const string Stopped = "stopped";
-
     // Twin of RunOrigin.LaunchVariable in Precept.TestPlatform, which the dashboard does not reference.
     public const string LaunchVariable = "PRECEPT_DASHBOARD_LAUNCH";
 
@@ -50,7 +44,7 @@ internal sealed class RunLauncher(
     /// <summary>Starts a launch and returns null, or returns why it was refused and starts nothing.</summary>
     public string? Start(RunRequest request)
     {
-        if (findProject(request.ProjectId) is not { State: ProjectCatalog.Ready, Facts: { } facts } project)
+        if (findProject(request.ProjectId) is not { State: ProjectState.Ready, Facts: { } facts } project)
         {
             return "The project is not ready to run.";
         }
@@ -275,7 +269,7 @@ internal sealed class RunLauncher(
                     timedOut = launch.TimedOut;
                 }
 
-                Finish(launch, Failed, null, built is null && timedOut
+                Finish(launch, LaunchState.Failed, null, built is null && timedOut
                     ? $"The build was cancelled after {(int)TestLister.BuildTimeout.TotalMinutes} minutes."
                     : "The build failed.");
                 return;
@@ -306,7 +300,7 @@ internal sealed class RunLauncher(
 
             if (string.IsNullOrEmpty(app))
             {
-                Finish(launch, Failed, null, "MSBuild did not name the built app, so it cannot be run.");
+                Finish(launch, LaunchState.Failed, null, "MSBuild did not name the built app, so it cannot be run.");
                 return;
             }
 
@@ -326,7 +320,7 @@ internal sealed class RunLauncher(
             if (launch.TestIds is { } ids)
             {
                 idsFile = Path.Combine(Path.GetTempPath(), $"precept-launch-{launch.Id}.txt");
-                await WriteIdsAsync(idsFile, ids);
+                WriteIds(idsFile, ids);
                 arguments.AddRange(["--precept-tests", idsFile]);
             }
 
@@ -339,18 +333,18 @@ internal sealed class RunLauncher(
             };
 
             // No limit of the dashboard's own: the run has its RunTimeoutMinutes, and a long suite is not a hang.
-            var code = await StepAsync(launch, new ProcessSpec("dotnet", arguments, folder, variables), limit: null, collect: null, becomes: Running);
+            var code = await StepAsync(launch, new ProcessSpec("dotnet", arguments, folder, variables), limit: null, collect: null, becomes: LaunchState.Running);
 
             // Gone before the page hears the launch ended, so an ended launch never has a file left behind.
             DeleteIdsFile();
 
             // A non-zero exit is usually failed tests, which the page reads from the run itself.
-            Finish(launch, Finished, code, null);
+            Finish(launch, LaunchState.Finished, code, null);
         }
         catch (Exception ex)
         {
             DeleteIdsFile();
-            Finish(launch, Failed, null, ex.Message);
+            Finish(launch, LaunchState.Failed, null, ex.Message);
         }
 
         void DeleteIdsFile()
@@ -374,26 +368,21 @@ internal sealed class RunLauncher(
     }
 
     /// <summary>The picked test ids, one per line, readable only by the user, like the address file.</summary>
-    private static async Task WriteIdsAsync(string path, IReadOnlyList<string> ids)
-    {
-        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-        if (!OperatingSystem.IsWindows())
+    private static void WriteIds(string path, IReadOnlyList<string> ids) =>
+        OwnerOnlyFile.Write(path, stream =>
         {
-            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        }
-
-        await using var writer = new StreamWriter(path, options);
-        foreach (var id in ids)
-        {
-            await writer.WriteLineAsync(id);
-        }
-    }
+            using var writer = new StreamWriter(stream);
+            foreach (var id in ids)
+            {
+                writer.WriteLine(id);
+            }
+        });
 
     /// <summary>
     /// Runs one process of the launch and returns its exit code, or null when it was stopped, killed
     /// for running past <paramref name="limit"/>, or never started because the launch was stopped first.
     /// </summary>
-    private async Task<int?> StepAsync(Launch launch, ProcessSpec spec, TimeSpan? limit, Action<string>? collect, string? becomes)
+    private async Task<int?> StepAsync(Launch launch, ProcessSpec spec, TimeSpan? limit, Action<string>? collect, LaunchState? becomes)
     {
         IRunningProcess process;
         lock (_gate)
@@ -411,9 +400,9 @@ internal sealed class RunLauncher(
                 launch.Add(line);
             });
             launch.Process = process;
-            if (becomes is not null)
+            if (becomes is { } next)
             {
-                launch.State = becomes;
+                launch.State = next;
             }
         }
 
@@ -466,7 +455,7 @@ internal sealed class RunLauncher(
         }
     }
 
-    private void Finish(Launch launch, string state, int? exitCode, string? reason)
+    private void Finish(Launch launch, LaunchState state, int? exitCode, string? reason)
     {
         Flush(launch);
         lock (_gate)
@@ -474,7 +463,7 @@ internal sealed class RunLauncher(
             // A stop wins over whatever the kill made the process report.
             if (launch.Stopping)
             {
-                launch.State = Stopped;
+                launch.State = LaunchState.Stopped;
             }
             else
             {
@@ -552,7 +541,7 @@ internal sealed class RunLauncher(
 
         public IReadOnlyList<string>? TestIds { get; } = testIds;
 
-        public string State { get; set; } = Building;
+        public LaunchState State { get; set; } = LaunchState.Building;
 
         public string? RunId { get; set; }
 
@@ -566,7 +555,7 @@ internal sealed class RunLauncher(
 
         public IRunningProcess? Process { get; set; }
 
-        public bool IsActive => State is Building or Running;
+        public bool IsActive => State is LaunchState.Building or LaunchState.Running;
 
         public void Add(string line)
         {

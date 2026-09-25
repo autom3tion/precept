@@ -431,7 +431,7 @@ public class DashboardUxServerTests
             _ => { },
             _ => { });
         catalog.Learn(project);
-        await Eventually.Until(() => catalog.Projects.SingleOrDefault()?.State == ProjectCatalog.Ready, "the project is inspected");
+        await Eventually.Until(() => catalog.Projects.SingleOrDefault()?.State == ProjectState.Ready, "the project is inspected");
         return (catalog, catalog.Projects.Single().Id);
     }
 

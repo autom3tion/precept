@@ -19,6 +19,3 @@ eng/package-tests/Precept.TemplateCheck/
 
 # Claude Code personal settings (machine-local)
 .claude/settings.local.json
-
-# Handoff files
-handoff.md

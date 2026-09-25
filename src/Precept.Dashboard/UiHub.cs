@@ -210,30 +210,29 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
             return;
         }
 
-        if (command.Kind is "addFolder" or "removeFolder" or "refresh" or "removeProject" or "openProject" or "refreshProject" or "run" or "stop"
-            or "suggestFolders" or "previewFolder" or "testSource" or "rescanFolder")
+        if (command.Kind is "watch" or "unwatch" or "unwatchAll")
         {
-            // A folder scan, an MSBuild inspection or a build can run for seconds or minutes; started
-            // here rather than awaited, so the read loop that called this keeps reading and still
-            // notices a page that went away while its command was still running.
-            if (Projects is { } projects)
+            lock (store.Gate)
             {
-                _ = RunProjectCommandAsync(projects, command, new UiPage(page, payload => Send(page, payload)));
+                var key = new WatchKey(command.Run ?? "", command.TestId ?? "", command.Name ?? "");
+                Apply(command.Kind switch
+                {
+                    "watch" => _board.Set(page, key, command.Mode),
+                    "unwatch" => _board.Set(page, key, null),
+                    _ => _board.Clear(page),
+                });
             }
 
             return;
         }
 
-        lock (store.Gate)
+        // Everything else is the catalog's, which ignores a kind it does not know. A folder scan, an
+        // MSBuild inspection or a build can run for seconds or minutes; started here rather than
+        // awaited, so the read loop that called this keeps reading and still notices a page that
+        // went away while its command was still running.
+        if (Projects is { } projects)
         {
-            var key = new WatchKey(command.Run ?? "", command.TestId ?? "", command.Name ?? "");
-            Apply(command.Kind switch
-            {
-                "watch" => _board.Set(page, key, command.Mode),
-                "unwatch" => _board.Set(page, key, null),
-                "unwatchAll" => _board.Clear(page),
-                _ => [],
-            });
+            _ = RunProjectCommandAsync(projects, command, new UiPage(page, payload => Send(page, payload)));
         }
     }
 
