@@ -179,8 +179,10 @@ dashboard started for it is stopped.
 
 #### The Add folder dialog
 
-1. Type a path. `~` and `~/…` work. Subfolders that match appear under the field. Press Tab, or
-   use ↑/↓ and Enter, to take one and keep going down.
+1. Type or paste a path. `~` and `~/…` work. Subfolders that match appear under the field. Press Tab, or
+   use ↑/↓ and Enter, to take one and keep going down. To copy a folder's path, Shift+right-click it
+   in Explorer and choose **Copy as path**, or select it in Finder and press ⌥⌘C. The quotes Explorer
+   adds are removed for you.
 2. Stop typing, and the dialog looks for test projects in that folder. It shows each one it finds,
    with its name and relative path. This step reads the project files, but it runs no MSBuild and no code.
 3. Press **Add folder · n projects**. The button stays disabled until at least one project is found.

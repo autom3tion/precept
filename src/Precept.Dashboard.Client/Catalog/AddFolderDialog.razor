@@ -32,7 +32,7 @@
             <div class="preview-status" role="status">
                 @if (_model.Text.Trim().Length == 0)
                 {
-                    <p class="muted">Type a folder's full path, like ~/work. Suggestions appear as you type.</p>
+                    <p class="muted">Type or paste a folder's full path, like ~/work. Suggestions appear as you type. To copy a path, Shift+right-click the folder in Explorer and choose Copy as path, or select it in Finder and press ⌥⌘C.</p>
                 }
                 else if (preview is { Done: false })
                 {

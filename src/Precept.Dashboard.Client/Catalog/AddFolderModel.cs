@@ -113,7 +113,7 @@ internal sealed class AddFolderModel(FolderCatalog folders, Toasts toasts, Actio
 
     public void Changed(string text)
     {
-        Text = text;
+        Text = Pasted(text);
         Dismissed = false;
         Active = -1;
         AddError = null;
@@ -126,6 +126,19 @@ internal sealed class AddFolderModel(FolderCatalog folders, Toasts toasts, Actio
         Preview = null;
         _previewTimer = Restart(_previewTimer, PreviewAfter, StartPreview);
         redraw();
+    }
+
+    /// <summary>
+    /// The path in what a file manager copies: Explorer's "Copy as path" wraps it in quotes, and a
+    /// quoted path is not fully qualified, so it would get no suggestions and no folder. Only the
+    /// start is trimmed: a trailing space is where a folder name with a space is being typed.
+    /// </summary>
+    internal static string Pasted(string text)
+    {
+        var trimmed = text.TrimStart();
+        return trimmed.Trim() is [var open, .., var close] quoted && open == close && open is '"' or '\''
+            ? quoted[1..^1]
+            : trimmed;
     }
 
     /// <summary>↓ or ↑ on the field. ↓ on no list asks again, the way a combobox reopens.</summary>

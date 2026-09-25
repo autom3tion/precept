@@ -206,6 +206,27 @@ public class DashboardClientCatalogTests
         Check.Equal(0, model.Matches.Count, "and a new folder has no suggestions until it is asked about");
     }
 
+    // Explorer's "Copy as path" wraps the path in quotes, and a path in quotes is not fully qualified:
+    // pasted as it came, it got no suggestions and "No folder here."
+    [Test("A pasted path loses the quotes and leading spaces a file manager copies with it")]
+    public void PastedFolderPath()
+    {
+        var channel = new RecordingChannel();
+        var model = new AddFolderModel(Folders(channel), new Toasts(), () => { });
+
+        model.Changed("\"C:\\work\\acme tests\"");
+        Check.Equal("C:\\work\\acme tests", model.Text, "Explorer's quotes are dropped, and the field shows the path used");
+
+        model.Changed("  '/Users/ada/work'");
+        Check.Equal("/Users/ada/work", model.Text, "single quotes and leading spaces too");
+
+        model.Changed("/Users/ada/My Tests ");
+        Check.Equal("/Users/ada/My Tests ", model.Text, "a trailing space is left alone: it is where a folder name with a space is being typed");
+
+        model.Changed("\"C:\\work");
+        Check.Equal("\"C:\\work", model.Text, "an unmatched quote is the reader's, and stays");
+    }
+
     private static (ProjectsState Projects, RunsState Runs, ProjectRuns ProjectRuns) World()
     {
         var projects = new ProjectsState();
