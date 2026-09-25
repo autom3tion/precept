@@ -409,15 +409,26 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
 .project-title { font-size: 18px; font-weight: 600; margin: 12px 0 2px; }
 
 /* The Add folder and Manage folders dialogs */
-.add-folder { display: flex; flex-direction: column; gap: 8px; }
+/* Add folder never changes size: a dialog that grew and shrank with each keystroke moved the field
+   being typed in, since the dialog is centred. The body has a fixed height, the suggestions float
+   over it, the status keeps one line, and the results scroll in whatever is left. */
+.dialog-add-folder .dialog-body { display: flex; flex-direction: column; height: min(340px, calc(100dvh - 220px)); overflow: visible; }
+.add-folder { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.add-folder .combo { position: relative; }
+.add-folder .suggestions { position: absolute; top: 100%; left: 0; right: 0; z-index: 2; box-shadow: var(--shadow); }
+.folder-status { flex: none; height: 18px; font-size: 13px; }
+.folder-status p { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.folder-status .searching { display: inline-flex; align-items: center; gap: 6px; }
+.folder-results { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-control); }
+.folder-results .preview-list { max-height: none; overflow: visible; }
+.folder-help { font-size: 13px; }
+.folder-help p { margin: 0 0 6px; }
 .folder-input { width: 100%; font-family: var(--mono); font-size: 12px; }
 .suggestions { list-style: none; margin: 4px 0 0; padding: 4px; max-height: 176px; overflow: auto; background: var(--bg-1); border: 1px solid var(--line-2); border-radius: var(--r-control); }
 .suggestions li { padding: 4px 8px; border-radius: 5px; font: 12px var(--mono); cursor: pointer; overflow-wrap: anywhere; }
 .suggestions li:hover { background: var(--bg-2); }
 .suggestions li.active { background: var(--accent-soft); color: var(--text); }
 .field-problem { margin: 0; font-size: 12px; color: var(--fail); }
-.preview-status p { margin: 0; }
-.preview-status .searching { display: flex; align-items: center; gap: 6px; }
 .found-count { font-weight: 500; }
 .warn-text { color: var(--skip); }
 .preview-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 240px; overflow: auto; }

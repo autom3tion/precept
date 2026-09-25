@@ -8,7 +8,7 @@
     var preview = _model.Preview;
 }
 
-<Dialog Title="Add a folder with test projects" Subtitle="The dashboard asks MSBuild about each project it finds. Add only folders you trust." OnClose="Folders.CloseAdd">
+<Dialog Title="Add a folder with test projects" Size="add-folder" Subtitle="The dashboard asks MSBuild about each project it finds. Add only folders you trust." OnClose="Folders.CloseAdd">
     <ChildContent>
         <div class="add-folder">
             <div class="combo">
@@ -28,42 +28,51 @@
                     }
                 </ul>
             </div>
-            <p class="field-problem" role="alert" hidden="@(_model.ProblemText is null)">@_model.ProblemText</p>
-            <div class="preview-status" role="status">
+            @* One line, always there, so a status that comes and goes never moves what is below it. *@
+            <div class="folder-status">
+                <p class="field-problem" role="alert" hidden="@(_model.ProblemText is null)">@_model.ProblemText</p>
+                <p role="status" hidden="@(_model.ProblemText is not null)">
+                    @if (preview is { Done: false })
+                    {
+                        <span class="muted searching"><span class="spinner" aria-hidden="true"></span>Searching… @preview.Found.Count found</span>
+                    }
+                    else if (preview is { Done: true, Problem: null } && _model.Text.Trim().Length > 0)
+                    {
+                        <span class="@(preview.Count > 0 ? "found-count" : "muted")">@(preview.Count > 0 ? $"{CatalogText.Plural(preview.Count, "test project")} found" : "No test projects here")</span>
+                        @if (preview.Truncated)
+                        {
+                            <span class="warn-text"> · Stopped after 500. Add a smaller folder.</span>
+                        }
+                        @if (_model.Listed)
+                        {
+                            <span class="muted"> · Already on the list.</span>
+                        }
+                    }
+                </p>
+            </div>
+            @* Fills the rest of the dialog and scrolls: the help before anything is typed, then what was found. *@
+            <div class="folder-results">
                 @if (_model.Text.Trim().Length == 0)
                 {
-                    <p class="muted">Type or paste a folder's full path, like ~/work. Suggestions appear as you type. To copy a path, Shift+right-click the folder in Explorer and choose Copy as path, or select it in Finder and press ⌥⌘C.</p>
+                    <div class="folder-help muted">
+                        <p>Type or paste a folder's full path, like ~/work. Suggestions appear as you type.</p>
+                        <p>To copy a path, Shift+right-click the folder in Explorer and choose Copy as path, or select it in Finder and press ⌥⌘C.</p>
+                    </div>
                 }
-                else if (preview is { Done: false })
-                {
-                    <p class="muted searching"><span class="spinner" aria-hidden="true"></span>Searching… @preview.Found.Count found</p>
-                }
-                else if (preview is { Done: true, Problem: null })
-                {
-                    <p class="@(preview.Count > 0 ? "found-count" : "muted")">@(preview.Count > 0 ? $"{CatalogText.Plural(preview.Count, "test project")} found" : "No test projects here")</p>
-                    @if (preview.Truncated)
+                <ul class="preview-list">
+                    @foreach (var project in preview?.Found ?? [])
                     {
-                        <p class="warn-text">Stopped after 500. Add a smaller folder.</p>
+                        <li>
+                            <span class="ok" aria-hidden="true">✓</span>
+                            <span class="preview-name">@project.Name</span>
+                            @if (project.Folder is { Length: > 0 } folder && folder != ".")
+                            {
+                                <span class="muted preview-folder">@folder</span>
+                            }
+                        </li>
                     }
-                    @if (_model.Listed)
-                    {
-                        <p class="muted">This folder is already on the list.</p>
-                    }
-                }
+                </ul>
             </div>
-            <ul class="preview-list">
-                @foreach (var project in preview?.Found ?? [])
-                {
-                    <li>
-                        <span class="ok" aria-hidden="true">✓</span>
-                        <span class="preview-name">@project.Name</span>
-                        @if (project.Folder is { Length: > 0 } folder && folder != ".")
-                        {
-                            <span class="muted preview-folder">@folder</span>
-                        }
-                    </li>
-                }
-            </ul>
         </div>
     </ChildContent>
     <Footer>
