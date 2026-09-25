@@ -290,17 +290,13 @@ ui_without_key="$(curl -sS -o /dev/null -w '%{http_code}' \
 	-H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H "Origin: http://127.0.0.1:$dashboard_port" \
 	"http://127.0.0.1:$dashboard_port/ui" || true)"
 api_without_key="$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:$dashboard_port/api/sessions" || true)"
+loader="$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:$dashboard_port/_framework/blazor.webassembly.js" || true)"
 sessions="$(curl -fsS -H "X-Precept-Key: $dashboard_key" "http://127.0.0.1:$dashboard_port/api/sessions" || true)"
 kill "$dashboard_pid" 2>/dev/null || true
 wait "$dashboard_pid" 2>/dev/null || true
 
-if ! grep -q "app.js" <<<"$page"; then
-	echo "FAILED: precept-dashboard did not serve its page; the embedded files are missing from the package." >&2
-	exit 1
-fi
-
-if ! grep -q "Open the link" <<<"$page"; then
-	echo "FAILED: precept-dashboard's page has no locked message for a browser without the key." >&2
+if ! grep -q "_framework/blazor.webassembly.js" <<<"$page" || [[ "$loader" != "200" ]]; then
+	echo "FAILED: precept-dashboard did not serve its page (runtime loader: $loader); the embedded files are missing from the package." >&2
 	exit 1
 fi
 

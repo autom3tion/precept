@@ -13,7 +13,7 @@ namespace Precept.Dashboard.Client.Connection;
 /// </remarks>
 internal sealed class PageKey(NavigationManager navigation, BrowserPage browser, IPageStorage storage)
 {
-    /// <summary>The same name the JavaScript page uses, so either page finds a key the other stored.</summary>
+    /// <summary>The name the dashboard's page has always used, so a key stored by an earlier version still opens it.</summary>
     public const string StorageName = "precept-dashboard-key";
 
     private const string QueryName = "key";

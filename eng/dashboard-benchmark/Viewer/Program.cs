@@ -68,7 +68,7 @@ while (socket.State == WebSocketState.Open)
     var type = inner.GetProperty("type").GetString();
 
     // A run's very first message bundles its already-known tests as one snapshot, state included,
-    // rather than a testStarting per test — the same distinction app.js's apply() makes.
+    // rather than a testStarting per test — the same distinction the page's RunsState makes.
     if (type is "snapshot")
     {
         foreach (var row in inner.GetProperty("tests").EnumerateArray())

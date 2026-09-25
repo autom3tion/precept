@@ -76,17 +76,15 @@ wait "$viewer_pid" 2>/dev/null || true
 sleep 1
 read -r stress stress_min stress_max <<< "$(time_runs)"
 
-echo "page check (informational): each page's Grid, in headless Chromium, during one run"
+echo "page check (informational): the page's Grid, in headless Chromium, during one run"
 # The Viewer measures what the dashboard costs a run; this measures the page itself, which no
 # condition above loads. Nothing else watches meanwhile, so the page's own watches are the only ones.
 kill "$viewer_pid" 2>/dev/null || true
 wait "$viewer_pid" 2>/dev/null || true
-for page in blazor javascript; do
-  "$pagecheck" "$PORT" "$page" 6 >>"$work/pages.log" 2>&1 & check_pid=$!; pids+=("$check_pid")
-  sleep 3
-  "$suite" >/dev/null || true
-  wait "$check_pid" || echo "$page page: the check failed" >>"$work/pages.log"
-done
+"$pagecheck" "$PORT" 6 >>"$work/pages.log" 2>&1 & check_pid=$!; pids+=("$check_pid")
+sleep 3
+"$suite" >/dev/null || true
+wait "$check_pid" || echo "page: the check failed" >>"$work/pages.log"
 
 report() { # label median min max limit%
   python3 - "$1" "$2" "$3" "$4" "$base" "$5" <<'EOF'

@@ -28,8 +28,8 @@ internal static class DashboardProtocol
         // The default encoder escapes every non-ASCII character and `< > & ' +` as \uXXXX (6 bytes
         // each), which turns a log line into several times its own length of wire bytes and pushes
         // ordinary Cyrillic or HTML-shaped test output well past MaxMessageBytes. Safe to relax here:
-        // both ends are Precept's own code, the page reads a message with JSON.parse and writes any
-        // text into the DOM with textContent, never by concatenating it into HTML or a script.
+        // both ends are Precept's own code, the page reads a message with System.Text.Json and Razor
+        // writes any text into the DOM encoded, never by concatenating it into HTML or a script.
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 

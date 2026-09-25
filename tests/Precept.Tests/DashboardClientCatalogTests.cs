@@ -258,7 +258,7 @@ public class DashboardClientCatalogTests
 
     private sealed class TestNavigation : NavigationManager
     {
-        public TestNavigation() => Initialize("http://127.0.0.1/next/", "http://127.0.0.1/next/");
+        public TestNavigation() => Initialize("http://127.0.0.1/", "http://127.0.0.1/");
 
         protected override void NavigateToCore(string uri, NavigationOptions options) => Uri = ToAbsoluteUri(uri).ToString();
     }

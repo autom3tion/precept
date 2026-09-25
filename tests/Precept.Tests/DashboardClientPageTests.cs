@@ -62,7 +62,7 @@ public class DashboardClientPageTests
         Check.Equal(PageTab.Projects, Route.Parse("#/projects/%E0%A4%A").Tab, "a broken escape still lands on Projects");
     }
 
-    [Test("Preferences read the JavaScript page's values, and fall back on anything unreadable")]
+    [Test("Preferences read the values an earlier page stored, and fall back on anything unreadable")]
     public void PreferencesDefaults()
     {
         var storage = new MemoryStorage();
@@ -74,7 +74,7 @@ public class DashboardClientPageTests
         storage.Values["precept-dashboard-editor"] = "rider";
         storage.Values["precept-dashboard-panel"] = "512";
         storage.Values["precept-dashboard-sort"] = "az";
-        Check.Equal("rider", preferences.Editor, "a choice made on the JavaScript page");
+        Check.Equal("rider", preferences.Editor, "a choice made on an earlier page");
         Check.Equal<int?>(512, preferences.DetailWidth, "a width saved there");
         Check.True(preferences.SortAlphabetically, "and its sort");
 

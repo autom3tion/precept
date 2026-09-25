@@ -18,7 +18,8 @@ namespace Precept.Dashboard;
 
 internal sealed class DashboardServer : IAsyncDisposable
 {
-    // New routes are private by default: only what is listed here answers without the key.
+    // New routes are private by default: only what is listed here, and the page's own files
+    // (StaticAssets.IsPublic, exactly the embedded ones), answer without the key.
     // Endpoint routing folds "/ui/" onto the same handler as "/ui", so a middleware that compared
     // the path against "/ui" let a trailing slash through with no key at all - matching this
     // list instead of the other way round means an unlisted route, present or future, is closed
@@ -26,21 +27,6 @@ internal sealed class DashboardServer : IAsyncDisposable
     private static readonly HashSet<string> PublicPaths = new(StringComparer.OrdinalIgnoreCase)
     {
         "/runs", // its own token
-        "/", // the page shell: it holds no data, and shows the locked message until it has a key
-        "/app.css",
-        "/app.js",
-        "/attachments.js",
-        "/detail.js",
-        "/editor.js",
-        "/folders.js",
-        "/grid.js",
-        "/highlight.js",
-        "/projects.js",
-        "/theme.js",
-        "/ui.js",
-        "/icon.svg",
-        "/icon.png",
-        "/favicon.ico",
     };
 
     private readonly WebApplication _app;
@@ -153,7 +139,7 @@ internal sealed class DashboardServer : IAsyncDisposable
         app.Use(async (context, requestNext) =>
         {
             var path = context.Request.Path.Value ?? "/";
-            if (!PublicPaths.Contains(path) && !ClientAssets.IsPublic(path) && !PageKey.Allows(context, key))
+            if (!PublicPaths.Contains(path) && !StaticAssets.IsPublic(path) && !PageKey.Allows(context, key))
             {
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 return;
@@ -188,7 +174,6 @@ internal sealed class DashboardServer : IAsyncDisposable
             ArtifactEndpoint.IssueTrace(store, viewer, viewerPort, run, path));
 
         StaticAssets.Map(app);
-        ClientAssets.Map(app);
 
         await app.StartAsync(cancellationToken).ConfigureAwait(false);
 

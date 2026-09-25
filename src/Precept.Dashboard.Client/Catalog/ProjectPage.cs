@@ -89,7 +89,7 @@ internal sealed class ProjectPage
     /// <summary>The projects grid's search, by name or path.</summary>
     public string Search { get; set; } = "";
 
-    /// <summary>A project page's test filter, by name. One for every project page, like the old page's.</summary>
+    /// <summary>A project page's test filter, by name. One for every project page.</summary>
     public string Filter { get; set; } = "";
 
     /// <summary>A tag's suite the reader jumped to, as JSON of [tag, suite]; marked on both sides.</summary>

@@ -45,7 +45,8 @@
   </ItemGroup>
 
   <!--
-    The Blazor page, published and embedded. Publish, not build: publishing is what trims the app and
+    The page (Precept.Dashboard.Client), published and embedded, so the tool is one assembly and cannot
+    serve a stale page from disk. Publish, not build: publishing is what trims the app and
     lays out _framework the way a browser fetches it. NoBuild, because the ProjectReference above has
     already built the client in this same build; a second, concurrent build of it into the same obj
     folder is what that avoids. The .gz and .br copies stay out: on loopback, transfer size is
@@ -63,14 +64,12 @@
              Properties="Configuration=$(Configuration);NoBuild=true;PublishDir=$([System.IO.Path]::GetFullPath('$(_PreceptClientPublishDir)'))" />
     <ItemGroup>
       <_PreceptClientFile Include="$(_PreceptClientPublishDir)wwwroot/**" Exclude="$(_PreceptClientPublishDir)wwwroot/**/*.gz;$(_PreceptClientPublishDir)wwwroot/**/*.br" />
-      <EmbeddedResource Include="@(_PreceptClientFile)" LogicalName="next/%(RecursiveDir)%(Filename)%(Extension)" WithCulture="false" Type="Non-Resx" />
+      <EmbeddedResource Include="@(_PreceptClientFile)" LogicalName="wwwroot/%(RecursiveDir)%(Filename)%(Extension)" WithCulture="false" Type="Non-Resx" />
     </ItemGroup>
-    <Error Condition="!Exists('$(_PreceptClientPublishDir)wwwroot/index.html')" Text="The dashboard's Blazor page was not published into $(_PreceptClientPublishDir)." />
+    <Error Condition="!Exists('$(_PreceptClientPublishDir)wwwroot/index.html')" Text="The dashboard's page was not published into $(_PreceptClientPublishDir)." />
   </Target>
 
   <ItemGroup>
-    <!-- Embedded rather than copied, so the tool is one assembly and cannot serve a stale page from disk. -->
-    <EmbeddedResource Include="wwwroot/*" LogicalName="wwwroot/%(Filename)%(Extension)" />
     <!-- Linked at the repository's assets, not copied into wwwroot, so the logo has one source. -->
     <EmbeddedResource Include="../../assets/precept-icon.svg" LogicalName="wwwroot/icon.svg" />
     <EmbeddedResource Include="../../assets/precept-icon.png" LogicalName="wwwroot/icon.png" />

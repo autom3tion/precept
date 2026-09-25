@@ -313,7 +313,7 @@ public class DashboardArtifactTests
 
         Check.Equal(HttpStatusCode.NotFound, (await http.GetAsync(ViewerUrl(server, "/api/sessions"))).StatusCode, "no dashboard API, key or not");
         Check.Equal(HttpStatusCode.OK, (await http.GetAsync($"{server.Address.PageUrl}api/sessions")).StatusCode, "which the dashboard port does answer");
-        Check.True((await http.GetAsync(ViewerUrl(server, "/app.js"))).StatusCode != HttpStatusCode.OK, "no dashboard page files");
+        Check.True((await http.GetAsync(ViewerUrl(server, "/_framework/blazor.webassembly.js"))).StatusCode != HttpStatusCode.OK, "no dashboard page files");
         Check.True((await http.GetAsync($"{server.Address.PageUrl}sw.bundle.js")).StatusCode != HttpStatusCode.OK, "and no viewer files on the dashboard port");
 
         using var request = new HttpRequestMessage(HttpMethod.Get, ViewerUrl(server, "/index.html"));

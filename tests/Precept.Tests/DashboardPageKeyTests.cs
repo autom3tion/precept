@@ -33,28 +33,39 @@ public class DashboardPageKeyTests
             Check.Equal(HttpStatusCode.OK, response.StatusCode, $"{url} is served, not redirected");
             Check.False(response.Headers.Contains("Set-Cookie"), "no cookie: one would reach every other port on 127.0.0.1");
             var body = await response.Content.ReadAsStringAsync();
-            Check.Contains("app.js", body, "the page's script is served, which reads the key itself");
-            Check.Contains("Open the link", body, "and the page carries the locked message for when it has none");
+            Check.Contains("_framework/blazor.webassembly.js", body, "the page's runtime is served, and the page reads the key itself");
             Check.False(body.Contains(server.Address.Key, StringComparison.Ordinal), "the key is never written into the page");
         }
     }
 
-    // A script missing from either list leaves the page half-built with nothing but a console error.
-    [Test("Every script and stylesheet the page loads is served without the key")]
+    // A file the shell names but the tool does not serve leaves the page half-built with nothing but
+    // a console error, and a .wasm file served as anything but application/wasm stops the runtime.
+    [Test("Every file the page loads is served without the key, under the page's policy")]
     public async Task PageAssetsArePublic()
     {
         await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
         using var http = new HttpClient();
 
         var page = await http.GetStringAsync(server.Address.PageUrl);
-        var assets = Regex.Matches(page, "(?:src|href)=\"/([^\"]+)\"").Select(m => m.Groups[1].Value).ToArray();
+        var assets = Regex.Matches(page, "(?:src|href)=\"/?([^\"/][^\"]*)\"").Select(m => m.Groups[1].Value).ToArray();
 
-        Check.Contains("ui.js", string.Join(" ", assets), "the shared feedback script is among them");
+        Check.Contains("_framework/blazor.webassembly.js", string.Join(" ", assets), "the runtime's loader is among them");
         foreach (var asset in assets)
         {
             var response = await http.GetAsync($"{server.Address.PageUrl}{asset}");
             Check.Equal(HttpStatusCode.OK, response.StatusCode, $"/{asset} is public and embedded");
+            Check.Contains("'wasm-unsafe-eval'", string.Join(" ", response.Headers.GetValues("Content-Security-Policy")), $"/{asset} carries the policy .NET can run under");
         }
+
+        // The runtime's own files are named by dotnet.js, not by the shell; one of them stands for the rest.
+        var loader = await http.GetStringAsync($"{server.Address.PageUrl}_framework/dotnet.js");
+        var wasm = Regex.Match(loader, "dotnet\\.native\\.[a-z0-9]+\\.wasm").Value;
+        Check.True(wasm.Length > 0, "dotnet.js names the runtime's WebAssembly");
+        var runtime = await http.GetAsync($"{server.Address.PageUrl}_framework/{wasm}");
+        Check.Equal(HttpStatusCode.OK, runtime.StatusCode, "which is served without the key");
+        Check.Equal("application/wasm", runtime.Content.Headers.ContentType?.MediaType, "as WebAssembly, the only type the browser compiles");
+
+        Check.Equal(HttpStatusCode.Unauthorized, (await http.GetAsync($"{server.Address.PageUrl}_framework/nothing.wasm")).StatusCode, "a path that is no file needs the key like any other");
     }
 
     [Test("Without the key, the page socket and the api are refused with 401")]

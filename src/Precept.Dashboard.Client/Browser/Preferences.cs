@@ -8,8 +8,8 @@ namespace Precept.Dashboard.Client.Browser;
 /// machine that clicks "Open in" is the one whose editor opens, and a panel width suits one screen.
 /// </summary>
 /// <remarks>
-/// The storage names are the JavaScript page's, so a choice made on either page carries over to the
-/// other. Every read survives a missing or unreadable value by falling back to the default.
+/// The storage names are the ones the page has always used, so a choice made on an earlier version of
+/// the dashboard carries over. Every read survives a missing or unreadable value by falling back to the default.
 /// </remarks>
 internal sealed class Preferences(IPageStorage storage)
 {
@@ -59,7 +59,7 @@ internal sealed class Preferences(IPageStorage storage)
         set => storage.Write(SortName, value ? "az" : "source");
     }
 
-    /// <summary>The Grid's tile size; stored as "S", "M" or "L", the JavaScript page's names.</summary>
+    /// <summary>The Grid's tile size; stored as "S", "M" or "L".</summary>
     public TileSize GridSize
     {
         get => Enum.TryParse<TileSize>(storage.Read(GridSizeName), out var size) && Enum.IsDefined(size) ? size : TileSize.M;

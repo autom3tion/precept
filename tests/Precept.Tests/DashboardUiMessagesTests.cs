@@ -5,9 +5,9 @@ using Precept.Dashboard.Projects;
 namespace Precept.Tests;
 
 /// <summary>
-/// The exact JSON the dashboard sends its page, one sample per kind. Both pages read these bytes: the
-/// JavaScript page by field name, the Blazor page through the records in Precept.Dashboard.Shared. A
-/// change here is a change to the page protocol, and has to be made on purpose.
+/// The exact JSON the dashboard sends its page, one sample per kind, which the page reads through the
+/// records in Precept.Dashboard.Shared. A change here is a change to the page protocol, and has to be
+/// made on purpose.
 /// </summary>
 [TestSuite("Dashboard page messages")]
 [TestCategory("unit")]

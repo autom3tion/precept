@@ -1,6 +1,6 @@
 # Precept dashboard — moving the page to Blazor WebAssembly
 
-Status: **in progress**. Phases 0 to 4 are built on `feat/live-dashboard-blazor` (§14 to §18); what is left is the switch (phase 5). Date: 2026-09-24.
+Status: **done**. Phases 0 to 5 are built on `feat/live-dashboard-blazor` (§14 to §19): the Blazor page is the dashboard's page, and the JavaScript page is gone. Date: 2026-09-24.
 
 This document proposes replacing the dashboard's page (`src/Precept.Dashboard/wwwroot/*.js`) with a
 Blazor WebAssembly app written in C#. The server, the run protocol and the security model stay as
@@ -682,3 +682,41 @@ screen), the narrow-screen sheet, Stop on a running launch, and "Open live run" 
 connects. Two things seen that are the server's, not the page's: build output in the SDK's Russian
 console encoding arrives garbled, and a folder whose only project was already learned from a run
 counts 0 projects.
+
+---
+
+## 19. Phase 5 results: the switch
+
+`/` serves the Blazor page. `/next/` and the JavaScript page are gone.
+
+- **Deleted:** `src/Precept.Dashboard/wwwroot` (ten scripts and the old `index.html`) and
+  `ClientAssets.cs`. `app.css` and `theme.js` moved into the client, as `css/app.css` and
+  `js/theme.js`, and `page.css` was folded into the end of `app.css`, so the page has one
+  stylesheet. `theme.js` only applies the stored theme before the first paint now; switching it
+  was already `page.js`'s `toggleTheme`.
+- **One `StaticAssets`** serves every embedded `wwwroot/*` resource: the client's publish output and
+  the two icons, with `/` as `index.html` and `/favicon.ico` as the PNG. It maps a route per file,
+  not a catch-all, so a path that is not a file still needs the key and gets a 404 like any unknown
+  route. `DashboardServer.PublicPaths` is down to `/runs`; the page's files are public through
+  `StaticAssets.IsPublic`, which is exactly the embedded list.
+- **Caching stays `no-store` everywhere (§8 said `immutable` for `_framework`).** The dashboard
+  listens on a free port unless `--port` says otherwise, and a browser caches by origin, port
+  included, so a cached runtime would almost never be found again.
+- **Storage names, routes and preferences are unchanged**, so a key, a theme, an editor choice or a
+  saved `#/…` link from before the switch still works. `#/grid` is still rewritten to `#/live/grid`.
+- **Tests:** the page-shell tests check the runtime's loader instead of `app.js`, that every file
+  the shell names is served without the key under the `'wasm-unsafe-eval'` policy, that the runtime's
+  `.wasm` is served as `application/wasm`, and that a made-up `_framework` path needs the key. The
+  shell no longer carries the locked message in its HTML: `LockedNotice.razor` draws it once .NET
+  has loaded. `eng/verify-packages.sh` checks the packed tool the same way.
+- **The benchmark's page check** takes `<port> <seconds>` and measures the one page.
+- **JavaScript:** 396 lines (`page.js` 384, `theme.js` 12), down from 4,675 in the old `wwwroot`,
+  above the 300 hoped for in §6. `page.js` holds what phase 4 added for resizing, keys and
+  scrolling (§18.2).
+- **Checked in a browser:** the keyed link at `/` loads, stores the key and takes it out of the
+  address; a run appears live and finishes; the theme switch; `#/grid` lands on the Grid;
+  Projects; no console errors. `/next/`, `/app.js` and `/projects.js` now answer 401 like any
+  unknown path.
+
+§12's first item, the implementation spec, is not in this repository, so there was nothing to
+update there. `docs/site/dashboard.md` needed no change: nothing visible changed.

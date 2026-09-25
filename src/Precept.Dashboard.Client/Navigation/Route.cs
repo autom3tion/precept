@@ -14,8 +14,8 @@ public enum LiveLayout
 
 /// <summary>
 /// Where the page is, as its address says after the <c>#</c>. The hash is the page's only navigation
-/// state, so a reload or a shared link lands on the same view. The forms are the JavaScript page's:
-/// <c>#/live</c>, <c>#/live/grid</c>, <c>#/projects</c> and <c>#/projects/{id}</c>.
+/// state, so a reload or a shared link lands on the same view. The forms are the ones the page has always had,
+/// so a saved link keeps working: <c>#/live</c>, <c>#/live/grid</c>, <c>#/projects</c> and <c>#/projects/{id}</c>.
 /// </summary>
 public sealed record Route(PageTab Tab, LiveLayout Layout = LiveLayout.List, string? ProjectId = null)
 {
