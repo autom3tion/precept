@@ -94,7 +94,7 @@ internal sealed class WebSocketTransport : IDashboardTransport
 
                 // A full close handshake, not just a half-close: the dashboard reads this side's close
                 // frame, replies with its own, and only then is the socket disposed. The dashboard's
-                // read loop is linked to ApplicationStopping only (not RequestAborted), specifically so
+                // read loop is linked to its own shutdown token only (not RequestAborted), specifically so
                 // that this frame arriving does not cancel a receive it is still draining — a receive
                 // Kestrel cancels on RequestAborted throws through ManagedWebSocket before delivering
                 // whatever was already sitting, fully framed, in its input pipe. Waiting here for the

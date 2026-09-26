@@ -32,10 +32,12 @@ internal sealed class DashboardServer : IAsyncDisposable
     private readonly WebApplication _app;
     private readonly string _addressFile;
     private readonly ProjectsHub _projects;
+    private readonly CancellationTokenSource _stopping;
 
-    private DashboardServer(WebApplication app, DashboardAddress address, string addressFile, SessionStore store, ProjectsHub projects, int viewerPort)
+    private DashboardServer(WebApplication app, DashboardAddress address, string addressFile, SessionStore store, ProjectsHub projects, int viewerPort, CancellationTokenSource stopping)
     {
         _app = app;
+        _stopping = stopping;
         ViewerPort = viewerPort;
         _projects = projects;
         _addressFile = addressFile;
@@ -70,7 +72,12 @@ internal sealed class DashboardServer : IAsyncDisposable
         });
 
         var app = builder.Build();
-        var stopping = app.Lifetime.ApplicationStopping;
+
+        // Every socket loop, page command and catalog search ends on this, not on the host's
+        // ApplicationStopping: that fires the moment Ctrl+C is pressed, and DisposeAsync has to
+        // withdraw the address and stop launched runs while their sockets are still open.
+        var shutdown = new CancellationTokenSource();
+        var stopping = shutdown.Token;
         var token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
         var key = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
         var store = new SessionStore();
@@ -195,8 +202,10 @@ internal sealed class DashboardServer : IAsyncDisposable
         {
             // The open file may be what failed, after the address file was already announced.
             DashboardAddressFile.Delete(addressFile, Environment.ProcessId);
+            await shutdown.CancelAsync().ConfigureAwait(false);
             await app.StopAsync(CancellationToken.None).ConfigureAwait(false);
             await app.DisposeAsync().ConfigureAwait(false);
+            shutdown.Dispose();
             throw;
         }
 
@@ -205,7 +214,7 @@ internal sealed class DashboardServer : IAsyncDisposable
         // write - it records the problem on the catalog instead - so this only guards a genuine bug.
         _ = StartCatalogAsync(catalog, stopping);
 
-        return new DashboardServer(app, address, addressFile, store, projects, viewerPort);
+        return new DashboardServer(app, address, addressFile, store, projects, viewerPort, shutdown);
     }
 
     private static async Task StartCatalogAsync(ProjectCatalog catalog, CancellationToken stopping)
@@ -223,7 +232,21 @@ internal sealed class DashboardServer : IAsyncDisposable
         }
     }
 
-    public Task WaitForShutdownAsync(CancellationToken cancellationToken) => _app.WaitForShutdownAsync(cancellationToken);
+    /// <summary>
+    /// Waits for Ctrl+C, or <paramref name="cancellationToken"/>, and stops nothing: the stop is
+    /// <see cref="DisposeAsync"/>'s, which does it in the order a run needs.
+    /// </summary>
+    /// <remarks>
+    /// Not the host's own <c>WaitForShutdownAsync</c>, which stops the host before it returns and so
+    /// closed every socket before the address file was withdrawn and launched runs were stopped.
+    /// </remarks>
+    public async Task WaitForShutdownAsync(CancellationToken cancellationToken)
+    {
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _app.Lifetime.ApplicationStopping);
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = either.Token.Register(() => stopped.TrySetResult());
+        await stopped.Task.ConfigureAwait(false);
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -246,9 +269,12 @@ internal sealed class DashboardServer : IAsyncDisposable
             await Console.Out.WriteLineAsync($"Stopped {stopped} {(stopped == 1 ? "run" : "runs")} started from the dashboard.").ConfigureAwait(false);
         }
 
-        // Open sockets are long requests; ApplicationStopping ends them, and the timeout bounds the rest.
+        // Only now do the sockets close: open sockets are long requests, this ends them, and the
+        // timeout bounds the rest.
+        await _stopping.CancelAsync().ConfigureAwait(false);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
         await _app.StopAsync(timeout.Token).ConfigureAwait(false);
         await _app.DisposeAsync().ConfigureAwait(false);
+        _stopping.Dispose();
     }
 }

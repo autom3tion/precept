@@ -73,28 +73,37 @@ internal sealed class DashboardConnection(NavigationManager navigation, PageKey 
 
         while (!cancellationToken.IsCancellationRequested)
         {
-            if (key.Current is null)
+            // Nothing awaits this loop: an exception that left it would end the page's connection for
+            // good, with the page still saying "live". Whatever goes wrong, it reconnects instead.
+            try
             {
-                SetState(ConnectionState.Locked);
-                await WaitForKeyAsync(cancellationToken);
-                continue;
-            }
-
-            await ReceiveUntilClosedAsync(key.Current, cancellationToken);
-            _outbox.Clear();
-            Closed?.Invoke();
-
-            if (await KeyRefusedAsync(key.Current, cancellationToken))
-            {
-                // Another tab may have stored a newer key while the check was in flight.
-                if (key.Stored() is { } stored && stored != key.Current)
+                if (key.Current is null)
                 {
-                    key.Use(stored);
+                    SetState(ConnectionState.Locked);
+                    await WaitForKeyAsync(cancellationToken);
                     continue;
                 }
 
-                key.ForgetRefused();
-                continue;
+                await ReceiveUntilClosedAsync(key.Current, cancellationToken);
+                _outbox.Clear();
+                Closed?.Invoke();
+
+                if (await KeyRefusedAsync(key.Current, cancellationToken))
+                {
+                    // Another tab may have stored a newer key while the check was in flight.
+                    if (key.Stored() is { } stored && stored != key.Current)
+                    {
+                        key.Use(stored);
+                        continue;
+                    }
+
+                    key.ForgetRefused();
+                    continue;
+                }
+            }
+            catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                Report("The connection to the dashboard failed and is being opened again", exception);
             }
 
             SetState(ConnectionState.Reconnecting);
@@ -177,14 +186,7 @@ internal sealed class DashboardConnection(NavigationManager navigation, PageKey 
                     break;
                 }
 
-                if (result.MessageType == WebSocketMessageType.Text)
-                {
-                    OnText(buffer.WrittenSpan);
-                }
-                else
-                {
-                    OnFrame(buffer.WrittenSpan);
-                }
+                Deliver(result.MessageType, buffer.WrittenSpan);
 
                 if (++sinceYield >= MessagesBetweenYields)
                 {
@@ -202,6 +204,32 @@ internal sealed class DashboardConnection(NavigationManager navigation, PageKey 
             _socket = null;
         }
     }
+
+    // One message the page fails to apply is skipped, like one it cannot read: the view may miss that
+    // change, but the next message may be fine, and a reconnect would replay the same message into
+    // the same failure every second.
+    private void Deliver(WebSocketMessageType type, ReadOnlySpan<byte> data)
+    {
+        try
+        {
+            if (type == WebSocketMessageType.Text)
+            {
+                OnText(data);
+            }
+            else
+            {
+                OnFrame(data);
+            }
+        }
+        catch (Exception exception)
+        {
+            Report("The page skipped a message it could not apply", exception);
+        }
+    }
+
+    // In the browser this is the developer console, which is where a page's own failure belongs.
+    private static void Report(string what, Exception exception) =>
+        Console.Error.WriteLine($"[Precept] {what}: {exception}");
 
     private void OnText(ReadOnlySpan<byte> json)
     {

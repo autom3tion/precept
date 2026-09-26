@@ -70,7 +70,7 @@ internal sealed class PageController(
                 folders.OnFolders();
                 break;
             case SessionMessage m:
-                selection.SelectRunIfNone(m.Session.Id);
+                selection.Offer(m.Session.Id, catchingUp: !runs.Replayed);
                 break;
             case RemovedMessage m:
                 selection.Forget(m.Id);

@@ -5,6 +5,9 @@ internal sealed class LiveSelection
 {
     public event Action? Changed;
 
+    // True once the reader picked a run or something in it; false while the page picked for them.
+    private bool _chosen;
+
     public string? RunId { get; private set; }
 
     public string? TestId { get; private set; }
@@ -21,6 +24,7 @@ internal sealed class LiveSelection
     public void SelectRun(string runId)
     {
         RunId = runId;
+        _chosen = true;
         TestId = null;
         Browser = null;
         Changed?.Invoke();
@@ -29,6 +33,7 @@ internal sealed class LiveSelection
     public void SelectTest(string testId)
     {
         TestId = testId;
+        _chosen = true;
         Browser = null;
         Changed?.Invoke();
     }
@@ -37,6 +42,7 @@ internal sealed class LiveSelection
     public void Show(string runId, string testId, string browser)
     {
         RunId = runId;
+        _chosen = true;
         TestId = testId;
         Browser = browser;
         Changed?.Invoke();
@@ -67,10 +73,18 @@ internal sealed class LiveSelection
         Changed?.Invoke();
     }
 
-    /// <summary>Picks the first run the page hears of, so a reader who opens the page mid-run sees it at once.</summary>
-    public void SelectRunIfNone(string runId)
+    /// <summary>
+    /// A run the page heard of. Picks one for a reader who has not, so a page opened mid-run shows it
+    /// at once.
+    /// </summary>
+    /// <remarks>
+    /// While the page catches up, the dashboard replays its runs oldest first, so the page's own pick
+    /// moves to each in turn and ends on the newest, the run at the top of the list. Once caught up, a
+    /// new run is picked only when nothing is. A run the reader picked is never replaced.
+    /// </remarks>
+    public void Offer(string runId, bool catchingUp)
     {
-        if (RunId is null)
+        if (RunId is null || (catchingUp && !_chosen))
         {
             RunId = runId;
         }
@@ -82,6 +96,7 @@ internal sealed class LiveSelection
         if (RunId == runId)
         {
             RunId = null;
+            _chosen = false;
             TestId = null;
             Browser = null;
         }

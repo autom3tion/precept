@@ -94,7 +94,7 @@ public class DashboardClientStateTests
             RunMessage(new TestStartingMessage { TestId = "b" }),
             RunMessage(new LiveSessionAttachedMessage { TestId = "a", Session = "", Kind = "chromium" }));
         var selection = new LiveSelection();
-        selection.SelectRunIfNone(RunId);
+        selection.Offer(RunId, catchingUp: false);
         var planner = new WatchPlanner(runs, selection);
 
         var first = planner.Plan(planner.ListWatches());
@@ -119,7 +119,7 @@ public class DashboardClientStateTests
             RunMessage(new TestStartingMessage { TestId = "a" }),
             RunMessage(new LiveSessionAttachedMessage { TestId = "a", Session = "", Kind = "chromium" }));
         var selection = new LiveSelection();
-        selection.SelectRunIfNone(RunId);
+        selection.Offer(RunId, catchingUp: false);
         var planner = new WatchPlanner(runs, selection);
         planner.Plan(planner.ListWatches());
 
@@ -207,6 +207,36 @@ public class DashboardClientStateTests
         Check.Equal(0, grid.Tiles(Start).Count, "another run's filter shows none of this run's tiles");
         grid.ForgetRun("another-run");
         Check.Equal(1, grid.Tiles(Start).Count, "and a run that is gone takes its filter with it");
+    }
+
+    [Test("A page that opens on stored runs selects the newest, which the dashboard replays last")]
+    public void NewestRunSelected()
+    {
+        var selection = new LiveSelection();
+
+        // The dashboard replays its runs oldest first.
+        selection.Offer("oldest", catchingUp: true);
+        selection.Offer("middle", catchingUp: true);
+        selection.Offer("newest", catchingUp: true);
+        Check.Equal("newest", selection.RunId, "the run at the top of the list is the one shown");
+
+        selection.Offer("started-later", catchingUp: false);
+        Check.Equal("newest", selection.RunId, "a run that starts once the page is open does not take the view away");
+
+        selection.SelectRun("oldest");
+        selection.Offer("middle", catchingUp: true);
+        selection.Offer("newest", catchingUp: true);
+        Check.Equal("oldest", selection.RunId, "a run the reader picked survives the replay after a reconnect");
+    }
+
+    [Test("A page with nothing selected selects a run that starts later")]
+    public void FirstLiveRunSelected()
+    {
+        var selection = new LiveSelection();
+
+        selection.Offer("first", catchingUp: false);
+
+        Check.Equal("first", selection.RunId, "a reader who opened an empty page sees the run as soon as it starts");
     }
 
     private static readonly DateTimeOffset Start = new(2026, 9, 24, 12, 0, 0, TimeSpan.Zero);

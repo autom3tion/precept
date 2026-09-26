@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Net.WebSockets;
 using Precept.Dashboard;
 
 namespace Precept.Tests;
@@ -84,6 +85,43 @@ public class DashboardCommandTests
         Check.Equal(0, code, "not an error");
         Check.Equal(first.OpenFile, opened.Single(), "the file is opened, not the link");
         Check.Contains(first.Address.Key, await File.ReadAllTextAsync(first.OpenFile), "written again for the running dashboard");
+    }
+
+    [Test("A stopping dashboard withdraws its address before it closes anyone's socket")]
+    public async Task AddressGoesBeforeSockets()
+    {
+        var file = TempFile();
+        using var stop = new CancellationTokenSource();
+        var run = DashboardCommand.RunAsync(["--no-browser"], new StringWriter(), file, stop.Token);
+        await Eventually.Until(() => DashboardAddressFile.TryRead(file) is not null, "the dashboard started");
+        var address = DashboardAddressFile.TryRead(file)!;
+
+        using var page = new ClientWebSocket();
+        page.Options.SetRequestHeader("Origin", $"http://127.0.0.1:{address.Port}");
+        await page.ConnectAsync(new Uri($"ws://127.0.0.1:{address.Port}/ui?key={Uri.EscapeDataString(address.Key)}"), CancellationToken.None);
+        var addressAtClose = ReadUntilClosedAsync(page, file);
+
+        await stop.CancelAsync();
+
+        Check.False(await addressAtClose, "a run polling in between must not find a dashboard whose sockets are already closing");
+        Check.Equal(0, await run, "it stopped cleanly");
+    }
+
+    // Reads until the dashboard closes the socket, then says whether its address file was still there.
+    private static async Task<bool> ReadUntilClosedAsync(ClientWebSocket page, string addressFile)
+    {
+        var buffer = new byte[64 * 1024];
+        try
+        {
+            while ((await page.ReceiveAsync(buffer, CancellationToken.None)).MessageType != WebSocketMessageType.Close)
+            {
+            }
+        }
+        catch (WebSocketException)
+        {
+        }
+
+        return File.Exists(addressFile);
     }
 
     [Test("A file left by a crashed dashboard, whose pid is now someone else's, does not stop a new one")]
