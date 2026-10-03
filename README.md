@@ -259,16 +259,34 @@ To see what the current branch would release, without releasing anything:
 eng/next-version.sh --explain
 ```
 
-### Releasing by hand
+### Shipping a release candidate
 
-Automatic versioning never produces a prerelease, so that is what tags are still for:
+A merge never produces a prerelease. `Prerelease` does, from its **Run workflow** button: pick the
+branch and it publishes `<next>-rc.<n>`, where `<next>` is the version that branch would release if
+it merged now and `<n>` is one more than the highest `rc` tag that version already has — `0.13.0-rc.1`,
+then `0.13.0-rc.2`, and back to `rc.1` for the version after. It takes the same forced bump level as
+`Release on merge`, and needs one when the branch holds nothing releasable yet.
+
+It tags the commit and publishes the packages, and commits nothing: `VersionPrefix`, the templates,
+the changelog and the documentation site go on naming the last real release. So it runs just as well
+from a branch that has not merged, which is the usual reason to want a candidate.
+
+To see what it would publish:
 
 ```bash
-git tag v0.4.0-rc.1 && git push origin v0.4.0-rc.1
+eng/next-version.sh --prerelease rc --explain
 ```
 
-`Release` picks that up and ships it as a prerelease. `Release on merge` also takes a
-**Run workflow** button with a forced bump level, for the case where the commits understate what
+### Releasing by hand
+
+A tag still ships whatever it names, for a version the workflows would not have chosen:
+
+```bash
+git tag v0.4.0-beta.1 && git push origin v0.4.0-beta.1
+```
+
+`Release` picks that up, as a prerelease if the version has a suffix. `Release on merge` also takes
+a **Run workflow** button with a forced bump level, for the case where the commits understate what
 actually changed.
 
 ### Building the packages locally
@@ -305,18 +323,18 @@ the workflow asks GitHub for a short-lived OIDC token, nuget.org verifies it aga
 registered and hands back a key that is valid for one hour. There is no long-lived secret to store
 or rotate.
 
-1. Sign in, click your username, choose **Trusted Publishing**, and add **two** policies — one per
+1. Sign in, click your username, choose **Trusted Publishing**, and add **three** policies — one per
    workflow that publishes:
 
-   | | Policy A | Policy B |
-   | --- | --- | --- |
-   | Package Owner | your nuget.org account | the same |
-   | Repository Owner | `autom3tion` | `autom3tion` |
-   | Repository | `precept` | `precept` |
-   | Workflow File | `release-on-merge.yml` | `release.yml` |
-   | Environment | `nuget` | `nuget` |
+   | | Policy A | Policy B | Policy C |
+   | --- | --- | --- | --- |
+   | Package Owner | your nuget.org account | the same | the same |
+   | Repository Owner | `autom3tion` | `autom3tion` | `autom3tion` |
+   | Repository | `precept` | `precept` | `precept` |
+   | Workflow File | `release-on-merge.yml` | `release.yml` | `prerelease.yml` |
+   | Environment | `nuget` | `nuget` | `nuget` |
 
-   Policy A is the automatic path, B the hand-tagged prerelease one. A policy applies to **every
+   Policy A is the automatic path, B the hand-tagged one, C the release candidates. A policy applies to **every
    package the owner owns**, so packages that do not exist yet are covered and no per-package setup
    is needed — which is what makes the first release of all ten work.
 

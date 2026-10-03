@@ -1,12 +1,13 @@
 name: Release
 
-# The manual path, and the only way to ship a prerelease — automatic versioning never produces one:
+# The manual path: a tag pushed by hand ships whatever version it names.
 #
-#   git tag v0.2.0-rc.1 && git push origin v0.2.0-rc.1
+#   git tag v0.2.0-beta.1 && git push origin v0.2.0-beta.1
 #
-# The everyday path is `Release on merge`, which needs no tag and no decisions. Both do their
-# publishing through .github/actions/publish-packages, and both need a Trusted Publishing policy of
-# their own on nuget.org naming this file.
+# The everyday path is `Release on merge`, which needs no tag and no decisions, and a release
+# candidate comes from `Prerelease`, which numbers it. All three do their publishing through
+# .github/actions/publish-packages, and each needs a Trusted Publishing policy of its own on
+# nuget.org naming its file.
 on:
   push:
     tags: ['v*']

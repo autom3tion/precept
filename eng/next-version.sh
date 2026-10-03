@@ -6,6 +6,7 @@
 #   eng/next-version.sh --explain    # the same, with the reasoning on stderr
 #   eng/next-version.sh --bump minor # forces a bump level, ignoring the commits
 #   eng/next-version.sh --current    # prints the version in Directory.Build.props
+#   eng/next-version.sh --prerelease rc   # the next version as a prerelease: 0.3.0-rc.1, then rc.2
 #
 # Exits 0 and prints nothing when the commits since the last tag are all docs/chore/ci and so on:
 # the caller treats empty output as "nothing to release".
@@ -24,6 +25,10 @@
 # set VersionPrefix in Directory.Build.props to 1.0.0 by hand and tag it, and normal major bumps
 # apply from then on.
 #
+# A prerelease is the next version with a label and a counter: one more than the highest
+# v<next>-<label>.N tag there is, so the counter starts again at 1 for each version. Prerelease tags
+# are never the baseline — see below.
+#
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -31,13 +36,15 @@ props="$repo_root/Directory.Build.props"
 explain=false
 forced=""
 print_current=false
+prerelease=""
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 		--explain) explain=true; shift ;;
 		--bump) forced="$2"; shift 2 ;;
 		--current) print_current=true; shift ;;
-		-h|--help) sed -n '2,28p' "${BASH_SOURCE[0]}"; exit 0 ;;
+		--prerelease) prerelease="$2"; shift 2 ;;
+		-h|--help) sed -n '2,33p' "${BASH_SOURCE[0]}"; exit 0 ;;
 		*) echo "unknown argument: $1" >&2; exit 1 ;;
 	esac
 done
@@ -59,22 +66,47 @@ case "$forced" in
 	*) echo "--bump takes major, minor, patch or none" >&2; exit 1 ;;
 esac
 
+if [[ -n "$prerelease" && ! "$prerelease" =~ ^[a-z][a-z0-9]*$ ]]; then
+	echo "--prerelease takes a label such as rc or beta" >&2
+	exit 1
+fi
+
+# The highest v<version>-<label>.N tag decides N. The highest number rather than a count, so a tag
+# somebody deleted does not hand its number out a second time.
+as_prerelease() {
+	if [[ -z "$prerelease" ]]; then
+		echo "$1"
+		return
+	fi
+
+	local highest=0 tag n
+	while IFS= read -r tag; do
+		n="${tag##*.}"
+		if [[ "$n" =~ ^[0-9]+$ ]] && (( n > highest )); then
+			highest="$n"
+		fi
+	done < <(git -C "$repo_root" tag --list "v$1-$prerelease.*")
+
+	note "The highest v$1-$prerelease.N tag so far is $highest."
+	echo "$1-$prerelease.$((highest + 1))"
+}
+
 # --abbrev=0 gives the tag itself rather than a describe string. Only release tags count: a tag such
-# as `nightly` must not become the baseline for the next version.
-last_tag="$(git -C "$repo_root" describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --abbrev=0 2>/dev/null || true)"
+# as `nightly` must not become the baseline for the next version. Neither must a prerelease tag —
+# with v0.2.0-rc.1 as the baseline only the commits after it are read, so the release it was a
+# candidate for came out as 0.2.1, or as nothing at all when no fix followed the candidate.
+last_tag="$(git -C "$repo_root" describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*-*' --abbrev=0 2>/dev/null || true)"
 
 if [[ -z "$last_tag" ]]; then
 	# Nothing has ever shipped. The first release is whatever Directory.Build.props says, so the
 	# repo's own starting version is honoured instead of being bumped past on the first merge.
 	first="$(current_version)"
 	note "No v* tag found — the first release is $first, from Directory.Build.props."
-	echo "$first"
+	as_prerelease "$first"
 	exit 0
 fi
 
 base="${last_tag#v}"
-# A prerelease tag such as v0.2.0-rc.1 releases as 0.2.0 next, not 0.3.0.
-base="${base%%-*}"
 
 if [[ ! "$base" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
 	echo "The last release tag '$last_tag' is not a version tag like v1.2.3." >&2
@@ -159,4 +191,4 @@ case "$level" in
 esac
 
 note "$base -> $major.$minor.$patch ($level)"
-echo "$major.$minor.$patch"
+as_prerelease "$major.$minor.$patch"
