@@ -102,8 +102,8 @@ jobs:
   # the tag push to do it. Release 0.4.0 is what this is here for: the packages shipped and the
   # published site went on saying 0.3.0.
   #
-  # Only this workflow does it. A hand-tagged prerelease goes through Release, which runs no
-  # set-version.sh and so changes no version the site would show.
+  # Only this workflow does it. Prerelease and a hand-pushed tag run no set-version.sh and so
+  # change no version the site would show.
   docs:
     needs: version
     if: needs.version.outputs.version != ''

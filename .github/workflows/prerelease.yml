@@ -1,0 +1,92 @@
+name: Prerelease
+
+# A release candidate on demand: Run workflow, pick the branch, and it ships <next>-rc.<n>.
+#
+# <next> is the version `Release on merge` would give that branch if it merged now — the same
+# eng/next-version.sh, reading the same commits — and <n> is one more than the highest rc tag that
+# version already has. So candidates for 0.13.0 are 0.13.0-rc.1, rc.2, and so on, and the counter
+# starts again at 1 once 0.13.0 itself has shipped.
+#
+# Nothing is committed. A prerelease is a tag and a set of packages: VersionPrefix, the templates,
+# the changelog and the published site all go on naming the last real release, which is what they
+# are for. That is also why this can run from a branch that has not merged.
+#
+# It publishes in its own job, through .github/actions/publish-packages, rather than leaving the tag
+# to `Release`: a tag pushed with GITHUB_TOKEN does not trigger a workflow. And it needs a Trusted
+# Publishing policy of its own on nuget.org naming this file — policies are per workflow file.
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Force a bump level instead of reading the commits.
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
+
+# Two runs at once would both read the same highest rc tag and both claim the next number.
+concurrency:
+  group: prerelease
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+
+    permissions:
+      # The OIDC token that nuget.org exchanges for a short-lived publishing key.
+      id-token: write
+      # Pushing the tag and creating the GitHub release.
+      contents: write
+
+    environment: nuget
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The whole history and every tag: the version comes from the commits since the last
+          # release tag, and the rc number from the tags.
+          fetch-depth: 0
+
+      - name: Work out the version
+        id: next
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$BUMP" == "auto" ]]; then
+            version="$(./eng/next-version.sh --prerelease rc --explain)"
+          else
+            version="$(./eng/next-version.sh --prerelease rc --bump "$BUMP" --explain)"
+          fi
+
+          # Unlike a merge, somebody asked for this run, so "nothing to release" is a failure to
+          # report and not a quiet no-op. A branch of docs and chore commits has no next version to
+          # be a candidate for until a bump level says which one.
+          if [[ -z "$version" ]]; then
+            echo "Nothing releasable has landed on $GITHUB_REF_NAME since the last release, so there is no next version to make a candidate of. Run it again with a bump level." >&2
+            exit 1
+          fi
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Publishing **v$version** from \`$GITHUB_REF_NAME\`." >> "$GITHUB_STEP_SUMMARY"
+
+      # Before publishing, not after: the tag is what the next run counts, and `gh release create`
+      # given a tag that does not exist makes one on the default branch rather than on this commit.
+      # A run that fails later leaves the tag behind and the retry is the next number, which costs
+      # nothing — a number is not worth deleting a pushed tag for.
+      - name: Tag
+        env:
+          VERSION: ${{ steps.next.outputs.version }}
+        run: |
+          git tag "v$VERSION"
+          git push origin "v$VERSION"
+
+      - uses: ./.github/actions/publish-packages
+        with:
+          version: ${{ steps.next.outputs.version }}
+          nuget-user: ${{ secrets.NUGET_USER }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}

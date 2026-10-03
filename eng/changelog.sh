@@ -23,7 +23,9 @@ fi
 version="$1"; shift
 [[ "${1:-}" == "--write" ]] && write=true
 
-last_tag="$(git -C "$repo_root" describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --abbrev=0 2>/dev/null || true)"
+# The last *release*, as in eng/next-version.sh: with a prerelease tag as the baseline the entry
+# would list only what landed after the candidate, and lose everything the candidate contained.
+last_tag="$(git -C "$repo_root" describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude 'v*-*' --abbrev=0 2>/dev/null || true)"
 range="${last_tag:+$last_tag..}HEAD"
 
 breaking=""
