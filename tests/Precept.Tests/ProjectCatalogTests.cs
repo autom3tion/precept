@@ -459,6 +459,10 @@ public class ProjectCatalogTests
         await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
         await Eventually.Until(() => calls.Value == 2 && catalog.Projects.All(p => p.State == ProjectState.Ready), "both inspected");
 
+        // The catalog saves the list before it tells the page, so the verdict is visible in its state
+        // a file write earlier than the removal is.
+        await Eventually.Until(() => { lock (removed) { return removed.Count > 0; } }, "the page was told");
+
         Check.Equal(tests, catalog.Projects.Single().Path, "only the test project is listed");
         Check.False(catalog.Projects.Any(p => p.State == ProjectState.Error), "and the other is no error card");
         Check.Equal(ProjectInspector.IdFor(library), removed.Single(), "its inspecting card was taken off the page");
@@ -547,11 +551,23 @@ public class ProjectCatalogTests
         await catalog.StartAsync(CancellationToken.None);
         await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
 
-        // Neither call is awaited before the second is issued, so the first's synchronous prefix -
-        // which marks the folder as searching before it ever yields to the thread pool - has already
-        // run by the time the second call makes its own check.
+        // The first search is held open until the second call has had its answer. Its synchronous
+        // prefix marks the folder as searching, but a scan of one small folder can also finish on the
+        // thread pool before the second call makes its check, and then there is nothing to refuse.
+        using var release = new SemaphoreSlim(0);
+        catalog.SearchStartedHook = (_, ct) => release.Wait(ct);
+
         var first = catalog.RescanFolderAsync(root.FullName, CancellationToken.None);
-        var second = await catalog.RescanFolderAsync(root.FullName, CancellationToken.None);
+        string? second;
+        try
+        {
+            second = await catalog.RescanFolderAsync(root.FullName, CancellationToken.None);
+        }
+        finally
+        {
+            release.Release();
+        }
+
         await first;
 
         Check.Equal("Already searching this folder.", second ?? "", "the second call is refused while the first still runs");
