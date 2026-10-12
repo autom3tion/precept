@@ -38,9 +38,12 @@ precept-dashboard
 It prints a link and opens it in your browser. The link carries a key, like
 `http://127.0.0.1:5123/?key=…`. The page works only with that key. If an editor opens instead of
 a browser, open the printed link yourself: the dashboard opens it through a small `.html` file, so
-whatever handles `.html` files gets it. Leave the dashboard running, then
-run your tests as usual. Your test project needs no changes: a local run looks for the dashboard and
-connects to it.
+whatever handles `.html` files gets it.
+
+Leave the dashboard running, then run your tests as usual. Your test project needs no changes and
+knows nothing about the dashboard: every local run leaves a small record beside its built app, and
+the dashboard finds the runs of the projects on its list. See [Projects](#projects) for how a
+project gets on the list.
 
 The top bar also holds:
 
@@ -57,9 +60,9 @@ it is back, and the page then shows everything again.
 The dashboard answers only to the host and port in the link. It refuses any other hostname for the
 same machine.
 
-A run that starts before the dashboard does is picked up within two seconds, and the page shows
-what that run has done so far. Logs of tests that finished before it joined are not shown; the
-TRX report has them.
+A run is picked up within two seconds of starting, whether the dashboard was already open or not,
+and the page shows everything the run has done so far, logs included. When the dashboard starts it
+also shows the latest runs of your listed projects, up to 20, even if they ended while it was closed.
 
 | Option | What it does |
 | --- | --- |
@@ -134,6 +137,9 @@ no such line.
 Before the first run the tab says "No runs yet". Start one from **Projects**, or run your tests as
 usual.
 
+If you ran tests and nothing appeared, the project is not on the list yet. See
+[When a run does not appear](#when-a-run-does-not-appear).
+
 ### Filtering tests
 
 The toolbar at the top of **Live runs** narrows the tests you see.
@@ -197,9 +203,8 @@ suites and tests, and run them without a terminal.
 
 - **Add a folder.** Press **+ Add folder** and type the folder's path. See
   [The Add folder dialog](#the-add-folder-dialog).
-- **Run a project.** A project you run while the dashboard is open is added by itself. Its card
-  says "learned from a run". This needs a Precept version that tells the dashboard where the
-  project lives. An older one still shows its runs under **Live runs**.
+
+A run of a project that is not on the list is not shown. Add the project's folder first.
 
 Adding a folder asks MSBuild to evaluate each project it finds, and that runs the project's own
 MSBuild files. Add only folders you trust. Nothing is built or run until you open a project or press
@@ -255,7 +260,6 @@ The dialog also has **+ Add folder**.
 | --- | --- |
 | Name and path | The project and its folder. |
 | `Precept x.y.z` | The Precept version the project uses. |
-| "learned from a run" | The project was added because you ran it. |
 | Test count | How many tests the project has. The dashboard counts them when you open the project, and remembers the number. Until then the card shows "—". |
 | Ring | The pass rate of the latest run: passed tests out of all its results. Green when nothing failed, red otherwise. |
 | Latest run | Where and when it ran, and how long it took, for example "Latest on dev · 12 min ago · 2 min 42 s". Then the passed, failed and skipped counts, each with a bar and a percentage. A run that covered only some tests says so, for example "6 of 38 run". A project never run shows "Not run yet". |
@@ -392,8 +396,8 @@ While the run is going, **■ Stop** ends it. **Open live run →**, on the bar 
 the run in the **Live runs** tab.
 
 Tests turn green or red in place as the run goes. The run also appears in **Live runs**. Its results
-are written to `TestResults` in the project folder. A run started here connects to the dashboard
-before its first test, so the page misses nothing. See [What it costs a run](#what-it-costs-a-run).
+are written to `TestResults` in the project folder. The page follows a run started here from its
+first test. See [What it costs a run](#what-it-costs-a-run).
 
 The dashboard builds the project first, then runs it. A build may take up to 10 minutes and a
 listing up to 2 minutes before the dashboard cancels it.
@@ -418,42 +422,29 @@ changes are not saved until the dashboard restarts, so your list is not overwrit
 Closing the dashboard stops the runs it started. It prints how many. Runs you started yourself keep
 going.
 
-## Switch it off for a project
-
-A run never looks for the dashboard on a build agent. To stop a local run looking too, add this to
-`precept.json` or an overlay:
-
-```json
-{
-  "Dashboard": { "Enabled": false }
-}
-```
-
-`PRECEPT_DASHBOARD__ENABLED=false` does the same for one shell.
-
 ## What it costs a run
 
-- **No dashboard running:** one file check every two seconds.
-- **Dashboard running:** the run's events and a batch of new log lines twice a second.
-- **Run started from the dashboard:** the run connects before its first test and waits up to three
-  seconds to do so. If that fails, its end waits up to three seconds more to send its results. Other
-  runs never wait.
+- **Every local run:** one small record file, written as tests finish, and one idle pipe that only
+  your account can open. See [the run record](artifacts-and-logging.md#the-run-record).
+- **Dashboard following the run:** the run's events, and a batch of new log lines twice a second.
+- **On a build agent:** the record, and no pipe.
 
-A test never waits for the dashboard. If the dashboard falls behind, the run drops events rather
-than slowing down, and the page says how many it missed.
+A run never looks for the dashboard and never waits for it. If the dashboard falls behind, the run
+drops events rather than slowing down, and the page says how many it missed.
 
 **Watching:** frames only for the pages you are looking at. Thumbnails update once a second and the
 open test up to 15 times a second. A hidden or closed tab stops every stream.
 
-Nothing is recorded. For a lasting record use the Web module's
+No pictures are recorded. For a lasting record use the Web module's
 [trace and video settings](browsers.md#what-a-test-records).
 
 ## Security
 
-The dashboard listens on `127.0.0.1` only. When it starts it writes its port, a random token and the
-page key to `~/.precept/dashboard.json`, which only you can read.
+The dashboard listens on `127.0.0.1` only. When it starts it writes its port and the page key to
+`~/.precept/dashboard.json`, which only you can read.
 
-- **Runs** must present the token.
+- **Runs** are not reached over the network at all. The dashboard connects to a run through a pipe
+  that only your account can open, and it finds the pipe's name in the run's record.
 - **The page** needs the key. The link the dashboard prints carries it once. The page stores the
   key in the browser for this address and port only, and takes it out of the address bar. Other
   tabs on the same address use the stored key.
@@ -478,17 +469,19 @@ folders you trust.
 The page shows whatever your tests log, and whatever the application under test shows on screen,
 including any test credentials it displays.
 
-To keep the file somewhere else, set `PRECEPT_DASHBOARD_FILE` to an absolute path. Set it both where
-you start the dashboard and where you run the tests.
+To keep the file somewhere else, set `PRECEPT_DASHBOARD_FILE` to an absolute path where you start
+the dashboard. A run does not read it.
 
 ## When a run does not appear
 
-| The run prints | What to do |
+| What you see | What to do |
 | --- | --- |
-| Nothing about the dashboard | The run is on CI, or `Dashboard:Enabled` is `false`, or the dashboard and the run use different `PRECEPT_DASHBOARD_FILE` values. |
-| `speaks protocol N and this run speaks M` | Update whichever is older. The message says which: `dotnet tool update --global Precept.Dashboard`, or the project's Precept packages. |
-| `refused this run (token)` | The address file changed under the run. Restart the dashboard, then the run. |
+| The run is not in **Live runs** at all | Add the project's folder under **Projects**. The dashboard only looks at the runs of projects on its list. |
+| The run appears only when it has finished | The run could not open its pipe. Its console says "This run cannot be followed live" and why. |
+| The run prints `A dashboard tried to follow this run but speaks protocol N` | Update whichever is older. The message says which: `dotnet tool update --global Precept.Dashboard`, or the project's Precept packages. |
+| A run shows "The run ended without finishing" | Its process stopped before the run ended, or was killed. The page shows the tests it got to. |
 | A running test has no picture | The test is not using Chromium, the session was opened outside a test, or the dashboard tab is hidden. |
+| A run on a build agent is not shown | A run on a build agent opens no pipe and is not followed. |
 
 On the page itself:
 
@@ -496,4 +489,4 @@ On the page itself:
 | --- | --- |
 | Open the link `precept-dashboard` printed | Open the full link, key included. Run `precept-dashboard` again to print it. A tab left open while the dashboard restarted shows this too. |
 | Update Precept to see suites and tags | The project uses an older Precept. Its tests are listed by name only, and **Run** on a test runs every test with that name. Update its Precept packages. |
-| Live status is unavailable | The run uses an older Precept, or the project sets `Dashboard:Enabled` to `false`. **Output** still shows everything. |
+| Live status is unavailable | The run uses a Precept from before runs kept a record. **Output** still shows everything. Update the project's Precept packages. |

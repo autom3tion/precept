@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The dashboard's acceptance check (spec: Performance requirements). Not on CI: timing on shared
-# agents is noise. Runs the 8-browser suite five times per condition and compares medians against
-# the dashboard switched off.
+# agents is noise. Runs the 8-browser suite five times per condition and compares medians against a
+# run that opens no pipe, as a run on a build agent does.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -10,6 +10,11 @@ PORT="${PORT:-5399}"
 root="eng/dashboard-benchmark"
 work="$(mktemp -d)"
 export PRECEPT_DASHBOARD_FILE="$work/dashboard.json"
+
+# The dashboard follows the runs of listed projects only. Its list is the file beside the address
+# file; this lists the benchmark's own folder, so the dashboard finds the runs timed below.
+bench_folder="$(cd "$root/Benchmark.Tests" && pwd)"
+printf '{"folders":["%s"],"projects":[]}\n' "$bench_folder" > "$work/dashboard-projects.json"
 
 dotnet build "$root/Benchmark.Tests/Benchmark.Tests.csproj" -c Release -v q -nologo
 dotnet build "$root/Viewer/Viewer.csproj" -c Release -v q -nologo
@@ -22,7 +27,7 @@ pagecheck="$root/PageCheck/bin/Release/net10.0/PageCheck"
 dashboard=(dotnet src/Precept.Dashboard/bin/Release/net10.0/Precept.Dashboard.dll)
 
 # One untimed run: installs the browser if needed and warms the disk cache.
-PRECEPT_DASHBOARD__ENABLED=false "$suite" >/dev/null || true
+PRECEPT_ISCONTINUOUSINTEGRATION=true "$suite" >/dev/null || true
 
 now() { python3 -c 'import time; print(time.time())'; }
 
@@ -51,15 +56,16 @@ pids=()
 cleanup() { for p in "${pids[@]:-}"; do kill "$p" 2>/dev/null || true; wait "$p" 2>/dev/null || true; done; rm -rf "$work"; }
 trap cleanup EXIT
 
-echo "baseline: dashboard switched off"
-read -r base base_min base_max <<< "$(PRECEPT_DASHBOARD__ENABLED=false time_runs)"
+echo "baseline: no pipe (as on a build agent)"
+read -r base base_min base_max <<< "$(PRECEPT_ISCONTINUOUSINTEGRATION=true time_runs)"
 
 echo "condition 1: dashboard not running"
 read -r idle idle_min idle_max <<< "$(time_runs)"
 
 echo "condition 2: dashboard running, no page"
 "${dashboard[@]}" --no-browser --port "$PORT" >/dev/null & pids+=($!)
-sleep 2
+# Long enough for the dashboard to read the project with MSBuild and find its run folder.
+sleep 20
 read -r open_ open_min open_max <<< "$(time_runs)"
 
 echo "condition 3: thumbnails and one full view"
@@ -105,7 +111,7 @@ EOF
 }
 
 echo
-printf '%-40s %7.2fs  [%.2f-%.2f]\n' "switched off (baseline)" "$base" "$base_min" "$base_max"
+printf '%-40s %7.2fs  [%.2f-%.2f]\n' "no pipe (baseline)" "$base" "$base_min" "$base_max"
 report "not running" "$idle" "$idle_min" "$idle_max" 1
 report "running, no page" "$open_" "$open_min" "$open_max" 2
 report "thumbnails + one full view" "$watched" "$watched_min" "$watched_max" 5

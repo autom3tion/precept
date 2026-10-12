@@ -1,6 +1,7 @@
 # Precept dashboard — the dashboard connects to the run
 
-Status: **design agreed in conversation, awaiting review of this document**. Date: 2026-10-12.
+Status: **implemented through plan 3 of 4** (the record, the pipe, the switch). The run store and
+the Runs tab (sections 6.3 and 6.4) are plan 4. Date: 2026-10-12.
 
 This is part 1 of turning `precept-dashboard` into a local hub for Precept test projects. It
 reverses who connects to whom and makes runs last on disk. The later parts are named in section 2
