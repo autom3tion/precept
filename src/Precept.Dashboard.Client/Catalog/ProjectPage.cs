@@ -485,7 +485,7 @@ internal sealed class ProjectPage
         {
             LaunchState.Failed => launch.Reason ?? "The build failed.",
             LaunchState.Stopped => "The run was stopped.",
-            _ => "The run never connected to the dashboard. Output shows everything.",
+            _ => "The dashboard never saw the run. Output shows everything.",
         };
         _toasts.Show($"There is no live run to open. {why}");
     }

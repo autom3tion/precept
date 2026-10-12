@@ -152,4 +152,30 @@ public class RunPipeTests
             Check.False(File.Exists(Path.Combine(Path.GetTempPath(), "CoreFxPipe_" + name)), "a run that ends cleanly clears up after itself");
         }
     }
+
+    [Test("A pipe the system will not make is an answer, not an exception")]
+    public void AFolderThatCannotBeWrittenIsAnAnswer()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        // On Unix a rooted name is the socket's own path, which is how a test reaches a folder the
+        // run cannot write to without moving the whole process's temp folder.
+        var folder = Directory.CreateTempSubdirectory("precept-pipe-ro");
+        File.SetUnixFileMode(folder.FullName, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            var pipe = RunPipe.TryOpen(Path.Combine(folder.FullName, "p"), out var error);
+
+            Check.True(pipe is null, "no pipe where none can be made");
+            Check.True(error is { Length: > 0 }, "and the run is told why, so it can say so and carry on");
+        }
+        finally
+        {
+            File.SetUnixFileMode(folder.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            folder.Delete(recursive: true);
+        }
+    }
 }

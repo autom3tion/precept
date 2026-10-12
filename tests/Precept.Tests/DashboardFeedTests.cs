@@ -575,4 +575,40 @@ public class DashboardFeedTests
 
         Check.True(harness.Listener.Disposed, "a run that is over is not reachable, and leaves nothing behind for a tool to try");
     }
+
+    [Test("A handshake in flight at the run's end is let finish, and the end is sent through it")]
+    public async Task TheEndFinishesAHandshakeInFlight()
+    {
+        var slow = new FakeTransport();
+        var harness = new Harness(slow);
+        harness.Feed.Start();
+        harness.Feed.TestStarting(Starting("a"), maxAttempts: 1);
+        harness.Feed.TestFinished(Report("a", PreceptOutcome.Passed), maxAttempts: 1);
+
+        harness.Offer();
+        await Eventually.Until(() => slow.Sent.OfType<HelloMessage>().Any(), "the tool holds this run's hello");
+        var ending = harness.Feed.CompleteAsync();
+        await Task.Delay(100);
+        slow.Reply(new WelcomeMessage { Protocol = DashboardProtocol.Version });
+        await ending;
+
+        Check.True(slow.Sent.OfType<SnapshotMessage>().Any(), "the tool that was mid-hello got the run's rows");
+        Check.True(slow.Sent.OfType<RunFinishedMessage>().Any(), "and its end, not a hello with no run behind it");
+    }
+
+    [Test("The run's end waits for a handshake nobody answers only as long as a handshake may take")]
+    public async Task TheEndIsBoundedByAHandshake()
+    {
+        var silent = new FakeTransport();
+        var harness = new Harness(silent);
+        harness.Feed.Start();
+
+        harness.Offer();
+        await Eventually.Until(() => silent.Sent.OfType<HelloMessage>().Any(), "the handshake is in flight");
+        var stopwatch = Stopwatch.StartNew();
+        await harness.Feed.CompleteAsync();
+
+        Check.True(stopwatch.Elapsed < DashboardFeed.HandshakeTimeout + TimeSpan.FromSeconds(2), $"the end took {stopwatch.ElapsedMilliseconds} ms");
+        Check.False(silent.Sent.OfType<RunFinishedMessage>().Any(), "nothing is sent to a tool that never answered");
+    }
 }

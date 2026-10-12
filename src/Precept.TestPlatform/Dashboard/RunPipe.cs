@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using System.IO.Pipes;
 using System.Security.Cryptography;
 
@@ -42,15 +43,21 @@ internal sealed class RunPipe : IRunListener
     }
 
     /// <summary>Opens a pipe, or returns <see langword="null"/> and says why. Never throws for the system refusing one.</summary>
-    public static RunPipe? TryOpen(out string? error)
+    public static RunPipe? TryOpen(out string? error) =>
+        TryOpen("precept-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)), out error);
+
+    /// <summary>The same under a given name, so a test can name a place no pipe can be made.</summary>
+    internal static RunPipe? TryOpen(string name, out string? error)
     {
-        var name = "precept-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
         try
         {
             error = null;
             return new RunPipe(name, Create(name));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or PlatformNotSupportedException)
+        // SocketException too: on Unix the pipe is a socket, and a temp folder that is missing or not
+        // writable fails the bind with one. It is not an IOException, and uncaught it left the run's
+        // request, which the platform takes for a crash.
+        catch (Exception ex) when (ex is IOException or SocketException or UnauthorizedAccessException or ArgumentException or PlatformNotSupportedException)
         {
             error = ex.Message;
             return null;
@@ -78,7 +85,7 @@ internal sealed class RunPipe : IRunListener
             {
                 _pending = WaitAsync(Create(Name));
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or SocketException or UnauthorizedAccessException)
             {
                 _pending = Never;
             }

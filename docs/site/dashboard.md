@@ -60,8 +60,10 @@ it is back, and the page then shows everything again.
 The dashboard answers only to the host and port in the link. It refuses any other hostname for the
 same machine.
 
-A run is picked up within two seconds of starting, whether the dashboard was already open or not,
-and the page shows everything the run has done so far, logs included. When the dashboard starts it
+A run is usually picked up within two seconds of starting, whether the dashboard was already open
+or not, and the page shows everything the run has done so far, logs included. The first run from a
+build output folder the dashboard has not seen yet, such as a first Release build, can take up to
+half a minute to appear. When the dashboard starts it
 also shows the latest runs of your listed projects, up to 20, even if they ended while it was closed.
 
 | Option | What it does |
@@ -83,8 +85,8 @@ anything first. Start it with two options:
 | `--no-browser` | No browser tab opens at every login. |
 | `--port <n>` | The page keeps the same address. Your browser keeps the theme, the editor and panel widths per address, so with a new port every time they would reset. |
 
-Start it at login, as yourself, not as a Windows service or a system daemon. It runs your projects,
-reads your `~/.precept` folder, and your runs look for it there.
+Start it at login, as yourself, not as a Windows service or a system daemon. It runs your projects
+and reads your `~/.precept` folder, and it can reach only the runs of your own account.
 
 On Windows, create a Task Scheduler task. Run this once in PowerShell:
 
@@ -112,8 +114,8 @@ Good to know:
 - The dashboard keeps a console window. Closing it stops the dashboard.
 - The key changes every time the dashboard starts. An old bookmarked link shows the locked page.
   Run `precept-dashboard` to get in again.
-- Runs are kept in memory, the last 20. They are gone after a restart. The project list is kept on
-  disk. See [Where it keeps the list](#where-it-keeps-the-list).
+- The page shows the last 20 runs. After a restart it shows the latest runs of your listed
+  projects again, from their records. The project list is kept on disk. See [Where it keeps the list](#where-it-keeps-the-list).
 
 ## What you see
 
@@ -121,7 +123,7 @@ The **Live runs** tab shows every local run, whether you started it from a termi
 Projects tab.
 
 - **Runs.** One card per test run, with its environment, its start time and live counts. The
-  dashboard keeps the last 20 runs while it is open. Closing it forgets them.
+  dashboard shows the last 20 runs.
 - **Tests.** Running tests at the top, with their latest log line. Finished tests grouped by class,
   each with a status dot and its duration. A retried test shows which attempt it is on.
 - **Detail.** The selected test's log, live while it runs. Its failure and stack trace. Its
@@ -357,8 +359,8 @@ never leaves your machine. A trace from a newer Playwright than the dashboard's 
 Copy its path and run `pwsh bin/Debug/net10.0/playwright.ps1 show-trace <file>` in the test
 project, which uses the project's own Playwright.
 
-The dashboard opens only files a run reported, and only while it remembers that run. After the
-dashboard restarts, or once a run falls out of the last 20, use the path instead.
+The dashboard opens only files a run reported, and only while it shows that run. Once a run
+falls out of the last 20, use the path instead.
 
 ### Running
 
@@ -481,7 +483,7 @@ the dashboard. A run does not read it.
 | The run prints `A dashboard tried to follow this run but speaks protocol N` | Update whichever is older. The message says which: `dotnet tool update --global Precept.Dashboard`, or the project's Precept packages. |
 | A run shows "The run ended without finishing" | Its process stopped before the run ended, or was killed. The page shows the tests it got to. |
 | A running test has no picture | The test is not using Chromium, the session was opened outside a test, or the dashboard tab is hidden. |
-| A run on a build agent is not shown | A run on a build agent opens no pipe and is not followed. |
+| A run with `IsContinuousIntegration` set is not shown live | Such a run opens no pipe, as on a build agent. It appears when it has finished. |
 
 On the page itself:
 
