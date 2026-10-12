@@ -390,8 +390,11 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         // One id for the run, wherever it is written down: the record on disk and the live feed
         // describe the same run, and whatever reads both matches them by it.
         var runId = Guid.NewGuid().ToString("N");
-        _record = await StartRecordAsync(runId, selected.Length).ConfigureAwait(false);
-        _dashboard = await StartDashboardAsync(runId, selected.Length, context.CancellationToken).ConfigureAwait(false);
+
+        // The pipe before the record, because the record is where a tool learns the pipe's name.
+        var pipe = await OpenPipeAsync().ConfigureAwait(false);
+        _record = await StartRecordAsync(runId, selected.Length, pipe?.Name).ConfigureAwait(false);
+        _dashboard = await StartDashboardAsync(runId, selected.Length, pipe).ConfigureAwait(false);
         var executor = new PreceptTestExecutor(_services, deadline, observer: _dashboard);
 
         try
@@ -596,11 +599,32 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
     }
 
     /// <summary>
-    /// Starts looking for a local dashboard, for a run and never for a discovery request. A run on a
-    /// build agent, or with <c>Dashboard:Enabled</c> false, gets no feed at all. Awaited because a run
-    /// the dashboard launched connects before its first test, so the page gets every failure in full.
+    /// Opens what a tool on this machine connects to in order to follow the run. None on a build
+    /// agent, and none when the system refuses: a run that cannot be followed is still a run.
     /// </summary>
-    private async Task<DashboardFeed?> StartDashboardAsync(string runId, int testCount, CancellationToken cancellationToken)
+    private async Task<RunPipe?> OpenPipeAsync()
+    {
+        if (_settings.IsContinuousIntegration)
+        {
+            return null;
+        }
+
+        var pipe = RunPipe.TryOpen(out var error);
+        if (pipe is null)
+        {
+            await ReportAsync($"[Precept] This run cannot be followed live: {error}", PreceptReportSeverity.Warning, CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+
+        return pipe;
+    }
+
+    /// <summary>
+    /// Starts serving whoever connects to the run's pipe, for a run and never for a discovery
+    /// request. Nothing here waits for anyone: the run does not know, and does not ask, whether a
+    /// dashboard exists.
+    /// </summary>
+    private async Task<DashboardFeed?> StartDashboardAsync(string runId, int testCount, RunPipe? pipe)
     {
         try
         {
@@ -610,21 +634,22 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
                 _testAssembly.GetName().Name ?? "tests",
                 testCount,
                 ReportAsync,
-                _services.GetService<LiveViewRegistry>());
+                _services.GetService<LiveViewRegistry>(),
+                pipe);
 
-            if (feed is not null)
-            {
-                await feed.StartAsync(cancellationToken).ConfigureAwait(false);
-            }
-
+            feed?.Start();
             return feed;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
-            // The one dashboard entry point outside the feed's own guards. An exception here would
-            // leave ExecuteRequestAsync, which the platform treats as a crash, for a run that never
-            // needed a dashboard.
-            await ReportAsync($"[Precept] The dashboard feed could not start: {ex.Message}", PreceptReportSeverity.Warning, CancellationToken.None)
+            // The one feed entry point outside the feed's own guards. An exception here would leave
+            // ExecuteRequestAsync, which the platform treats as a crash, for a run nobody was following.
+            if (pipe is not null)
+            {
+                await pipe.DisposeAsync().ConfigureAwait(false);
+            }
+
+            await ReportAsync($"[Precept] The run's live feed could not start: {ex.Message}", PreceptReportSeverity.Warning, CancellationToken.None)
                 .ConfigureAwait(false);
             return null;
         }
@@ -655,11 +680,11 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
     /// <see cref="RunAsync"/> only. A build agent writes one too. It is a file beside the app, and
     /// whatever collects a pipeline's results can pick it up.
     /// </summary>
-    private async Task<RunRecordWriter?> StartRecordAsync(string runId, int testCount)
+    private async Task<RunRecordWriter?> StartRecordAsync(string runId, int testCount, string? pipeName)
     {
         try
         {
-            var header = RunRecordWriter.HeaderFor(_settings, runId, _testAssembly.GetName().Name ?? "tests", testCount, DateTimeOffset.UtcNow);
+            var header = RunRecordWriter.HeaderFor(_settings, runId, _testAssembly.GetName().Name ?? "tests", testCount, DateTimeOffset.UtcNow) with { Pipe = pipeName };
             return await RunRecordWriter.StartAsync(header, AppContext.BaseDirectory, ReportAsync).ConfigureAwait(false);
         }
         catch (Exception ex)

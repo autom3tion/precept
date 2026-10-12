@@ -16,21 +16,6 @@ public class DashboardServerTests
     private static string TempFile() =>
         Path.Combine(Directory.CreateTempSubdirectory("precept-server").FullName, "dashboard.json");
 
-    private static DashboardFeed Feed(string addressFile, List<string> lines, int protocol = DashboardProtocol.Version) =>
-        new(
-            new HelloMessage { RunId = Guid.NewGuid().ToString("N"), Assembly = "Acme.Tests", Protocol = protocol },
-            new DashboardLocator(addressFile),
-            WebSocketTransport.ConnectAsync,
-            (line, _, _) =>
-            {
-                lock (lines)
-                {
-                    lines.Add(line);
-                }
-
-                return Task.CompletedTask;
-            });
-
     private static SessionView[] Views(DashboardServer server)
     {
         lock (server.Store.Gate)
@@ -57,12 +42,12 @@ public class DashboardServerTests
     {
         var file = TempFile();
         await using var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
-        var feed = Feed(file, []);
+        var run = await TestRun.StartAsync(server);
+        var feed = run.Feed;
 
-        await feed.TickAsync();
         feed.TestStarting(Starting("a"), 1);
         feed.TestFinished(Report("a", PreceptOutcome.Failed), 1);
-        await feed.CompleteAsync();
+        await run.CompleteAsync();
 
         await Eventually.Until(() => Views(server).Any(v => v.Status == SessionStatus.Finished), "the run is shown as finished");
 
@@ -74,38 +59,21 @@ public class DashboardServerTests
         }
     }
 
-    [Test("A run with the wrong token is refused and not shown")]
-    public async Task WrongTokenIsRefused()
-    {
-        var file = TempFile();
-        await using var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
-
-        var forged = TempFile();
-        DashboardAddressFile.Write(forged, server.Address with { Token = "guessed" });
-        var lines = new List<string>();
-        var feed = Feed(forged, lines);
-
-        await feed.TickAsync();
-
-        Check.False(feed.IsConnected, "no stream without the token");
-        Check.True(lines.Any(l => l.Contains("refused", StringComparison.Ordinal)), "the run says it was refused");
-        Check.Equal(0, Views(server).Length, "the page shows nothing for it");
-    }
-
     [Test("A run speaking a newer protocol is refused, and the page says which side to update")]
     public async Task NewerProtocolIsShown()
     {
-        var file = TempFile();
-        await using var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
         var lines = new List<string>();
-        var feed = Feed(file, lines, protocol: DashboardProtocol.Version + 1);
+        var run = await TestRun.StartAsync(server, protocol: DashboardProtocol.Version + 1, lines: lines, connect: false);
 
-        await feed.TickAsync();
+        await run.TickUntilAsync(
+            () => { lock (lines) { return lines.Any(l => l.Contains("dotnet tool update", StringComparison.Ordinal)); } },
+            "the run's console says which side to update");
 
         var view = Views(server).Single();
         Check.Equal(SessionStatus.Rejected, view.Status, "the run is shown as refused");
         Check.Contains("dotnet tool update", view.Detail ?? "", "the page says to update the tool");
-        Check.True(lines.Any(l => l.Contains("dotnet tool update", StringComparison.Ordinal)), "and so does the run's console");
+        Check.False(run.Feed.IsConnected, "and nothing is streamed");
     }
 
     [Test("Another site in the same browser cannot open the page socket")]
@@ -137,10 +105,10 @@ public class DashboardServerTests
     {
         var file = TempFile();
         await using var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
-        var feed = Feed(file, []);
-        await feed.TickAsync();
+        var run = await TestRun.StartAsync(server);
+        var feed = run.Feed;
         feed.TestFinished(Report("a", PreceptOutcome.Passed), 1);
-        await feed.CompleteAsync();
+        await run.CompleteAsync();
         await Eventually.Until(() => Views(server).Any(v => v.Status == SessionStatus.Finished), "the run finished");
 
         using var page = await DashboardTestPage.OpenAsync(server);
@@ -168,13 +136,14 @@ public class DashboardServerTests
         using var page = await DashboardTestPage.OpenAsync(server);
 
         var lines = new List<string>();
-        var feed = Feed(file, lines);
+        var run = await TestRun.StartAsync(server, lines: lines, connect: false);
+        var feed = run.Feed;
         feed.Start();
-        await Eventually.Until(() => feed.IsConnected, "the loop finds the dashboard");
+        await Eventually.Until(() => feed.IsConnected, "the loop serves the dashboard that found it");
 
         feed.TestStarting(Starting("a"), 1);
         feed.TestFinished(Report("a", PreceptOutcome.Passed), 1);
-        await feed.CompleteAsync();
+        await run.CompleteAsync();
 
         await Eventually.Until(() => Views(server).Any(v => v.Status == SessionStatus.Finished), "the run is shown as finished");
 
@@ -187,7 +156,7 @@ public class DashboardServerTests
 
         lock (lines)
         {
-            Check.Equal(1, lines.Count(l => l.Contains("Streaming", StringComparison.Ordinal)), "the run connected once");
+            Check.Equal(0, lines.Count, "a run that is followed says nothing about it");
         }
 
         var seen = new StringBuilder();
@@ -206,16 +175,16 @@ public class DashboardServerTests
     {
         var file = TempFile();
         await using var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
-        var feed = Feed(file, []);
+        var run = await TestRun.StartAsync(server);
+        var feed = run.Feed;
 
-        await feed.TickAsync();
         feed.TestStarting(Starting("a"), 1);
         feed.TestFinished(Report("a", PreceptOutcome.Passed), 1);
 
         // No delay: CompleteAsync posts runFinished and disposes the transport back to back, the way
         // a real run's process exit does. The dashboard must still have read everything by the time
         // the run's own await returns.
-        await feed.CompleteAsync();
+        await run.CompleteAsync();
 
         await Eventually.Until(() => Views(server).Any(v => v.Status == SessionStatus.Finished), "the run is shown as finished");
 
@@ -232,8 +201,8 @@ public class DashboardServerTests
     {
         var file = TempFile();
         await using var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
-        var feed = Feed(file, []);
-        await feed.TickAsync();
+        var run = await TestRun.StartAsync(server);
+        var feed = run.Feed;
 
         var context = Context("a");
         feed.TestStarting(Starting("a"), 1);
@@ -245,7 +214,7 @@ public class DashboardServerTests
         feed.TestFinished(Report("a", PreceptOutcome.Passed, ["one"]), 1);
         feed.TestStarting(Starting("b"), 1);
         feed.TestFinished(Report("b", PreceptOutcome.Failed), 1);
-        await feed.CompleteAsync();
+        await run.CompleteAsync();
         await Eventually.Until(() => Views(server).Any(v => v.Status == SessionStatus.Finished), "the run finished");
 
         Check.Equal(

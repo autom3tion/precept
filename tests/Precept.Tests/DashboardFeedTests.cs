@@ -13,35 +13,16 @@ public class DashboardFeedTests
     private sealed class Harness
     {
         public Harness(params FakeTransport[] transports)
-            : this((LiveViewRegistry?)null, transports.AsEnumerable())
+            : this(null, transports)
         {
         }
 
-        public Harness(LiveViewRegistry registry, params FakeTransport[] transports)
-            : this(registry, transports.AsEnumerable())
+        public Harness(LiveViewRegistry? registry, params FakeTransport[] transports)
         {
-        }
-
-        private Harness(LiveViewRegistry? registry, IEnumerable<FakeTransport> transports, string launchId = "", DashboardConnector? connect = null)
-        {
-            var list = transports.ToArray();
-            Path = System.IO.Path.Combine(Directory.CreateTempSubdirectory("precept-feed").FullName, "dashboard.json");
-            Transports = new Queue<FakeTransport>(list.Length == 0 ? [Welcoming()] : list);
-
+            Transports = new Queue<FakeTransport>(transports.Length == 0 ? [Welcoming()] : transports);
             Feed = new DashboardFeed(
-                new HelloMessage { RunId = "run", Protocol = DashboardProtocol.Version, LaunchId = launchId },
-                new DashboardLocator(Path),
-                (address, cancellationToken) =>
-                {
-                    Connects++;
-                    if (connect is not null)
-                    {
-                        return connect(address, cancellationToken);
-                    }
-
-                    Current = Transports.Dequeue();
-                    return Task.FromResult<IDashboardTransport>(Current);
-                },
+                new HelloMessage { RunId = "run", Protocol = DashboardProtocol.Version },
+                Listener,
                 (line, _, _) =>
                 {
                     lock (Lines)
@@ -54,11 +35,7 @@ public class DashboardFeedTests
                 registry);
         }
 
-        /// <summary>A feed for a run the dashboard started, as <c>PRECEPT_DASHBOARD_LAUNCH</c> marks one.</summary>
-        public static Harness Launched(string launchId, DashboardConnector? connect = null) =>
-            new(null, [Welcoming()], launchId, connect);
-
-        public string Path { get; }
+        public FakeListener Listener { get; } = new();
 
         public Queue<FakeTransport> Transports { get; }
 
@@ -66,18 +43,23 @@ public class DashboardFeedTests
 
         public DashboardFeed Feed { get; }
 
-        public int Connects { get; private set; }
+        /// <summary>How many dashboards the feed has taken from its listener.</summary>
+        public int Connects => Listener.Taken;
 
         public List<string> Lines { get; } = [];
 
-        public void Announce(string token = "secret") =>
-            DashboardAddressFile.Write(Path, new DashboardAddress(1234, token, DashboardProtocol.Version, System.Environment.ProcessId, "test"));
+        /// <summary>A dashboard connects: the next transport is what the feed finds waiting.</summary>
+        public void Offer()
+        {
+            Current = Transports.Dequeue();
+            Listener.Offer(Current);
+        }
 
         public async Task ConnectAsync()
         {
-            Announce();
+            Offer();
             await Feed.TickAsync();
-            Check.True(Feed.IsConnected, "the feed joined the announced dashboard");
+            Check.True(Feed.IsConnected, "the feed welcomed the dashboard that connected");
         }
 
         public static FakeTransport Welcoming()
@@ -88,15 +70,15 @@ public class DashboardFeedTests
         }
     }
 
-    [Test("A run on CI, or with the dashboard switched off, never looks for one")]
-    public void GatedOnSettings()
+    [Test("A run on a build agent, or with no pipe to be reached on, has no feed")]
+    public void GatedOnTheAgentAndThePipe()
     {
-        static DashboardFeed? Create(PreceptSettings settings) =>
-            DashboardFeed.Create(settings, "run-abc", "Acme.Tests", 1, (_, _, _) => Task.CompletedTask, registry: null);
+        static DashboardFeed? Create(PreceptSettings settings, IRunListener? listener) =>
+            DashboardFeed.Create(settings, "run-abc", "Acme.Tests", 1, (_, _, _) => Task.CompletedTask, registry: null, listener);
 
-        Check.True(Create(new PreceptSettings { IsContinuousIntegration = true }) is null, "CI never looks");
-        Check.True(Create(new PreceptSettings { IsContinuousIntegration = false, Dashboard = { Enabled = false } }) is null, "switched off never looks");
-        Check.True(Create(new PreceptSettings { IsContinuousIntegration = false }) is not null, "a local run looks");
+        Check.True(Create(new PreceptSettings { IsContinuousIntegration = true }, new FakeListener()) is null, "a build agent is followed by nobody");
+        Check.True(Create(new PreceptSettings { IsContinuousIntegration = false }, null) is null, "and a run whose pipe could not be opened has nothing to serve");
+        Check.True(Create(new PreceptSettings { IsContinuousIntegration = false }, new FakeListener()) is not null, "a local run with a pipe does");
     }
 
     [Test("With no dashboard running, nothing is connected and nothing is said")]
@@ -111,15 +93,15 @@ public class DashboardFeedTests
         Check.Equal(0, harness.Lines.Count, "a run with no dashboard prints nothing about one");
     }
 
-    [Test("A dashboard that appears is joined with its token, and the run says where")]
-    public async Task JoinsWithTheToken()
+    [Test("A dashboard that connects is told what the run is, and the run prints nothing about it")]
+    public async Task GreetsWhoeverConnects()
     {
         var harness = new Harness();
 
         await harness.ConnectAsync();
 
-        Check.True(harness.Current.Sent[0] is HelloMessage { Token: "secret", RunId: "run" }, "the token from the file is presented");
-        Check.True(harness.Lines.Any(l => l.Contains("http://127.0.0.1:1234/", StringComparison.Ordinal)), "the console says where to look");
+        Check.True(harness.Current.Sent[0] is HelloMessage { RunId: "run" }, "the hello goes first");
+        Check.Equal(0, harness.Lines.Count, "being followed is not news to whoever reads the run's console");
         await harness.Feed.CompleteAsync();
     }
 
@@ -257,21 +239,28 @@ public class DashboardFeedTests
         await harness.Feed.CompleteAsync();
     }
 
-    [Test("A refused run says why once and stops looking")]
-    public async Task RefusalIsFinal()
+    [Test("A dashboard that refuses the run is named once, and the run keeps listening")]
+    public async Task ARefusingDashboardIsNamedOnce()
     {
-        var refusing = new FakeTransport();
-        refusing.Reply(new RejectedMessage { Reason = "protocol", Protocol = 7 });
-        var harness = new Harness(refusing);
+        static FakeTransport Refusing()
+        {
+            var transport = new FakeTransport();
+            transport.Reply(new RejectedMessage { Reason = "protocol", Protocol = 7 });
+            return transport;
+        }
 
-        harness.Announce();
+        var harness = new Harness(Refusing(), Refusing(), Harness.Welcoming());
+
+        harness.Offer();
         await harness.Feed.TickAsync();
-        File.SetLastWriteTimeUtc(harness.Path, DateTime.UtcNow.AddMinutes(1));
+        harness.Offer();
         await harness.Feed.TickAsync();
 
         Check.False(harness.Feed.IsConnected, "a refused run streams nothing");
-        Check.Equal(1, harness.Connects, "and does not ask again");
-        Check.Equal(1, harness.Lines.Count(l => l.Contains("protocol 7", StringComparison.Ordinal)), "the console says which versions disagree, once");
+        Check.Equal(1, harness.Lines.Count(l => l.Contains("protocol 7", StringComparison.Ordinal)), "the console says which versions disagree, once, however often it is refused");
+
+        await harness.ConnectAsync();
+        await harness.Feed.CompleteAsync();
     }
 
     [Test("A retry is announced as it starts")]
@@ -320,52 +309,25 @@ public class DashboardFeedTests
         Check.True(stopwatch.Elapsed < DashboardFeed.ShutdownGrace + TimeSpan.FromSeconds(2), $"the run ended after {stopwatch.ElapsedMilliseconds} ms");
     }
 
-    [Test("A dashboard that closed the handshake is tried again on a later poll")]
-    public async Task FailedHandshakeIsRetried()
+    [Test("A client that connects and says nothing costs one handshake, and the next one is served")]
+    public async Task ASilentClientIsNotTheEnd()
     {
         var closing = new FakeTransport();
         closing.Reply(null);
         var harness = new Harness(closing, Harness.Welcoming());
 
-        harness.Announce();
+        harness.Offer();
         await harness.Feed.TickAsync();
-        Check.False(harness.Feed.IsConnected, "the first handshake got no answer");
+        Check.False(harness.Feed.IsConnected, "the first client never answered the hello");
+        Check.True(closing.Disposed, "and its end of the pipe was closed");
 
-        await harness.Feed.TickAsync();
-        Check.Equal(2, harness.Connects, "the unchanged file was tried again");
-        Check.True(harness.Feed.IsConnected, "and the second handshake was welcomed");
+        await harness.ConnectAsync();
+        Check.Equal(2, harness.Connects, "the run was still listening");
         await harness.Feed.CompleteAsync();
     }
 
-    [Test("A dashboard that never answers is tried three times, then left alone until its file changes")]
-    public async Task FailedHandshakesStopAfterThree()
-    {
-        static FakeTransport Closing()
-        {
-            var transport = new FakeTransport();
-            transport.Reply(null);
-            return transport;
-        }
-
-        var harness = new Harness(Closing(), Closing(), Closing(), Closing());
-
-        harness.Announce();
-        for (var i = 0; i < 6; i++)
-        {
-            await harness.Feed.TickAsync();
-        }
-
-        Check.Equal(DashboardFeed.MaxFailedConnects, harness.Connects, "no fourth try while the file is unchanged");
-        Check.Equal(0, harness.Lines.Count, "failed tries print nothing");
-
-        File.SetLastWriteTimeUtc(harness.Path, DateTime.UtcNow.AddMinutes(1));
-        await harness.Feed.TickAsync();
-        Check.Equal(DashboardFeed.MaxFailedConnects + 1, harness.Connects, "a changed file is tried again");
-        await harness.Feed.CompleteAsync();
-    }
-
-    [Test("A lost dashboard is looked for again")]
-    public async Task ReconnectsAfterALoss()
+    [Test("A dashboard that was lost can come back")]
+    public async Task ALostDashboardCanComeBack()
     {
         var harness = new Harness(Harness.Welcoming(), Harness.Welcoming());
         var context = Context("a");
@@ -375,17 +337,18 @@ public class DashboardFeedTests
         harness.Current.FailSends = true;
         context.Log("into the void");
 
-        // The first tick sends the line and the send fails. A later tick notices the closed
-        // connection and, in the same pass, reads the unchanged file again and reconnects.
+        // The first tick sends the line and the send fails. A later tick notices the closed connection.
         var deadline = DateTime.UtcNow.AddSeconds(5);
-        while (harness.Connects < 2 && DateTime.UtcNow < deadline)
+        while (harness.Feed.IsConnected && DateTime.UtcNow < deadline)
         {
             await harness.Feed.TickAsync();
             await Task.Delay(10);
         }
 
-        Check.Equal(2, harness.Connects, "the same dashboard file is tried again after a loss");
-        Check.True(harness.Feed.IsConnected, "and the run is streaming again");
+        Check.False(harness.Feed.IsConnected, "the loss was noticed");
+
+        await harness.ConnectAsync();
+        Check.Equal(2, harness.Connects, "and a dashboard that connects again is served again");
         await harness.Feed.CompleteAsync();
     }
 
@@ -454,7 +417,7 @@ public class DashboardFeedTests
         {
             var registry = new LiveViewRegistry();
             var harness = new Harness(registry);
-            harness.Announce();
+            harness.Offer();
 
             var attach = Task.Run(() => registry.Attach(Context("a"), "", "chromium", new FakeFrameSource()));
             await harness.Feed.TickAsync();
@@ -573,299 +536,43 @@ public class DashboardFeedTests
         await harness.Feed.CompleteAsync();
     }
 
-    [Test("A launched run that ends before it connects still reaches the dashboard with every row and its summary")]
-    public async Task LaunchedRunReachesTheDashboardAtItsEnd()
-    {
-        var harness = Harness.Launched("launch-1");
-        harness.Announce();
-
-        // No tick: the run's tests all finished before the first poll's connect could complete.
-        harness.Feed.TestStarting(Starting("a"), maxAttempts: 1);
-        harness.Feed.TestFinished(Report("a", PreceptOutcome.Passed), maxAttempts: 1);
-        harness.Feed.TestStarting(Starting("b"), maxAttempts: 1);
-        harness.Feed.TestFinished(Report("b", PreceptOutcome.Failed), maxAttempts: 1);
-        await harness.Feed.CompleteAsync();
-
-        Check.Equal(1, harness.Connects, "one connection, made at the end");
-        var sent = harness.Current.Sent;
-        Check.True(sent[0] is HelloMessage { LaunchId: "launch-1", Token: "secret" }, "the hello names the launch");
-        var rows = sent.OfType<SnapshotMessage>().SelectMany(m => m.Tests).ToList();
-        Check.Equal("a:Passed,b:Failed", string.Join(",", rows.OrderBy(r => r.TestId).Select(r => $"{r.TestId}:{r.Outcome}")), "every test arrives with its verdict");
-        Check.True(sent[^1] is RunFinishedMessage { Passed: 1, Failed: 1 }, "the summary comes last, with the counts");
-        Check.True(harness.Current.Disposed, "the socket is closed");
-    }
-
-    [Test("A run nobody launched that ends before it connects sends nothing and does not wait")]
-    public async Task UnlaunchedRunEndsWithoutConnecting()
+    [Test("The end of a run does not wait for a dashboard that never comes")]
+    public async Task TheEndDoesNotWaitForADashboardThatNeverComes()
     {
         var harness = new Harness();
-        harness.Announce();
-
-        harness.Feed.TestStarting(Starting("a"), maxAttempts: 1);
-        harness.Feed.TestFinished(Report("a", PreceptOutcome.Passed), maxAttempts: 1);
-        var stopwatch = Stopwatch.StartNew();
-        await harness.Feed.CompleteAsync();
-
-        Check.Equal(0, harness.Connects, "no connection is attempted at the end");
-        Check.True(stopwatch.Elapsed < TimeSpan.FromMilliseconds(500), $"the run ended after {stopwatch.ElapsedMilliseconds} ms");
-    }
-
-    [Test("A launched run whose connect is in flight at its end waits for it rather than connecting twice")]
-    public async Task LaunchedRunAwaitsTheConnectInFlight()
-    {
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var transport = Harness.Welcoming();
-        var harness = Harness.Launched("launch-1", async (_, cancellationToken) =>
-        {
-            await release.Task.WaitAsync(cancellationToken);
-            return transport;
-        });
-        harness.Announce();
-
         harness.Feed.Start();
-        await Eventually.Until(() => harness.Connects == 1, "the loop's first poll started connecting");
         harness.Feed.TestStarting(Starting("a"), maxAttempts: 1);
         harness.Feed.TestFinished(Report("a", PreceptOutcome.Passed), maxAttempts: 1);
 
-        var completing = harness.Feed.CompleteAsync();
-        await Task.Delay(50);
-        release.SetResult();
-        await completing;
-
-        Check.Equal(1, harness.Connects, "the connect in flight was the one used");
-        Check.True(transport.Sent.OfType<SnapshotMessage>().Single().Tests.Single() is { TestId: "a", Outcome: PreceptOutcome.Passed }, "the row arrived");
-        Check.Equal(1, transport.Sent.OfType<RunFinishedMessage>().Count(), "and the summary");
-    }
-
-    [Test("A launched run's end waits for a dashboard that does not answer only as long as its limit")]
-    public async Task LaunchedRunEndIsBounded()
-    {
-        var harness = Harness.Launched("launch-1", async (_, cancellationToken) =>
-        {
-            await Task.Delay(Timeout.Infinite, cancellationToken);
-            throw new UnreachableException();
-        });
-        harness.Announce();
-
         var stopwatch = Stopwatch.StartNew();
         await harness.Feed.CompleteAsync();
 
-        Check.Equal(1, harness.Connects, "the end tried once");
-        Check.True(stopwatch.Elapsed >= DashboardFeed.LaunchedConnectTimeout - TimeSpan.FromMilliseconds(100), $"it waited out its limit ({stopwatch.ElapsedMilliseconds} ms)");
-        Check.True(stopwatch.Elapsed < DashboardFeed.LaunchedConnectTimeout + TimeSpan.FromSeconds(1), $"and no longer ({stopwatch.ElapsedMilliseconds} ms)");
-        Check.False(harness.Feed.IsConnected, "nothing is connected");
-    }
-
-    [Test("A launched run connects before its first test, so a failure's message streams in full")]
-    public async Task LaunchedRunConnectsBeforeItsFirstTest()
-    {
-        var harness = Harness.Launched("launch-1");
-        harness.Announce();
-
-        await harness.Feed.StartAsync();
-        Check.True(harness.Feed.IsConnected, "connected before any test started");
-
-        var context = Context("a");
-        harness.Feed.TestStarting(Starting("a"), maxAttempts: 1);
-        harness.Feed.AttemptStarted(context);
-        context.Log("step one");
-        harness.Feed.AttemptEnded(context);
-        harness.Feed.TestFinished(
-            Report("a", PreceptOutcome.Failed, ["step one"]) with { Failure = new InvalidOperationException("the basket was empty") },
-            maxAttempts: 1);
-        await harness.Feed.CompleteAsync();
-
-        var sent = harness.Current.Sent;
-        Check.Equal(1, harness.Connects, "one connection, made at the start");
-        Check.True(sent[0] is HelloMessage { LaunchId: "launch-1" }, "the hello names the launch");
-        Check.True(sent.OfType<TestStartingMessage>().Any(m => m.TestId == "a"), "the start went out live");
-        var finished = sent.OfType<TestFinishedMessage>().Single();
-        Check.Equal("the basket was empty", finished.Failure?.Message, "the failure's message reached the dashboard");
-        Check.Equal("step one", string.Join("|", finished.Messages), "and the test's log");
-        Check.True(sent[^1] is RunFinishedMessage { Failed: 1 }, "the summary comes last");
-    }
-
-    [Test("A run nobody launched starts without waiting and without looking for a dashboard that is not announced")]
-    public async Task UnlaunchedStartDoesNotWait()
-    {
-        var harness = new Harness();
-
-        var stopwatch = Stopwatch.StartNew();
-        await harness.Feed.StartAsync();
-        stopwatch.Stop();
-        await harness.Feed.CompleteAsync();
-
-        Check.Equal(0, harness.Connects, "the connector was never called");
-        Check.True(stopwatch.Elapsed < TimeSpan.FromMilliseconds(500), $"the start returned after {stopwatch.ElapsedMilliseconds} ms");
-    }
-
-    [Test("A launched run's start waits for a dashboard that does not answer only as long as its limit")]
-    public async Task LaunchedStartIsBounded()
-    {
-        // Hangs on the first connect only, so the run's end connects at once and the test pays for
-        // one limit rather than two.
-        var calls = 0;
-        var transport = Harness.Welcoming();
-        var harness = Harness.Launched("launch-1", async (_, cancellationToken) =>
-        {
-            if (Interlocked.Increment(ref calls) == 1)
-            {
-                await Task.Delay(Timeout.Infinite, cancellationToken);
-            }
-
-            return transport;
-        });
-        harness.Announce();
-
-        var stopwatch = Stopwatch.StartNew();
-        await harness.Feed.StartAsync();
-        stopwatch.Stop();
-
-        Check.False(harness.Feed.IsConnected, "nothing is connected");
-        Check.True(stopwatch.Elapsed >= DashboardFeed.LaunchedConnectTimeout - TimeSpan.FromMilliseconds(100), $"it waited out its limit ({stopwatch.ElapsedMilliseconds} ms)");
-        Check.True(stopwatch.Elapsed < DashboardFeed.LaunchedConnectTimeout + TimeSpan.FromSeconds(1), $"and no longer ({stopwatch.ElapsedMilliseconds} ms)");
-        await harness.Feed.CompleteAsync();
-    }
-
-    [Test("A launched run whose connect fails at the start still reaches the dashboard at its end")]
-    public async Task LaunchedRunConnectsAtItsEndAfterAFailedStart()
-    {
-        var calls = 0;
-        var transport = Harness.Welcoming();
-        var harness = Harness.Launched("launch-1", (_, _) =>
-            Interlocked.Increment(ref calls) == 1
-                ? Task.FromException<IDashboardTransport>(new IOException("the dashboard is still starting"))
-                : Task.FromResult<IDashboardTransport>(transport));
-        harness.Announce();
-
-        await harness.Feed.StartAsync();
-        Check.False(harness.Feed.IsConnected, "the start could not connect");
-        harness.Feed.TestStarting(Starting("a"), maxAttempts: 1);
-        harness.Feed.TestFinished(Report("a", PreceptOutcome.Failed), maxAttempts: 1);
-        await harness.Feed.CompleteAsync();
-
-        Check.Equal(2, harness.Connects, "the end tried again");
-        Check.True(transport.Sent.OfType<SnapshotMessage>().SelectMany(m => m.Tests).Single() is { TestId: "a", Outcome: PreceptOutcome.Failed }, "the row arrived");
-        Check.True(transport.Sent[^1] is RunFinishedMessage { Failed: 1 }, "and the summary last");
-    }
-
-    [Test("A launched run with no dashboard announced starts at once")]
-    public async Task LaunchedStartWithoutDashboardDoesNotWait()
-    {
-        var harness = Harness.Launched("launch-1");
-
-        var stopwatch = Stopwatch.StartNew();
-        await harness.Feed.StartAsync();
-        stopwatch.Stop();
-        await harness.Feed.CompleteAsync();
-
-        Check.Equal(0, harness.Connects, "nothing to connect to");
-        Check.True(stopwatch.Elapsed < TimeSpan.FromMilliseconds(500), $"the start returned after {stopwatch.ElapsedMilliseconds} ms");
-    }
-
-    [Test("A launched run stopped while its start waits for the dashboard stops waiting at once")]
-    public async Task LaunchedStartFollowsTheRunToken()
-    {
-        var harness = Harness.Launched("launch-1", async (_, cancellationToken) =>
-        {
-            await Task.Delay(Timeout.Infinite, cancellationToken);
-            throw new UnreachableException();
-        });
-        harness.Announce();
-        using var run = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
-
-        var stopwatch = Stopwatch.StartNew();
-        await harness.Feed.StartAsync(run.Token);
-        stopwatch.Stop();
-
-        Check.True(stopwatch.Elapsed < DashboardFeed.LaunchedConnectTimeout - TimeSpan.FromSeconds(1), $"Ctrl+C was not held for the connect's limit ({stopwatch.ElapsedMilliseconds} ms)");
-        Check.False(harness.Feed.IsConnected, "nothing is connected");
-    }
-
-    [Test("A run nobody launched lets a connect in flight at its end finish, and sends its end through it")]
-    public async Task UnlaunchedRunFinishesTheConnectInFlight()
-    {
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var transport = Harness.Welcoming();
-        var harness = new HarnessWithConnector(async (_, cancellationToken) =>
-        {
-            await release.Task.WaitAsync(cancellationToken);
-            return transport;
-        });
-        harness.Announce();
-
-        harness.Feed.Start();
-        await Eventually.Until(() => harness.Connects == 1, "the loop's first poll started connecting");
-        harness.Feed.TestStarting(Starting("a"), maxAttempts: 1);
-        harness.Feed.TestFinished(Report("a", PreceptOutcome.Passed), maxAttempts: 1);
-
-        var completing = harness.Feed.CompleteAsync();
-        await Task.Delay(50);
-        release.SetResult();
-        await completing;
-
-        Check.Equal(1, harness.Connects, "the connect in flight was the one used");
-        Check.True(transport.Sent.OfType<SnapshotMessage>().Single().Tests.Single() is { TestId: "a", Outcome: PreceptOutcome.Passed }, "the row arrived");
-        Check.True(transport.Sent[^1] is RunFinishedMessage { Passed: 1 }, "and the summary, so the dashboard records the run as finished");
-    }
-
-    [Test("A run nobody launched waits for a connect in flight only as long as a handshake may take")]
-    public async Task UnlaunchedRunEndIsBounded()
-    {
-        var harness = new HarnessWithConnector(async (_, cancellationToken) =>
-        {
-            await Task.Delay(Timeout.Infinite, cancellationToken);
-            throw new UnreachableException();
-        });
-        harness.Announce();
-
-        harness.Feed.Start();
-        await Eventually.Until(() => harness.Connects == 1, "the loop's first poll started connecting");
-        var stopwatch = Stopwatch.StartNew();
-        await harness.Feed.CompleteAsync();
-
-        Check.True(stopwatch.Elapsed < DashboardFeed.HandshakeTimeout + TimeSpan.FromSeconds(1), $"the end waited {stopwatch.ElapsedMilliseconds} ms");
-        Check.False(harness.Feed.IsConnected, "nothing is connected");
-    }
-
-    [Test("A run nobody launched, with a dashboard that is not running, ends without waiting")]
-    public async Task UnlaunchedRunWithoutDashboardDoesNotWait()
-    {
-        var harness = new Harness();
-
-        harness.Feed.Start();
-        await Task.Delay(50);
-        var stopwatch = Stopwatch.StartNew();
-        await harness.Feed.CompleteAsync();
-
-        Check.Equal(0, harness.Connects, "nothing was announced");
         Check.True(stopwatch.Elapsed < TimeSpan.FromMilliseconds(500), $"the end took {stopwatch.ElapsedMilliseconds} ms");
+        Check.Equal(0, harness.Connects, "nobody connected, and nobody was waited for");
     }
 
-    /// <summary>A run nobody launched, with a connector the test controls.</summary>
-    private sealed class HarnessWithConnector
+    [Test("A dashboard that connects mid-run is served by the feed's own loop, with nobody ticking it")]
+    public async Task TheLoopServesWhoeverConnects()
     {
-        private readonly string _path = Path.Combine(Directory.CreateTempSubdirectory("precept-feed").FullName, "dashboard.json");
-        private int _connects;
+        var harness = new Harness();
+        harness.Feed.Start();
+        harness.Feed.TestStarting(Starting("a"), maxAttempts: 1);
 
-        public HarnessWithConnector(DashboardConnector connect)
-        {
-            Feed = new DashboardFeed(
-                new HelloMessage { RunId = "run", Protocol = DashboardProtocol.Version },
-                new DashboardLocator(_path),
-                (address, cancellationToken) =>
-                {
-                    Interlocked.Increment(ref _connects);
-                    return connect(address, cancellationToken);
-                },
-                (_, _, _) => Task.CompletedTask);
-        }
+        harness.Offer();
 
-        public DashboardFeed Feed { get; }
+        await Eventually.Until(() => harness.Feed.IsConnected, "the loop woke for the client, not for a timer");
+        await Eventually.Until(() => harness.Current.Sent.OfType<SnapshotMessage>().Any(), "and sent what had happened so far");
+        await harness.Feed.CompleteAsync();
+    }
 
-        public int Connects => Volatile.Read(ref _connects);
+    [Test("The run's end closes what it was listening on")]
+    public async Task TheEndClosesTheListener()
+    {
+        var harness = new Harness();
+        harness.Feed.Start();
 
-        public void Announce() =>
-            DashboardAddressFile.Write(_path, new DashboardAddress(1234, "secret", DashboardProtocol.Version, System.Environment.ProcessId, "test"));
+        await harness.Feed.CompleteAsync();
+
+        Check.True(harness.Listener.Disposed, "a run that is over is not reachable, and leaves nothing behind for a tool to try");
     }
 }

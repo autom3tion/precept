@@ -6,12 +6,12 @@ using Precept.TestPlatform.Reporting;
 
 namespace Precept.TestPlatform.Dashboard;
 
-internal delegate Task<IDashboardTransport> DashboardConnector(DashboardAddress address, CancellationToken cancellationToken);
-
 /// <summary>
-/// Streams one run to a local dashboard, if one is running. The framework and the executor call it
-/// on test threads; every such call is a dictionary update and a non-blocking write. One background
-/// loop does the rest: looking for the dashboard, and sending new log lines twice a second.
+/// Streams one run to whatever tool connects to it. The framework and the executor call it on test
+/// threads; every such call is a dictionary update and a non-blocking write. One background loop
+/// does the rest: taking a client that has connected, and sending new log lines twice a second.
+/// The run never looks for anyone: it holds a listener, and a run nobody connects to pays for an
+/// idle pipe and nothing else.
 /// </summary>
 /// <remarks>
 /// Deliberately not an <see cref="IPreceptReporter"/>. The reporting pipeline does not exist when
@@ -21,17 +21,9 @@ internal delegate Task<IDashboardTransport> DashboardConnector(DashboardAddress 
 /// </remarks>
 internal sealed class DashboardFeed : ITestAttemptObserver
 {
-    public static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
     public static readonly TimeSpan LogInterval = TimeSpan.FromMilliseconds(500);
     public static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(2);
     public static readonly TimeSpan ShutdownGrace = TimeSpan.FromSeconds(2);
-
-    // A run the dashboard launched is one it is waiting for: the page follows the launch only once a
-    // hello names it, and shows a failure's message only if testFinished reaches it. A run of a few
-    // fast tests finishes before a background connect completes, so its start waits this long, at
-    // most, to connect before the first test, and its end as long again if that failed. A run nobody
-    // launched does not wait at all.
-    public static readonly TimeSpan LaunchedConnectTimeout = TimeSpan.FromSeconds(3);
 
     // The limits keep every message far below DashboardProtocol.MaxMessageBytes, which the dashboard
     // treats as a broken peer. A test that logs faster than the live view can carry falls behind in
@@ -53,14 +45,9 @@ internal sealed class DashboardFeed : ITestAttemptObserver
 
     private const int MaxSnapshotRowsPerMessage = 1_000;
 
-    // A dashboard that answers neither the connect nor the handshake is usually starting or stopping,
-    // so the same file is tried again on later polls. Three tries bound what a wedged one costs.
-    internal const int MaxFailedConnects = 3;
-
     private readonly Lock _gate = new();
     private readonly HelloMessage _hello;
-    private readonly DashboardLocator _locator;
-    private readonly DashboardConnector _connect;
+    private readonly IRunListener _listener;
     private readonly PreceptReportDiagnostic _diagnostic;
     private readonly LiveViewRegistry? _registry;
     private readonly Dictionary<string, DashboardTestRow> _tests = new(StringComparer.Ordinal);
@@ -68,17 +55,19 @@ internal sealed class DashboardFeed : ITestAttemptObserver
     private readonly CancellationTokenSource _stop = new();
 
     // Separate from _stop so that a run's end can stop the loop's clock without abandoning a
-    // connect already in flight: abandoning it would leave the dashboard holding a hello with no run
-    // behind it, and a second attempt would present the same run id twice.
+    // handshake already in flight: the tool on the other end may already hold this run's hello, and
+    // abandoning it there shows a run that then never says another word.
     private readonly CancellationTokenSource _connectAbort = new();
 
     private DashboardConnection? _connection;
     private Task? _loop;
-    private bool _refused;
+
+    // Set when the loop itself failed: nothing a tool does may reach a test, so it stops serving.
+    private bool _gaveUp;
+    private bool _refusalReported;
     private volatile bool _broken;
     private volatile string? _brokenReason;
     private bool _brokenHandled;
-    private int _failedConnects;
     private int _passed;
     private int _failed;
     private int _skipped;
@@ -86,34 +75,34 @@ internal sealed class DashboardFeed : ITestAttemptObserver
 
     internal DashboardFeed(
         HelloMessage hello,
-        DashboardLocator locator,
-        DashboardConnector connect,
+        IRunListener listener,
         PreceptReportDiagnostic diagnostic,
         LiveViewRegistry? registry = null)
     {
         _hello = hello;
-        _locator = locator;
-        _connect = connect;
+        _listener = listener;
         _diagnostic = diagnostic;
         _registry = registry;
     }
 
-    /// <summary>A feed for this run, or <see langword="null"/> on a build agent or when switched off.</summary>
-    /// <param name="settings">The run's settings: whether this is a build agent, and whether the feed is switched off.</param>
+    /// <summary>A feed for this run, or <see langword="null"/> on a build agent or with nothing to be reached on.</summary>
+    /// <param name="settings">The run's settings: whether this is a build agent.</param>
     /// <param name="runId">The run's one id, the same the run record is written under.</param>
     /// <param name="assemblyName">The test assembly, as the page names the run.</param>
     /// <param name="testCount">How many tests the run selected.</param>
     /// <param name="diagnostic">Where the feed's own lines go.</param>
     /// <param name="registry">The live view sources, or none.</param>
+    /// <param name="listener">What a tool connects to, or null when the run could open none. The feed owns it from here.</param>
     public static DashboardFeed? Create(
         PreceptSettings settings,
         string runId,
         string assemblyName,
         int testCount,
         PreceptReportDiagnostic diagnostic,
-        LiveViewRegistry? registry)
+        LiveViewRegistry? registry,
+        IRunListener? listener)
     {
-        if (settings.IsContinuousIntegration || !settings.Dashboard.Enabled)
+        if (settings.IsContinuousIntegration || listener is null)
         {
             return null;
         }
@@ -131,15 +120,9 @@ internal sealed class DashboardFeed : ITestAttemptObserver
             MaxParallelism = settings.MaxParallelism > 0 ? settings.MaxParallelism : System.Environment.ProcessorCount,
             StartTime = DateTimeOffset.UtcNow,
             ProjectPath = RunOrigin.ProjectPath(),
-            LaunchId = RunOrigin.LaunchId(),
         };
 
-        return new DashboardFeed(
-            hello,
-            new DashboardLocator(DashboardAddressFile.ResolvePath()),
-            WebSocketTransport.ConnectAsync,
-            diagnostic,
-            registry);
+        return new DashboardFeed(hello, listener, diagnostic, registry);
     }
 
     public bool IsConnected => Volatile.Read(ref _connection) is not null;
@@ -147,29 +130,8 @@ internal sealed class DashboardFeed : ITestAttemptObserver
     /// <summary>The connection this feed currently considers live, for tests that need the actual instance.</summary>
     internal DashboardConnection? Connection => Volatile.Read(ref _connection);
 
-    /// <summary>Starts looking for the dashboard in the background, without waiting for it.</summary>
-    internal void Start() => _loop = Task.Run(LoopAsync);
-
-    /// <summary>
-    /// Starts the feed. A run the dashboard launched first tries to connect, for at most
-    /// <see cref="LaunchedConnectTimeout"/>, so its first test streams in full; any other run returns
-    /// at once. Never throws: a dashboard that does not answer leaves the run to carry on without it.
-    /// </summary>
-    /// <param name="cancellationToken">
-    /// The run's own: a run stopped with Ctrl+C while it waits here stops waiting at once, not after
-    /// the connect's limit.
-    /// </param>
-    public async Task StartAsync(CancellationToken cancellationToken = default)
-    {
-        if (!string.IsNullOrEmpty(_hello.LaunchId))
-        {
-            using var budget = CancellationTokenSource.CreateLinkedTokenSource(_connectAbort.Token, cancellationToken);
-            budget.CancelAfter(LaunchedConnectTimeout);
-            await TickAsync(budget.Token).ConfigureAwait(false);
-        }
-
-        Start();
-    }
+    /// <summary>Starts serving whoever connects, in the background. Never waits for anyone.</summary>
+    public void Start() => _loop = Task.Run(LoopAsync);
 
     public void TestStarting(PreceptTestStarting test, int maxAttempts)
     {
@@ -430,6 +392,16 @@ internal sealed class DashboardFeed : ITestAttemptObserver
         }
         finally
         {
+            try
+            {
+                // Whether or not anyone ever connected: a run that is over answers nobody.
+                await _listener.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // Closing a pipe the system already took is not a reason to fail a run's end.
+            }
+
             // Nothing reads either token once the loop has ended and the end has been sent.
             _connectAbort.Dispose();
             _stop.Dispose();
@@ -438,23 +410,15 @@ internal sealed class DashboardFeed : ITestAttemptObserver
 
     private async Task CompleteCoreAsync()
     {
-        // A connect already in flight is let finish rather than abandoned: the dashboard may already
-        // hold its hello, and abandoning it there shows the run as disconnected, with no last run
-        // recorded - which is how every fast run from a terminal ended. A handshake's limit bounds
-        // the wait, and a run with no connect in flight does not wait at all, since the loop is then
-        // only sleeping. A launched run is waited for longer; see LaunchedConnectTimeout.
-        var launched = !string.IsNullOrEmpty(_hello.LaunchId);
-        _connectAbort.CancelAfter(launched ? LaunchedConnectTimeout : HandshakeTimeout);
+        // A handshake already in flight is let finish rather than abandoned. Its own limit bounds the
+        // wait, and a run nobody is connecting to does not wait at all: the loop is then only waiting
+        // on the listener, and stops at once.
+        _connectAbort.CancelAfter(HandshakeTimeout);
 
         await _stop.CancelAsync().ConfigureAwait(false);
         if (_loop is not null)
         {
             await _loop.ConfigureAwait(false);
-        }
-
-        if (launched)
-        {
-            await ReachLaunchingDashboardAsync().ConfigureAwait(false);
         }
 
         // A test thread can break the feed after the loop's last tick. The loop is gone, so the break
@@ -494,36 +458,8 @@ internal sealed class DashboardFeed : ITestAttemptObserver
     }
 
     /// <summary>
-    /// The last chance for a launched run that never connected. The snapshot a connection opens with
-    /// carries every row, so the dashboard ends up where it would be had it joined at the last test,
-    /// and the summary follows it the usual way.
-    /// </summary>
-    private async Task ReachLaunchingDashboardAsync()
-    {
-        if (_broken || _refused || _connectAbort.IsCancellationRequested || Volatile.Read(ref _connection) is not null)
-        {
-            return;
-        }
-
-        try
-        {
-            // Forgotten first: the loop may have read the file already, or failed on it its three times.
-            _locator.Forget();
-            if (_locator.Poll() is { } address)
-            {
-                await ConnectAsync(address, _connectAbort.Token).ConfigureAwait(false);
-            }
-        }
-        catch (Exception ex)
-        {
-            _refused = true;
-            await EndConnectionAsync(ex.Message).ConfigureAwait(false);
-        }
-    }
-
-    /// <summary>
-    /// One pass of the loop: notice a broken feed or a lost connection, look for a dashboard, or send
-    /// new log lines. Internal so the tests can drive it without waiting on the clock.
+    /// One pass of the loop: notice a broken feed or a lost connection, take a client that has
+    /// connected, or send new log lines. Internal so the tests can drive it without waiting on the clock.
     /// </summary>
     internal Task TickAsync() => TickAsync(_connectAbort.Token);
 
@@ -552,7 +488,6 @@ internal sealed class DashboardFeed : ITestAttemptObserver
                 }
 
                 _registry?.Connect(null);
-                _locator.Forget();
                 await connection.DisposeAsync().ConfigureAwait(false);
                 connection = null;
             }
@@ -563,16 +498,15 @@ internal sealed class DashboardFeed : ITestAttemptObserver
                 return;
             }
 
-            if (!_refused && _locator.Poll() is { } address)
+            if (!_gaveUp && _listener.TryTake() is { } transport)
             {
-                await ConnectAsync(address, connectToken).ConfigureAwait(false);
+                await ConnectAsync(transport, connectToken).ConfigureAwait(false);
             }
         }
         catch (Exception ex)
         {
-            // Nothing the dashboard does may reach a test. Say so once, close whatever connection is
-            // open, and stop looking.
-            _refused = true;
+            // Nothing a tool does may reach a test. Say so once, close whatever is open, and stop serving.
+            _gaveUp = true;
             await EndConnectionAsync(ex.Message).ConfigureAwait(false);
         }
     }
@@ -595,7 +529,6 @@ internal sealed class DashboardFeed : ITestAttemptObserver
 
         if (connection is not null)
         {
-            _locator.Forget();
             await connection.DisposeAsync().ConfigureAwait(false);
         }
 
@@ -620,13 +553,23 @@ internal sealed class DashboardFeed : ITestAttemptObserver
 
     private async Task LoopAsync()
     {
-        while (!_stop.IsCancellationRequested)
+        // A feed that broke or gave up serves nobody; waiting on the listener then would spin, since a
+        // client it will not take stays waiting.
+        while (!_stop.IsCancellationRequested && !_gaveUp && !(_broken && _brokenHandled))
         {
             await TickAsync().ConfigureAwait(false);
 
             try
             {
-                await Task.Delay(IsConnected ? LogInterval : PollInterval, _stop.Token).ConfigureAwait(false);
+                if (IsConnected)
+                {
+                    await Task.Delay(LogInterval, _stop.Token).ConfigureAwait(false);
+                }
+                else
+                {
+                    // No timer: with nobody connected there is nothing to do until somebody is.
+                    await _listener.Waiting.WaitAsync(_stop.Token).ConfigureAwait(false);
+                }
             }
             catch (OperationCanceledException)
             {
@@ -634,35 +577,28 @@ internal sealed class DashboardFeed : ITestAttemptObserver
             }
         }
     }
-
-    private async Task ConnectAsync(DashboardAddress address, CancellationToken cancellationToken)
+    private async Task ConnectAsync(IDashboardTransport transport, CancellationToken cancellationToken)
     {
-        IDashboardTransport transport;
-        try
-        {
-            transport = await _connect(address, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            // Announced but not answering: a dashboard starting up or shutting down.
-            ConnectFailed();
-            return;
-        }
-
         var handshake = await DashboardConnection
-            .OpenAsync(transport, _hello with { Token = address.Token }, HandshakeTimeout, cancellationToken)
+            .OpenAsync(transport, _hello, HandshakeTimeout, cancellationToken)
             .ConfigureAwait(false);
 
         if (handshake.Rejection is { } rejection)
         {
-            _refused = true;
-            await _diagnostic(Refusal(address, rejection), PreceptReportSeverity.Warning, CancellationToken.None).ConfigureAwait(false);
+            // Not final, as it was when the run chose whom to dial: another tool, or this one
+            // updated, may connect later. Said once, because a tool that keeps trying would say it for ever.
+            if (!_refusalReported)
+            {
+                _refusalReported = true;
+                await _diagnostic(Refusal(rejection), PreceptReportSeverity.Warning, CancellationToken.None).ConfigureAwait(false);
+            }
+
             return;
         }
 
+        // A client that connected and never answered. OpenAsync has closed its end; the run listens on.
         if (handshake.Connection is not { } connection)
         {
-            ConnectFailed();
             return;
         }
 
@@ -683,35 +619,20 @@ internal sealed class DashboardFeed : ITestAttemptObserver
         // Only now: the dashboard sends the current watches right after welcome, and the registry must be
         // connected to act on them.
         connection.StartReceiving(message => HandleFromDashboard(connection, message));
-
-        await _diagnostic($"[Precept] Streaming this run to the dashboard at {address.PageUrl}", PreceptReportSeverity.Information, CancellationToken.None)
-            .ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Offers the same file again on the next poll, up to <see cref="MaxFailedConnects"/> failures
-    /// in the run. After that only a changed file is tried. A rejection never comes here: it is final.
-    /// </summary>
-    private void ConnectFailed()
-    {
-        if (++_failedConnects < MaxFailedConnects)
-        {
-            _locator.Forget();
-        }
-    }
-
-    private string Refusal(DashboardAddress address, RejectedMessage rejection)
+    private string Refusal(RejectedMessage rejection)
     {
         if (rejection.Reason != "protocol")
         {
-            return $"[Precept] The dashboard at {address.PageUrl} refused this run ({rejection.Reason}). The run carries on without it.";
+            return $"[Precept] A dashboard tried to follow this run and refused it ({rejection.Reason}). The run carries on without it.";
         }
 
         var fix = rejection.Protocol < _hello.Protocol
             ? "Update the tool: dotnet tool update --global Precept.Dashboard."
             : "Update this project's Precept packages.";
 
-        return $"[Precept] The dashboard at {address.PageUrl} speaks protocol {rejection.Protocol} and this run speaks {_hello.Protocol}. " +
+        return $"[Precept] A dashboard tried to follow this run but speaks protocol {rejection.Protocol} and this run speaks {_hello.Protocol}. " +
                $"{fix} The run carries on without it.";
     }
 

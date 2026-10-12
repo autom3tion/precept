@@ -56,10 +56,7 @@ public class DashboardProjectsServerTests
         var file = TempFile();
         await using var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
 
-        var feed = new DashboardFeed(
-            new HelloMessage { RunId = "r", Protocol = DashboardProtocol.Version, ProjectPath = csproj },
-            new DashboardLocator(file), WebSocketTransport.ConnectAsync, (_, _, _) => Task.CompletedTask);
-        await feed.TickAsync();
+        var run = await TestRun.StartAsync(server, runId: "r", projectPath: csproj);
         await Eventually.Until(
             () => { lock (server.Store.Gate) { return server.Store.Sessions.Any(); } },
             "the run is known before the page opens");
@@ -72,7 +69,7 @@ public class DashboardProjectsServerTests
         Check.True(kinds.Contains("session"), "the run was replayed");
         Check.True(kinds.IndexOf("session") < kinds.IndexOf("replayed"), "and replayed comes after it");
         Check.Equal(1, kinds.Count(k => k == "replayed"), "once");
-        await feed.CompleteAsync();
+        await run.CompleteAsync();
     }
 
     [Test("A run that connects is learned as a project")]
@@ -85,13 +82,10 @@ public class DashboardProjectsServerTests
         await using var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
         using var page = await DashboardTestPage.OpenAsync(server);
 
-        var feed = new DashboardFeed(
-            new HelloMessage { RunId = "r", Protocol = DashboardProtocol.Version, ProjectPath = csproj },
-            new DashboardLocator(file), WebSocketTransport.ConnectAsync, (_, _, _) => Task.CompletedTask);
-        await feed.TickAsync();
+        var run = await TestRun.StartAsync(server, runId: "r", projectPath: csproj);
 
         var seen = await ReadUntil(page, m => m.GetProperty("kind").GetString() == "project");
         Check.Equal("run", seen.Last().GetProperty("project").GetProperty("source").GetString()!, "learned from the run");
-        await feed.CompleteAsync();
+        await run.CompleteAsync();
     }
 }

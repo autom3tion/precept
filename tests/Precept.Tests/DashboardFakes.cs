@@ -392,3 +392,156 @@ internal sealed class FakeRun : IAsyncDisposable
         }
     }
 }
+
+/// <summary>A listener a test feeds by hand: whatever is offered is what the feed finds waiting.</summary>
+internal sealed class FakeListener : IRunListener
+{
+    private readonly Lock _gate = new();
+    private readonly Queue<IDashboardTransport> _offered = new();
+    private TaskCompletionSource _waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>How many clients the feed has taken.</summary>
+    public int Taken { get; private set; }
+
+    public bool Disposed { get; private set; }
+
+    public Task Waiting
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _waiting.Task;
+            }
+        }
+    }
+
+    public void Offer(IDashboardTransport transport)
+    {
+        lock (_gate)
+        {
+            _offered.Enqueue(transport);
+            _waiting.TrySetResult();
+        }
+    }
+
+    public IDashboardTransport? TryTake()
+    {
+        lock (_gate)
+        {
+            if (!_offered.TryDequeue(out var transport))
+            {
+                return null;
+            }
+
+            Taken++;
+            if (_offered.Count == 0)
+            {
+                _waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+
+            return transport;
+        }
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        Disposed = true;
+        return ValueTask.CompletedTask;
+    }
+}
+
+/// <summary>
+/// A run as a real one now is: a record in a runs folder, a pipe, and a feed behind it. The
+/// dashboard under test is pointed at the folder and finds the run the way it finds any run.
+/// </summary>
+internal sealed class TestRun
+{
+    private readonly FakeRun _record;
+
+    private TestRun(FakeRun record, DashboardFeed feed)
+    {
+        _record = record;
+        Feed = feed;
+    }
+
+    public DashboardFeed Feed { get; }
+
+    public string RunId => _record.Header.RunId;
+
+    /// <param name="server">The dashboard that should find this run.</param>
+    /// <param name="runId">The run's id, or a new one.</param>
+    /// <param name="protocol">The protocol the run says it speaks.</param>
+    /// <param name="projectPath">The project the run says it was built from.</param>
+    /// <param name="registry">The run's live view sources, or none.</param>
+    /// <param name="lines">Collects what the run would print.</param>
+    /// <param name="connect">False to leave the meeting to the test, for a run that will be refused or that starts its own loop.</param>
+    public static async Task<TestRun> StartAsync(
+        DashboardServer server,
+        string? runId = null,
+        int protocol = DashboardProtocol.Version,
+        string projectPath = "",
+        LiveViewRegistry? registry = null,
+        List<string>? lines = null,
+        bool connect = true)
+    {
+        var record = FakeRun.Create(runId ?? Guid.NewGuid().ToString("N"));
+        record.Rewrite(header => header with { ProjectPath = projectPath });
+
+        var hello = new HelloMessage
+        {
+            RunId = record.Header.RunId,
+            Assembly = "Acme.Tests",
+            Protocol = protocol,
+            Pid = record.Header.Pid,
+            ProjectPath = projectPath,
+        };
+
+        var feed = new DashboardFeed(
+            hello,
+            record.Pipe!,
+            (line, _, _) =>
+            {
+                if (lines is not null)
+                {
+                    lock (lines)
+                    {
+                        lines.Add(line);
+                    }
+                }
+
+                return Task.CompletedTask;
+            },
+            registry);
+
+        var run = new TestRun(record, feed);
+        server.Runs.Watch(record.Root);
+        server.Runs.Scan();
+        if (connect)
+        {
+            await run.TickUntilAsync(() => feed.IsConnected, "the dashboard found the run and was welcomed by it");
+        }
+
+        return run;
+    }
+
+    /// <summary>Drives the feed's loop by hand until <paramref name="done"/>, as a test without the clock does.</summary>
+    public async Task TickUntilAsync(Func<bool> done, string because)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!done() && DateTime.UtcNow < deadline)
+        {
+            await Feed.TickAsync();
+            await Task.Delay(10);
+        }
+
+        Check.True(done(), because);
+    }
+
+    /// <summary>Ends the run as a real one does: the feed says so, then the record does.</summary>
+    public async Task CompleteAsync()
+    {
+        await Feed.CompleteAsync();
+        _record.Finish();
+    }
+}

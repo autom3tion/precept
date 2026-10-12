@@ -39,31 +39,24 @@ public class DashboardArtifactTests
     }
 
     /// <summary>Streams one finished run whose only test reported <paramref name="artifacts"/>; returns its run id.</summary>
-    private static async Task<string> RunAsync(DashboardServer server, string addressFile, params string[] artifacts)
+    private static async Task<string> RunAsync(DashboardServer server, params string[] artifacts)
     {
-        var runId = Guid.NewGuid().ToString("N");
-        var feed = new DashboardFeed(
-            new HelloMessage { RunId = runId, Assembly = "Acme.Tests", Protocol = DashboardProtocol.Version },
-            new DashboardLocator(addressFile),
-            WebSocketTransport.ConnectAsync,
-            (_, _, _) => Task.CompletedTask);
-
-        await feed.TickAsync();
-        feed.TestFinished(
+        var run = await TestRun.StartAsync(server);
+        run.Feed.TestFinished(
             Report("a", PreceptOutcome.Failed) with { Artifacts = [.. artifacts.Select(p => new PreceptArtifact(p, "Screenshot"))] },
             1);
-        await feed.CompleteAsync();
+        await run.CompleteAsync();
 
         await Eventually.Until(
             () =>
             {
                 lock (server.Store.Gate)
                 {
-                    return server.Store.Sessions.Any(s => s.Id == runId && s.Status == SessionStatus.Finished);
+                    return server.Store.Sessions.Any(s => s.Id == run.RunId && s.Status == SessionStatus.Finished);
                 }
             },
             "the run finished");
-        return runId;
+        return run.RunId;
     }
 
     private static string Url(DashboardServer server, string run, string path) =>
@@ -76,7 +69,7 @@ public class DashboardArtifactTests
         var file = WriteFile("failure.png", content);
         var address = AddressFile();
         await using var server = await DashboardServer.StartAsync(0, address, CancellationToken.None);
-        var run = await RunAsync(server, address, file);
+        var run = await RunAsync(server, file);
         using var http = DashboardTestPage.Http(server);
 
         var response = await http.GetAsync(Url(server, run, file));
@@ -97,7 +90,7 @@ public class DashboardArtifactTests
         File.WriteAllText(neighbour, "not an artifact");
         var address = AddressFile();
         await using var server = await DashboardServer.StartAsync(0, address, CancellationToken.None);
-        var run = await RunAsync(server, address, reported);
+        var run = await RunAsync(server, reported);
         using var http = DashboardTestPage.Http(server);
 
         Check.Equal(HttpStatusCode.NotFound, (await http.GetAsync(Url(server, run, neighbour))).StatusCode, "only reported paths are served");
@@ -112,7 +105,7 @@ public class DashboardArtifactTests
         var detour = Path.Combine(dir, "sub", "..", "failure.png");
         var address = AddressFile();
         await using var server = await DashboardServer.StartAsync(0, address, CancellationToken.None);
-        var run = await RunAsync(server, address, reported);
+        var run = await RunAsync(server, reported);
         using var http = DashboardTestPage.Http(server);
 
         Check.True(File.Exists(detour), "the detour does reach the file");
@@ -126,8 +119,8 @@ public class DashboardArtifactTests
         var file = WriteFile("failure.png", [1]);
         var address = AddressFile();
         await using var server = await DashboardServer.StartAsync(0, address, CancellationToken.None);
-        var reporter = await RunAsync(server, address, file);
-        var other = await RunAsync(server, address);
+        var reporter = await RunAsync(server, file);
+        var other = await RunAsync(server);
         using var http = DashboardTestPage.Http(server);
 
         Check.Equal(HttpStatusCode.NotFound, (await http.GetAsync(Url(server, other, file))).StatusCode, "another run's allow-list does not count");
@@ -140,7 +133,7 @@ public class DashboardArtifactTests
         var file = WriteFile("failure.png", [1]);
         var address = AddressFile();
         await using var server = await DashboardServer.StartAsync(0, address, CancellationToken.None);
-        var run = await RunAsync(server, address, file);
+        var run = await RunAsync(server, file);
         using var http = DashboardTestPage.Http(server);
 
         Check.Equal(HttpStatusCode.NotFound, (await http.GetAsync(Url(server, "no-such-run", file))).StatusCode, "an unknown run");
@@ -154,7 +147,7 @@ public class DashboardArtifactTests
         var file = WriteFile("failure.png", [1]);
         var address = AddressFile();
         await using var server = await DashboardServer.StartAsync(0, address, CancellationToken.None);
-        var run = await RunAsync(server, address, file);
+        var run = await RunAsync(server, file);
         using var bare = new HttpClient();
 
         Check.Equal(HttpStatusCode.Unauthorized, (await bare.GetAsync(Url(server, run, file))).StatusCode, "no key");
@@ -170,7 +163,7 @@ public class DashboardArtifactTests
         var file = WriteFile("video.webm", [0, 1, 2, 3, 4, 5, 6, 7]);
         var address = AddressFile();
         await using var server = await DashboardServer.StartAsync(0, address, CancellationToken.None);
-        var run = await RunAsync(server, address, file);
+        var run = await RunAsync(server, file);
         using var http = DashboardTestPage.Http(server);
         using var request = new HttpRequestMessage(HttpMethod.Get, Url(server, run, file));
         request.Headers.Range = new RangeHeaderValue(2, 4);
@@ -187,7 +180,7 @@ public class DashboardArtifactTests
         var file = WriteFile("shot #1 & ü.png", [7]);
         var address = AddressFile();
         await using var server = await DashboardServer.StartAsync(0, address, CancellationToken.None);
-        var run = await RunAsync(server, address, file);
+        var run = await RunAsync(server, file);
         using var http = DashboardTestPage.Http(server);
 
         Check.Equal(HttpStatusCode.OK, (await http.GetAsync(Url(server, run, file))).StatusCode, "escaped once by the page, matched as written");
@@ -246,7 +239,7 @@ public class DashboardArtifactTests
         var file = WriteFile("trace.zip", content);
         var address = AddressFile();
         await using var server = await DashboardServer.StartAsync(0, address, CancellationToken.None);
-        var run = await RunAsync(server, address, file);
+        var run = await RunAsync(server, file);
         using var http = DashboardTestPage.Http(server);
 
         var url = new Uri(await TraceUrlAsync(http, server, run, file));
@@ -273,7 +266,7 @@ public class DashboardArtifactTests
         File.WriteAllBytes(neighbour, [2]);
         var address = AddressFile();
         await using var server = await DashboardServer.StartAsync(0, address, CancellationToken.None);
-        var run = await RunAsync(server, address, file);
+        var run = await RunAsync(server, file);
         using var http = DashboardTestPage.Http(server);
         using var bare = new HttpClient();
 

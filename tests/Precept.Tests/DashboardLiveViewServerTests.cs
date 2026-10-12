@@ -16,14 +16,6 @@ public class DashboardLiveViewServerTests
     private static string TempFile() =>
         Path.Combine(Directory.CreateTempSubdirectory("precept-live").FullName, "dashboard.json");
 
-    private static DashboardFeed Feed(string file, LiveViewRegistry registry, string runId = "run-1") =>
-        new(
-            new HelloMessage { RunId = runId, Assembly = "Acme.Tests", Protocol = DashboardProtocol.Version },
-            new DashboardLocator(file),
-            WebSocketTransport.ConnectAsync,
-            (_, _, _) => Task.CompletedTask,
-            registry);
-
     private static Task SendAsync(ClientWebSocket page, object command) =>
         WebSocketText.SendAsync(page, JsonSerializer.SerializeToUtf8Bytes(command), CancellationToken.None);
 
@@ -51,7 +43,8 @@ public class DashboardLiveViewServerTests
         var registry = new LiveViewRegistry();
         var source = new FakeFrameSource();
         registry.Attach(Context("a"), "", "chromium", source);
-        var feed = Feed(file, registry);
+        var run = await TestRun.StartAsync(server, runId: "run-1", registry: registry, connect: false);
+        var feed = run.Feed;
         feed.Start();
         await Eventually.Until(() => feed.IsConnected, "the run connected");
 
@@ -70,7 +63,7 @@ public class DashboardLiveViewServerTests
         Check.Equal((byte)42, message[^1], "then the image, untouched");
         Check.True(header.Sequence == 1, "the first frame of the stream");
 
-        await feed.CompleteAsync();
+        await run.CompleteAsync();
     }
 
     [Test("Closing the page stops the run's source")]
@@ -82,7 +75,8 @@ public class DashboardLiveViewServerTests
         var registry = new LiveViewRegistry();
         var source = new FakeFrameSource();
         registry.Attach(Context("a"), "", "chromium", source);
-        var feed = Feed(file, registry);
+        var run = await TestRun.StartAsync(server, runId: "run-1", registry: registry, connect: false);
+        var feed = run.Feed;
         feed.Start();
         await Eventually.Until(() => feed.IsConnected, "the run connected");
         await SendAsync(page, new { kind = "watch", run = "run-1", testId = "a", name = "", mode = "thumb" });
@@ -92,7 +86,7 @@ public class DashboardLiveViewServerTests
         page.Dispose();
 
         await Eventually.Until(() => source.Stops == 1, "a page that went away is not watching any more");
-        await feed.CompleteAsync();
+        await run.CompleteAsync();
     }
 
     [Test("A run that reconnects is sent what the pages are still watching")]
@@ -105,18 +99,19 @@ public class DashboardLiveViewServerTests
         var first = new LiveViewRegistry();
         var firstSource = new FakeFrameSource();
         first.Attach(Context("a"), "", "chromium", firstSource);
-        var feed = Feed(file, first);
+        var run = await TestRun.StartAsync(server, runId: "run-1", registry: first, connect: false);
+        var feed = run.Feed;
         feed.Start();
         await Eventually.Until(() => feed.IsConnected, "connected");
         await SendAsync(page, new { kind = "watch", run = "run-1", testId = "a", name = "", mode = "thumb" });
         await Eventually.Until(() => firstSource.Starts == 1, "started");
-        await feed.CompleteAsync();
+        await run.CompleteAsync();
 
         var second = new LiveViewRegistry();
         var secondSource = new FakeFrameSource();
         second.Attach(Context("a"), "", "chromium", secondSource);
-        var again = Feed(file, second);
-        again.Start();
+        var again = await TestRun.StartAsync(server, runId: "run-1", registry: second, connect: false);
+        again.Feed.Start();
 
         await Eventually.Until(() => secondSource.Starts == 1, "the watch was replayed to the new connection");
         await again.CompleteAsync();
@@ -158,10 +153,11 @@ public class DashboardLiveViewServerTests
         await SendAsync(page, new { kind = "dance" });
 
         var registry = new LiveViewRegistry();
-        var feed = Feed(file, registry);
+        var run = await TestRun.StartAsync(server, runId: "run-1", registry: registry, connect: false);
+        var feed = run.Feed;
         feed.Start();
         await Eventually.Until(() => feed.IsConnected, "a run still connects afterwards");
         Check.Equal(WebSocketState.Open, page.State, "and the page stayed open");
-        await feed.CompleteAsync();
+        await run.CompleteAsync();
     }
 }
