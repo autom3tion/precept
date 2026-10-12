@@ -276,13 +276,12 @@ Nothing else in this design changes.
 
 ### Findings
 
-Probed on 2026-10-12 with the .NET SDK 10.0.400, on macOS. The steps that need a second account,
-and all of Windows, have not been run yet.
+Probed on 2026-10-12 with the .NET SDK 10.0.400, on macOS. Windows has not been run yet.
 
 | Question | macOS | Windows |
 |---|---|---|
 | Same account connects, and again after a disconnect | Yes, three times in a row against one listener. | not run |
-| Another account is refused | not run. The socket file sits in the per-user temp folder, which is mode `0700`, so another account cannot reach it at all. | not run |
+| Another account is refused | Yes. A client run as `nobody` against a live listener gave `TimeoutException`, while the same client run as the owner connected. What stopped it is the per-user temp folder (mode `0700`), which holds the socket file. .NET's own current-user check was therefore never reached, and stays untested. | not run |
 | A crashed run leaves a socket file | Yes: `CoreFxPipe_<name>` stays in the temp folder. A listener ended with `kill` leaves it too. | not applicable |
 | A client against a dead run fails quickly | No. It retries until its connect timeout runs out, then throws `TimeoutException`. | not run |
 | A new server can reuse a crashed run's name | Yes. | not run |
@@ -301,8 +300,12 @@ Three things plan 2 has to take from this:
    the system clears the temp folder; the dashboard may delete the file of a record it has marked
    "ended without finishing".
 
-Decision: the pipe as designed, with a short name, **provisional** until the other-account check
-on macOS and the whole probe on Windows have been run.
+4. **Linux is a different case from macOS.** There the temp folder is shared (`/tmp`), so only
+   .NET's current-user check stands between another account and the pipe. That check has not been
+   exercised by this probe on any system.
+
+Decision: the pipe as designed, with a short name. Confirmed on macOS. **Provisional** for Windows
+and Linux until the probe has been run there.
 
 ## 10. Testing
 
