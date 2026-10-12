@@ -407,4 +407,47 @@ public class RunWatcherTests
         Check.True(roots.Contains(Path.Combine(debug, RunRecord.FolderName)), "where MSBuild says the app is built, even before a first run made the folder");
         Check.True(roots.Contains(release), "and a Release run started from a terminal");
     }
+
+    [Test("A pipe name is a run's only if it looks like one")]
+    public void OnlyARunsPipeNameIsAPipeName()
+    {
+        Check.True(RunWatcher.IsPipeName("precept-0123456789abcdef"), "what a run writes");
+        Check.False(RunWatcher.IsPipeName("/var/run/docker.sock"), "not a path to some other socket");
+        Check.False(RunWatcher.IsPipeName("precept-0123456789ABCDEF"), "not a near miss");
+        Check.False(RunWatcher.IsPipeName("precept-0123456789abcdef0"), "not a longer one");
+        Check.False(RunWatcher.IsPipeName(""), "and not nothing");
+    }
+
+    [Test("A record naming something that is not a run's pipe is not connected to")]
+    public async Task APipeNameThatIsNotARunsIsNotConnectedTo()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        await using var run = FakeRun.Create("elsewhere", withPipe: false, pipeName: Path.Combine(Path.GetTempPath(), "some-other.sock"));
+        var watcher = new RunWatcher(server.Store, server.Hub, server.Projects, () => [run.Root], None);
+
+        watcher.Scan();
+
+        Check.False(watcher.IsFollowing("elsewhere"), "a record is a file; what it names is not taken on trust");
+        Check.True(Session(server, "elsewhere") is null, "and nothing is shown for it while its process lives");
+    }
+
+    [Test("A pipe answered by a different run than its record names is hung up on")]
+    public async Task AnAnswerFromAnotherRunIsHungUpOn()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        await using var run = FakeRun.Create("expected");
+        var watcher = new RunWatcher(server.Store, server.Hub, server.Projects, () => [run.Root], None);
+        watcher.Scan();
+
+        await run.Pipe!.Waiting.WaitAsync(TimeSpan.FromSeconds(10));
+        var transport = run.Pipe.TryTake()!;
+        var hello = new HelloMessage { RunId = "someone-else", Assembly = "Acme.Tests", Protocol = DashboardProtocol.Version };
+        var handshake = await Precept.TestPlatform.Dashboard.DashboardConnection.OpenAsync(transport, hello, TimeSpan.FromSeconds(10), None);
+        await Eventually.Until(() => !watcher.IsFollowing("expected"), "the conversation is over");
+
+        Check.True(handshake.Connection is null, "no stream for a run the record did not name");
+        Check.Equal("run", handshake.Rejection?.Reason, "and it is told why");
+        Check.True(Session(server, "someone-else") is null, "nothing is shown under the name it gave");
+        Check.True(Session(server, "expected") is null, "or under the name it was meant to have");
+    }
 }

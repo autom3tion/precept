@@ -26,6 +26,10 @@ internal static class RunConversation
     /// tests the session does not hold yet are added, so a dashboard that lost a run for a moment and
     /// found it again is not left with rows that have nothing behind them.
     /// </param>
+    /// <param name="expectedRunId">
+    /// The run a record said would answer, or null when anyone may. A record is a file: it can name a
+    /// pipe that some other run holds, and what was read from that record must not be shown as theirs.
+    /// </param>
     public static async Task ServeAsync(
         IRunChannel channel,
         string? token,
@@ -33,7 +37,8 @@ internal static class RunConversation
         UiHub hub,
         ProjectsHub projects,
         CancellationToken stopping,
-        Func<IReadOnlyList<TestFinishedMessage>>? catchUp = null)
+        Func<IReadOnlyList<TestFinishedMessage>>? catchUp = null,
+        string? expectedRunId = null)
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stopping);
 
@@ -59,6 +64,12 @@ internal static class RunConversation
         if (token is not null && !TokenMatches(hello.Token, token))
         {
             await RejectAsync(channel, new RejectedMessage { Reason = "token", Protocol = DashboardProtocol.Version }, lifetime.Token).ConfigureAwait(false);
+            return;
+        }
+
+        if (expectedRunId is not null && !string.Equals(hello.RunId, expectedRunId, StringComparison.Ordinal))
+        {
+            await RejectAsync(channel, new RejectedMessage { Reason = "run", Protocol = DashboardProtocol.Version }, lifetime.Token).ConfigureAwait(false);
             return;
         }
 

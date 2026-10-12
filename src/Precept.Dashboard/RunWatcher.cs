@@ -47,6 +47,16 @@ internal sealed class RunWatcher(
     private long _projectRootsAt = long.MinValue;
     private bool _looked;
 
+    /// <summary>
+    /// Whether <paramref name="name"/> is what a run names its pipe. On Unix a pipe "name" that is a
+    /// rooted path is used as the path of a socket, so an unchecked one would have the dashboard
+    /// connect to whatever a record cared to point at.
+    /// </summary>
+    internal static bool IsPipeName(string name) =>
+        name.Length == 24
+        && name.StartsWith("precept-", StringComparison.Ordinal)
+        && name.AsSpan(8).IndexOfAnyExcept("0123456789abcdef") < 0;
+
     /// <summary>The run folders of a project: the one MSBuild names, and any other under its <c>bin</c>.</summary>
     public static IEnumerable<string> RootsOf(ProjectView project)
     {
@@ -255,7 +265,7 @@ internal sealed class RunWatcher(
             return;
         }
 
-        if (header.Pipe is not { Length: > 0 } pipe)
+        if (header.Pipe is not { Length: > 0 } pipe || !IsPipeName(pipe))
         {
             return;
         }
@@ -319,7 +329,8 @@ internal sealed class RunWatcher(
                     hub,
                     projects,
                     stopping,
-                    () => [.. RunRecord.ReadResults(folder).Select(result => RecordSessions.Finished(result, header))]).ConfigureAwait(false);
+                    () => [.. RunRecord.ReadResults(folder).Select(result => RecordSessions.Finished(result, header))],
+                    expectedRunId: header.RunId).ConfigureAwait(false);
             }
         }
         catch (Exception)
