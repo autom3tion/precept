@@ -1,0 +1,162 @@
+using System.Text.Json;
+using Precept.Dashboard;
+using Precept.TestPlatform.Dashboard;
+
+namespace Precept.Tests;
+
+[TestSuite("Run conversation over a pipe")]
+[TestCategory("unit")]
+public class RunConversationTests
+{
+    private static readonly CancellationToken None = CancellationToken.None;
+    private static readonly TimeSpan Soon = TimeSpan.FromSeconds(5);
+
+    private static string TempFile() =>
+        Path.Combine(Directory.CreateTempSubdirectory("precept-conversation").FullName, "dashboard.json");
+
+    private static HelloMessage Hello(string runId, int protocol = DashboardProtocol.Version) =>
+        new() { RunId = runId, Assembly = "Acme.Tests", Protocol = protocol };
+
+    /// <summary>The dashboard connects to the pipe and serves it; the run's end is returned to be driven by hand.</summary>
+    private static async Task<(IDashboardTransport Run, Task Served)> MeetAsync(
+        DashboardServer server, RunPipe pipe, Func<IReadOnlyList<TestFinishedMessage>>? catchUp = null)
+    {
+        var channel = await PipeRunChannel.ConnectAsync(pipe.Name, Soon, None)
+            ?? throw new PreceptAssertionException("the dashboard could not connect to the run's pipe");
+        var served = Task.Run(async () =>
+        {
+            await using (channel)
+            {
+                await RunConversation.ServeAsync(channel, token: null, server.Store, server.Hub, server.Projects, None, catchUp);
+            }
+        });
+
+        await pipe.Waiting.WaitAsync(Soon);
+        return (pipe.TryTake() ?? throw new PreceptAssertionException("the run was not handed the dashboard"), served);
+    }
+
+    private static string Kinds(DashboardServer server, string runId)
+    {
+        lock (server.Store.Gate)
+        {
+            return string.Join(",", server.Store.Sessions.Single(s => s.Id == runId).Messages
+                .Select(m => JsonDocument.Parse(m.Json).RootElement.GetProperty("type").GetString()));
+        }
+    }
+
+    private static SessionStatus Status(DashboardServer server, string runId)
+    {
+        lock (server.Store.Gate)
+        {
+            return server.Store.Sessions.Single(s => s.Id == runId).Status;
+        }
+    }
+
+    [Test("A run reached over its pipe is welcomed, and what it sends is stored in order")]
+    public async Task ARunOverAPipeIsWelcomed()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        await using var pipe = RunPipe.TryOpen(out _)!;
+        var (run, served) = await MeetAsync(server, pipe);
+
+        var handshake = await DashboardConnection.OpenAsync(run, Hello("piped"), Soon, None);
+        Check.True(handshake.Connection is not null, "a run that needs no token is welcomed");
+
+        var connection = handshake.Connection!;
+        connection.Post(new TestStartingMessage { TestId = "a", DisplayName = "A", ClassName = "C" });
+        connection.Post(new TestFinishedMessage { TestId = "a", DisplayName = "A", ClassName = "C", Outcome = PreceptOutcome.Passed });
+        connection.Post(new RunFinishedMessage { Passed = 1 });
+        await connection.CompleteAsync(Soon);
+        await served.WaitAsync(Soon);
+
+        Check.Equal("testStarting,testFinished,runFinished", Kinds(server, "piped"), "every message arrived, in order");
+        Check.Equal(SessionStatus.Finished, Status(server, "piped"), "and the run is shown as finished");
+    }
+
+    [Test("A run that goes away without finishing is shown as no longer streaming")]
+    public async Task ARunThatVanishesIsDisconnected()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        await using var pipe = RunPipe.TryOpen(out _)!;
+        var (run, served) = await MeetAsync(server, pipe);
+        var handshake = await DashboardConnection.OpenAsync(run, Hello("gone"), Soon, None);
+
+        await handshake.Connection!.DisposeAsync();
+        await served.WaitAsync(Soon);
+
+        Check.Equal(SessionStatus.Disconnected, Status(server, "gone"), "its end of the pipe closed with no summary");
+    }
+
+    [Test("A run speaking another protocol is refused over the pipe, and shown with the reason")]
+    public async Task AnotherProtocolIsRefused()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        await using var pipe = RunPipe.TryOpen(out _)!;
+        var (run, served) = await MeetAsync(server, pipe);
+
+        var handshake = await DashboardConnection.OpenAsync(run, Hello("newer", DashboardProtocol.Version + 1), Soon, None);
+        await served.WaitAsync(Soon);
+
+        Check.True(handshake.Connection is null, "no stream");
+        Check.Equal("protocol", handshake.Rejection?.Reason, "the run is told why");
+        Check.Equal(SessionStatus.Rejected, Status(server, "newer"), "and the page shows a refused run");
+    }
+
+    [Test("Results the run finished before the dashboard connected are shown first")]
+    public async Task EarlierResultsAreCaughtUp()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        await using var pipe = RunPipe.TryOpen(out _)!;
+        TestFinishedMessage[] earlier =
+        [
+            new() { TestId = "early", DisplayName = "Early", ClassName = "C", Outcome = PreceptOutcome.Failed, Messages = ["its log"] },
+        ];
+        var (run, served) = await MeetAsync(server, pipe, () => earlier);
+
+        var handshake = await DashboardConnection.OpenAsync(run, Hello("late"), Soon, None);
+        handshake.Connection!.Post(new RunFinishedMessage { Failed = 1 });
+        await handshake.Connection.CompleteAsync(Soon);
+        await served.WaitAsync(Soon);
+
+        Check.Equal("testFinished,runFinished", Kinds(server, "late"), "the earlier result is there, before anything live");
+        lock (server.Store.Gate)
+        {
+            var first = server.Store.Sessions.Single().Messages[0].Json;
+            Check.Contains("its log", System.Text.Encoding.UTF8.GetString(first), "with its log");
+        }
+    }
+
+    [Test("A watch the pages already hold is sent to the run as soon as it is welcomed")]
+    public async Task WatchesReachTheRun()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        await using var pipe = RunPipe.TryOpen(out _)!;
+        using var page = await DashboardTestPage.OpenAsync(server);
+        await WebSocketText.SendAsync(
+            page,
+            JsonSerializer.SerializeToUtf8Bytes(new { kind = "watch", run = "watched", testId = "a", name = "", mode = "full" }),
+            None);
+        await Task.Delay(200);
+
+        var (run, served) = await MeetAsync(server, pipe);
+        var handshake = await DashboardConnection.OpenAsync(run, Hello("watched"), Soon, None);
+        var received = new TaskCompletionSource<DashboardMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        handshake.Connection!.StartReceiving(message => received.TrySetResult(message));
+
+        Check.True(await received.Task.WaitAsync(Soon) is WatchMessage { TestId: "a", Mode: "full" }, "commands travel back down the same pipe");
+
+        await handshake.Connection.CompleteAsync(Soon);
+        await served.WaitAsync(Soon);
+    }
+
+    [Test("Connecting to a pipe nobody holds gives up within its timeout")]
+    public async Task ConnectingToNothingGivesUp()
+    {
+        var started = DateTime.UtcNow;
+
+        var channel = await PipeRunChannel.ConnectAsync("precept-0000000000000000", TimeSpan.FromMilliseconds(300), None);
+
+        Check.True(channel is null, "there is no run there");
+        Check.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(3), "and finding that out is bounded");
+    }
+}

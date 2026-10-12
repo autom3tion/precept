@@ -34,7 +34,7 @@ internal sealed class DashboardServer : IAsyncDisposable
     private readonly ProjectsHub _projects;
     private readonly CancellationTokenSource _stopping;
 
-    private DashboardServer(WebApplication app, DashboardAddress address, string addressFile, SessionStore store, ProjectsHub projects, int viewerPort, CancellationTokenSource stopping)
+    private DashboardServer(WebApplication app, DashboardAddress address, string addressFile, SessionStore store, UiHub hub, ProjectsHub projects, int viewerPort, CancellationTokenSource stopping)
     {
         _app = app;
         _stopping = stopping;
@@ -43,6 +43,7 @@ internal sealed class DashboardServer : IAsyncDisposable
         _addressFile = addressFile;
         Address = address;
         Store = store;
+        Hub = hub;
         OpenFile = BrowserOpenFile.PathBeside(addressFile);
     }
 
@@ -55,6 +56,11 @@ internal sealed class DashboardServer : IAsyncDisposable
     public int ViewerPort { get; }
 
     public SessionStore Store { get; }
+
+    /// <summary>The open pages, for whatever serves a run's connection.</summary>
+    internal UiHub Hub { get; }
+
+    internal ProjectsHub Projects => _projects;
 
     /// <summary>The owner-only page that forwards a browser to the keyed link; see <see cref="BrowserOpenFile"/>.</summary>
     public string OpenFile { get; }
@@ -214,7 +220,7 @@ internal sealed class DashboardServer : IAsyncDisposable
         // write - it records the problem on the catalog instead - so this only guards a genuine bug.
         _ = StartCatalogAsync(catalog, stopping);
 
-        return new DashboardServer(app, address, addressFile, store, projects, viewerPort, shutdown);
+        return new DashboardServer(app, address, addressFile, store, hub, projects, viewerPort, shutdown);
     }
 
     private static async Task StartCatalogAsync(ProjectCatalog catalog, CancellationToken stopping)

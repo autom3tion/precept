@@ -19,16 +19,16 @@ internal sealed class RunLink(string run)
 
     public void Send(DashboardMessage message) => _outgoing.Writer.TryWrite(message);
 
-    public async Task SendLoopAsync(WebSocket socket, CancellationToken cancellationToken)
+    public async Task SendLoopAsync(IRunChannel channel, CancellationToken cancellationToken)
     {
         try
         {
             await foreach (var message in _outgoing.Reader.ReadAllAsync(cancellationToken))
             {
-                await WebSocketText.SendAsync(socket, DashboardProtocol.Serialize(message), cancellationToken);
+                await channel.SendAsync(message, cancellationToken);
             }
         }
-        catch (Exception ex) when (ex is OperationCanceledException or WebSocketException)
+        catch (Exception ex) when (ex is OperationCanceledException or WebSocketException or IOException or ObjectDisposedException)
         {
         }
     }
