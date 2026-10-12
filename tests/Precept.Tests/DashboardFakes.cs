@@ -285,3 +285,110 @@ internal static class DashboardTestData
     public static PreceptTestContext Context(string id, int attempt = 1) =>
         new(id, id, "Acme.Tests.Checkout", id, [], Services, CancellationToken.None) { Attempt = attempt };
 }
+
+/// <summary>
+/// A run as the dashboard meets one: a record in a runs folder and, usually, a pipe. Nothing in it
+/// runs by itself; a test writes results and answers the dashboard by hand.
+/// </summary>
+internal sealed class FakeRun : IAsyncDisposable
+{
+    private FakeRun(string root, RunRecordHeader header, RunPipe? pipe)
+    {
+        Root = root;
+        Header = header;
+        Pipe = pipe;
+        Folder = Path.Combine(root, header.RunId);
+    }
+
+    /// <summary>The runs folder, <c>PreceptRuns</c>: what the watcher is pointed at.</summary>
+    public string Root { get; }
+
+    public string Folder { get; }
+
+    public RunRecordHeader Header { get; private set; }
+
+    public RunPipe? Pipe { get; }
+
+    public static FakeRun Create(string runId, bool withPipe = true, int? pid = null, string? root = null, string? pipeName = null)
+    {
+        root ??= Path.Combine(Directory.CreateTempSubdirectory("precept-fake-run").FullName, RunRecord.FolderName);
+        var pipe = withPipe && pipeName is null
+            ? RunPipe.TryOpen(out var error) ?? throw new PreceptAssertionException($"the pipe could not be opened: {error}")
+            : null;
+
+        var header = new RunRecordHeader
+        {
+            RunId = runId,
+            Pid = pid ?? System.Environment.ProcessId,
+            Pipe = pipeName ?? pipe?.Name,
+            PreceptVersion = "1.2.3",
+            Assembly = "Acme.Tests",
+            Environment = "local",
+            TestCount = 2,
+            MaxParallelism = 4,
+            StartTime = DateTimeOffset.UtcNow,
+            ArtifactDirectory = Path.Combine(root, "..", "PreceptArtifacts"),
+        };
+
+        var run = new FakeRun(root, header, pipe);
+        Directory.CreateDirectory(run.Folder);
+        RunRecord.WriteHeader(run.Folder, header);
+        return run;
+    }
+
+    public static RunRecordResult Result(string id, PreceptOutcome outcome = PreceptOutcome.Passed, params DashboardArtifact[] artifacts) => new()
+    {
+        TestId = id,
+        DisplayName = $"Test {id}",
+        ClassName = "Acme.CheckoutTests",
+        Suite = "Checkout",
+        Outcome = outcome,
+        StartTime = DateTimeOffset.UtcNow,
+        EndTime = DateTimeOffset.UtcNow,
+        DurationMs = 5,
+        Messages = [$"log of {id}"],
+        Artifacts = artifacts,
+    };
+
+    public void Append(params RunRecordResult[] results)
+    {
+        using var stream = new FileStream(Path.Combine(Folder, RunRecord.ResultsFile), FileMode.Append, FileAccess.Write, FileShare.Read);
+        foreach (var result in results)
+        {
+            stream.Write(RunRecord.SerializeResult(result));
+        }
+    }
+
+    public void Finish(int passed = 0, int failed = 0)
+    {
+        Header = Header with { State = RunRecordState.Finished, EndTime = DateTimeOffset.UtcNow, Passed = passed, Failed = failed };
+        RunRecord.WriteHeader(Folder, Header);
+    }
+
+    public void Rewrite(Func<RunRecordHeader, RunRecordHeader> change)
+    {
+        Header = change(Header);
+        RunRecord.WriteHeader(Folder, Header);
+    }
+
+    /// <summary>Waits for the dashboard to connect and answers its welcome, as the run's feed would.</summary>
+    public async Task<DashboardConnection> AcceptAsync()
+    {
+        var pipe = Pipe ?? throw new PreceptAssertionException("this run has no pipe");
+        await pipe.Waiting.WaitAsync(TimeSpan.FromSeconds(10));
+        var transport = pipe.TryTake() ?? throw new PreceptAssertionException("the dashboard was not handed over");
+        var hello = new HelloMessage { RunId = Header.RunId, Assembly = Header.Assembly, Protocol = DashboardProtocol.Version, Pid = Header.Pid };
+        var handshake = await DashboardConnection.OpenAsync(transport, hello, TimeSpan.FromSeconds(10), CancellationToken.None);
+        var connection = handshake.Connection ?? throw new PreceptAssertionException("the dashboard did not welcome the run");
+        connection.StartReceiving(_ => { });
+        return connection;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Pipe is not null)
+        {
+            await Pipe.DisposeAsync();
+        }
+    }
+}

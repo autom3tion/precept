@@ -90,6 +90,18 @@ internal sealed class ProjectCatalog(
         }
     }
 
+    /// <summary>Every project on the list, as it is now.</summary>
+    public IReadOnlyList<ProjectView> Listed
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _entries.Values.Where(e => e.Listed).Select(e => e.View())];
+            }
+        }
+    }
+
     public async Task StartAsync(CancellationToken ct)
     {
         if (Interlocked.Exchange(ref _started, 1) != 0)

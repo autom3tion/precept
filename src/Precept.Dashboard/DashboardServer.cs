@@ -34,7 +34,7 @@ internal sealed class DashboardServer : IAsyncDisposable
     private readonly ProjectsHub _projects;
     private readonly CancellationTokenSource _stopping;
 
-    private DashboardServer(WebApplication app, DashboardAddress address, string addressFile, SessionStore store, UiHub hub, ProjectsHub projects, int viewerPort, CancellationTokenSource stopping)
+    private DashboardServer(WebApplication app, DashboardAddress address, string addressFile, SessionStore store, UiHub hub, ProjectsHub projects, RunWatcher runs, int viewerPort, CancellationTokenSource stopping)
     {
         _app = app;
         _stopping = stopping;
@@ -44,6 +44,7 @@ internal sealed class DashboardServer : IAsyncDisposable
         Address = address;
         Store = store;
         Hub = hub;
+        Runs = runs;
         OpenFile = BrowserOpenFile.PathBeside(addressFile);
     }
 
@@ -61,6 +62,9 @@ internal sealed class DashboardServer : IAsyncDisposable
     internal UiHub Hub { get; }
 
     internal ProjectsHub Projects => _projects;
+
+    /// <summary>Finds runs from their records; see <see cref="RunWatcher"/>.</summary>
+    internal RunWatcher Runs { get; }
 
     /// <summary>The owner-only page that forwards a browser to the keyed link; see <see cref="BrowserOpenFile"/>.</summary>
     public string OpenFile { get; }
@@ -114,6 +118,7 @@ internal sealed class DashboardServer : IAsyncDisposable
         var lister = new TestLister(new ProcessRunner(), () => Path.Combine(Path.GetTempPath(), $"precept-tests-{Guid.NewGuid():N}.json"));
         projects = new ProjectsHub(catalog, broadcastProjects, lister, store.Gate, new ProcessRunner(), addressFile, stopping);
         hub.Projects = projects;
+        var watcher = new RunWatcher(store, hub, projects, () => [.. catalog.Listed.SelectMany(RunWatcher.RootsOf)], stopping);
 
         // Assigned once Kestrel has bound. Nothing can request /ui before then: the port is not
         // known to anyone until the address file below is written.
@@ -220,7 +225,11 @@ internal sealed class DashboardServer : IAsyncDisposable
         // write - it records the problem on the catalog instead - so this only guards a genuine bug.
         _ = StartCatalogAsync(catalog, stopping);
 
-        return new DashboardServer(app, address, addressFile, store, hub, projects, viewerPort, shutdown);
+        // After the address file for the same reason the catalog is: nothing a first scan reads
+        // should hold up a dashboard that is otherwise ready.
+        _ = watcher.RunAsync();
+
+        return new DashboardServer(app, address, addressFile, store, hub, projects, watcher, viewerPort, shutdown);
     }
 
     private static async Task StartCatalogAsync(ProjectCatalog catalog, CancellationToken stopping)

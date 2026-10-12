@@ -1,0 +1,307 @@
+using System.Text;
+using System.Text.Json;
+using Precept.Dashboard;
+using Precept.Dashboard.Projects;
+
+namespace Precept.Tests;
+
+[TestSuite("Run watcher")]
+[TestCategory("unit")]
+public class RunWatcherTests
+{
+    private static readonly CancellationToken None = CancellationToken.None;
+
+    private static string TempFile() =>
+        Path.Combine(Directory.CreateTempSubdirectory("precept-watcher").FullName, "dashboard.json");
+
+    private static DashboardSession? Session(DashboardServer server, string runId)
+    {
+        lock (server.Store.Gate)
+        {
+            return server.Store.Sessions.FirstOrDefault(s => s.Id == runId);
+        }
+    }
+
+    private static string Kinds(DashboardServer server, string runId)
+    {
+        lock (server.Store.Gate)
+        {
+            return string.Join(",", server.Store.Sessions.Single(s => s.Id == runId).Messages
+                .Select(m => JsonDocument.Parse(m.Json).RootElement.GetProperty("type").GetString()));
+        }
+    }
+
+    private static string Text(DashboardServer server, string runId)
+    {
+        lock (server.Store.Gate)
+        {
+            return string.Join("\n", server.Store.Sessions.Single(s => s.Id == runId).Messages.Select(m => Encoding.UTF8.GetString(m.Json)));
+        }
+    }
+
+    [Test("A run in progress is connected to through the pipe its record names")]
+    public async Task ARunInProgressIsFollowed()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        await using var run = FakeRun.Create("live");
+
+        server.Runs.Watch(run.Root);
+        server.Runs.Scan();
+        var connection = await run.AcceptAsync();
+        connection.Post(new TestStartingMessage { TestId = "a", DisplayName = "A", ClassName = "C" });
+
+        await Eventually.Until(() => Session(server, "live") is { Status: SessionStatus.Running } && Kinds(server, "live") == "testStarting", "the page sees the run live");
+        await connection.CompleteAsync(TimeSpan.FromSeconds(2));
+    }
+
+    [Test("Tests that finished before the dashboard connected are shown with their logs")]
+    public async Task EarlierResultsComeFromTheRecord()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        await using var run = FakeRun.Create("late");
+        run.Append(FakeRun.Result("early", PreceptOutcome.Failed));
+
+        server.Runs.Watch(run.Root);
+        server.Runs.Scan();
+        var connection = await run.AcceptAsync();
+
+        await Eventually.Until(() => Session(server, "late") is not null && Kinds(server, "late") == "testFinished", "the result on disk is in the session");
+        Check.Contains("log of early", Text(server, "late"), "with the log the live snapshot does not carry");
+        await connection.CompleteAsync(TimeSpan.FromSeconds(2));
+    }
+
+    [Test("A finished record is shown without any connection")]
+    public async Task AFinishedRecordIsShown()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        await using var run = FakeRun.Create("done", withPipe: false);
+        run.Append(FakeRun.Result("a"), FakeRun.Result("b", PreceptOutcome.Failed));
+        run.Finish(passed: 1, failed: 1);
+
+        server.Runs.Watch(run.Root);
+        server.Runs.Scan();
+
+        Check.Equal(SessionStatus.Finished, Session(server, "done")?.Status, "a run that ended while nobody watched is still a run");
+        Check.Equal("testFinished,testFinished,runFinished", Kinds(server, "done"), "with every result and its summary");
+        Check.Contains("\"failed\":1", Text(server, "done"), "and the counts from the header");
+    }
+
+    [Test("A record is shown once, however often its folder is scanned")]
+    public async Task ARecordIsShownOnce()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        await using var run = FakeRun.Create("once", withPipe: false);
+        run.Append(FakeRun.Result("a"));
+        run.Finish(passed: 1);
+        server.Runs.Watch(run.Root);
+
+        server.Runs.Scan();
+        server.Runs.Scan();
+        server.Runs.Scan();
+
+        Check.Equal("testFinished,runFinished", Kinds(server, "once"), "three scans, one run");
+    }
+
+    [Test("A record still marked running whose process is gone is shown as ended without finishing")]
+    public async Task ADeadRunIsShownAsEndedWithoutFinishing()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        await using var run = FakeRun.Create("crashed", withPipe: false, pid: int.MaxValue, pipeName: "precept-0000000000000001");
+        run.Append(FakeRun.Result("a"));
+
+        server.Runs.Watch(run.Root);
+        server.Runs.Scan();
+
+        var session = Session(server, "crashed");
+        Check.Equal(SessionStatus.Disconnected, session?.Status, "not running, and not finished");
+        Check.Equal(RunWatcher.EndedWithoutFinishing, session?.Detail, "and the page says what happened");
+        Check.Equal("testFinished", Kinds(server, "crashed"), "with the results it got to");
+    }
+
+    [Test("A record whose pipe nobody answers costs one connect timeout and shows nothing")]
+    public async Task APipeNobodyAnswersCostsOneConnectTimeout()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        await using var run = FakeRun.Create("silent", withPipe: false, pipeName: "precept-0000000000000002");
+        var started = DateTime.UtcNow;
+
+        server.Runs.Watch(run.Root);
+        server.Runs.Scan();
+        await Eventually.Until(() => !server.Runs.IsFollowing("silent"), "the attempt ends");
+
+        Check.True(DateTime.UtcNow - started < RunWatcher.ConnectTimeout + TimeSpan.FromSeconds(3), "within its timeout");
+        Check.True(Session(server, "silent") is null, "a run that could not be reached and has not ended is not shown yet");
+    }
+
+    [Test("A run that finished while it was being followed is not shown a second time from its record")]
+    public async Task AFollowedRunIsNotImportedAgain()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        await using var run = FakeRun.Create("both");
+        server.Runs.Watch(run.Root);
+        server.Runs.Scan();
+        var connection = await run.AcceptAsync();
+        connection.Post(new TestFinishedMessage { TestId = "a", DisplayName = "A", ClassName = "C", Outcome = PreceptOutcome.Passed });
+        connection.Post(new RunFinishedMessage { Passed = 1 });
+        await connection.CompleteAsync(TimeSpan.FromSeconds(2));
+        await Eventually.Until(() => !server.Runs.IsFollowing("both"), "the conversation is over");
+
+        run.Append(FakeRun.Result("a"));
+        run.Finish(passed: 1);
+        server.Runs.Scan();
+
+        Check.Equal("testFinished,runFinished", Kinds(server, "both"), "what arrived live is what is shown");
+    }
+
+    [Test("A run that was being followed and then died is completed from its record")]
+    public async Task AFollowedRunThatDiedIsCompletedFromItsRecord()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        await using var run = FakeRun.Create("died");
+        server.Runs.Watch(run.Root);
+        server.Runs.Scan();
+        var connection = await run.AcceptAsync();
+        await connection.DisposeAsync();
+        await Eventually.Until(() => !server.Runs.IsFollowing("died"), "the conversation is over");
+
+        run.Append(FakeRun.Result("a"), FakeRun.Result("b"));
+        run.Rewrite(header => header with { Pid = int.MaxValue });
+        server.Runs.Scan();
+
+        Check.Equal(RunWatcher.EndedWithoutFinishing, Session(server, "died")?.Detail, "the page says the run did not finish");
+        Check.Equal("testFinished,testFinished", Kinds(server, "died"), "and shows what its record holds");
+    }
+
+    [Test("A run the dashboard refused for its protocol is not asked again, and is still shown when it ends")]
+    public async Task ARefusedRunIsNotAskedAgain()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        await using var run = FakeRun.Create("newer");
+        server.Runs.Watch(run.Root);
+        server.Runs.Scan();
+
+        await run.Pipe!.Waiting.WaitAsync(TimeSpan.FromSeconds(10));
+        var transport = run.Pipe.TryTake()!;
+        var hello = new HelloMessage { RunId = "newer", Assembly = "Acme.Tests", Protocol = DashboardProtocol.Version + 1 };
+        var handshake = await Precept.TestPlatform.Dashboard.DashboardConnection.OpenAsync(transport, hello, TimeSpan.FromSeconds(10), None);
+        Check.Equal("protocol", handshake.Rejection?.Reason, "the run is told why");
+        await Eventually.Until(() => !server.Runs.IsFollowing("newer"), "the conversation is over");
+
+        server.Runs.Scan();
+        await Task.Delay(300);
+        Check.False(run.Pipe.Waiting.IsCompleted, "nobody connects a second time");
+
+        run.Append(FakeRun.Result("a"));
+        run.Finish(passed: 1);
+        server.Runs.Scan();
+        Check.Equal(SessionStatus.Finished, Session(server, "newer")?.Status, "its record can still be read");
+    }
+
+    [Test("A record in a format newer than this dashboard knows is left alone")]
+    public async Task ANewerFormatIsLeftAlone()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        await using var run = FakeRun.Create("future", withPipe: false);
+        run.Rewrite(header => header with { Format = RunRecord.FormatVersion + 1, State = RunRecordState.Finished });
+
+        server.Runs.Watch(run.Root);
+        server.Runs.Scan();
+
+        Check.True(Session(server, "future") is null, "a record this dashboard might misread is not read");
+    }
+
+    [Test("An artifact outside the run's own artifact folder is not served")]
+    public async Task AnArtifactOutsideTheRunsFolderIsNotServed()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        await using var run = FakeRun.Create("files", withPipe: false);
+        var inside = Path.GetFullPath(Path.Combine(run.Header.ArtifactDirectory, "a", "shot.png"));
+        var outside = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile), ".ssh", "id_ed25519");
+        var climbing = Path.Combine(run.Header.ArtifactDirectory, "..", "..", "secret.txt");
+        run.Append(FakeRun.Result("a", PreceptOutcome.Passed,
+            new DashboardArtifact { Path = inside, Description = "Screenshot" },
+            new DashboardArtifact { Path = outside, Description = "Not the run's" },
+            new DashboardArtifact { Path = climbing, Description = "Not the run's either" }));
+        run.Finish(passed: 1);
+
+        server.Runs.Watch(run.Root);
+        server.Runs.Scan();
+
+        string[] served;
+        lock (server.Store.Gate)
+        {
+            served = [.. server.Store.Sessions.Single().ArtifactPaths];
+        }
+
+        Check.Equal(1, served.Length, "one file may be opened");
+        Check.Equal(inside, served[0], "the one under the folder the run's header names");
+        Check.False(Text(server, "files").Contains("id_ed25519", StringComparison.Ordinal), "and the others are not even offered to the page");
+    }
+
+    [Test("At its first look the dashboard shows only the newest runs a folder holds")]
+    public async Task OnlyTheNewestRunsAreShownAtFirst()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        var root = Path.Combine(Directory.CreateTempSubdirectory("precept-many-runs").FullName, RunRecord.FolderName);
+        var start = DateTimeOffset.UtcNow.AddHours(-1);
+        for (var i = 0; i < SessionStore.MaxSessions + 5; i++)
+        {
+            var index = i;
+            var run = FakeRun.Create($"run{i:00}", withPipe: false, root: root);
+            run.Rewrite(header => header with { StartTime = start.AddMinutes(index) });
+            run.Finish(passed: 1);
+        }
+
+        server.Runs.Watch(root);
+        server.Runs.Scan();
+
+        string[] shown;
+        lock (server.Store.Gate)
+        {
+            shown = [.. server.Store.Sessions.Select(s => s.Id)];
+        }
+
+        Check.Equal(SessionStore.MaxSessions, shown.Length, "as many as the page keeps");
+        Check.False(shown.Contains("run00"), "not the oldest");
+        Check.True(shown.Contains($"run{SessionStore.MaxSessions + 4:00}"), "but the newest");
+    }
+
+    [Test("Stopping the dashboard ends its conversation, and the run can be followed again")]
+    public async Task StoppingTheDashboardLetsTheRunBeFollowedAgain()
+    {
+        await using var run = FakeRun.Create("survivor");
+        var first = await DashboardServer.StartAsync(0, TempFile(), None);
+        first.Runs.Watch(run.Root);
+        first.Runs.Scan();
+        var connection = await run.AcceptAsync();
+
+        await first.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+        await connection.Closed.WaitAsync(TimeSpan.FromSeconds(10));
+        await connection.DisposeAsync();
+
+        await using var second = await DashboardServer.StartAsync(0, TempFile(), None);
+        second.Runs.Watch(run.Root);
+        second.Runs.Scan();
+        var again = await run.AcceptAsync();
+
+        await Eventually.Until(() => Session(second, "survivor") is { Status: SessionStatus.Running }, "a dashboard that restarts picks the run up");
+        await again.CompleteAsync(TimeSpan.FromSeconds(2));
+    }
+
+    [Test("A project's run folders are the one MSBuild names and any under its bin")]
+    public void RootsOfAProject()
+    {
+        var project = Directory.CreateTempSubdirectory("precept-roots");
+        var csproj = Path.Combine(project.FullName, "Acme.Tests.csproj");
+        File.WriteAllText(csproj, "<Project />");
+        var debug = Path.Combine(project.FullName, "bin", "Debug", "net10.0");
+        var release = Directory.CreateDirectory(Path.Combine(project.FullName, "bin", "Release", "net10.0", RunRecord.FolderName)).FullName;
+        var facts = new ProjectFacts("Acme.Tests", "1.2.3", "local", "", [], Path.Combine(debug, "Acme.Tests.dll"), ["net10.0"]);
+        var view = new ProjectView("id", csproj, ProjectSource.Folder, ProjectState.Ready, null, facts, null, null);
+
+        string[] roots = [.. RunWatcher.RootsOf(view)];
+
+        Check.True(roots.Contains(Path.Combine(debug, RunRecord.FolderName)), "where MSBuild says the app is built, even before a first run made the folder");
+        Check.True(roots.Contains(release), "and a Release run started from a terminal");
+    }
+}
