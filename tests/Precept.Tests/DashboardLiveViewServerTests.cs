@@ -89,32 +89,35 @@ public class DashboardLiveViewServerTests
         await run.CompleteAsync();
     }
 
-    [Test("A run that reconnects is sent what the pages are still watching")]
+    [Test("A run that is lost and reached again is sent what the pages are still watching")]
     public async Task ReconnectGetsWatches()
     {
         var file = TempFile();
         await using var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
         using var page = await DashboardTestPage.OpenAsync(server);
 
-        var first = new LiveViewRegistry();
-        var firstSource = new FakeFrameSource();
-        first.Attach(Context("a"), "", "chromium", firstSource);
-        var run = await TestRun.StartAsync(server, runId: "run-1", registry: first, connect: false);
+        var registry = new LiveViewRegistry();
+        var source = new FakeFrameSource();
+        registry.Attach(Context("a"), "", "chromium", source);
+        var run = await TestRun.StartAsync(server, runId: "run-1", registry: registry, connect: false);
         var feed = run.Feed;
         feed.Start();
         await Eventually.Until(() => feed.IsConnected, "connected");
         await SendAsync(page, new { kind = "watch", run = "run-1", testId = "a", name = "", mode = "thumb" });
-        await Eventually.Until(() => firstSource.Starts == 1, "started");
+        await Eventually.Until(() => source.Starts == 1, "started");
+
+        // The connection goes, the run does not: its record still says running, so the dashboard's
+        // next look reaches it again, and the page that was watching never asked to stop.
+        await feed.Connection!.DisposeAsync();
+
+        await Eventually.Until(
+            () =>
+            {
+                server.Runs.Scan();
+                return source.Starts == 2;
+            },
+            "the watch was replayed to the new connection");
         await run.CompleteAsync();
-
-        var second = new LiveViewRegistry();
-        var secondSource = new FakeFrameSource();
-        second.Attach(Context("a"), "", "chromium", secondSource);
-        var again = await TestRun.StartAsync(server, runId: "run-1", registry: second, connect: false);
-        again.Feed.Start();
-
-        await Eventually.Until(() => secondSource.Starts == 1, "the watch was replayed to the new connection");
-        await again.CompleteAsync();
     }
 
     [Test("A page command that is too large closes only that page")]

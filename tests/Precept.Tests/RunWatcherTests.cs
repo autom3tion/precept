@@ -450,4 +450,46 @@ public class RunWatcherTests
         Check.True(Session(server, "someone-else") is null, "nothing is shown under the name it gave");
         Check.True(Session(server, "expected") is null, "or under the name it was meant to have");
     }
+
+    [Test("A watcher that was hurried looks again within a fraction of a second, for a while")]
+    public async Task AHurriedWatcherLooksSooner()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        using var stop = new CancellationTokenSource();
+        var root = Path.Combine(Directory.CreateTempSubdirectory("precept-hurry").FullName, RunRecord.FolderName);
+        var watcher = new RunWatcher(server.Store, server.Hub, server.Projects, () => [root], stop.Token);
+        var loop = Task.Run(watcher.RunAsync);
+        await Task.Delay(300);
+
+        watcher.Hurry();
+        await using var run = FakeRun.Create("quick", withPipe: false, root: root);
+        run.Finish(passed: 1);
+        var started = DateTime.UtcNow;
+
+        await Eventually.Until(() => Session(server, "quick") is not null, "the run is seen");
+        Check.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(1), "well inside the two seconds an unhurried look takes");
+
+        await stop.CancelAsync();
+        await loop;
+    }
+
+    [Test("A run the watcher sees is reported with its process id, so a launch can claim it")]
+    public async Task ASeenRunIsReported()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        var seen = new List<(int Pid, string RunId)>();
+        var when = new List<DateTimeOffset>();
+        await using var live = FakeRun.Create("live", withPipe: false, pipeName: "precept-00000000000000aa");
+        await using var done = FakeRun.Create("done", withPipe: false, root: live.Root);
+        done.Finish(passed: 1);
+        var watcher = new RunWatcher(server.Store, server.Hub, server.Projects, () => [live.Root], None) { RunSeen = (pid, id, startedAt) => { seen.Add((pid, id)); when.Add(startedAt); } };
+
+        watcher.Scan();
+        watcher.Scan();
+
+        Check.True(seen.Contains((live.Header.Pid, "live")), "a run in progress");
+        Check.True(seen.Contains((done.Header.Pid, "done")), "and one that had already ended when it was first seen");
+        Check.Equal(2, seen.Count, "each once");
+        Check.True(when.Contains(live.Header.StartTime), "with when the run says it started, which is what tells a run from an old record under the same process id");
+    }
 }

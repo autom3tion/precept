@@ -55,8 +55,7 @@ internal sealed class ProjectsHub
 
     private readonly CancellationToken _stopping;
 
-    // addressFile is this dashboard's own, which every launched run is pointed at.
-    public ProjectsHub(ProjectCatalog catalog, Action<byte[]> broadcast, TestLister lister, Lock gate, IProcessRunner runner, string addressFile, CancellationToken stopping)
+    public ProjectsHub(ProjectCatalog catalog, Action<byte[]> broadcast, TestLister lister, Lock gate, IProcessRunner runner, CancellationToken stopping)
     {
         _catalog = catalog;
         _broadcast = broadcast;
@@ -67,8 +66,14 @@ internal sealed class ProjectsHub
         // Elapsed-since-last-send starts past the throttle window, so the very first progress report
         // goes out at once rather than waiting out a window that never really started.
         _foldersSentAt = Environment.TickCount64 - (long)FoldersInterval.TotalMilliseconds;
-        _launcher = new RunLauncher(runner, addressFile, catalog.Find, ListingFor, LaunchChanged, AppendOutput);
+        _launcher = new RunLauncher(runner, catalog.Find, ListingFor, LaunchChanged, AppendOutput, folder => RunStarting?.Invoke(folder));
     }
+
+    /// <summary>Told the run folder of an app about to start. Set once, by whoever watches for runs.</summary>
+    public Action<string>? RunStarting { get; set; }
+
+    /// <summary>A run was seen under this process id; one the dashboard launched is linked to its launch.</summary>
+    public void OnRunSeen(int pid, string runId, DateTimeOffset startedAt) => _launcher.OnRunSeen(pid, runId, startedAt);
 
     /// <summary>
     /// A newly opened page's catch-up: the folders, then every known project, then each project's
@@ -564,18 +569,8 @@ internal sealed class ProjectsHub
         _broadcast(UiMessages.ProjectRemoved(id));
     }
 
-    /// <summary>
-    /// A run that connects is a project the catalog now knows, whether or not any folder covers it; one
-    /// the dashboard launched is linked to its launch, so the page can follow it.
-    /// </summary>
-    public void OnHello(HelloMessage hello)
-    {
-        _catalog.Learn(hello.ProjectPath);
-        if (!string.IsNullOrEmpty(hello.LaunchId))
-        {
-            _launcher.OnRunConnected(hello.LaunchId, hello.RunId);
-        }
-    }
+    /// <summary>A run that connects is a project the catalog now knows, whether or not any folder covers it.</summary>
+    public void OnHello(HelloMessage hello) => _catalog.Learn(hello.ProjectPath);
 
     /// <summary>What the project card's "last run" shows next.</summary>
     public void OnRunFinished(HelloMessage hello, RunFinishedMessage summary) =>

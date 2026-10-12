@@ -47,6 +47,8 @@ internal sealed class ProcessRunner : IProcessRunner
         private readonly TaskCompletionSource _stderrDone = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private bool _finished;
 
+        public int Id { get; private set; }
+
         public Running(ProcessStartInfo info, Action<string> onLine)
         {
             _process = new Process { StartInfo = info, EnableRaisingEvents = true };
@@ -74,6 +76,7 @@ internal sealed class ProcessRunner : IProcessRunner
             try
             {
                 _process.Start();
+                Id = _process.Id;
             }
             catch
             {

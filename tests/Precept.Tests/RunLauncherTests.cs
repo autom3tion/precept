@@ -11,6 +11,7 @@ public class RunLauncherTests
     private sealed class HeldRunner : IProcessRunner
     {
         private readonly List<(ProcessSpec Spec, Held Process)> _started = [];
+        private int _nextId = 1000;
 
         /// <summary>Lines a process prints the moment it starts.</summary>
         public Func<ProcessSpec, IEnumerable<string>> Output { get; set; } = _ => [];
@@ -28,7 +29,7 @@ public class RunLauncherTests
 
         public IRunningProcess Start(ProcessSpec spec, Action<string> onLine)
         {
-            var process = new Held(spec.Arguments.FirstOrDefault() == "build");
+            var process = new Held(spec.Arguments.FirstOrDefault() == "build", Interlocked.Increment(ref _nextId));
             lock (_started)
             {
                 _started.Add((spec, process));
@@ -42,9 +43,11 @@ public class RunLauncherTests
             return process;
         }
 
-        public sealed class Held(bool isBuild) : IRunningProcess
+        public sealed class Held(bool isBuild, int id) : IRunningProcess
         {
             private readonly TaskCompletionSource<int> _exit = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            public int Id { get; } = id;
 
             public bool IsBuild { get; } = isBuild;
 
@@ -70,13 +73,14 @@ public class RunLauncherTests
          new("t3", "Signs in", "Login", "Acme.Login", [], null, null, 1)],
         "0.13.0", false, false, null, DateTimeOffset.UtcNow);
 
-    private static (RunLauncher Launcher, HeldRunner Runner, List<LaunchView> Changes) Launcher(ProjectView? project = null, TestListing? listing = null)
+    private static (RunLauncher Launcher, HeldRunner Runner, List<LaunchView> Changes) Launcher(ProjectView? project = null, TestListing? listing = null, List<string>? folders = null)
     {
         var runner = new HeldRunner();
         var changes = new List<LaunchView>();
-        var launcher = new RunLauncher(runner, "/home/me/.precept/dashboard.json",
+        var launcher = new RunLauncher(runner,
             id => id == "p1" ? project ?? Ready : null, id => id == "p1" ? listing ?? Listing : null,
-            v => { lock (changes) { changes.Add(v); } }, (_, _, _) => { });
+            v => { lock (changes) { changes.Add(v); } }, (_, _, _) => { },
+            folder => { if (folders is not null) { lock (folders) { folders.Add(folder); } } });
         return (launcher, runner, changes);
     }
 
@@ -88,7 +92,7 @@ public class RunLauncherTests
         }
     }
 
-    [Test("A suite run builds, then starts the app with a class filter, the environment and the launch id")]
+    [Test("A suite run builds, then starts the app with a class filter and the environment")]
     public async Task SuiteRun()
     {
         var (launcher, runner, changes) = Launcher();
@@ -103,8 +107,7 @@ public class RunLauncherTests
         Check.True(Pair(app, "--precept-environment", "staging"), "the picked environment");
         Check.True(Pair(app, "--precept-filter", "class:\"Acme.Checkout\""), "the suite");
         Check.True(Pair(app, "--results-directory", Path.Combine(ProjectBuild.Folder(Ready.Path), "TestResults")), "results beside the project");
-        Check.True(app.Environment.TryGetValue("PRECEPT_DASHBOARD_LAUNCH", out var launch) && launch.Length == 16, "the launch id");
-        Check.Equal("/home/me/.precept/dashboard.json", app.Environment["PRECEPT_DASHBOARD_FILE"], "this dashboard, not another");
+        Check.Equal(0, app.Environment.Count, "nothing about the dashboard is handed to the run");
         Check.Equal(ProjectBuild.Folder(Ready.Path), app.WorkingDirectory, "in the project folder");
         await Eventually.Until(() => Saw(changes, c => c.State == LaunchState.Running), "the page is told it runs");
     }
@@ -356,7 +359,7 @@ public class RunLauncherTests
         Check.Equal("/src/Acme/bin/Debug/net10.0/Acme.Tests.dll", runner.Started[2].Spec.Arguments[0], "the app it named");
     }
 
-    [Test("A connecting run is linked to its launch")]
+    [Test("A run seen under the launched process's id is linked to its launch")]
     public async Task RunLinked()
     {
         var (launcher, runner, changes) = Launcher();
@@ -364,29 +367,68 @@ public class RunLauncherTests
         await Eventually.Until(() => runner.Started.Count == 1, "building");
         runner.Started[0].Process.Exit(0);
         await Eventually.Until(() => runner.Started.Count == 2, "running");
-        var launchId = runner.Started[1].Spec.Environment["PRECEPT_DASHBOARD_LAUNCH"];
+        var pid = runner.Started[1].Process.Id;
 
-        launcher.OnRunConnected(launchId, "run-42");
+        launcher.OnRunSeen(pid, "run-42", DateTimeOffset.UtcNow);
 
         Check.Equal("run-42", launcher.Current("p1")!.RunId!, "the page can follow the run");
         Check.True(Saw(changes, c => c.RunId == "run-42"), "and is told");
     }
 
-    [Test("A child run that inherits the launch id does not take the launch from the run that connected first")]
-    public async Task FirstRunKeepsTheLaunch()
+    [Test("A run under another process id does not take the launch, and neither does a second claim on it")]
+    public async Task OnlyTheLaunchedProcessIsTheLaunch()
+    {
+        var (launcher, runner, _) = Launcher();
+        launcher.Start(new RunRequest("p1", null, "all", null, null));
+        await Eventually.Until(() => runner.Started.Count == 1, "building");
+        var buildPid = runner.Started[0].Process.Id;
+        runner.Started[0].Process.Exit(0);
+        await Eventually.Until(() => runner.Started.Count == 2, "running");
+        var pid = runner.Started[1].Process.Id;
+
+        launcher.OnRunSeen(pid + 500, "child-run", DateTimeOffset.UtcNow);
+        launcher.OnRunSeen(buildPid, "the-build", DateTimeOffset.UtcNow);
+        launcher.OnRunSeen(pid, "last-weeks-run", DateTimeOffset.UtcNow.AddDays(-7));
+        Check.True(launcher.Current("p1")!.RunId is null, "not a run a test started, not anything else on the machine, and not an old record whose process id the system has handed out again");
+
+        launcher.OnRunSeen(pid, "run-42", DateTimeOffset.UtcNow);
+        launcher.OnRunSeen(pid, "an-impostor", DateTimeOffset.UtcNow);
+
+        Check.Equal("run-42", launcher.Current("p1")!.RunId!, "the first run under the launched process keeps the launch");
+    }
+
+    [Test("A run that is seen only after it has exited is still linked to its launch")]
+    public async Task AFastLaunchedRunIsStillLinked()
     {
         var (launcher, runner, _) = Launcher();
         launcher.Start(new RunRequest("p1", null, "all", null, null));
         await Eventually.Until(() => runner.Started.Count == 1, "building");
         runner.Started[0].Process.Exit(0);
         await Eventually.Until(() => runner.Started.Count == 2, "running");
-        var launchId = runner.Started[1].Spec.Environment["PRECEPT_DASHBOARD_LAUNCH"];
+        var pid = runner.Started[1].Process.Id;
+        runner.Started[1].Process.Exit(0);
+        await Eventually.Until(() => launcher.Current("p1")!.State == LaunchState.Finished, "the run is over before anyone looked");
 
-        launcher.OnRunConnected(launchId, "run-42");
-        launcher.OnRunConnected(launchId, "child-run");
-        launcher.OnRunConnected(launchId, "run-42");
+        launcher.OnRunSeen(pid, "run-42", DateTimeOffset.UtcNow);
 
-        Check.Equal("run-42", launcher.Current("p1")!.RunId!, "the page keeps following the run it asked for");
+        Check.Equal("run-42", launcher.Current("p1")!.RunId!, "a suite of three fast tests is over in a moment, and its results still belong to the launch");
+    }
+
+    [Test("Before the app starts, the launcher says where its record will be")]
+    public async Task TheRunFolderIsAnnounced()
+    {
+        var folders = new List<string>();
+        var (launcher, runner, _) = Launcher(folders: folders);
+        launcher.Start(new RunRequest("p1", null, "all", null, null));
+        await Eventually.Until(() => runner.Started.Count == 1, "building");
+        Check.Equal(0, folders.Count, "nothing to watch while it builds");
+        runner.Started[0].Process.Exit(0);
+        await Eventually.Until(() => runner.Started.Count == 2, "running");
+
+        lock (folders)
+        {
+            Check.Equal(Path.Combine(Path.GetDirectoryName(Ready.Facts!.TargetPath)!, "PreceptRuns"), folders.Single(), "beside the app it is about to start");
+        }
     }
 
     [Test("Closing the dashboard stops what it started")]
@@ -421,7 +463,7 @@ public class RunLauncherTests
 
             var runner = new HeldRunner();
             var sent = new List<byte[]>();
-            var hub = new ProjectsHub(catalog, b => { lock (sent) { sent.Add(b); } }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, "/home/me/.precept/dashboard.json", CancellationToken.None);
+            var hub = new ProjectsHub(catalog, b => { lock (sent) { sent.Add(b); } }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, CancellationToken.None);
 
             // A listing holds the build open.
             var listing = hub.HandleAsync(new UiCommand("refreshProject", null, null, null, null, null, id), CancellationToken.None);
@@ -477,7 +519,7 @@ public class RunLauncherTests
             var id = catalog.Projects.Single().Id;
 
             var runner = new HeldRunner();
-            var hub = new ProjectsHub(catalog, _ => { }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, "/home/me/.precept/dashboard.json", CancellationToken.None);
+            var hub = new ProjectsHub(catalog, _ => { }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, CancellationToken.None);
 
             await hub.HandleAsync(new UiCommand("run", null, null, null, null, null, id) { Scope = "all" }, CancellationToken.None);
             await Eventually.Until(() => runner.Started.Count == 1, "the launch builds");
@@ -519,7 +561,7 @@ public class RunLauncherTests
                     id => hub!.ProjectRemoved(id));
                 var runner = new HeldRunner();
                 var sent = new List<byte[]>();
-                hub = new ProjectsHub(catalog, b => { lock (sent) { sent.Add(b); } }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, "/home/me/.precept/dashboard.json", CancellationToken.None);
+                hub = new ProjectsHub(catalog, b => { lock (sent) { sent.Add(b); } }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, CancellationToken.None);
 
                 await hub.HandleAsync(new UiCommand("addFolder", null, null, null, null, folder, null), CancellationToken.None);
                 await Eventually.Until(() => catalog.Projects.SingleOrDefault()?.State == ProjectState.Ready, "the project is inspected");

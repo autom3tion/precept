@@ -24,6 +24,11 @@ internal sealed class RunWatcher(
 
     public static readonly TimeSpan ScanInterval = TimeSpan.FromSeconds(2);
 
+    // A run the dashboard just started is one its page is waiting for: its record appears within
+    // moments, and two seconds is a long time to show "Starting…" for a run that is already going.
+    public static readonly TimeSpan HurryInterval = TimeSpan.FromMilliseconds(100);
+    public static readonly TimeSpan HurryFor = TimeSpan.FromSeconds(30);
+
     // Finding a project's run folders walks its bin, which a suite's artifacts can make large.
     public static readonly TimeSpan RootsInterval = TimeSpan.FromSeconds(30);
 
@@ -37,6 +42,7 @@ internal sealed class RunWatcher(
     private readonly HashSet<string> _refused = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _unanswered = new(StringComparer.Ordinal);
     private readonly HashSet<string> _givenUpOn = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _reported = new(StringComparer.Ordinal);
 
     // One look at a time: the loop's, or a test's. What a look decides rests on what the last one left.
     private readonly Lock _scanGate = new();
@@ -46,6 +52,10 @@ internal sealed class RunWatcher(
     private IReadOnlyList<string> _projectRoots = [];
     private long _projectRootsAt = long.MinValue;
     private bool _looked;
+    private long _hurryUntil;
+
+    // Completed by Hurry to end the loop's wait; replaced before every wait.
+    private TaskCompletionSource _woken = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>
     /// Whether <paramref name="name"/> is what a run names its pipe. On Unix a pipe "name" that is a
@@ -116,6 +126,19 @@ internal sealed class RunWatcher(
     /// <summary>The list of projects changed: the next look finds their run folders afresh.</summary>
     public void ProjectsChanged() => Interlocked.Exchange(ref _projectRootsAt, long.MinValue);
 
+    /// <summary>Told of every run the first time it is seen, with the process id and start time its record names.</summary>
+    public Action<int, string, DateTimeOffset>? RunSeen { get; init; }
+
+    /// <summary>
+    /// Looks every tenth of a second for the next half minute, instead of every two seconds, and
+    /// ends the wait it is in now: called mid-delay, a hurried look two seconds away would be late.
+    /// </summary>
+    public void Hurry()
+    {
+        Interlocked.Exchange(ref _hurryUntil, Environment.TickCount64 + (long)HurryFor.TotalMilliseconds);
+        Volatile.Read(ref _woken).TrySetResult();
+    }
+
     public bool IsFollowing(string runId)
     {
         lock (_gate)
@@ -139,7 +162,11 @@ internal sealed class RunWatcher(
 
             try
             {
-                await Task.Delay(ScanInterval, stopping).ConfigureAwait(false);
+                var woken = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                Volatile.Write(ref _woken, woken);
+                var hurried = Environment.TickCount64 < Interlocked.Read(ref _hurryUntil);
+                await Task.WhenAny(Task.Delay(hurried ? HurryInterval : ScanInterval, stopping), woken.Task).ConfigureAwait(false);
+                stopping.ThrowIfCancellationRequested();
             }
             catch (OperationCanceledException)
             {
@@ -213,6 +240,17 @@ internal sealed class RunWatcher(
         {
             try
             {
+                bool first;
+                lock (_gate)
+                {
+                    first = _reported.Add(header.RunId);
+                }
+
+                if (first)
+                {
+                    RunSeen?.Invoke(header.Pid, header.RunId, header.StartTime);
+                }
+
                 Handle(folder, header);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

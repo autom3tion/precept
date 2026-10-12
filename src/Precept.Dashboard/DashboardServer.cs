@@ -124,9 +124,21 @@ internal sealed class DashboardServer : IAsyncDisposable
             removed: id => projects!.ProjectRemoved(id),
             foldersChanged: () => projects!.FoldersChanged());
         var lister = new TestLister(new ProcessRunner(), () => Path.Combine(Path.GetTempPath(), $"precept-tests-{Guid.NewGuid():N}.json"));
-        projects = new ProjectsHub(catalog, broadcastProjects, lister, store.Gate, new ProcessRunner(), addressFile, stopping);
+        projects = new ProjectsHub(catalog, broadcastProjects, lister, store.Gate, new ProcessRunner(), stopping);
         hub.Projects = projects;
-        watcher = new RunWatcher(store, hub, projects, () => [.. catalog.Listed.SelectMany(RunWatcher.RootsOf)], stopping);
+        watcher = new RunWatcher(store, hub, projects, () => [.. catalog.Listed.SelectMany(RunWatcher.RootsOf)], stopping)
+        {
+            RunSeen = projects.OnRunSeen,
+        };
+
+        // A launched app's run folder is watched from before it starts, and looked at often for a
+        // while: MSBuild may name the app only at launch, and the page is waiting for this run.
+        var launchWatcher = watcher;
+        projects.RunStarting = folder =>
+        {
+            launchWatcher.Watch(folder);
+            launchWatcher.Hurry();
+        };
 
         // Assigned once Kestrel has bound. Nothing can request /ui before then: the port is not
         // known to anyone until the address file below is written.

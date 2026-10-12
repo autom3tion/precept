@@ -9,6 +9,9 @@ internal sealed record ProcessSpec(
 
 internal interface IRunningProcess
 {
+    /// <summary>The operating system's id for the process, which a run started by it writes in its record.</summary>
+    int Id { get; }
+
     /// <summary>The exit code. Completes once the process has exited and its output has been delivered.</summary>
     Task<int> Exited { get; }
 

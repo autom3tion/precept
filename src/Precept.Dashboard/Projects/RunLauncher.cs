@@ -20,14 +20,16 @@ internal sealed record RunRequest(string ProjectId, string? Environment, string 
 /// </summary>
 internal sealed class RunLauncher(
     IProcessRunner runner,
-    string addressFile,
     Func<string, ProjectView?> findProject,
     Func<string, TestListing?> listingFor,
     Action<LaunchView> changed,
-    Action<string, IReadOnlyList<string>, bool> output)
+    Action<string, IReadOnlyList<string>, bool> output,
+    Action<string> runStarting)
 {
-    // Twin of RunOrigin.LaunchVariable in Precept.TestPlatform, which the dashboard does not reference.
-    public const string LaunchVariable = "PRECEPT_DASHBOARD_LAUNCH";
+    private static readonly IReadOnlyDictionary<string, string> NoVariables = new Dictionary<string, string>();
+
+    // The run stamps its start with its own clock reading, a moment after the process began.
+    private static readonly TimeSpan StartSlack = TimeSpan.FromSeconds(5);
 
     // How often a launch's output goes to the pages; the same pace as a listing's, for the same reason.
     private static readonly TimeSpan OutputInterval = TimeSpan.FromMilliseconds(200);
@@ -194,17 +196,26 @@ internal sealed class RunLauncher(
         process?.Kill();
     }
 
-    /// <summary>A run said hello with a launch id: the page follows that run's session from here, unless another run got there first.</summary>
-    public void OnRunConnected(string launchId, string runId)
+    /// <summary>
+    /// A run was seen whose record names this process id: if it is the app a launch started, the page
+    /// follows that run's session from here.
+    /// </summary>
+    /// <remarks>
+    /// The process id is what ties them, with nothing handed to the run. A test that starts a Precept
+    /// run of its own gives it another process, so that child can never take the page's view away
+    /// from the run the user asked for; and the first run seen under the id keeps it. A launch that
+    /// already ended is still matched: a suite of a few fast tests is over before anyone has looked.
+    /// The run's own start time is what tells it from an older record that names the same id.
+    /// </remarks>
+    public void OnRunSeen(int pid, string runId, DateTimeOffset startedAt)
     {
         Launch? found;
         lock (_gate)
         {
-            found = _launches.Values.FirstOrDefault(launch => launch.Id == launchId);
-
-            // The first run to connect is the launch's. A test that starts a Precept run of its own
-            // passes the launch variable on to it, and that child must not take the page's view away
-            // from the run the user asked for.
+            // Not before the app was started: process ids are handed out again, and the folder still
+            // holds the records of earlier runs, any of which may name the id this app was just given.
+            found = _launches.Values.FirstOrDefault(launch =>
+                launch.AppProcessId == pid && launch.AppStartedAt is { } appStarted && startedAt >= appStarted - StartSlack);
             if (found is null || found.RunId is not null)
             {
                 return;
@@ -326,14 +337,12 @@ internal sealed class RunLauncher(
 
             arguments.AddRange(["--results-directory", Path.Combine(folder, "TestResults")]);
 
-            var variables = new Dictionary<string, string>
-            {
-                [LaunchVariable] = launch.Id,
-                [DashboardAddressFile.PathVariable] = addressFile,
-            };
+            // Said before the app starts, so whoever watches for runs is already looking where this
+            // one will write its record. Nothing is said to the run itself: it does not know what started it.
+            runStarting(Path.Combine(Path.GetDirectoryName(app)!, RunRecord.FolderName));
 
             // No limit of the dashboard's own: the run has its RunTimeoutMinutes, and a long suite is not a hang.
-            var code = await StepAsync(launch, new ProcessSpec("dotnet", arguments, folder, variables), limit: null, collect: null, becomes: LaunchState.Running);
+            var code = await StepAsync(launch, new ProcessSpec("dotnet", arguments, folder, NoVariables), limit: null, collect: null, becomes: LaunchState.Running, isApp: true);
 
             // Gone before the page hears the launch ended, so an ended launch never has a file left behind.
             DeleteIdsFile();
@@ -382,7 +391,7 @@ internal sealed class RunLauncher(
     /// Runs one process of the launch and returns its exit code, or null when it was stopped, killed
     /// for running past <paramref name="limit"/>, or never started because the launch was stopped first.
     /// </summary>
-    private async Task<int?> StepAsync(Launch launch, ProcessSpec spec, TimeSpan? limit, Action<string>? collect, LaunchState? becomes)
+    private async Task<int?> StepAsync(Launch launch, ProcessSpec spec, TimeSpan? limit, Action<string>? collect, LaunchState? becomes, bool isApp = false)
     {
         IRunningProcess process;
         lock (_gate)
@@ -400,6 +409,12 @@ internal sealed class RunLauncher(
                 launch.Add(line);
             });
             launch.Process = process;
+            if (isApp)
+            {
+                launch.AppProcessId = process.Id;
+                launch.AppStartedAt = DateTimeOffset.UtcNow;
+            }
+
             if (becomes is { } next)
             {
                 launch.State = next;
@@ -554,6 +569,11 @@ internal sealed class RunLauncher(
         public bool TimedOut { get; set; }
 
         public IRunningProcess? Process { get; set; }
+
+        /// <summary>The app's process, kept after it exits: its run may be seen only then.</summary>
+        public int? AppProcessId { get; set; }
+
+        public DateTimeOffset? AppStartedAt { get; set; }
 
         public bool IsActive => State is LaunchState.Building or LaunchState.Running;
 

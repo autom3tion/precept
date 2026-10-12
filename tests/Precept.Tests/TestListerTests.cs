@@ -22,6 +22,8 @@ public class TestListerTests
 
         private sealed class Done(int code) : IRunningProcess
         {
+            public int Id => 0;
+
             public Task<int> Exited { get; } = Task.FromResult(code);
 
             public void Kill()
@@ -322,7 +324,7 @@ public class TestListerTests
         var gate = new Lock();
         var sent = new List<byte[]>();
         var runner = new FakeRunner { Behaviour = WriteListing };
-        var hub = new ProjectsHub(catalog, b => { lock (sent) { sent.Add(b); } }, new TestLister(runner, () => Path.GetTempFileName()), gate, runner, "/dashboard.json", CancellationToken.None);
+        var hub = new ProjectsHub(catalog, b => { lock (sent) { sent.Add(b); } }, new TestLister(runner, () => Path.GetTempFileName()), gate, runner, CancellationToken.None);
 
         await hub.HandleAsync(Command("openProject", id), CancellationToken.None);
         await hub.HandleAsync(Command("openProject", id), CancellationToken.None);
@@ -354,7 +356,7 @@ public class TestListerTests
     {
         var (catalog, id) = await Known(Project());
         var runner = new HangingRunner();
-        var hub = new ProjectsHub(catalog, _ => { }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, "/dashboard.json", CancellationToken.None);
+        var hub = new ProjectsHub(catalog, _ => { }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, CancellationToken.None);
         using var cts = new CancellationTokenSource();
 
         var first = hub.HandleAsync(Command("refreshProject", id), cts.Token);
@@ -385,6 +387,8 @@ public class TestListerTests
 
         private sealed class Hanging(HangingRunner owner) : IRunningProcess
         {
+            public int Id => 0;
+
             public Task<int> Exited => owner._exit.Task;
 
             public void Kill()

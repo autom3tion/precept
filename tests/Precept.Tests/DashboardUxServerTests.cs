@@ -203,7 +203,7 @@ public class DashboardUxServerTests
         var catalog = new ProjectCatalog(Path.Combine(root.FullName, CatalogFile.FileName), (_, _) => throw new NotSupportedException(), _ => { }, _ => { });
         var runner = new NullRunner();
         var sent = new List<byte[]>();
-        var hub = new ProjectsHub(catalog, b => { lock (sent) { sent.Add(b); } }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, "/home/me/.precept/dashboard.json", CancellationToken.None);
+        var hub = new ProjectsHub(catalog, b => { lock (sent) { sent.Add(b); } }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, CancellationToken.None);
 
         // A NUL is legal to type and fully qualified, and Path.GetFullPath throws on it: a real failure
         // inside the catalog rather than a refusal it returns as a note.
@@ -268,7 +268,7 @@ public class DashboardUxServerTests
         var sent = new List<byte[]>();
         var gate = new Lock();
         var catalog = new ProjectCatalog(Path.Combine(root.FullName, CatalogFile.FileName), (_, _) => throw new NotSupportedException(), _ => { }, _ => { });
-        var hub = new ProjectsHub(catalog, b => { lock (sent) { sent.Add(b); } }, new TestLister(runner, () => Path.GetTempFileName()), gate, runner, "/home/me/.precept/dashboard.json", CancellationToken.None);
+        var hub = new ProjectsHub(catalog, b => { lock (sent) { sent.Add(b); } }, new TestLister(runner, () => Path.GetTempFileName()), gate, runner, CancellationToken.None);
 
         await hub.HandleAsync(new UiCommand("rescanFolder", null, null, null, null, root.FullName, null), CancellationToken.None);
 
@@ -305,7 +305,7 @@ public class DashboardUxServerTests
             {
                 sent.Add((clock.ElapsedMilliseconds, JsonDocument.Parse(b).RootElement.Clone()));
             }
-        }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, "/home/me/.precept/dashboard.json", CancellationToken.None);
+        }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, CancellationToken.None);
 
         var searching = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var release = new SemaphoreSlim(0);
@@ -387,7 +387,7 @@ public class DashboardUxServerTests
     {
         var (catalog, id) = await KnownProject();
         var runner = new NullRunner();
-        var hub = new ProjectsHub(catalog, _ => { }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, "/home/me/.precept/dashboard.json", CancellationToken.None);
+        var hub = new ProjectsHub(catalog, _ => { }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, CancellationToken.None);
 
         var reply = await AskSource(hub, id, "t1");
 
@@ -400,7 +400,7 @@ public class DashboardUxServerTests
     {
         var (catalog, id) = await KnownProject();
         var runner = new ListingRunner(@"Bad\u0000.cs");
-        var hub = new ProjectsHub(catalog, _ => { }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, "/home/me/.precept/dashboard.json", CancellationToken.None);
+        var hub = new ProjectsHub(catalog, _ => { }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, CancellationToken.None);
         await hub.HandleAsync(new UiCommand("refreshProject", null, null, null, null, null, id), CancellationToken.None);
 
         var reply = await AskSource(hub, id, "t1");
@@ -453,6 +453,8 @@ public class DashboardUxServerTests
 
         private sealed class Done : IRunningProcess
         {
+            public int Id => 0;
+
             public Task<int> Exited { get; } = Task.FromResult(0);
 
             public void Kill()
@@ -475,7 +477,7 @@ public class DashboardUxServerTests
             _ => { },
             _ => { });
         var runner = new NullRunner();
-        var hub = new ProjectsHub(catalog, _ => { }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, "/home/me/.precept/dashboard.json", CancellationToken.None);
+        var hub = new ProjectsHub(catalog, _ => { }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, CancellationToken.None);
 
         var id = Guid.NewGuid();
         var sent = new List<byte[]>();
