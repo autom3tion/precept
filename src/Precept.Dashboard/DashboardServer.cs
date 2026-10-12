@@ -97,6 +97,10 @@ internal sealed class DashboardServer : IAsyncDisposable
         // Assigned right below, before the catalog is started: nothing can remove a project until then.
         ProjectsHub? projects = null;
 
+        // Assigned further down, for the same reason. A project that appears or is read afresh has
+        // run folders the watcher does not know yet.
+        RunWatcher? watcher = null;
+
         // The lambda, not hub.Broadcast directly: a broadcast the catalog raises is not already under
         // the gate the way a broadcast from inside the socket loops is, and every page broadcast needs
         // it - the same lock a page's replay is taken under, so a page opening mid-change never misses
@@ -112,13 +116,17 @@ internal sealed class DashboardServer : IAsyncDisposable
         var catalog = new ProjectCatalog(
             CatalogFile.PathBeside(addressFile),
             (projectPath, ct) => ProjectInspector.InspectAsync(projectPath, ct),
-            changed: view => broadcastProjects(UiMessages.Project(view)),
+            changed: view =>
+            {
+                broadcastProjects(UiMessages.Project(view));
+                watcher?.ProjectsChanged();
+            },
             removed: id => projects!.ProjectRemoved(id),
             foldersChanged: () => projects!.FoldersChanged());
         var lister = new TestLister(new ProcessRunner(), () => Path.Combine(Path.GetTempPath(), $"precept-tests-{Guid.NewGuid():N}.json"));
         projects = new ProjectsHub(catalog, broadcastProjects, lister, store.Gate, new ProcessRunner(), addressFile, stopping);
         hub.Projects = projects;
-        var watcher = new RunWatcher(store, hub, projects, () => [.. catalog.Listed.SelectMany(RunWatcher.RootsOf)], stopping);
+        watcher = new RunWatcher(store, hub, projects, () => [.. catalog.Listed.SelectMany(RunWatcher.RootsOf)], stopping);
 
         // Assigned once Kestrel has bound. Nothing can request /ui before then: the port is not
         // known to anyone until the address file below is written.
@@ -225,9 +233,10 @@ internal sealed class DashboardServer : IAsyncDisposable
         // write - it records the problem on the catalog instead - so this only guards a genuine bug.
         _ = StartCatalogAsync(catalog, stopping);
 
-        // After the address file for the same reason the catalog is: nothing a first scan reads
-        // should hold up a dashboard that is otherwise ready.
-        _ = watcher.RunAsync();
+        // On a thread of its own: the first look walks every listed project's output and reads the
+        // records it finds, before its first await, and a dashboard that is otherwise ready should
+        // not wait for that to open its page.
+        _ = Task.Run(watcher.RunAsync);
 
         return new DashboardServer(app, address, addressFile, store, hub, projects, watcher, viewerPort, shutdown);
     }

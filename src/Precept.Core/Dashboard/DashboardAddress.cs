@@ -98,5 +98,11 @@ internal static class DashboardAddressFile
         {
             return false;
         }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            // Windows refuses to say whether a process this account may not open has exited. It
+            // exists, which is the question; whose it is, the caller finds out some other way.
+            return true;
+        }
     }
 }

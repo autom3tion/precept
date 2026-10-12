@@ -21,8 +21,10 @@ internal static class RunConversation
     /// <param name="projects">The catalog, told of the run and of its end.</param>
     /// <param name="stopping">The dashboard's own shutdown.</param>
     /// <param name="catchUp">
-    /// The tests the run finished before this connection, read from its record. Applied once, to a
-    /// session that is new: the run's own snapshot carries rows, not the logs and failures behind them.
+    /// The tests the run finished before this connection, read from its record: the run's own snapshot
+    /// carries rows, not the logs and failures behind them. Asked on every connection, and only the
+    /// tests the session does not hold yet are added, so a dashboard that lost a run for a moment and
+    /// found it again is not left with rows that have nothing behind them.
     /// </param>
     public static async Task ServeAsync(
         IRunChannel channel,
@@ -86,15 +88,28 @@ internal static class RunConversation
             Open(store, hub, hello with { Token = "" }, SessionStatus.Running, null, ref session, ref generation);
             var running = session!;
 
-            // Only a session that is new: one being reconnected to already holds these results, and
-            // storing them twice would show every test twice to a page that opens later.
-            if (catchUp is not null && generation == 1)
+            if (catchUp is not null)
             {
-                var earlier = catchUp();
+                IReadOnlyList<TestFinishedMessage> earlier;
+                try
+                {
+                    earlier = catchUp();
+                }
+                catch (Exception)
+                {
+                    // The record could not be read just now. The live connection is worth having without it.
+                    earlier = [];
+                }
+
                 lock (store.Gate)
                 {
                     foreach (var finishedEarlier in earlier)
                     {
+                        if (!running.FinishedTests.Add(finishedEarlier.TestId))
+                        {
+                            continue;
+                        }
+
                         var bytes = DashboardProtocol.Serialize(finishedEarlier);
                         running.ArtifactPaths.UnionWith(finishedEarlier.Artifacts.Select(a => a.Path));
                         store.Append(running, bytes, isLog: false);
@@ -142,6 +157,7 @@ internal static class RunConversation
                             // Whether or not the store keeps the message: a run trimmed later still has
                             // pages that showed this test live, and their rows must keep working.
                             running.ArtifactPaths.UnionWith(finishedTest.Artifacts.Select(a => a.Path));
+                            running.FinishedTests.Add(finishedTest.TestId);
                             break;
                     }
 

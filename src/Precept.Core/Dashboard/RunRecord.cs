@@ -105,6 +105,9 @@ internal static class RunRecord
     /// <summary>Raised only for a change an older reader would misread. A new field is not such a change.</summary>
     public const int FormatVersion = 1;
 
+    /// <summary>The most a header may weigh and still be read. A real one is a few hundred bytes.</summary>
+    public const int MaxHeaderBytes = 1024 * 1024;
+
     public const string FolderName = "PreceptRuns";
 
     public const string HeaderFile = "run.json";
@@ -121,7 +124,9 @@ internal static class RunRecord
             // Shared as widely as the results are: on Windows a reader that holds the header any more
             // tightly makes the run's last write of it fail, and a finished run stays "running".
             using var stream = new FileStream(Path.Combine(folder, HeaderFile), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            return JsonSerializer.Deserialize<RunRecordHeader>(stream, DashboardProtocol.Json);
+
+            // A record is a file in a project folder: whoever can write there can write this.
+            return stream.Length > MaxHeaderBytes ? null : JsonSerializer.Deserialize<RunRecordHeader>(stream, DashboardProtocol.Json);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -152,14 +157,8 @@ internal static class RunRecord
 
         // The run holds the file open for appending, so the reader must allow that or it cannot open it.
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using var reader = new StreamReader(stream);
-        while (reader.ReadLine() is { } line)
+        foreach (var line in Lines(stream, DashboardProtocol.MaxMessageBytes))
         {
-            if (line.Length == 0)
-            {
-                continue;
-            }
-
             try
             {
                 if (JsonSerializer.Deserialize<RunRecordResult>(line, DashboardProtocol.Json) is { } result)
@@ -174,5 +173,64 @@ internal static class RunRecord
         }
 
         return results;
+    }
+
+    /// <summary>
+    /// The file's lines, without ever holding more than <paramref name="maxLineBytes"/> of one. A line
+    /// longer than that is passed over: no run writes one, and a reader that took a line at its word
+    /// would hold the whole of a file with no newline in it.
+    /// </summary>
+    private static IEnumerable<byte[]> Lines(Stream stream, int maxLineBytes)
+    {
+        var buffer = new byte[81920];
+        var line = new MemoryStream();
+        var skipping = false;
+
+        int read;
+        while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            var start = 0;
+            for (var i = 0; i < read; i++)
+            {
+                if (buffer[i] != (byte)'\n')
+                {
+                    continue;
+                }
+
+                if (!skipping && line.Length + (i - start) <= maxLineBytes)
+                {
+                    line.Write(buffer, start, i - start);
+                    if (line.Length > 0)
+                    {
+                        yield return line.ToArray();
+                    }
+                }
+
+                line.SetLength(0);
+                skipping = false;
+                start = i + 1;
+            }
+
+            if (skipping)
+            {
+                continue;
+            }
+
+            if (line.Length + (read - start) > maxLineBytes)
+            {
+                skipping = true;
+                line.SetLength(0);
+            }
+            else
+            {
+                line.Write(buffer, start, read - start);
+            }
+        }
+
+        // No newline at the end: a line the run was still writing. Left to the parser to refuse.
+        if (!skipping && line.Length > 0)
+        {
+            yield return line.ToArray();
+        }
     }
 }

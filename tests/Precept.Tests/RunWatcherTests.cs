@@ -252,8 +252,9 @@ public class RunWatcherTests
             run.Finish(passed: 1);
         }
 
-        server.Runs.Watch(root);
-        server.Runs.Scan();
+        // A watcher of its own, that has never looked: the server's has, the moment it started.
+        var watcher = new RunWatcher(server.Store, server.Hub, server.Projects, () => [root], None);
+        watcher.Scan();
 
         string[] shown;
         lock (server.Store.Gate)
@@ -286,6 +287,108 @@ public class RunWatcherTests
 
         await Eventually.Until(() => Session(second, "survivor") is { Status: SessionStatus.Running }, "a dashboard that restarts picks the run up");
         await again.CompleteAsync(TimeSpan.FromSeconds(2));
+    }
+
+    [Test("A record that cannot be made sense of does not hide the runs after it")]
+    public async Task AMalformedRecordDoesNotHideTheOthers()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        var root = Path.Combine(Directory.CreateTempSubdirectory("precept-bad-record").FullName, RunRecord.FolderName);
+        await using var bad = FakeRun.Create("bad", withPipe: false, root: root);
+        bad.Rewrite(header => header with { StartTime = DateTimeOffset.UtcNow.AddHours(-1) });
+        File.AppendAllText(Path.Combine(bad.Folder, RunRecord.ResultsFile), "{\"testId\":\"x\",\"artifacts\":null,\"messages\":null}\n{\"testId\":\"y\",\"artifacts\":[null]}\n");
+        bad.Finish(passed: 2);
+        await using var good = FakeRun.Create("good", withPipe: false, root: root);
+        good.Append(FakeRun.Result("a"));
+        good.Finish(passed: 1);
+
+        server.Runs.Watch(root);
+        server.Runs.Scan();
+        server.Runs.Scan();
+
+        Check.Equal(SessionStatus.Finished, Session(server, "good")?.Status, "the run after the odd one is shown");
+        Check.Equal(SessionStatus.Finished, Session(server, "bad")?.Status, "and the odd one is shown as far as it can be read, not left looking live");
+        Check.Equal("testFinished,testFinished,runFinished", Kinds(server, "bad"), "once");
+    }
+
+    [Test("A process that cannot be asked about does not stop the look at the other runs")]
+    public async Task AFailingLivenessCheckDoesNotStopTheScan()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        var root = Path.Combine(Directory.CreateTempSubdirectory("precept-liveness").FullName, RunRecord.FolderName);
+        await using var odd = FakeRun.Create("odd", withPipe: false, root: root);
+        odd.Rewrite(header => header with { StartTime = DateTimeOffset.UtcNow.AddHours(-1) });
+        await using var good = FakeRun.Create("good", withPipe: false, root: root);
+        good.Finish(passed: 1);
+        var watcher = new RunWatcher(server.Store, server.Hub, server.Projects, () => [root], None,
+            _ => throw new System.ComponentModel.Win32Exception("Access is denied."));
+
+        watcher.Scan();
+
+        Check.Equal(SessionStatus.Finished, Session(server, "good")?.Status, "one record's process belonging to someone else is not everyone's problem");
+    }
+
+    [Test("A run whose pipe never answers is shown as ended after three tries, and is not asked again")]
+    public async Task AnUnreachableRunIsGivenUpOn()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        await using var run = FakeRun.Create("unreachable", withPipe: false, pipeName: "precept-0000000000000003");
+        run.Append(FakeRun.Result("a"));
+        var watcher = new RunWatcher(server.Store, server.Hub, server.Projects, () => [run.Root], None);
+
+        for (var attempt = 0; attempt < RunWatcher.ConnectTries; attempt++)
+        {
+            Check.True(Session(server, "unreachable") is null, "not given up on yet");
+            watcher.Scan();
+            await Eventually.Until(() => !watcher.IsFollowing("unreachable"), "the attempt ends");
+        }
+
+        watcher.Scan();
+        Check.False(watcher.IsFollowing("unreachable"), "no fourth try: a process id is reused, and a record can outlive its run");
+        Check.Equal(RunWatcher.EndedWithoutFinishing, Session(server, "unreachable")?.Detail, "it is shown as what it most likely is");
+
+        run.Finish(passed: 1);
+        watcher.Scan();
+        Check.Equal(SessionStatus.Finished, Session(server, "unreachable")?.Status, "and if it finishes after all, the page says so");
+    }
+
+    [Test("A record with no process id is not taken for a live run")]
+    public async Task ARecordWithNoProcessIsNotAlive()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        await using var run = FakeRun.Create("nopid", withPipe: false, pid: 0, pipeName: "precept-0000000000000004");
+
+        server.Runs.Watch(run.Root);
+        server.Runs.Scan();
+
+        Check.Equal(RunWatcher.EndedWithoutFinishing, Session(server, "nopid")?.Detail, "process 0 is the system's, not a run's");
+    }
+
+    [Test("A change to the project list makes the next look find its run folders again")]
+    public async Task AChangedProjectListIsLookedAtAgain()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        var asked = 0;
+        var watcher = new RunWatcher(server.Store, server.Hub, server.Projects, () => { asked++; return []; }, None);
+
+        watcher.Scan();
+        watcher.Scan();
+        Check.Equal(1, asked, "walking every project's bin is not done on every look");
+
+        watcher.ProjectsChanged();
+        watcher.Scan();
+        Check.Equal(2, asked, "but a project that was just added is not kept waiting");
+    }
+
+    [Test("An artifact is only ever under a folder given in full")]
+    public void ArtifactsNeedFullPaths()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "PreceptArtifacts");
+
+        Check.True(RecordSessions.IsUnder(Path.Combine(folder, "a", "shot.png"), folder), "a file in the folder");
+        Check.False(RecordSessions.IsUnder(Path.Combine(folder + "-other", "shot.png"), folder), "not a sibling whose name starts the same");
+        Check.False(RecordSessions.IsUnder(Path.Combine("a", "shot.png"), "a"), "and never a relative pair, which would mean wherever the dashboard happened to start");
+        Check.False(RecordSessions.IsUnder(Path.Combine(folder, "shot.png"), "PreceptArtifacts"), "or a relative folder");
     }
 
     [Test("A project's run folders are the one MSBuild names and any under its bin")]

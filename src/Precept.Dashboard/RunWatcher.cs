@@ -18,6 +18,10 @@ internal sealed class RunWatcher(
 {
     public const string EndedWithoutFinishing = "The run ended without finishing.";
 
+    // A record can outlive its run, and a process id is reused: something alive under a dead run's id
+    // looks like that run for ever. After this many connects nobody answered, it is taken for ended.
+    public const int ConnectTries = 3;
+
     public static readonly TimeSpan ScanInterval = TimeSpan.FromSeconds(2);
 
     // Finding a project's run folders walks its bin, which a suite's artifacts can make large.
@@ -31,6 +35,11 @@ internal sealed class RunWatcher(
     private readonly HashSet<string> _settled = new(StringComparer.Ordinal);
     private readonly HashSet<string> _following = new(StringComparer.Ordinal);
     private readonly HashSet<string> _refused = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _unanswered = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _givenUpOn = new(StringComparer.Ordinal);
+
+    // One look at a time: the loop's, or a test's. What a look decides rests on what the last one left.
+    private readonly Lock _scanGate = new();
     private readonly Func<int, bool> _isAlive = isAlive ?? DashboardAddressFile.IsProcessAlive;
     private readonly DateTimeOffset _startedAt = DateTimeOffset.UtcNow;
 
@@ -94,6 +103,9 @@ internal sealed class RunWatcher(
         }
     }
 
+    /// <summary>The list of projects changed: the next look finds their run folders afresh.</summary>
+    public void ProjectsChanged() => Interlocked.Exchange(ref _projectRootsAt, long.MinValue);
+
     public bool IsFollowing(string runId)
     {
         lock (_gate)
@@ -128,6 +140,14 @@ internal sealed class RunWatcher(
 
     /// <summary>One look at every run folder. Internal so a test need not wait for the clock.</summary>
     internal void Scan()
+    {
+        lock (_scanGate)
+        {
+            ScanOnce();
+        }
+    }
+
+    private void ScanOnce()
     {
         var found = new List<(string Folder, RunRecordHeader Header)>();
         foreach (var root in Roots())
@@ -181,11 +201,43 @@ internal sealed class RunWatcher(
 
         foreach (var (folder, header) in ordered)
         {
-            Handle(folder, header);
+            try
+            {
+                Handle(folder, header);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Being written, or replaced, as it was read. The next look finds it whole.
+            }
+            catch (Exception)
+            {
+                // A record nothing here can make sense of. Set aside, so it is not what every later
+                // look trips over on its way to the runs after it.
+                Settle(header.RunId);
+            }
         }
     }
 
-    private bool IsOver(RunRecordHeader header) => header.State == RunRecordState.Finished || !_isAlive(header.Pid);
+    private bool IsOver(RunRecordHeader header) => header.State == RunRecordState.Finished || !IsAlive(header);
+
+    private bool IsAlive(RunRecordHeader header)
+    {
+        // Process 0 and below are the system's own on every platform, and a header with no id reads as 0.
+        if (header.Pid <= 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            return _isAlive(header.Pid);
+        }
+        catch (Exception)
+        {
+            // Could not be asked. Taken for alive: the connect, and its limit of tries, settle it.
+            return true;
+        }
+    }
 
     private void Handle(string folder, RunRecordHeader header)
     {
@@ -196,7 +248,7 @@ internal sealed class RunWatcher(
             return;
         }
 
-        if (!_isAlive(header.Pid))
+        if (!IsAlive(header))
         {
             Show(folder, header, finished: false);
             Settle(header.RunId);
@@ -205,6 +257,28 @@ internal sealed class RunWatcher(
 
         if (header.Pipe is not { Length: > 0 } pipe)
         {
+            return;
+        }
+
+        bool giveUp;
+        lock (_gate)
+        {
+            if (_givenUpOn.Contains(header.RunId))
+            {
+                return;
+            }
+
+            giveUp = _unanswered.GetValueOrDefault(header.RunId) >= ConnectTries;
+            if (giveUp)
+            {
+                _givenUpOn.Add(header.RunId);
+            }
+        }
+
+        if (giveUp)
+        {
+            // Not settled: if this was a run after all, its header will say finished and it is shown again then.
+            Show(folder, header, finished: false);
             return;
         }
 
@@ -226,6 +300,11 @@ internal sealed class RunWatcher(
         try
         {
             var channel = await PipeRunChannel.ConnectAsync(pipe, ConnectTimeout, stopping).ConfigureAwait(false);
+            lock (_gate)
+            {
+                _unanswered[header.RunId] = channel is null ? _unanswered.GetValueOrDefault(header.RunId) + 1 : 0;
+            }
+
             if (channel is null)
             {
                 return;
@@ -270,13 +349,30 @@ internal sealed class RunWatcher(
     /// <summary>Shows a run that is over from its record, unless it was followed to its end already.</summary>
     private void Show(string folder, RunRecordHeader header, bool finished)
     {
-        var results = RunRecord.ReadResults(folder);
+        lock (store.Gate)
+        {
+            if (IsShownFinished(header.RunId))
+            {
+                return;
+            }
+        }
+
+        // Everything that can fail is done before the session is touched: a record that cannot be
+        // read must not leave a run on the page that looks live and never ends.
         var hello = RecordSessions.Hello(header);
         var summary = RecordSessions.Summary(header);
+        var results = new List<(TestFinishedMessage Message, byte[] Json)>();
+        foreach (var result in RunRecord.ReadResults(folder))
+        {
+            var message = RecordSessions.Finished(result, header);
+            results.Add((message, DashboardProtocol.Serialize(message)));
+        }
+
+        var summaryJson = DashboardProtocol.Serialize(summary);
 
         lock (store.Gate)
         {
-            if (store.Sessions.FirstOrDefault(known => known.Id == header.RunId) is { Status: SessionStatus.Finished })
+            if (IsShownFinished(header.RunId))
             {
                 return;
             }
@@ -294,22 +390,21 @@ internal sealed class RunWatcher(
             session.Messages.Clear();
             session.LogCount = 0;
             session.ArtifactPaths.Clear();
+            session.FinishedTests.Clear();
             hub.Broadcast(UiMessages.Session(session.View()));
 
-            foreach (var result in results)
+            foreach (var (message, json) in results)
             {
-                var message = RecordSessions.Finished(result, header);
-                var bytes = DashboardProtocol.Serialize(message);
                 session.ArtifactPaths.UnionWith(message.Artifacts.Select(artifact => artifact.Path));
-                store.Append(session, bytes, isLog: false);
-                hub.Broadcast(UiMessages.Message(session.Id, bytes));
+                session.FinishedTests.Add(message.TestId);
+                store.Append(session, json, isLog: false);
+                hub.Broadcast(UiMessages.Message(session.Id, json));
             }
 
             if (finished)
             {
-                var bytes = DashboardProtocol.Serialize(summary);
-                store.Append(session, bytes, isLog: false);
-                hub.Broadcast(UiMessages.Message(session.Id, bytes));
+                store.Append(session, summaryJson, isLog: false);
+                hub.Broadcast(UiMessages.Message(session.Id, summaryJson));
                 store.Finish(session);
             }
             else
@@ -329,6 +424,10 @@ internal sealed class RunWatcher(
         }
     }
 
+    // Called with the store's gate held.
+    private bool IsShownFinished(string runId) =>
+        store.Sessions.FirstOrDefault(known => known.Id == runId) is { Status: SessionStatus.Finished };
+
     private void Settle(string runId)
     {
         lock (_gate)
@@ -340,9 +439,10 @@ internal sealed class RunWatcher(
     private List<string> Roots()
     {
         var now = Environment.TickCount64;
-        if (_projectRootsAt == long.MinValue || now - _projectRootsAt > (long)RootsInterval.TotalMilliseconds)
+        var at = Interlocked.Read(ref _projectRootsAt);
+        if (at == long.MinValue || now - at > (long)RootsInterval.TotalMilliseconds)
         {
-            _projectRootsAt = now;
+            Interlocked.Exchange(ref _projectRootsAt, now);
             try
             {
                 _projectRoots = projectRoots();

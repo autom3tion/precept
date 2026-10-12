@@ -33,12 +33,15 @@ internal static class RecordSessions
         MaxAttempts = result.MaxAttempts,
         SkipReason = result.SkipReason,
         Failure = result.Failure,
-        Messages = result.Messages,
+        // A record written by hand, or by something else, may say null where a run says an empty list.
+        Messages = result.Messages ?? [],
 
-        // A record is a file in a project folder, not a message from a process this account started:
-        // it may name any path. Only what lies in the folder the run's own header gives for its
-        // artifacts is passed on, so the page is never offered anything else to open.
-        Artifacts = [.. result.Artifacts.Where(artifact => IsUnder(artifact.Path, header.ArtifactDirectory))],
+        // Only what lies in the folder the run's header gives for its artifacts is passed on. That
+        // keeps a results file honest against its own header and stops a stray path from a broken
+        // run; it is not a wall, because the header is in the same folder and whoever can write one
+        // can write the other. Whoever can write that folder can already have the dashboard build
+        // and run its code, which is why only folders the user trusts are ever added.
+        Artifacts = [.. (result.Artifacts ?? []).Where(artifact => artifact is not null && IsUnder(artifact.Path, header.ArtifactDirectory))],
     };
 
     public static RunFinishedMessage Summary(RunRecordHeader header) => new()
@@ -53,6 +56,12 @@ internal static class RecordSessions
     public static bool IsUnder(string path, string directory)
     {
         if (string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(directory))
+        {
+            return false;
+        }
+
+        // A relative path would be read against wherever the dashboard was started, which no run chose.
+        if (!Path.IsPathFullyQualified(path) || !Path.IsPathFullyQualified(directory))
         {
             return false;
         }

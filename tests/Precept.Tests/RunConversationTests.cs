@@ -126,6 +126,42 @@ public class RunConversationTests
         }
     }
 
+    [Test("A dashboard that rejoins a run is caught up on what finished in between, once")]
+    public async Task ARejoinCatchesUpOnWhatItMissed()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        await using var pipe = RunPipe.TryOpen(out _)!;
+        static TestFinishedMessage Done(string id) => new() { TestId = id, DisplayName = id, ClassName = "C", Outcome = PreceptOutcome.Passed };
+
+        var (firstRun, firstServed) = await MeetAsync(server, pipe, () => [Done("a")]);
+        var first = await DashboardConnection.OpenAsync(firstRun, Hello("rejoined"), Soon, None);
+        await first.Connection!.DisposeAsync();
+        await firstServed.WaitAsync(Soon);
+
+        var (secondRun, secondServed) = await MeetAsync(server, pipe, () => [Done("a"), Done("b")]);
+        var second = await DashboardConnection.OpenAsync(secondRun, Hello("rejoined"), Soon, None);
+        second.Connection!.Post(new RunFinishedMessage { Passed = 2 });
+        await second.Connection.CompleteAsync(Soon);
+        await secondServed.WaitAsync(Soon);
+
+        Check.Equal("testFinished,testFinished,runFinished", Kinds(server, "rejoined"), "the test that finished while nobody was connected is there, and the one already known is not repeated");
+    }
+
+    [Test("A record that cannot be read for catching up does not cost the live connection")]
+    public async Task AFailedCatchUpIsNotTheEnd()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        await using var pipe = RunPipe.TryOpen(out _)!;
+        var (run, served) = await MeetAsync(server, pipe, () => throw new IOException("the results file is being replaced"));
+
+        var handshake = await DashboardConnection.OpenAsync(run, Hello("unreadable"), Soon, None);
+        handshake.Connection!.Post(new RunFinishedMessage { Passed = 1 });
+        await handshake.Connection.CompleteAsync(Soon);
+        await served.WaitAsync(Soon);
+
+        Check.Equal(SessionStatus.Finished, Status(server, "unreadable"), "the run is followed all the same");
+    }
+
     [Test("A watch the pages already hold is sent to the run as soon as it is welcomed")]
     public async Task WatchesReachTheRun()
     {

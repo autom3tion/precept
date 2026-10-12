@@ -31,6 +31,12 @@ internal sealed class DashboardSession(HelloMessage hello)
     /// </summary>
     public HashSet<string> ArtifactPaths { get; } = new(ArtifactEndpoint.PathComparer);
 
+    /// <summary>
+    /// The tests this session already holds a result for, so a record read to catch up never adds
+    /// one twice. Read and written with <see cref="SessionStore.Gate"/> held.
+    /// </summary>
+    public HashSet<string> FinishedTests { get; } = new(StringComparer.Ordinal);
+
     public SessionView View() => new(
         Id,
         Hello.Assembly,

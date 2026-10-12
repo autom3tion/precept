@@ -61,10 +61,15 @@ internal sealed class RunPipe : IRunListener
     {
         lock (_gate)
         {
-            if (_closed || !_pending.IsCompletedSuccessfully || _pending.Result is not { } connected)
+            if (_closed || !_pending.IsCompleted)
             {
                 return null;
             }
+
+            // Null when the wait itself failed, which a client that connects and is gone before it is
+            // accepted can cause. The pipe listens again all the same: a task left completed and empty
+            // would say "someone is waiting" for the rest of the run, to a run nobody could reach.
+            var connected = _pending.IsCompletedSuccessfully ? _pending.Result : null;
 
             // Listening again at once, so a tool that restarts finds the run however this
             // conversation ends. If the system refuses another instance the run simply stops being
@@ -78,7 +83,7 @@ internal sealed class RunPipe : IRunListener
                 _pending = Never;
             }
 
-            return new PipeTransport(connected);
+            return connected is null ? null : new PipeTransport(connected);
         }
     }
 

@@ -134,6 +134,31 @@ public class RunRecordTests
         Check.Equal("a,b", string.Join(",", read.Select(r => r.TestId)), "a run killed mid-line loses that line only");
     }
 
+    [Test("A header far larger than any run writes is not read")]
+    public void AnOversizedHeaderIsNoHeader()
+    {
+        var folder = NewFolder();
+        File.WriteAllText(Path.Combine(folder, RunRecord.HeaderFile), "{\"runId\":\"" + new string('x', RunRecord.MaxHeaderBytes) + "\"}");
+
+        Check.True(RunRecord.TryReadHeader(folder) is null, "a record is a file anyone who can write the folder can write, and is read within limits");
+    }
+
+    [Test("A line larger than a message may be is skipped, and the lines around it are read")]
+    public void AnOversizedLineIsSkipped()
+    {
+        var folder = NewFolder();
+        Append(folder, Result("a"));
+        using (var stream = new FileStream(Path.Combine(folder, RunRecord.ResultsFile), FileMode.Append))
+        {
+            stream.Write(new byte[DashboardProtocol.MaxMessageBytes + 10].AsSpan());
+            stream.WriteByte((byte)'\n');
+        }
+
+        Append(folder, Result("b"));
+
+        Check.Equal("a,b", string.Join(",", RunRecord.ReadResults(folder).Select(r => r.TestId)), "one absurd line does not cost the record, or the memory to hold it");
+    }
+
     [Test("A folder with no results file reads as no results")]
     public void NoResultsFileIsNoResults() =>
         Check.Equal(0, RunRecord.ReadResults(NewFolder()).Count, "a run that finished no test wrote no file");
