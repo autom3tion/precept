@@ -17,11 +17,11 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
     /// <summary>The option name, used as <c>--precept-environment</c> on the command line.</summary>
     public const string EnvironmentOption = "precept-environment";
 
-    /// <summary>The option name, used as <c>--precept-list-json</c> on the command line.</summary>
-    public const string ListJsonOption = "precept-list-json";
+    /// <summary>The option name, used as <c>--precept-list-tests-json</c> on the command line.</summary>
+    public const string ListTestsJsonOption = "precept-list-tests-json";
 
-    /// <summary>The option name, used as <c>--precept-tests</c> on the command line.</summary>
-    public const string TestsOption = "precept-tests";
+    /// <summary>The option name, used as <c>--precept-tests-file</c> on the command line.</summary>
+    public const string TestsFileOption = "precept-tests-file";
 
     // The platform's own option; the listing file is written only by a listing.
     private const string ListTestsOption = "list-tests";
@@ -63,14 +63,14 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
             isHidden: false),
 
         new CommandLineOption(
-            ListJsonOption,
+            ListTestsJsonOption,
             "With --list-tests, also write the listed tests as JSON to this file. Each test has id, " +
             "name, suite, className, tags, file, line and maxAttempts.",
             ArgumentArity.ExactlyOne,
             isHidden: false),
 
         new CommandLineOption(
-            TestsOption,
+            TestsFileOption,
             "Run only the tests whose ids are listed in this file, one per line. Combines with " +
             "--precept-filter.",
             ArgumentArity.ExactlyOne,
@@ -94,14 +94,14 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
             return ValidateEnvironment(arguments[0]);
         }
 
-        if (commandOption.Name == ListJsonOption)
+        if (commandOption.Name == ListTestsJsonOption)
         {
-            return ValidateListJson(arguments[0]);
+            return ValidateListTestsJson(arguments[0]);
         }
 
-        if (commandOption.Name == TestsOption)
+        if (commandOption.Name == TestsFileOption)
         {
-            return ValidateTests(arguments[0]);
+            return ValidateTestsFile(arguments[0]);
         }
 
         return ValidationResult.ValidTask;
@@ -109,10 +109,10 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
 
     /// <inheritdoc />
     public Task<ValidationResult> ValidateCommandLineOptionsAsync(ICommandLineOptions commandLineOptions) =>
-        commandLineOptions.IsOptionSet(ListJsonOption) && !commandLineOptions.IsOptionSet(ListTestsOption)
+        commandLineOptions.IsOptionSet(ListTestsJsonOption) && !commandLineOptions.IsOptionSet(ListTestsOption)
             // Without --list-tests the tests run and no file is written, which looks like a bug in
             // whatever was waiting for the file rather than a missing option.
-            ? ValidationResult.InvalidTask($"--{ListJsonOption} is written only when listing tests: add --{ListTestsOption}.")
+            ? ValidationResult.InvalidTask($"--{ListTestsJsonOption} is written only when listing tests: add --{ListTestsOption}.")
             : ValidationResult.ValidTask;
 
     /// <summary>Reads the tag filter from the parsed command line, if one was supplied.</summary>
@@ -123,12 +123,12 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
     internal static string? ReadEnvironment(ICommandLineOptions options) => TryReadValue(options, EnvironmentOption);
 
     /// <summary>Reads the path to write the discovered-tests JSON to, if one was supplied.</summary>
-    internal static string? ReadListJson(ICommandLineOptions options) => TryReadValue(options, ListJsonOption);
+    internal static string? ReadListTestsJson(ICommandLineOptions options) => TryReadValue(options, ListTestsJsonOption);
 
     /// <summary>Reads the set of test ids to run from the parsed command line, if one was supplied.</summary>
-    internal static IReadOnlySet<string>? ReadTests(ICommandLineOptions options)
+    internal static IReadOnlySet<string>? ReadTestsFile(ICommandLineOptions options)
     {
-        if (TryReadValue(options, TestsOption) is not { } path)
+        if (TryReadValue(options, TestsFileOption) is not { } path)
         {
             return null;
         }
@@ -165,11 +165,11 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
     }
 
     /// <summary>The folder must exist so a typo is caught here rather than at the end of discovery.</summary>
-    private static Task<ValidationResult> ValidateListJson(string value)
+    private static Task<ValidationResult> ValidateListTestsJson(string value)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
-            return ValidationResult.InvalidTask($"--{ListJsonOption} needs a file path.");
+            return ValidationResult.InvalidTask($"--{ListTestsJsonOption} needs a file path.");
         }
 
         var directory = Path.GetDirectoryName(Path.GetFullPath(value));
@@ -181,7 +181,7 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
         return ValidationResult.ValidTask;
     }
 
-    private static Task<ValidationResult> ValidateTests(string value) =>
+    private static Task<ValidationResult> ValidateTestsFile(string value) =>
         File.Exists(value)
             ? ValidationResult.ValidTask
             : ValidationResult.InvalidTask($"'{value}' does not exist.");

@@ -202,7 +202,7 @@ public class RunLauncherTests
         await Eventually.Until(() => runner.Started.Count == 2, "running");
 
         var args = runner.Started[1].Spec.Arguments.ToList();
-        var file = args[args.IndexOf("--precept-tests") + 1];
+        var file = args[args.IndexOf("--precept-tests-file") + 1];
         Check.Equal("t2", File.ReadAllText(file).Trim(), "exactly that test");
 
         runner.Started[1].Process.Exit(0);
@@ -225,7 +225,7 @@ public class RunLauncherTests
 
         var app = runner.Started[1].Spec;
         Check.True(Pair(app, "--precept-filter", "name:\"Pays\" or name:\"Says ?hi?\""), "each by name, a quote matched by '?'");
-        Check.False(app.Arguments.Contains("--precept-tests"), "no option the older runner refuses");
+        Check.False(app.Arguments.Contains("--precept-tests-file"), "no option the older runner refuses");
         var expression = TestFilterExpression.Parse(app.Arguments[app.Arguments.ToList().IndexOf("--precept-filter") + 1]);
         Check.True(expression.Matches(new TestFilterSubject("Says \"hi\"", "Acme.Tests", "Acme.Tests", [])), "the quoted name still matches");
         Check.False(expression.Matches(new TestFilterSubject("Refunds", "Acme.Tests", "Acme.Tests", [])), "a test not picked");
@@ -328,7 +328,7 @@ public class RunLauncherTests
         runner.Started[0].Process.Exit(0);
         await Eventually.Until(() => runner.Started.Count == 2, "running");
         var args = runner.Started[1].Spec.Arguments.ToList();
-        var file = args[args.IndexOf("--precept-tests") + 1];
+        var file = args[args.IndexOf("--precept-tests-file") + 1];
 
         launcher.Stop("p1");
 

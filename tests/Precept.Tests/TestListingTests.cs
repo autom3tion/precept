@@ -73,13 +73,13 @@ public class TestListingTests
         Check.Equal(Tests().Count, PreceptTestListing.Read(path).Count, "and holds the listing");
     }
 
-    [Test("--precept-list-json without --list-tests is refused, and its help names the fields it writes")]
+    [Test("--precept-list-tests-json without --list-tests is refused, and its help names the fields it writes")]
     public async Task ListJsonNeedsListTests()
     {
         var provider = new PreceptCommandLineProvider();
 
-        var alone = await provider.ValidateCommandLineOptionsAsync(new Options(PreceptCommandLineProvider.ListJsonOption));
-        var listing = await provider.ValidateCommandLineOptionsAsync(new Options(PreceptCommandLineProvider.ListJsonOption, "list-tests"));
+        var alone = await provider.ValidateCommandLineOptionsAsync(new Options(PreceptCommandLineProvider.ListTestsJsonOption));
+        var listing = await provider.ValidateCommandLineOptionsAsync(new Options(PreceptCommandLineProvider.ListTestsJsonOption, "list-tests"));
         var neither = await provider.ValidateCommandLineOptionsAsync(new Options());
 
         Check.False(alone.IsValid, "a run that would write nothing is refused");
@@ -87,13 +87,20 @@ public class TestListingTests
         Check.True(listing.IsValid, "with --list-tests it is fine");
         Check.True(neither.IsValid, "and without it nothing changes");
 
-        var help = provider.GetCommandLineOptions().Single(o => o.Name == PreceptCommandLineProvider.ListJsonOption).Description;
+        var help = provider.GetCommandLineOptions().Single(o => o.Name == PreceptCommandLineProvider.ListTestsJsonOption).Description;
         foreach (var field in new[] { "id", "name", "suite", "className", "tags", "file", "line", "maxAttempts" })
         {
             Check.Contains(field, help, $"the help names {field}");
         }
 
         Check.Contains("\"className\"", System.Text.Json.JsonSerializer.Serialize(PreceptTestListing.From(Tests()[0]), new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)), "which are the names the file uses");
+    }
+
+    [Test("The listing and test-id options carry the names the documentation gives them")]
+    public void OptionNames()
+    {
+        Check.Equal("precept-list-tests-json", PreceptCommandLineProvider.ListTestsJsonOption, "the JSON form of --list-tests");
+        Check.Equal("precept-tests-file", PreceptCommandLineProvider.TestsFileOption, "a file of test ids, and the name says so");
     }
 
     private sealed class Options(params string[] set) : ICommandLineOptions

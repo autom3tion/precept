@@ -440,7 +440,7 @@ public class DashboardUxServerTests
     {
         public IRunningProcess Start(ProcessSpec spec, Action<string> onLine)
         {
-            var at = spec.Arguments.ToList().IndexOf("--precept-list-json");
+            var at = spec.Arguments.ToList().IndexOf("--precept-list-tests-json");
             if (at >= 0)
             {
                 File.WriteAllText(spec.Arguments[at + 1], $$"""

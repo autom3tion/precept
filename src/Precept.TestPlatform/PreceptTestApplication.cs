@@ -71,8 +71,8 @@ public static class PreceptTestApplicationBuilderExtensions
                     services.BuildServiceProvider(),
                     startup,
                     PreceptCommandLineProvider.ReadFilter(options),
-                    PreceptCommandLineProvider.ReadListJson(options),
-                    PreceptCommandLineProvider.ReadTests(options),
+                    PreceptCommandLineProvider.ReadListTestsJson(options),
+                    PreceptCommandLineProvider.ReadTestsFile(options),
                     capabilities.Capabilities.OfType<PreceptTrxReportCapability>().SingleOrDefault(),
                     platformServices.GetOutputDevice());
             });

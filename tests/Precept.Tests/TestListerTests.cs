@@ -74,7 +74,7 @@ public class TestListerTests
         {
             Behaviour = (spec, _) =>
             {
-                var at = spec.Arguments.ToList().IndexOf("--precept-list-json");
+                var at = spec.Arguments.ToList().IndexOf("--precept-list-tests-json");
                 if (at >= 0)
                 {
                     File.WriteAllText(spec.Arguments[at + 1], """
@@ -104,7 +104,7 @@ public class TestListerTests
         {
             Behaviour = (spec, _) =>
             {
-                var at = spec.Arguments.ToList().IndexOf("--precept-list-json");
+                var at = spec.Arguments.ToList().IndexOf("--precept-list-tests-json");
                 if (at >= 0)
                 {
                     File.WriteAllText(spec.Arguments[at + 1], System.Text.Json.JsonSerializer.Serialize(new
@@ -167,7 +167,7 @@ public class TestListerTests
         {
             Behaviour = (spec, onLine) =>
             {
-                if (spec.Arguments.Contains("--precept-list-json"))
+                if (spec.Arguments.Contains("--precept-list-tests-json"))
                 {
                     return 5;
                 }
@@ -286,7 +286,7 @@ public class TestListerTests
     private static int WriteListing(ProcessSpec spec, Action<string> onLine)
     {
         onLine($"ran {spec.Arguments[0]}");
-        var at = spec.Arguments.ToList().IndexOf("--precept-list-json");
+        var at = spec.Arguments.ToList().IndexOf("--precept-list-tests-json");
         if (at >= 0)
         {
             File.WriteAllText(spec.Arguments[at + 1], """

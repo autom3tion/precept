@@ -72,7 +72,7 @@ internal sealed class TestLister(IProcessRunner runner, Func<string> tempFile)
         {
             // A temp file made in advance is empty, and an empty file is not a listing.
             TryDelete(file);
-            var listed = await RunAsync(new ProcessSpec("dotnet", [app, "--list-tests", "--precept-list-json", file], folder, NoVariables), onLine, ListTimeout, ct);
+            var listed = await RunAsync(new ProcessSpec("dotnet", [app, "--list-tests", "--precept-list-tests-json", file], folder, NoVariables), onLine, ListTimeout, ct);
             if (listed is null)
             {
                 return Unlisted(Cancelled(ListTimeout));
@@ -88,7 +88,7 @@ internal sealed class TestLister(IProcessRunner runner, Func<string> tempFile)
             TryDelete(file);
         }
 
-        // A Precept from before --precept-list-json refuses the option; plain --list-tests still names every test.
+        // A Precept from before --precept-list-tests-json refuses the option; plain --list-tests still names every test.
         var output = new List<string>();
         var plain = await RunAsync(
             new ProcessSpec("dotnet", [app, "--list-tests"], folder, NoVariables),

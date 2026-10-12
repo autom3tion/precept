@@ -21,12 +21,12 @@ Two more options select tests by ID. The dashboard uses both, and scripts can to
 
 | Option | What it does |
 | --- | --- |
-| `--precept-tests <file>` | Runs only the tests whose IDs are in the file, one ID per line. Blank lines are ignored. With `--precept-filter`, a test must match both. |
-| `--precept-list-json <file>` | With `--list-tests`, also writes the listed tests to the file as JSON: each test's `id`, `name`, `suite`, `className`, `tags`, `file`, `line` and `maxAttempts`. The `id` values are what `--precept-tests` takes. Without `--list-tests` the option is refused. On Linux and macOS only you can read the file. |
+| `--precept-tests-file <file>` | Runs only the tests whose IDs are in the file, one ID per line. Blank lines are ignored. With `--precept-filter`, a test must match both. |
+| `--precept-list-tests-json <file>` | With `--list-tests`, also writes the listed tests to the file as JSON: each test's `id`, `name`, `suite`, `className`, `tags`, `file`, `line` and `maxAttempts`. The `id` values are what `--precept-tests-file` takes. Without `--list-tests` the option is refused. On Linux and macOS only you can read the file. |
 
 ```bash
-dotnet run --project Checkout.Tests -- --list-tests --precept-list-json tests.json
-dotnet run --project Checkout.Tests -- --precept-tests ids.txt
+dotnet run --project Checkout.Tests -- --list-tests --precept-list-tests-json tests.json
+dotnet run --project Checkout.Tests -- --precept-tests-file ids.txt
 ```
 
 ## Removing tests from an environment
