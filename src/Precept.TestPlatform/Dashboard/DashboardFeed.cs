@@ -796,7 +796,7 @@ internal sealed class DashboardFeed : ITestAttemptObserver
         line.Length <= maxLength ? line : string.Concat(line.AsSpan(0, maxLength), "…");
 
     /// <summary>The end of a log, within the limits, with a first line saying what was left out.</summary>
-    private static IReadOnlyList<string> Trim(IReadOnlyList<string> messages)
+    internal static IReadOnlyList<string> Trim(IReadOnlyList<string> messages)
     {
         var kept = new List<string>();
         var chars = 0;
