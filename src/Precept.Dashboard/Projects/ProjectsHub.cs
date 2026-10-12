@@ -569,9 +569,6 @@ internal sealed class ProjectsHub
         _broadcast(UiMessages.ProjectRemoved(id));
     }
 
-    /// <summary>A run that connects is a project the catalog now knows, whether or not any folder covers it.</summary>
-    public void OnHello(HelloMessage hello) => _catalog.Learn(hello.ProjectPath);
-
     /// <summary>What the project card's "last run" shows next.</summary>
     public void OnRunFinished(HelloMessage hello, RunFinishedMessage summary) =>
         _catalog.RecordRun(hello.ProjectPath, new LastRun(

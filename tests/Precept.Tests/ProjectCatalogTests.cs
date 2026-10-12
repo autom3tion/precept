@@ -128,24 +128,6 @@ public class ProjectCatalogTests
         Check.Equal(0, catalog.Folders.Count, "nothing stored");
     }
 
-    [Test("A project that ran is learned, and a removed one stays removed")]
-    public async Task LearnAndRemove()
-    {
-        var root = Root();
-        var home = Root();
-        var project = Project(root, "Learned.Tests/Learned.Tests.csproj");
-        var (catalog, _) = Catalog(home);
-        await catalog.StartAsync(CancellationToken.None);
-
-        catalog.Learn(project);
-        await Eventually.Until(() => catalog.Projects.Any(p => p.Source == ProjectSource.Run && p.State == ProjectState.Ready), "learned");
-
-        catalog.RemoveProject(catalog.Projects.Single().Id);
-        catalog.Learn(project);
-
-        Check.Equal(0, catalog.Projects.Count, "removed means removed, however often it runs");
-    }
-
     [Test("A removed project stays removed on refresh and comes back when its folder is added again")]
     public async Task AddingTheFolderRestores()
     {
@@ -214,9 +196,13 @@ public class ProjectCatalogTests
         var own = Project(root, "Own.Tests/Own.Tests.csproj");
         var covered = Project(root, "sub/Covered.Tests/Covered.Tests.csproj");
         var learned = Project(root, "Learned.Tests/Learned.Tests.csproj");
-        var (catalog, _) = Catalog(Root(), removed: removed);
+
+        // Nothing learns a project from a run any more, but a list saved by a dashboard that did
+        // still holds such entries, and they are kept as they were.
+        var home = Root();
+        CatalogFile.Write(Path.Combine(home.FullName, CatalogFile.FileName), new CatalogData([], [new CatalogEntry(learned, ProjectSource.Run, false, null)]));
+        var (catalog, _) = Catalog(home, removed: removed);
         await catalog.StartAsync(CancellationToken.None);
-        catalog.Learn(learned);
         await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
         await catalog.AddFolderAsync(Path.Combine(root.FullName, "sub"), CancellationToken.None);
         await Settled(catalog, "inspected");
@@ -224,7 +210,7 @@ public class ProjectCatalogTests
         catalog.RemoveFolder(root.FullName);
 
         Check.Equal(string.Join(",", new[] { learned, covered }.Order(StringComparer.Ordinal)),
-            string.Join(",", catalog.Projects.Select(p => p.Path)), "the run's project and the one another folder covers stay");
+            string.Join(",", catalog.Projects.Select(p => p.Path)), "a project an earlier dashboard learned from a run stays, and so does the one another folder covers");
         Check.Equal(ProjectInspector.IdFor(own), removed.Single(), "the folder's own project is gone, and the page is told");
     }
 
@@ -298,7 +284,7 @@ public class ProjectCatalogTests
         var catalog = new ProjectCatalog(Path.Combine(blocker, CatalogFile.FileName), Facts, _ => { }, _ => { });
         await catalog.StartAsync(CancellationToken.None);
 
-        catalog.Learn(project);
+        await catalog.AddFolderAsync(Path.GetDirectoryName(project)!, CancellationToken.None);
 
         await Eventually.Until(() => catalog.Projects.Any(p => p.State == ProjectState.Ready), "inspected all the same");
         Check.True(catalog.SaveProblem is { Length: > 0 }, "the failed save is reported");
@@ -360,7 +346,7 @@ public class ProjectCatalogTests
         var project = Project(root, "Acme.Tests/Acme.Tests.csproj");
         var (catalog, _) = Catalog(home);
         await catalog.StartAsync(CancellationToken.None);
-        catalog.Learn(project);
+        await catalog.AddFolderAsync(Path.GetDirectoryName(project)!, CancellationToken.None);
 
         var run = new LastRun(3, 1, 0, DateTimeOffset.UnixEpoch.AddMinutes(2), "dev", DateTimeOffset.UnixEpoch);
         catalog.RecordRun(project, run);
@@ -378,7 +364,7 @@ public class ProjectCatalogTests
         var project = Project(root, "Acme.Tests/Acme.Tests.csproj");
         var (catalog, _) = Catalog(home);
         await catalog.StartAsync(CancellationToken.None);
-        catalog.Learn(project);
+        await catalog.AddFolderAsync(Path.GetDirectoryName(project)!, CancellationToken.None);
         await Settled(catalog, "inspected");
 
         catalog.SetTestCount(catalog.Projects.Single().Id, 142);

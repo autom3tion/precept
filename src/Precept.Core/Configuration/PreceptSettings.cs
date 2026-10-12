@@ -100,12 +100,6 @@ public sealed class PreceptSettings
     /// </summary>
     public PreceptReportingSettings Reporting { get; set; } = new();
 
-    /// <summary>
-    /// Whether a local run streams itself to a running dashboard. See
-    /// <see cref="PreceptDashboardSettings"/>.
-    /// </summary>
-    public PreceptDashboardSettings Dashboard { get; set; } = new();
-
     /// <summary>Named database connection strings for the data module.</summary>
     public Dictionary<string, string> ConnectionStrings { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 

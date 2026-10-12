@@ -362,7 +362,6 @@ internal sealed class RunWatcher(
             {
                 await RunConversation.ServeAsync(
                     channel,
-                    token: null,
                     store,
                     hub,
                     projects,

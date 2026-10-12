@@ -78,18 +78,6 @@
         "type": "string"
       }
     },
-    "Dashboard": {
-      "description": "Whether a local run streams itself to a running dashboard. See PreceptDashboardSettings.",
-      "type": "object",
-      "additionalProperties": true,
-      "properties": {
-        "Enabled": {
-          "description": "Looks for a running dashboard and streams the run to it. With no dashboard running, looking costs one file check every two seconds.",
-          "type": "boolean",
-          "default": true
-        }
-      }
-    },
     "DefaultRetries": {
       "description": "How many times a failing test is rerun when it has no explicit RetryAttribute. 0 — the default — reruns nothing; 2 means a test may run three times in all.",
       "type": "integer"

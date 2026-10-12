@@ -3,8 +3,7 @@ using Precept.Tooling.Projects;
 namespace Precept.Dashboard.Projects;
 
 /// <summary>
-/// The projects the dashboard offers: found under folders the user added, or learned from runs that
-/// connected. Every method may be called from any thread; <c>changed</c>, <c>removed</c> and
+/// The projects the dashboard offers: found under folders the user added. Every method may be called from any thread; <c>changed</c>, <c>removed</c> and
 /// <c>foldersChanged</c> are raised outside the lock, so a handler may call back in.
 /// </summary>
 internal sealed class ProjectCatalog(
@@ -216,8 +215,8 @@ internal sealed class ProjectCatalog(
     }
 
     /// <summary>
-    /// Takes the folder's projects off the list with it, unless another folder still covers them or a
-    /// run brought them in. A project the user removed keeps its marker, in case the folder comes back.
+    /// Takes the folder's projects off the list with it, unless another folder still covers them or an
+    /// earlier build of the dashboard learned them from a run. A project the user removed keeps its marker, in case the folder comes back.
     /// </summary>
     public void RemoveFolder(string path)
     {
@@ -302,36 +301,6 @@ internal sealed class ProjectCatalog(
 
         Save();
         Removed(id);
-    }
-
-    public void Learn(string projectPath)
-    {
-        if (string.IsNullOrWhiteSpace(projectPath))
-        {
-            return;
-        }
-
-        var full = Path.GetFullPath(projectPath);
-        if (!File.Exists(full))
-        {
-            return;
-        }
-
-        Entry entry;
-        lock (_gate)
-        {
-            // A removed project stays removed: it ran, but the user said they do not want it listed.
-            if (_entries.ContainsKey(full))
-            {
-                return;
-            }
-
-            entry = new Entry(full, ProjectSource.Run);
-            _entries[full] = entry;
-        }
-
-        Save();
-        StartInspection(entry, Stamp(full));
     }
 
     public void RecordRun(string projectPath, LastRun run)

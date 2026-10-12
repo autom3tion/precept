@@ -7,7 +7,7 @@
 @{
     var name = CatalogText.NameOf(Project);
     var launch = Projects.Launch(Project.Id);
-    var meta = new[] { Project.Facts?.PreceptVersion is { } v ? $"Precept {v}" : null, Project.Source == ProjectSource.Run ? "learned from a run" : null }.OfType<string>().ToList();
+    var meta = new[] { Project.Facts?.PreceptVersion is { } v ? $"Precept {v}" : null}.OfType<string>().ToList();
 }
 
 <div class="card-wrap">

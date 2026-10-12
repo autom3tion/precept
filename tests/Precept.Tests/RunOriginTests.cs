@@ -39,11 +39,4 @@ public class RunOriginTests
 
         Check.Equal("", RunOrigin.ProjectPath(_ => null, output), "no answer is better than a wrong one");
     }
-
-    [Test("The launch id comes from the dashboard's variable")]
-    public void LaunchIdFromVariable()
-    {
-        Check.Equal("abc", RunOrigin.LaunchId(name => name == RunOrigin.LaunchVariable ? " abc " : null), "trimmed");
-        Check.Equal("", RunOrigin.LaunchId(_ => null), "empty when not launched by a dashboard");
-    }
 }

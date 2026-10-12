@@ -424,13 +424,13 @@ public class DashboardUxServerTests
     {
         var dir = Root("precept-ux-source");
         var project = Path.Combine(dir.FullName, "Acme.Tests.csproj");
-        File.WriteAllText(project, "<Project />");
+        File.WriteAllText(project, "<Project><ItemGroup><PackageReference Include=\"Precept.TestPlatform\" /></ItemGroup></Project>");
         var catalog = new ProjectCatalog(
             Path.Combine(Root("precept-ux-source-home").FullName, CatalogFile.FileName),
             (_, _) => Task.FromResult(new ProjectFacts("Acme.Tests", "0.13.0", "local", "default", ["local"], "/out/a.dll", ["net10.0"])),
             _ => { },
             _ => { });
-        catalog.Learn(project);
+        await catalog.AddFolderAsync(Path.GetDirectoryName(project)!, CancellationToken.None);
         await Eventually.Until(() => catalog.Projects.SingleOrDefault()?.State == ProjectState.Ready, "the project is inspected");
         return (catalog, catalog.Projects.Single().Id);
     }

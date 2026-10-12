@@ -130,7 +130,7 @@ public class DashboardCommandTests
         var file = TempFile();
 
         // Our own pid is certainly alive, and nothing listens on this port: exactly a reused pid.
-        DashboardAddressFile.Write(file, new DashboardAddress(1, "old", DashboardProtocol.Version, System.Environment.ProcessId, "old"));
+        DashboardAddressFile.Write(file, new DashboardAddress(1, DashboardProtocol.Version, System.Environment.ProcessId, "old"));
 
         using var stop = new CancellationTokenSource();
         var output = new StringWriter();

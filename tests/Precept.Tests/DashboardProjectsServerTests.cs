@@ -71,21 +71,4 @@ public class DashboardProjectsServerTests
         Check.Equal(1, kinds.Count(k => k == "replayed"), "once");
         await run.CompleteAsync();
     }
-
-    [Test("A run that connects is learned as a project")]
-    public async Task RunIsLearned()
-    {
-        var dir = Directory.CreateTempSubdirectory("precept-projects-run");
-        var csproj = Path.Combine(dir.FullName, "Run.Tests.csproj");
-        File.WriteAllText(csproj, "<Project />");
-        var file = TempFile();
-        await using var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
-        using var page = await DashboardTestPage.OpenAsync(server);
-
-        var run = await TestRun.StartAsync(server, runId: "r", projectPath: csproj);
-
-        var seen = await ReadUntil(page, m => m.GetProperty("kind").GetString() == "project");
-        Check.Equal("run", seen.Last().GetProperty("project").GetProperty("source").GetString()!, "learned from the run");
-        await run.CompleteAsync();
-    }
 }

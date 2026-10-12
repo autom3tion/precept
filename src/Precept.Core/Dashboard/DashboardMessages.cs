@@ -25,11 +25,9 @@ namespace Precept.Dashboard;
 [JsonDerivedType(typeof(StreamEndedMessage), "streamEnded")]
 internal record DashboardMessage;
 
-/// <summary>The first thing a run says. The token is the only credential in the protocol.</summary>
+/// <summary>The first thing a run says to whoever connected to it.</summary>
 internal sealed record HelloMessage : DashboardMessage
 {
-    public string Token { get; init; } = "";
-
     public int Protocol { get; init; }
 
     public string PreceptVersion { get; init; } = "";
@@ -50,9 +48,6 @@ internal sealed record HelloMessage : DashboardMessage
 
     /// <summary>The project file the run was built from, or empty when it could not be told.</summary>
     public string ProjectPath { get; init; } = "";
-
-    /// <summary>Set when a dashboard started this run: the launch the project view is waiting for.</summary>
-    public string LaunchId { get; init; } = "";
 }
 
 internal sealed record WelcomeMessage : DashboardMessage
@@ -60,7 +55,7 @@ internal sealed record WelcomeMessage : DashboardMessage
     public int Protocol { get; init; }
 }
 
-/// <summary>Why the dashboard will not take a run: <c>token</c> or <c>protocol</c>.</summary>
+/// <summary>Why the dashboard will not take a run: <c>run</c> or <c>protocol</c>.</summary>
 internal sealed record RejectedMessage : DashboardMessage
 {
     public string Reason { get; init; } = "";

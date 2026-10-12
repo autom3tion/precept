@@ -57,15 +57,12 @@
   <!--
     Where the run came from, for the local dashboard. The Precept.TestPlatform NuGet package writes
     this in build/ targets of its own; it is spelled out here because this project consumes it as a
-    ProjectReference, and build assets do not flow across those. The settings file is copied for the
-    same reason: the suite states Dashboard:Enabled itself rather than streaming to whatever dashboard
-    the machine happens to run, the way it states IsContinuousIntegration.
+    ProjectReference, and build assets do not flow across those.
   -->
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="Precept.ProjectPath"
                                     Value="$(MSBuildProjectFullPath)"
                                     Visible="false" />
-    <None Include="precept.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

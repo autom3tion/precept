@@ -14,9 +14,9 @@ public class DashboardProtocolTests
     {
         DashboardMessage[] messages =
         [
-            new HelloMessage { Token = "t", Protocol = 1, RunId = "r", TestCount = 3, StartTime = DateTimeOffset.UnixEpoch },
+            new HelloMessage { Protocol = 1, RunId = "r", TestCount = 3, StartTime = DateTimeOffset.UnixEpoch },
             new WelcomeMessage { Protocol = 1 },
-            new RejectedMessage { Reason = "token", Protocol = 1 },
+            new RejectedMessage { Reason = "run", Protocol = 1 },
             new SnapshotMessage
             {
                 Tests = [new DashboardTestRow { TestId = "a", State = DashboardTestState.Running, MaxAttempts = 2 }],

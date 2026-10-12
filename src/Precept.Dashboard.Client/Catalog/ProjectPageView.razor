@@ -85,7 +85,7 @@ else
                 }
                 @if (launch is { RunId: null } && Page.IsUnlinked(launch))
                 {
-                    <div class="notice">Live status is unavailable. The run may use an older Precept, or have <code>Dashboard:Enabled</code> set to false. Output shows everything.</div>
+                    <div class="notice">Live status is unavailable. The run may use a Precept from before runs kept a record. Output shows everything.</div>
                 }
             </div>
 

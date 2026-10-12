@@ -451,13 +451,13 @@ public class RunLauncherTests
         try
         {
             var project = Path.Combine(home.FullName, "Acme.Tests.csproj");
-            File.WriteAllText(project, "<Project />");
+            File.WriteAllText(project, "<Project><ItemGroup><PackageReference Include=\"Precept.TestPlatform\" /></ItemGroup></Project>");
             var catalog = new ProjectCatalog(
                 Path.Combine(home.FullName, CatalogFile.FileName),
                 (_, _) => Task.FromResult(Ready.Facts!),
                 _ => { },
                 _ => { });
-            catalog.Learn(project);
+            await catalog.AddFolderAsync(Path.GetDirectoryName(project)!, CancellationToken.None);
             await Eventually.Until(() => catalog.Projects.SingleOrDefault()?.State == ProjectState.Ready, "the project is inspected");
             var id = catalog.Projects.Single().Id;
 
@@ -508,13 +508,13 @@ public class RunLauncherTests
         try
         {
             var project = Path.Combine(home.FullName, "Acme.Tests.csproj");
-            File.WriteAllText(project, "<Project />");
+            File.WriteAllText(project, "<Project><ItemGroup><PackageReference Include=\"Precept.TestPlatform\" /></ItemGroup></Project>");
             var catalog = new ProjectCatalog(
                 Path.Combine(home.FullName, CatalogFile.FileName),
                 (_, _) => Task.FromResult(Ready.Facts!),
                 _ => { },
                 _ => { });
-            catalog.Learn(project);
+            await catalog.AddFolderAsync(Path.GetDirectoryName(project)!, CancellationToken.None);
             await Eventually.Until(() => catalog.Projects.SingleOrDefault()?.State == ProjectState.Ready, "the project is inspected");
             var id = catalog.Projects.Single().Id;
 

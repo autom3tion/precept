@@ -1,6 +1,3 @@
-using System.Net.WebSockets;
-using System.Security.Cryptography;
-using System.Text;
 using Precept.Dashboard.Projects;
 
 namespace Precept.Dashboard;
@@ -15,7 +12,6 @@ internal static class RunConversation
     private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(1);
 
     /// <param name="channel">The connection. The caller owns it and disposes it.</param>
-    /// <param name="token">What the run's hello must present, or null for a channel that needs none: a pipe only its owner can open.</param>
     /// <param name="store">Where the run's session is kept.</param>
     /// <param name="hub">The open pages.</param>
     /// <param name="projects">The catalog, told of the run and of its end.</param>
@@ -32,7 +28,6 @@ internal static class RunConversation
     /// </param>
     public static async Task ServeAsync(
         IRunChannel channel,
-        string? token,
         SessionStore store,
         UiHub hub,
         ProjectsHub projects,
@@ -61,12 +56,6 @@ internal static class RunConversation
             return;
         }
 
-        if (token is not null && !TokenMatches(hello.Token, token))
-        {
-            await RejectAsync(channel, new RejectedMessage { Reason = "token", Protocol = DashboardProtocol.Version }, lifetime.Token).ConfigureAwait(false);
-            return;
-        }
-
         if (expectedRunId is not null && !string.Equals(hello.RunId, expectedRunId, StringComparison.Ordinal))
         {
             await RejectAsync(channel, new RejectedMessage { Reason = "run", Protocol = DashboardProtocol.Version }, lifetime.Token).ConfigureAwait(false);
@@ -88,7 +77,7 @@ internal static class RunConversation
                     ? "Update the tool: dotnet tool update --global Precept.Dashboard."
                     : "Update the project's Precept packages.";
 
-                Open(store, hub, hello with { Token = "" }, SessionStatus.Rejected,
+                Open(store, hub, hello, SessionStatus.Rejected,
                     $"This run speaks dashboard protocol {hello.Protocol} and this dashboard speaks {DashboardProtocol.Version}. {fix}",
                     ref session, ref generation);
                 await RejectAsync(channel, new RejectedMessage { Reason = "protocol", Protocol = DashboardProtocol.Version }, lifetime.Token).ConfigureAwait(false);
@@ -96,7 +85,7 @@ internal static class RunConversation
             }
 
             await channel.SendAsync(new WelcomeMessage { Protocol = DashboardProtocol.Version }, lifetime.Token).ConfigureAwait(false);
-            Open(store, hub, hello with { Token = "" }, SessionStatus.Running, null, ref session, ref generation);
+            Open(store, hub, hello, SessionStatus.Running, null, ref session, ref generation);
             var running = session!;
 
             if (catchUp is not null)
@@ -128,10 +117,6 @@ internal static class RunConversation
                     }
                 }
             }
-
-            // The catalog's own project, not the session's: a run that never opens a page still
-            // teaches the dashboard where its project lives.
-            projects.OnHello(hello);
 
             link = new RunLink(running.Id);
             hub.RunConnected(running.Id, link);
@@ -190,7 +175,7 @@ internal static class RunConversation
 
             // The run closed its side. Completing the link accepts nothing new but lets the sender
             // drain what is already queued, for up to CloseTimeout. The close comes only after that,
-            // because on a socket the close is a send too and two concurrent sends are illegal.
+            // so nothing the run is still owed is cut off.
             link.Complete();
             await Task.WhenAny(sender, Task.Delay(CloseTimeout)).ConfigureAwait(false);
             hub.RunDisconnected(running.Id, link);
@@ -255,10 +240,7 @@ internal static class RunConversation
     }
 
     private static bool IsTheEnd(Exception ex) =>
-        ex is OperationCanceledException or WebSocketException or IOException or ObjectDisposedException;
-
-    private static bool TokenMatches(string presented, string expected) =>
-        CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(presented), Encoding.UTF8.GetBytes(expected));
+        ex is OperationCanceledException or IOException or ObjectDisposedException;
 
     /// <summary>Says why, then closes: a refused run gets one message and nothing more.</summary>
     private static async Task RejectAsync(IRunChannel channel, DashboardMessage message, CancellationToken cancellationToken)

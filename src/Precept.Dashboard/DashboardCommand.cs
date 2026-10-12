@@ -100,7 +100,7 @@ internal static class DashboardCommand
         {
             await output.WriteLineAsync(
                 $"The dashboard could not write {file}: {ex.Message}{Environment.NewLine}" +
-                $"Set {DashboardAddressFile.PathVariable} to a file you can write, in this shell and in the one that runs the tests.");
+                $"Set {DashboardAddressFile.PathVariable} to a file you can write.");
             return 1;
         }
 

@@ -18,17 +18,6 @@ namespace Precept.Dashboard;
 
 internal sealed class DashboardServer : IAsyncDisposable
 {
-    // New routes are private by default: only what is listed here, and the page's own files
-    // (StaticAssets.IsPublic, exactly the embedded ones), answer without the key.
-    // Endpoint routing folds "/ui/" onto the same handler as "/ui", so a middleware that compared
-    // the path against "/ui" let a trailing slash through with no key at all - matching this
-    // list instead of the other way round means an unlisted route, present or future, is closed
-    // until someone opens it on purpose.
-    private static readonly HashSet<string> PublicPaths = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "/runs", // its own token
-    };
-
     private readonly WebApplication _app;
     private readonly string _addressFile;
     private readonly ProjectsHub _projects;
@@ -88,7 +77,6 @@ internal sealed class DashboardServer : IAsyncDisposable
         // withdraw the address and stop launched runs while their sockets are still open.
         var shutdown = new CancellationTokenSource();
         var stopping = shutdown.Token;
-        var token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
         var key = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
         var store = new SessionStore();
         var hub = new UiHub(store, stopping);
@@ -171,13 +159,13 @@ internal sealed class DashboardServer : IAsyncDisposable
         });
 
         // The dashboard builds and runs code as its user; loopback is reachable by every account on
-        // the machine, so every route needs the key, except the public ones above - checked here,
+        // the machine, so every route needs the key, except the page's own files - checked here,
         // before routing, so a path routing would fold onto a private endpoint (a trailing slash on
         // "/ui", different casing) never reaches it uncounted.
         app.Use(async (context, requestNext) =>
         {
             var path = context.Request.Path.Value ?? "/";
-            if (!PublicPaths.Contains(path) && !StaticAssets.IsPublic(path) && !PageKey.Allows(context, key))
+            if (!StaticAssets.IsPublic(path) && !PageKey.Allows(context, key))
             {
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 return;
@@ -187,7 +175,6 @@ internal sealed class DashboardServer : IAsyncDisposable
         });
 
         app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(15) });
-        app.Map("/runs", context => RunEndpoint.HandleAsync(context, token, store, hub, projects, stopping));
         app.Map("/ui", context => hub.HandleAsync(context, boundPort));
         app.MapGet("/api/sessions", () =>
         {
@@ -205,7 +192,7 @@ internal sealed class DashboardServer : IAsyncDisposable
         // has a new key), and the page stops retrying and says how to get in.
         app.MapGet("/api/key", () => Results.NoContent());
 
-        // Not in PublicPaths: the key is checked above like every other /api route.
+        // The key is checked above like every other /api route.
         app.MapGet("/api/artifact", (HttpContext context, string? run, string? path) =>
             ArtifactEndpoint.Serve(context, store, run, path));
         app.MapPost("/api/trace", (string? run, string? path) =>
@@ -222,7 +209,7 @@ internal sealed class DashboardServer : IAsyncDisposable
             .GetRequiredFeature<IServerAddressesFeature>().Addresses
             .Select(a => new Uri(a).Port).First(p => p != viewerPort);
 
-        var address = new DashboardAddress(boundPort, token, DashboardProtocol.Version, Environment.ProcessId, Version, key);
+        var address = new DashboardAddress(boundPort, DashboardProtocol.Version, Environment.ProcessId, Version, key);
 
         try
         {
@@ -286,7 +273,7 @@ internal sealed class DashboardServer : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        // The files go first, so no run tries to connect to a dashboard that is on its way out. The
+        // The files go first, so a second start does not find a dashboard that is on its way out. The
         // open file is checked against the address file, which says whether a newer dashboard has
         // taken both over since.
         if (DashboardAddressFile.TryRead(_addressFile, _ => true) is { } current && current.Pid == Environment.ProcessId)

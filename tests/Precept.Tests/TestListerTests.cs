@@ -64,7 +64,7 @@ public class TestListerTests
     {
         var dir = TempDir("precept-lister");
         var path = Path.Combine(dir.FullName, "Acme.Tests.csproj");
-        File.WriteAllText(path, "<Project />");
+        File.WriteAllText(path, "<Project><ItemGroup><PackageReference Include=\"Precept.TestPlatform\" /></ItemGroup></Project>");
         return path;
     }
 
@@ -307,7 +307,7 @@ public class TestListerTests
             (_, _) => Task.FromResult(Facts("/out/a.dll")),
             _ => { },
             _ => { });
-        catalog.Learn(project);
+        await catalog.AddFolderAsync(Path.GetDirectoryName(project)!, CancellationToken.None);
         await Eventually.Until(() => catalog.Projects.SingleOrDefault()?.State == ProjectState.Ready, "the project is inspected");
         return (catalog, catalog.Projects.Single().Id);
     }

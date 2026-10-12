@@ -212,7 +212,7 @@ public class DashboardPageKeyTests
         var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
 
         // What a second dashboard, started with the same file, leaves behind it.
-        var newer = new DashboardAddress(1, "t", DashboardProtocol.Version, System.Environment.ProcessId + 1, "v", "newer-key");
+        var newer = new DashboardAddress(1, DashboardProtocol.Version, System.Environment.ProcessId + 1, "v", "newer-key");
         DashboardAddressFile.Write(file, newer);
         BrowserOpenFile.Write(server.OpenFile, newer);
 

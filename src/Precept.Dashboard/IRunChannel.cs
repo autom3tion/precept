@@ -1,11 +1,10 @@
 using System.IO.Pipes;
-using System.Net.WebSockets;
 
 namespace Precept.Dashboard;
 
 /// <summary>
-/// A connection to one run, as the dashboard sees it: a socket the run dialled, or a pipe the
-/// dashboard connected to. The conversation is the same over both.
+/// A connection to one run, as the dashboard sees it: the pipe the dashboard connected to. An
+/// interface so the conversation can be tested with no pipe.
 /// </summary>
 internal interface IRunChannel : IAsyncDisposable
 {
@@ -16,36 +15,6 @@ internal interface IRunChannel : IAsyncDisposable
 
     /// <summary>Ends the conversation from this side. Never throws: there may be nobody left to tell.</summary>
     Task CloseAsync();
-}
-
-internal sealed class WebSocketRunChannel(WebSocket socket) : IRunChannel
-{
-    private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(1);
-
-    public async Task<PipePayload?> ReceiveAsync(int maxBytes, CancellationToken cancellationToken) =>
-        await WebSocketText.ReceiveAnyAsync(socket, maxBytes, cancellationToken).ConfigureAwait(false) is { } payload
-            ? new PipePayload(payload.IsText, payload.Bytes)
-            : null;
-
-    public Task SendAsync(DashboardMessage message, CancellationToken cancellationToken) =>
-        WebSocketText.SendAsync(socket, DashboardProtocol.Serialize(message), cancellationToken);
-
-    // A WebSocket close is a handshake, not a hang-up: this side must answer before the socket is
-    // disposed, or the peer sees a reset that can discard what it sent and had not seen acknowledged.
-    public async Task CloseAsync()
-    {
-        try
-        {
-            using var timeout = new CancellationTokenSource(CloseTimeout);
-            await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, timeout.Token).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is OperationCanceledException or WebSocketException or TimeoutException)
-        {
-        }
-    }
-
-    // The request that accepted the socket owns it.
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }
 
 internal sealed class PipeRunChannel : IRunChannel

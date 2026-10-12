@@ -172,10 +172,8 @@ internal sealed class DashboardConnection : IAsyncDisposable
     }
 
     /// <summary>
-    /// Sends what is queued, for at most <paramref name="grace"/>, then closes the socket. When
-    /// receiving was started, the close takes up to two more <see cref="CloseTimeout"/>s: one to send
-    /// the close frame and one for the reader to see the reply. Without a reader, the transport's own
-    /// disposal bounds its close to one second. A run's end waits no longer than that for a dashboard,
+    /// Sends what is queued, for at most <paramref name="grace"/>, then closes the transport.
+    /// Closing ends the stream, and the reader running on it ends with it. A run's end waits no longer than that for a dashboard,
     /// however slowly it is reading.
     /// </summary>
     public async Task CompleteAsync(TimeSpan grace)
@@ -188,11 +186,8 @@ internal sealed class DashboardConnection : IAsyncDisposable
 
         if (_receiveStarted)
         {
-            // The reader already running has to be the one that drains the dashboard's close reply:
-            // two concurrent receives on one socket throw, and cancelling a receive aborts it (the
-            // phase-1 lost-message bug). Without a reader, nobody would drain that reply and disposal
-            // would abort a socket left in CloseSent, so that path skips CloseAsync and lets the
-            // transport's DisposeAsync run its own close-and-drain on the still-Open socket.
+            // The transport is closed while the reader is still on it, which is what ends the reader:
+            // a pipe has no reply to wait for, and the wait below is only for the reader to notice.
             using (var timeout = new CancellationTokenSource(CloseTimeout))
             {
                 await _transport.CloseAsync(timeout.Token).ConfigureAwait(false);

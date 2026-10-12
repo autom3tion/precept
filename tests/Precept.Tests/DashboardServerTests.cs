@@ -88,18 +88,6 @@ public class DashboardServerTests
             "the stream shows whatever the application under test shows");
     }
 
-    [Test("A browser page cannot pretend to be a run")]
-    public async Task BrowserCannotBeARun()
-    {
-        await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
-        using var socket = new ClientWebSocket();
-        socket.Options.SetRequestHeader("Origin", $"http://127.0.0.1:{server.Address.Port}");
-
-        await Check.ThrowsAsync<WebSocketException>(
-            () => socket.ConnectAsync(server.Address.RunsUri, CancellationToken.None),
-            "runs never carry an Origin, browsers always do");
-    }
-
     [Test("A page that opens late is replayed what it missed")]
     public async Task LatePageIsReplayed()
     {
@@ -223,37 +211,6 @@ public class DashboardServerTests
             "no live log is kept, every verdict is, and the order holds");
     }
 
-    [Test("A run that reconnects under the same run id stays running while the new connection is open")]
-    public async Task ReconnectKeepsTheSessionRunning()
-    {
-        await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
-        var hello = new HelloMessage { RunId = "same", Assembly = "Acme.Tests", Protocol = DashboardProtocol.Version, Token = server.Address.Token };
-
-        using var first = await JoinAsync(server, hello);
-        using var second = await JoinAsync(server, hello);
-
-        // A clean close: the dashboard answers it, and its handler for the first socket then ends.
-        await first.CloseAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
-        await Task.Delay(300);
-
-        Check.Equal(SessionStatus.Running, Views(server).Single().Status, "the old connection's end does not hide the new one");
-
-        await second.CloseAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
-        await Eventually.Until(() => Views(server).Single().Status == SessionStatus.Disconnected, "the current connection's end still counts");
-    }
-
-    private static async Task<ClientWebSocket> JoinAsync(DashboardServer server, HelloMessage hello)
-    {
-        var socket = new ClientWebSocket();
-        await socket.ConnectAsync(server.Address.RunsUri, CancellationToken.None);
-        await WebSocketText.SendAsync(socket, DashboardProtocol.Serialize(hello), CancellationToken.None);
-
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        var reply = await WebSocketText.ReceiveAsync(socket, DashboardProtocol.MaxMessageBytes, timeout.Token);
-        Check.True(reply is not null && DashboardProtocol.Deserialize(reply) is WelcomeMessage, "the dashboard welcomed the run");
-        return socket;
-    }
-
     private static string[] Kinds(DashboardServer server)
     {
         lock (server.Store.Gate)
@@ -285,5 +242,18 @@ public class DashboardServerTests
         var response = await http.SendAsync(request);
 
         Check.Equal(HttpStatusCode.BadRequest, response.StatusCode, "a rebound Host is refused, whatever endpoint it names");
+    }
+
+    [Test("The dashboard has no door for a run to knock on")]
+    public async Task NothingAnswersWhereRunsUsedToDial()
+    {
+        var file = TempFile();
+        await using var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
+        using var http = DashboardTestPage.Http(server);
+
+        using var response = await http.GetAsync($"http://127.0.0.1:{server.Address.Port}/runs");
+
+        Check.Equal(System.Net.HttpStatusCode.NotFound, response.StatusCode, "a run is found from its record and reached on its pipe; nothing listens for one");
+        Check.False(File.ReadAllText(file).Contains("token", StringComparison.OrdinalIgnoreCase), "and the address file carries no token for one to present");
     }
 }

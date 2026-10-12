@@ -4,12 +4,9 @@ using System.Text.Json.Serialization;
 
 namespace Precept.Dashboard;
 
-/// <summary>Where a running dashboard listens, and the token a run must present to it.</summary>
-internal sealed record DashboardAddress(int Port, string Token, int Protocol, int Pid, string Version, string Key = "")
+/// <summary>Where a running dashboard listens, and the key its page must present to it.</summary>
+internal sealed record DashboardAddress(int Port, int Protocol, int Pid, string Version, string Key = "")
 {
-    [JsonIgnore]
-    public Uri RunsUri => new($"ws://127.0.0.1:{Port}/runs");
-
     [JsonIgnore]
     public string PageUrl => $"http://127.0.0.1:{Port}/";
 
@@ -20,8 +17,8 @@ internal sealed record DashboardAddress(int Port, string Token, int Protocol, in
 }
 
 /// <summary>
-/// The file a running dashboard announces itself in. Runs find the dashboard by reading it, so no
-/// test process ever has to listen on a port.
+/// The file a running dashboard announces itself in, for its own use: a second start finds the
+/// first by reading it. A run never reads it.
 /// </summary>
 internal static class DashboardAddressFile
 {
@@ -52,7 +49,7 @@ internal static class DashboardAddressFile
             }
 
             var address = JsonSerializer.Deserialize<DashboardAddress>(File.ReadAllBytes(path), DashboardProtocol.Json);
-            if (address is null || address.Port <= 0 || string.IsNullOrEmpty(address.Token))
+            if (address is null || address.Port <= 0)
             {
                 return null;
             }

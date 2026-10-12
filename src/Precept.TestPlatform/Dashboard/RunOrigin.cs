@@ -1,14 +1,12 @@
 namespace Precept.TestPlatform.Dashboard;
 
 /// <summary>
-/// What a run tells the dashboard about where it came from: the project it was built from, so the
-/// dashboard can list it as a card, and the launch that started it, so a project view can follow
-/// the run it asked for.
+/// What a run says about where it came from: the project it was built from, so a tool can tell
+/// which project a run belongs to.
 /// </summary>
 internal static class RunOrigin
 {
     public const string ProjectPathProperty = "Precept.ProjectPath";
-    public const string LaunchVariable = "PRECEPT_DASHBOARD_LAUNCH";
 
     private const int MaxLevels = 6;
 
@@ -48,7 +46,4 @@ internal static class RunOrigin
 
         return "";
     }
-
-    public static string LaunchId(Func<string, string?>? variable = null) =>
-        (variable ?? Environment.GetEnvironmentVariable)(LaunchVariable)?.Trim() ?? "";
 }

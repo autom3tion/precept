@@ -27,7 +27,7 @@ public class RunConversationTests
         {
             await using (channel)
             {
-                await RunConversation.ServeAsync(channel, token: null, server.Store, server.Hub, server.Projects, None, catchUp);
+                await RunConversation.ServeAsync(channel, server.Store, server.Hub, server.Projects, None, catchUp);
             }
         });
 
@@ -194,5 +194,26 @@ public class RunConversationTests
 
         Check.True(channel is null, "there is no run there");
         Check.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(3), "and finding that out is bounded");
+    }
+
+    [Test("A run reached a second time stays running when the first connection ends")]
+    public async Task AnOlderConnectionEndingDoesNotEndTheRun()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        await using var pipe = RunPipe.TryOpen(out _)!;
+
+        var (firstRun, firstServed) = await MeetAsync(server, pipe);
+        var first = await DashboardConnection.OpenAsync(firstRun, Hello("twice"), Soon, None);
+        var (secondRun, secondServed) = await MeetAsync(server, pipe);
+        var second = await DashboardConnection.OpenAsync(secondRun, Hello("twice"), Soon, None);
+
+        await first.Connection!.DisposeAsync();
+        await firstServed.WaitAsync(Soon);
+
+        Check.Equal(SessionStatus.Running, Status(server, "twice"), "the newer connection owns the session; the older one's end says nothing about the run");
+
+        await second.Connection!.DisposeAsync();
+        await secondServed.WaitAsync(Soon);
+        Check.Equal(SessionStatus.Disconnected, Status(server, "twice"), "and when that one ends, the run is shown as lost");
     }
 }

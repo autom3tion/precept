@@ -7,7 +7,7 @@ namespace Precept.Tests;
 public class DashboardAddressFileTests
 {
     private static readonly DashboardAddress Address =
-        new(5391, "secret", DashboardProtocol.Version, System.Environment.ProcessId, "1.0.0");
+        new(5391, DashboardProtocol.Version, System.Environment.ProcessId, "1.0.0");
 
     private static string TempFile() =>
         Path.Combine(Directory.CreateTempSubdirectory("precept-dashboard").FullName, "nested", "dashboard.json");
@@ -33,7 +33,7 @@ public class DashboardAddressFileTests
         var path = TempFile();
         DashboardAddressFile.Write(path, Address);
 
-        Check.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path), "the token in it is a credential");
+        Check.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path), "the page key in it is a credential");
     }
 
     [Test("A file left by a dashboard that is no longer running counts as absent")]
@@ -56,7 +56,7 @@ public class DashboardAddressFileTests
         Check.True(DashboardAddressFile.TryRead(path) is null, "malformed");
 
         await File.WriteAllTextAsync(path, """{"port":0}""");
-        Check.True(DashboardAddressFile.TryRead(path) is null, "no port and no token");
+        Check.True(DashboardAddressFile.TryRead(path) is null, "no port");
     }
 
     [Test("A dashboard only deletes its own address file")]

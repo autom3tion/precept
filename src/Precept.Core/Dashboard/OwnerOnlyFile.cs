@@ -2,7 +2,7 @@ namespace Precept.Dashboard;
 
 /// <summary>
 /// The files a dashboard and a run hand each other: readable by their owner only, since they carry
-/// tokens, test names and paths, and never seen half-written by whoever polls them.
+/// the page key, test names and paths, and never seen half-written by whoever polls them.
 /// </summary>
 internal static class OwnerOnlyFile
 {

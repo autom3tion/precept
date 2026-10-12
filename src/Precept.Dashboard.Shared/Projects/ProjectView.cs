@@ -5,6 +5,11 @@ namespace Precept.Dashboard.Projects;
 public enum ProjectSource
 {
     Folder,
+
+    /// <summary>
+    /// Added because it ran, by a build of the dashboard that learned projects from runs. Nothing
+    /// adds one now; the value stays so a project list saved then can still be read.
+    /// </summary>
     Run,
 }
 

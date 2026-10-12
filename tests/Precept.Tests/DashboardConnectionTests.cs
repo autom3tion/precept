@@ -9,7 +9,7 @@ namespace Precept.Tests;
 [TestCategory("unit")]
 public class DashboardConnectionTests
 {
-    private static readonly HelloMessage Hello = new() { Token = "t", Protocol = DashboardProtocol.Version, RunId = "run" };
+    private static readonly HelloMessage Hello = new() { Protocol = DashboardProtocol.Version, RunId = "run" };
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(2);
 
     private static async Task<(DashboardConnection Connection, FakeTransport Transport)> WelcomedAsync()
@@ -26,7 +26,7 @@ public class DashboardConnectionTests
     {
         var (connection, transport) = await WelcomedAsync();
 
-        Check.True(transport.Sent[0] is HelloMessage { Token: "t" }, "the hello, with the token, goes before anything else");
+        Check.True(transport.Sent[0] is HelloMessage { RunId: "run" }, "the hello goes before anything else");
         await connection.DisposeAsync();
     }
 
