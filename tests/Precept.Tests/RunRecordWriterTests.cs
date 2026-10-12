@@ -229,6 +229,76 @@ public class RunRecordWriterTests
         Check.False(kept.Contains("old05"), "but not the oldest");
     }
 
+    [Test("A record of a run that is still going is not pruned, however old its folder looks")]
+    public async Task ARunningRecordIsNotPruned()
+    {
+        var output = NewOutput();
+        var root = Path.Combine(output, RunRecord.FolderName);
+        var live = Directory.CreateDirectory(Path.Combine(root, "live"));
+        RunRecord.WriteHeader(live.FullName, Header("live") with { Pid = System.Environment.ProcessId });
+        var crashed = Directory.CreateDirectory(Path.Combine(root, "crashed"));
+        RunRecord.WriteHeader(crashed.FullName, Header("crashed") with { Pid = int.MaxValue });
+        live.LastWriteTimeUtc = DateTime.UtcNow.AddHours(-500);
+        crashed.LastWriteTimeUtc = DateTime.UtcNow.AddHours(-500);
+        for (var i = 0; i < 25; i++)
+        {
+            Directory.CreateDirectory(Path.Combine(root, $"old{i:00}")).LastWriteTimeUtc = DateTime.UtcNow.AddHours(-100 + i);
+        }
+
+        var writer = (await RunRecordWriter.StartAsync(Header("new"), output, new Warnings().Report))!;
+        await writer.CompleteAsync();
+
+        Check.True(Directory.Exists(live.FullName), "another run of the same app is still writing there");
+        Check.False(Directory.Exists(crashed.FullName), "a run whose process is gone is pruned like any other");
+    }
+
+    [Test("A record whose results were deleted under it says they are missing")]
+    public async Task DeletedResultsAreCountedAsMissing()
+    {
+        // Windows refuses to delete a folder holding a file the run has open, so this cannot happen there.
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var writer = (await RunRecordWriter.StartAsync(Header(), NewOutput(), new Warnings().Report))!;
+        var results = Path.Combine(writer.Folder, RunRecord.ResultsFile);
+
+        writer.TestFinished(Report("a"), maxAttempts: 1);
+        writer.TestFinished(Report("b"), maxAttempts: 1);
+        for (var i = 0; i < 200 && RunRecord.ReadResults(writer.Folder).Count < 2; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Directory.Delete(writer.Folder, recursive: true);
+        await writer.CompleteAsync();
+
+        var header = RunRecord.TryReadHeader(writer.Folder)!;
+
+        Check.False(File.Exists(results), "the results are gone");
+        Check.Equal(2, header.Passed, "the counts are still the run's");
+        Check.Equal(2, header.MissingResults, "and the record does not claim to hold what it lost");
+    }
+
+    [Test("A result that cannot be written down costs that result only")]
+    public async Task AnUnwritableResultCostsOnlyItself()
+    {
+        var warnings = new Warnings();
+        var writer = (await RunRecordWriter.StartAsync(Header(), NewOutput(), warnings.Report))!;
+
+        writer.TestFinished(Report("a", artifacts: [new PreceptArtifact("", "a file with no path")]), maxAttempts: 1);
+        writer.TestFinished(Report("b"), maxAttempts: 1);
+        writer.TestFinished(Report("c"), maxAttempts: 1);
+        await writer.CompleteAsync();
+
+        var header = RunRecord.TryReadHeader(writer.Folder)!;
+
+        Check.Equal("b,c", string.Join(",", RunRecord.ReadResults(writer.Folder).Select(r => r.TestId)), "the results after it are still written");
+        Check.Equal(1, header.MissingResults, "and only the one is counted as missing");
+        Check.Equal(1, warnings.Lines.Count, "said once");
+    }
+
     [Test("The header for a run carries the run's facts")]
     public void TheHeaderCarriesTheRunsFacts()
     {

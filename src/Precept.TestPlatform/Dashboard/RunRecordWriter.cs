@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Threading.Channels;
 using Precept.Dashboard;
@@ -39,6 +40,8 @@ internal sealed class RunRecordWriter
 
     // Touched by the pump only, and by CompleteAsync once the pump has ended.
     private bool _writeFailed;
+    private bool _unwritableReported;
+    private int _written;
 
     private RunRecordWriter(RunRecordHeader header, string folder, PreceptReportDiagnostic diagnostic, Func<string, Stream> openResults)
     {
@@ -137,6 +140,13 @@ internal sealed class RunRecordWriter
         _queue.Writer.TryComplete();
         await _pump.ConfigureAwait(false);
 
+        // The folder can be taken from under a run: a clean of the output, or a newer run's pruning.
+        // The header below is then written into a fresh folder, and must not claim results it lost.
+        if (_written > 0 && !File.Exists(Path.Combine(Folder, RunRecord.ResultsFile)))
+        {
+            Interlocked.Add(ref _missing, _written);
+        }
+
         try
         {
             RunRecord.WriteHeader(Folder, _header with
@@ -170,6 +180,13 @@ internal sealed class RunRecordWriter
 
         foreach (var old in new DirectoryInfo(root).GetDirectories().OrderByDescending(folder => folder.LastWriteTimeUtc).Skip(keep))
         {
+            // A folder's own timestamp stops moving once its results file exists, so a long run looks
+            // old. Another run of the same app that is still going keeps its record.
+            if (RunRecord.TryReadHeader(old.FullName) is { State: RunRecordState.Running } header && IsAlive(header.Pid))
+            {
+                continue;
+            }
+
             try
             {
                 old.Delete(recursive: true);
@@ -178,6 +195,19 @@ internal sealed class RunRecordWriter
             {
                 // Something has a file in it open. The next run tries again.
             }
+        }
+    }
+
+    private static bool IsAlive(int pid)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            return !process.HasExited;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            return false;
         }
     }
 
@@ -226,13 +256,33 @@ internal sealed class RunRecordWriter
                     continue;
                 }
 
+                byte[] line;
+                try
+                {
+                    line = RunRecord.SerializeResult(ResultFrom(report, maxAttempts));
+                }
+                catch (Exception ex)
+                {
+                    // One result that cannot be put into words, an artifact with no path or an
+                    // exception whose message throws, is not a disk that stopped: the rest still goes in.
+                    Interlocked.Increment(ref _missing);
+                    if (!_unwritableReported)
+                    {
+                        _unwritableReported = true;
+                        await WarnAsync(_diagnostic, $"[Precept] The result of '{report.DisplayName}' could not be added to the run record: {ex.Message}").ConfigureAwait(false);
+                    }
+
+                    continue;
+                }
+
                 try
                 {
                     stream ??= _openResults(Path.Combine(Folder, RunRecord.ResultsFile));
-                    await stream.WriteAsync(RunRecord.SerializeResult(ResultFrom(report, maxAttempts))).ConfigureAwait(false);
+                    await stream.WriteAsync(line).ConfigureAwait(false);
 
                     // Per result, so a run that crashes has on disk every test it finished.
                     await stream.FlushAsync().ConfigureAwait(false);
+                    _written++;
                 }
                 catch (Exception ex)
                 {

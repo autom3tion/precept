@@ -118,7 +118,10 @@ internal static class RunRecord
     {
         try
         {
-            return JsonSerializer.Deserialize<RunRecordHeader>(File.ReadAllBytes(Path.Combine(folder, HeaderFile)), DashboardProtocol.Json);
+            // Shared as widely as the results are: on Windows a reader that holds the header any more
+            // tightly makes the run's last write of it fail, and a finished run stays "running".
+            using var stream = new FileStream(Path.Combine(folder, HeaderFile), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return JsonSerializer.Deserialize<RunRecordHeader>(stream, DashboardProtocol.Json);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
