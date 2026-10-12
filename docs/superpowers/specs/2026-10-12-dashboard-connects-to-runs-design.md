@@ -143,7 +143,7 @@ request: the writer is created where the reporting pipeline is, on the first run
 
 ### 5.2 The pipe
 
-**What.** One named pipe per run, `precept-run-<run id>`, opened with .NET's current-user-only
+**What.** One named pipe per run, with a short random name (see the findings in section 9), opened with .NET's current-user-only
 option. That is a Windows named pipe or a Unix domain socket from one piece of code. Section 9
 lists what has to be proven about it first.
 
@@ -273,6 +273,36 @@ One throwaway probe on macOS and Windows of two things not yet verified:
 
 If the pipe fails either, the fallback is a loopback port with a token written into `run.json`.
 Nothing else in this design changes.
+
+### Findings
+
+Probed on 2026-10-12 with the .NET SDK 10.0.400, on macOS. The steps that need a second account,
+and all of Windows, have not been run yet.
+
+| Question | macOS | Windows |
+|---|---|---|
+| Same account connects, and again after a disconnect | Yes, three times in a row against one listener. | not run |
+| Another account is refused | not run. The socket file sits in the per-user temp folder, which is mode `0700`, so another account cannot reach it at all. | not run |
+| A crashed run leaves a socket file | Yes: `CoreFxPipe_<name>` stays in the temp folder. A listener ended with `kill` leaves it too. | not applicable |
+| A client against a dead run fails quickly | No. It retries until its connect timeout runs out, then throws `TimeoutException`. | not run |
+| A new server can reuse a crashed run's name | Yes. | not run |
+
+Three things plan 2 has to take from this:
+
+1. **`precept-run-<run id>` is too long.** .NET puts the socket at `<temp>/CoreFxPipe_<name>` and
+   macOS allows 104 characters for that path. The per-user temp folder is 49 characters, so a name
+   with a 32-character run id makes 104 and the listener throws `ArgumentOutOfRangeException`. The
+   pipe name must be short, for example `precept-` and 16 hexadecimal characters (84 in all), and a
+   listener that still cannot be opened must cost the run one warning, not a failure. The record
+   already names its pipe in `run.json`, so nothing derives the name from the run id.
+2. **The dashboard checks the process before it connects, and connects with a short timeout.** A
+   connect to a dead run does not fail by itself.
+3. **Socket files are left behind.** A run deletes its own when it ends. A crashed run's stays until
+   the system clears the temp folder; the dashboard may delete the file of a record it has marked
+   "ended without finishing".
+
+Decision: the pipe as designed, with a short name, **provisional** until the other-account check
+on macOS and the whole probe on Windows have been run.
 
 ## 10. Testing
 
