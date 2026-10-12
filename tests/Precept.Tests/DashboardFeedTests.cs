@@ -92,7 +92,7 @@ public class DashboardFeedTests
     public void GatedOnSettings()
     {
         static DashboardFeed? Create(PreceptSettings settings) =>
-            DashboardFeed.Create(settings, "Acme.Tests", 1, (_, _, _) => Task.CompletedTask, registry: null);
+            DashboardFeed.Create(settings, "run-abc", "Acme.Tests", 1, (_, _, _) => Task.CompletedTask, registry: null);
 
         Check.True(Create(new PreceptSettings { IsContinuousIntegration = true }) is null, "CI never looks");
         Check.True(Create(new PreceptSettings { IsContinuousIntegration = false, Dashboard = { Enabled = false } }) is null, "switched off never looks");

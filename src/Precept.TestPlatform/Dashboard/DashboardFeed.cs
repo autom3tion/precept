@@ -99,8 +99,15 @@ internal sealed class DashboardFeed : ITestAttemptObserver
     }
 
     /// <summary>A feed for this run, or <see langword="null"/> on a build agent or when switched off.</summary>
+    /// <param name="settings">The run's settings: whether this is a build agent, and whether the feed is switched off.</param>
+    /// <param name="runId">The run's one id, the same the run record is written under.</param>
+    /// <param name="assemblyName">The test assembly, as the page names the run.</param>
+    /// <param name="testCount">How many tests the run selected.</param>
+    /// <param name="diagnostic">Where the feed's own lines go.</param>
+    /// <param name="registry">The live view sources, or none.</param>
     public static DashboardFeed? Create(
         PreceptSettings settings,
+        string runId,
         string assemblyName,
         int testCount,
         PreceptReportDiagnostic diagnostic,
@@ -116,7 +123,7 @@ internal sealed class DashboardFeed : ITestAttemptObserver
             Protocol = DashboardProtocol.Version,
             PreceptVersion = typeof(DashboardFeed).Assembly
                 .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "",
-            RunId = Guid.NewGuid().ToString("N"),
+            RunId = runId,
             Assembly = assemblyName,
             Environment = settings.Environment,
             Pid = System.Environment.ProcessId,

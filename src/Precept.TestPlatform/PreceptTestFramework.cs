@@ -36,6 +36,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
     private int _excludedByConfiguration;
     private PreceptReportDispatcher? _reports;
     private DashboardFeed? _dashboard;
+    private RunRecordWriter? _record;
 
     public PreceptTestFramework(
         Assembly testAssembly,
@@ -386,7 +387,11 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         // filter chain enumerated twice would discover them twice.
         var selected = Filter(classes, request.Filter).ToArray();
 
-        _dashboard = await StartDashboardAsync(selected.Length, context.CancellationToken).ConfigureAwait(false);
+        // One id for the run, wherever it is written down: the record on disk and the live feed
+        // describe the same run, and whatever reads both matches them by it.
+        var runId = Guid.NewGuid().ToString("N");
+        _record = await StartRecordAsync(runId, selected.Length).ConfigureAwait(false);
+        _dashboard = await StartDashboardAsync(runId, selected.Length, context.CancellationToken).ConfigureAwait(false);
         var executor = new PreceptTestExecutor(_services, deadline, observer: _dashboard);
 
         try
@@ -454,6 +459,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
             // Here and not at session close: the platform may send several run requests in one
             // session, and each is a run of its own on the dashboard.
             await CompleteDashboardAsync().ConfigureAwait(false);
+            await CompleteRecordAsync().ConfigureAwait(false);
         }
     }
 
@@ -504,11 +510,12 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
 
         // After the platform has the verdict, and never awaited: handing a result to the reporters
         // is a record and a non-blocking write per reporter, whatever the destination costs.
-        if (_reports is not null || _dashboard is not null)
+        if (_reports is not null || _dashboard is not null || _record is not null)
         {
             var report = BuildReport(test, result);
             _reports?.TestFinished(report);
             _dashboard?.TestFinished(report, test.MaxAttempts);
+            _record?.TestFinished(report, test.MaxAttempts);
         }
     }
 
@@ -593,12 +600,13 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
     /// build agent, or with <c>Dashboard:Enabled</c> false, gets no feed at all. Awaited because a run
     /// the dashboard launched connects before its first test, so the page gets every failure in full.
     /// </summary>
-    private async Task<DashboardFeed?> StartDashboardAsync(int testCount, CancellationToken cancellationToken)
+    private async Task<DashboardFeed?> StartDashboardAsync(string runId, int testCount, CancellationToken cancellationToken)
     {
         try
         {
             var feed = DashboardFeed.Create(
                 _settings,
+                runId,
                 _testAssembly.GetName().Name ?? "tests",
                 testCount,
                 ReportAsync,
@@ -638,6 +646,48 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         catch (Exception ex)
         {
             await ReportAsync($"[Precept] Closing the dashboard feed failed: {ex.Message}", PreceptReportSeverity.Warning, CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Starts the run's record, for a run and never for a discovery request: this is called from
+    /// <see cref="RunAsync"/> only. A build agent writes one too. It is a file beside the app, and
+    /// whatever collects a pipeline's results can pick it up.
+    /// </summary>
+    private async Task<RunRecordWriter?> StartRecordAsync(string runId, int testCount)
+    {
+        try
+        {
+            var header = RunRecordWriter.HeaderFor(_settings, runId, _testAssembly.GetName().Name ?? "tests", testCount, DateTimeOffset.UtcNow);
+            return await RunRecordWriter.StartAsync(header, AppContext.BaseDirectory, ReportAsync).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            // The writer handles the disk itself. Anything else here would leave ExecuteRequestAsync,
+            // which the platform treats as a crash, for a run that only failed to write a note.
+            await ReportAsync($"[Precept] The run record could not be started: {ex.Message}", PreceptReportSeverity.Warning, CancellationToken.None)
+                .ConfigureAwait(false);
+            return null;
+        }
+    }
+
+    private async Task CompleteRecordAsync()
+    {
+        if (_record is not { } record)
+        {
+            return;
+        }
+
+        _record = null;
+
+        try
+        {
+            await record.CompleteAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            await ReportAsync($"[Precept] Closing the run record failed: {ex.Message}", PreceptReportSeverity.Warning, CancellationToken.None)
                 .ConfigureAwait(false);
         }
     }
