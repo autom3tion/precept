@@ -285,6 +285,7 @@ Probed on 2026-10-12 with the .NET SDK 10.0.400, on macOS. Windows has not been 
 | A crashed run leaves a socket file | Yes: `CoreFxPipe_<name>` stays in the temp folder. A listener ended with `kill` leaves it too. | not applicable |
 | A client against a dead run fails quickly | No. It retries until its connect timeout runs out, then throws `TimeoutException`. | not run |
 | A new server can reuse a crashed run's name | Yes. | not run |
+| What a run writes just before closing still arrives | Yes. A client that started reading 1.5 seconds after the listener wrote one line and exited still read it. | not run, with or without the drain |
 
 Three things plan 2 has to take from this:
 
@@ -305,7 +306,9 @@ Three things plan 2 has to take from this:
    exercised by this probe on any system.
 
 Decision: the pipe as designed, with a short name. Confirmed on macOS. **Provisional** for Windows
-and Linux until the probe has been run there.
+and Linux until the probe has been run there: Linux has no column yet because it was not run (no
+Docker on the machine that ran the others), and it is the system where another account can only be
+kept out by .NET's own check.
 
 ## 10. Testing
 
