@@ -4,21 +4,26 @@
 @inject BrowserPage Browser
 @inject GridWall Grid
 @inject HashRouter Router
+@inject RunHistory History
+@inject ProjectsState Projects
 
 @{
-    var runs = Runs.Runs.ToList();
+    // Above: what is going on now. Below: what the dashboard keeps. A finished run of this sitting
+    // is in the store within moments, and is history's from then on.
+    var runs = Runs.Runs.Where(History.IsNow).ToList();
+    var nothing = runs.Count == 0 && History.Loaded && History.Runs.Count == 0 && History.ProjectFilter is null;
     var run = Runs.Run(Selection.RunId);
     var grid = Layout == LiveLayout.Grid;
     var liveBrowsers = Grid.LiveCount;
 }
 
-<section class="live-view @(runs.Count == 0 ? "no-runs" : "")" aria-label="Live runs">
+<section class="live-view @(nothing ? "no-runs" : "")" aria-label="Runs">
     <div class="toolbar live-toolbar">
         @if (grid)
         {
             <button @ref="_back" type="button" class="btn ghost" @onclick="() => Router.Go(Route.LiveList)">← Results</button>
         }
-        <h1 class="page-title">Live runs</h1>
+        <h1 class="page-title">Runs</h1>
         @*
             The Grid is for watching, not for results: it is entered only while a browser is open, and its
             finished tiles fade in seconds, so an outcome filter there would match almost nothing. It keeps
@@ -50,26 +55,66 @@
     else
     {
     <div class="panes">
-        @if (runs.Count == 0)
+        @if (nothing)
         {
             <div class="empty live-empty">
-                <p>No runs yet. Start one from <a href="@Route.Projects.ToFragment()">Projects</a>, or run your tests as usual. Local runs appear here by themselves.</p>
+                <p>No runs yet. Start one from <a href="@Route.Projects.ToFragment()">Projects</a>, or run your tests as usual. Runs of the projects on your list appear here by themselves.</p>
             </div>
         }
         <section class="pane" aria-label="Runs">
-            <h2>Runs</h2>
-            <ol id="sessions" class="list">
-                @foreach (var r in runs)
+            @if (runs.Count > 0)
+            {
+                <h2>Now</h2>
+                <ol id="sessions" class="list">
+                    @foreach (var r in runs)
+                    {
+                        <RunCard @key="r.Id" Run="r" Selected="r.Id == Selection.RunId" />
+                    }
+                </ol>
+            }
+            <div class="history-head">
+                <h2>History</h2>
+                <select aria-label="Show runs of" value="@(History.ProjectFilter ?? "")"
+                        @onchange="e => History.FilterBy(e.Value as string)">
+                    <option value="">All projects</option>
+                    @foreach (var project in Projects.Projects.OrderBy(p => p.Facts?.Name ?? p.Path, StringComparer.OrdinalIgnoreCase))
+                    {
+                        <option value="@project.Path">@(project.Facts?.Name ?? project.Path)</option>
+                    }
+                </select>
+            </div>
+            @if (History.Problem is { } problem)
+            {
+                <div class="notice">@problem</div>
+            }
+            @if (History.Kept)
+            {
+                <ol id="history" class="list">
+                    @foreach (var past in History.Runs)
+                    {
+                        <HistoryRow @key="past.Id" Run="past" Selected="past.Id == Selection.RunId" />
+                    }
+                </ol>
+                @if (History.Loaded && History.Runs.Count == 0)
                 {
-                    <RunCard @key="r.Id" Run="r" Selected="r.Id == Selection.RunId" />
+                    <p class="faint small history-none">@(History.ProjectFilter is null ? "No past runs are kept yet." : "No past runs of this project are kept.")</p>
                 }
-            </ol>
+                @if (History.More)
+                {
+                    <button type="button" class="btn ghost history-more" @onclick="History.LoadOlder">Show older runs</button>
+                }
+            }
         </section>
         <section class="pane" aria-label="Tests">
             <h2>Tests</h2>
             @if (run is not null)
             {
                 <TestList Run="run" />
+            }
+            else if (Selection.RunId is { } picked)
+            {
+                @* A past run is sent only when it is picked, so there is a moment with nothing to draw. *@
+                <p class="faint small">@(History.IsGone(picked) ? "This run is no longer kept." : "Loading the run…")</p>
             }
         </section>
         <section class="pane detail" aria-label="Test detail">
@@ -92,7 +137,7 @@
     {
         if (firstRender)
         {
-            // "/" moves the cursor here while Live runs is on screen.
+            // "/" moves the cursor here while Runs is on screen.
             Browser.SetSearch(_search);
         }
 

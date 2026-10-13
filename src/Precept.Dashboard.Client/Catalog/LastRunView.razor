@@ -1,10 +1,12 @@
 @inherits LiveComponent
 @inject ProjectRuns Runs
+@inject RunHistory History
 
 @* The detail panel's Last run tab: the test's latest run in this project, whoever started it. *@
 @if (Runs.Latest(ProjectId, TestId) is not { } found)
 {
-    <div class="empty">This test hasn't run here yet.</div>
+    @* Its latest result may be in a run the dashboard keeps and this page has not been sent yet. *@
+    <div class="empty">@(Runs.Pending(ProjectId, TestId) is null ? "This test hasn't run here yet." : "Loading the last run…")</div>
 }
 else
 {
@@ -51,6 +53,15 @@ else
 }
 
 @code {
+    // After the draw, not during it: asking is a command, and a draw must not send one.
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (Runs.Pending(ProjectId, TestId) is { } run)
+        {
+            History.Want(run);
+        }
+    }
+
     [Parameter, EditorRequired]
     public string ProjectId { get; set; } = "";
 

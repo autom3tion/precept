@@ -19,6 +19,10 @@ internal sealed class ArtifactFiles(BrowserPage browser, PageKey key, HttpClient
 
     private readonly Dictionary<(string Run, string Path), Task<string?>> _thumbnails = [];
     private readonly Queue<(string Run, string Path)> _thumbnailOrder = new();
+    private readonly MissingFiles _missing = new();
+
+    /// <summary>Whether the dashboard has already said it has no such file for this run.</summary>
+    public bool IsMissing(string run, string path) => _missing.Contains(run, path);
 
     /// <summary>An image's thumbnail, fetched once and kept. Null, quietly, when it cannot be had.</summary>
     public Task<string?> ThumbnailAsync(string run, string path)
@@ -45,6 +49,7 @@ internal sealed class ArtifactFiles(BrowserPage browser, PageKey key, HttpClient
         var fetched = await browser.FetchArtifactUrlAsync(key.Current ?? "", run, path);
         if (fetched.Url is null)
         {
+            _missing.Note(run, path, fetched.Status);
             Say(fetched.Status, quiet);
         }
 
@@ -57,6 +62,7 @@ internal sealed class ArtifactFiles(BrowserPage browser, PageKey key, HttpClient
         var fetched = await browser.FetchArtifactTextAsync(key.Current ?? "", run, path, TextLimit);
         if (fetched.Text is null)
         {
+            _missing.Note(run, path, fetched.Status);
             Say(fetched.Status, quiet: false);
             return null;
         }
@@ -94,6 +100,7 @@ internal sealed class ArtifactFiles(BrowserPage browser, PageKey key, HttpClient
             using var response = await http.SendAsync(request);
             if (!response.IsSuccessStatusCode)
             {
+                _missing.Note(run, path, (int)response.StatusCode);
                 Say((int)response.StatusCode, quiet: false);
                 return null;
             }
@@ -119,7 +126,7 @@ internal sealed class ArtifactFiles(BrowserPage browser, PageKey key, HttpClient
             status switch
             {
                 0 => "The dashboard could not be reached.",
-                404 => "This file is gone, or the dashboard no longer remembers this run.",
+                404 => "This file is no longer on disk.",
                 _ => $"The file could not be read ({status}).",
             },
             ToastKind.Error);
@@ -130,6 +137,25 @@ internal sealed class ArtifactFiles(BrowserPage browser, PageKey key, HttpClient
         if (await url is { } ready)
         {
             browser.RevokeUrl(ready);
+        }
+    }
+}
+
+/// <summary>
+/// The files the dashboard answered 404 for. A past run's screenshots and traces stay where the run
+/// wrote them, and a clean build takes them: the tile then says so instead of offering to open nothing.
+/// </summary>
+internal sealed class MissingFiles
+{
+    private readonly HashSet<(string Run, string Path)> _missing = [];
+
+    public bool Contains(string run, string path) => _missing.Contains((run, path));
+
+    public void Note(string run, string path, int status)
+    {
+        if (status == 404)
+        {
+            _missing.Add((run, path));
         }
     }
 }

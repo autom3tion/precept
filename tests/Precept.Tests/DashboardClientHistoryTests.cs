@@ -278,4 +278,18 @@ public class DashboardClientHistoryTests
         Check.Equal(30, page.Channel.Sent[^1].Days!.Value, "a choice goes to the dashboard");
         Check.Equal(180, page.History.RetentionDays, "and is shown once the dashboard says it took it");
     }
+
+    [Test("A file the dashboard could not find is remembered as missing, whoever asked")]
+    public void AMissingFileIsRemembered()
+    {
+        var missing = new client::Precept.Dashboard.Client.Attachments.MissingFiles();
+
+        Check.False(missing.Contains("r1", "/out/a.png"), "nothing is missing until the dashboard says so");
+        missing.Note("r1", "/out/a.png", status: 200);
+        missing.Note("r1", "/out/b.png", status: 404);
+
+        Check.False(missing.Contains("r1", "/out/a.png"), "a file that opened is not");
+        Check.True(missing.Contains("r1", "/out/b.png"), "one the dashboard had no file for is");
+        Check.False(missing.Contains("r2", "/out/b.png"), "for that run only");
+    }
 }

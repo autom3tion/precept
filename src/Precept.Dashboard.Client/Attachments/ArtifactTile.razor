@@ -1,9 +1,9 @@
 @implements IDisposable
 @inject ArtifactFiles Files
 
-<li class="at-tile">
+<li class="at-tile @(Missing ? "missing" : "")">
     <button @ref="_open" type="button" class="at-open" aria-label="@Artifact.Name, @Artifact.Hint" aria-busy="@(_busy ? "true" : "false")"
-            disabled="@_busy" @onclick="OpenAsync">
+            disabled="@(_busy || Missing)" @onclick="OpenAsync">
         @if (_busy)
         {
             <span class="spinner" aria-hidden="true"></span>
@@ -21,10 +21,17 @@
         <span class="at-meta">
             <span class="at-name">@Artifact.Name</span>
             <span class="at-sub">
-                @Facts
-                @if (Artifact.Kind == ArtifactKind.Trace)
+                @if (Missing)
                 {
-                    <Icon Name="external" Class="at-icon tiny" />
+                    <span>No longer on disk</span>
+                }
+                else
+                {
+                    @Facts
+                    @if (Artifact.Kind == ArtifactKind.Trace)
+                    {
+                        <Icon Name="external" Class="at-icon tiny" />
+                    }
                 }
             </span>
         </span>
@@ -47,6 +54,9 @@
 
     [Parameter, EditorRequired]
     public ArtifactInfo Artifact { get; set; } = null!;
+
+    // The path stays copyable beside the tile: the file may only have moved.
+    private bool Missing => Files.IsMissing(RunId, Artifact.Path);
 
     private string Facts => string.Join(" · ", new[]
     {

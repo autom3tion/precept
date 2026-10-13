@@ -511,7 +511,7 @@ public class RunWatcherTests
         var watcher = new RunWatcher(server.Store, server.Hub, server.Projects, () => [done.Root], None, isAlive: _ => false)
         {
             History = history,
-            HistoryChanged = () => changes++,
+            HistoryChanged = _ => changes++,
         };
 
         watcher.Scan();
@@ -537,7 +537,7 @@ public class RunWatcherTests
         // finished, so a difference shows a second read.
         done.Append(FakeRun.Result("b"));
         var changes = 0;
-        new RunWatcher(server.Store, server.Hub, server.Projects, () => [done.Root], None) { History = history, HistoryChanged = () => changes++ }.Scan();
+        new RunWatcher(server.Store, server.Hub, server.Projects, () => [done.Root], None) { History = history, HistoryChanged = _ => changes++ }.Scan();
 
         Check.Equal(1, history.Results("done").Count, "what was imported is what is kept");
         Check.Equal(0, changes, "and nothing was announced");
@@ -616,5 +616,22 @@ public class RunWatcherTests
         watcher.Scan();
 
         Check.Equal(SessionStatus.Finished, Session(server, "done")?.Status, "a dashboard that could not open its history still shows what the records hold");
+    }
+
+    [Test("An import says whose run it was, so that project's card can show it")]
+    public async Task AnImportNamesItsProject()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        using var history = Store();
+        var projects = new List<string>();
+        await using var done = FakeRun.Create("done", withPipe: false);
+        var csproj = Path.Combine(Directory.CreateTempSubdirectory("precept-watch-project").FullName, "Acme.Tests.csproj");
+        done.Rewrite(header => header with { ProjectPath = csproj });
+        done.Finish(passed: 1);
+        var watcher = new RunWatcher(server.Store, server.Hub, server.Projects, () => [done.Root], None) { History = history, HistoryChanged = projects.Add };
+
+        watcher.Scan();
+
+        Check.Equal(csproj, projects.Single(), "a run that ended while the dashboard was closed is newer than what the card was started with");
     }
 }

@@ -6,7 +6,7 @@
     {
         <nav class="tabs" aria-label="Views">
             <a href="@Route.LiveList.ToFragment()" aria-current="@Current(PageTab.Live)">
-                Live runs
+                Runs
                 @if (RunningCount > 0)
                 {
                     <span class="count">@RunningCount</span>
@@ -30,7 +30,7 @@
     [Parameter]
     public PageTab Tab { get; set; }
 
-    /// <summary>Runs streaming now, shown on the Live runs tab so a run is noticed from Projects.</summary>
+    /// <summary>Runs going now, shown on the Runs tab so a run is noticed from Projects.</summary>
     [Parameter]
     public int RunningCount { get; set; }
 

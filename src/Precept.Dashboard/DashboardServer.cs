@@ -135,7 +135,18 @@ internal sealed class DashboardServer : IAsyncDisposable
         {
             RunSeen = projects.OnRunSeen,
             History = history,
-            HistoryChanged = historyHub.Changed,
+
+            // The card too, not only the list: the catalog read each project's latest run when it
+            // started, which is before the first look imports a run that ended while the dashboard
+            // was closed.
+            HistoryChanged = project =>
+            {
+                historyHub.Changed();
+                if (project.Length > 0 && history?.LatestOf(project) is { } latest)
+                {
+                    catalog.RecordRun(project, latest);
+                }
+            },
         };
 
         // A launched app's run folder is watched from before it starts, and looked at often for a

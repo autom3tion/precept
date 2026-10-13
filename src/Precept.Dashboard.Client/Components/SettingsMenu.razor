@@ -1,4 +1,5 @@
 @inject Preferences Preferences
+@inject RunHistory History
 
 @*
     The ⚙ menu. A group, not a menu role: a menu may hold only menu items, and this one holds a select.
@@ -20,6 +21,16 @@
                 @foreach (var (id, label) in Preferences.Editors)
                 {
                     <option value="@id">@label</option>
+                }
+            </select>
+        </label>
+        @* The dashboard's, not this browser's: one store, however many pages are open on it. *@
+        <label class="menu-field" for="retention-choice">
+            <span>Keep runs for</span>
+            <select id="retention-choice" value="@History.RetentionDays" disabled="@(!History.Kept)" @onchange="OnRetention">
+                @foreach (var days in RunHistory.RetentionChoices)
+                {
+                    <option value="@days">@(days == 365 ? "1 year" : $"{days} days")</option>
                 }
             </select>
         </label>
@@ -51,6 +62,14 @@
     }
 
     private void Close() => _open = false;
+
+    private void OnRetention(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value as string, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var days))
+        {
+            History.SetRetention(days);
+        }
+    }
 
     private async Task OnKeyDown(KeyboardEventArgs e)
     {

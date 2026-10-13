@@ -134,8 +134,12 @@ internal sealed class RunWatcher(
     /// <summary>The dashboard's own copy of results, or null when it could not be opened: runs are then only shown.</summary>
     public RunStore? History { get; init; }
 
-    /// <summary>Raised after a run is written to <see cref="History"/>, so the pages can ask for the list again.</summary>
-    public Action? HistoryChanged { get; init; }
+    /// <summary>
+    /// Raised after a run is written to <see cref="History"/>, with the project file it was built
+    /// from (empty when the run could not tell): the pages ask for the list again, and that project's
+    /// card shows what is now its latest run.
+    /// </summary>
+    public Action<string>? HistoryChanged { get; init; }
 
     /// <summary>
     /// Looks every tenth of a second for the next half minute, instead of every two seconds, and
@@ -549,10 +553,12 @@ internal sealed class RunWatcher(
             return;
         }
 
+        string project;
         try
         {
             var (run, stored) = StoredRuns.From(header, finished, detail, results);
             history.Save(run, stored);
+            project = run.ProjectPath;
         }
         catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or ObjectDisposedException)
         {
@@ -567,7 +573,7 @@ internal sealed class RunWatcher(
             return;
         }
 
-        HistoryChanged?.Invoke();
+        HistoryChanged?.Invoke(project);
     }
 
     private static List<TestFinishedMessage> ReadResults(string folder, RunRecordHeader header) =>
