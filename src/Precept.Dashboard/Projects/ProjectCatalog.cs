@@ -615,7 +615,7 @@ internal sealed class ProjectCatalog(
         {
             return latestRun?.Invoke(path);
         }
-        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException)
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
         {
             // A card without its last run is a small loss; a catalog that will not start is not.
             return null;

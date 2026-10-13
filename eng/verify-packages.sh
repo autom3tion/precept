@@ -305,8 +305,9 @@ if [[ "$ui_without_key" != "401" || "$api_without_key" != "401" ]]; then
 fi
 
 # The run store is SQLite, whose native library the tool package has to carry for this machine. A
-# dashboard without it still starts and says so on stderr, so the file it would have made is the check.
-if [[ ! -f "$tool_path/dashboard.db" ]]; then
+# dashboard without it still starts and says so on stderr, so the store itself is the check. Not empty,
+# rather than there: the dashboard makes the file before SQLite is asked to open it.
+if [[ ! -s "$tool_path/dashboard.db" ]]; then
 	echo "FAILED: precept-dashboard did not open its run store; the package is missing SQLite's native library for this platform." >&2
 	exit 1
 fi

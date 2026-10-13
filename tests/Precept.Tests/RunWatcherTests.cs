@@ -511,7 +511,7 @@ public class RunWatcherTests
         var watcher = new RunWatcher(server.Store, server.Hub, server.Projects, () => [done.Root], None, isAlive: _ => false)
         {
             History = history,
-            HistoryChanged = _ => changes++,
+            HistoryChanged = (_, _) => changes++,
         };
 
         watcher.Scan();
@@ -537,7 +537,7 @@ public class RunWatcherTests
         // finished, so a difference shows a second read.
         done.Append(FakeRun.Result("b"));
         var changes = 0;
-        new RunWatcher(server.Store, server.Hub, server.Projects, () => [done.Root], None) { History = history, HistoryChanged = _ => changes++ }.Scan();
+        new RunWatcher(server.Store, server.Hub, server.Projects, () => [done.Root], None) { History = history, HistoryChanged = (_, _) => changes++ }.Scan();
 
         Check.Equal(1, history.Results("done").Count, "what was imported is what is kept");
         Check.Equal(0, changes, "and nothing was announced");
@@ -628,10 +628,64 @@ public class RunWatcherTests
         var csproj = Path.Combine(Directory.CreateTempSubdirectory("precept-watch-project").FullName, "Acme.Tests.csproj");
         done.Rewrite(header => header with { ProjectPath = csproj });
         done.Finish(passed: 1);
-        var watcher = new RunWatcher(server.Store, server.Hub, server.Projects, () => [done.Root], None) { History = history, HistoryChanged = projects.Add };
+        var watcher = new RunWatcher(server.Store, server.Hub, server.Projects, () => [done.Root], None) { History = history, HistoryChanged = (_, project) => projects.Add(project) };
 
         watcher.Scan();
 
         Check.Equal(csproj, projects.Single(), "a run that ended while the dashboard was closed is newer than what the card was started with");
+    }
+
+    [Test("A run stored as crashed is corrected when a later dashboard finds its record finished")]
+    public async Task AStoredCrashIsCorrected()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        using var history = Store();
+        await using var run = FakeRun.Create("slow", withPipe: false);
+        run.Append(FakeRun.Result("a"));
+        new RunWatcher(server.Store, server.Hub, server.Projects, () => [run.Root], None, isAlive: _ => false) { History = history }.Scan();
+        Check.True(history.Find("slow") is { Finished: false }, "its process looked gone, so it was kept as a run that did not finish");
+
+        // It was alive after all, in a place this dashboard could not see, and went on to its end.
+        run.Append(FakeRun.Result("b"));
+        run.Finish(passed: 2);
+        new RunWatcher(server.Store, server.Hub, server.Projects, () => [run.Root], None) { History = history }.Scan();
+
+        Check.True(history.Find("slow") is { Finished: true, Passed: 2 }, "what was kept is replaced by how the run really ended");
+        Check.Equal(2, history.Results("slow").Count, "with every result");
+    }
+
+    [Test("A record older than the retention is not imported")]
+    public async Task ARecordPastRetentionIsNotImported()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        using var history = Store();
+        await using var run = FakeRun.Create("ancient", withPipe: false);
+        run.Finish(passed: 1);
+        run.Rewrite(header => header with { StartTime = DateTimeOffset.UtcNow.AddDays(-200), EndTime = DateTimeOffset.UtcNow.AddDays(-200) });
+
+        new RunWatcher(server.Store, server.Hub, server.Projects, () => [run.Root], None) { History = history }.Scan();
+
+        Check.False(history.Contains("ancient"), "a run the next prune would drop is not brought back by every start");
+        Check.True(Session(server, "ancient") is null, "and is not put on the page instead");
+    }
+
+    [Test("Old runs found after the first look go to history, not onto the page")]
+    public async Task OldRunsFoundLaterAreNotPutOnThePage()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        using var history = Store();
+        await using var old = FakeRun.Create("old", withPipe: false);
+        old.Append(FakeRun.Result("a"));
+        old.Finish(passed: 1);
+        var roots = new List<string>();
+        var watcher = new RunWatcher(server.Store, server.Hub, server.Projects, () => [.. roots], None) { History = history };
+        watcher.Scan();
+
+        // A folder added later, or a project whose output folder MSBuild has only now named.
+        watcher.Watch(old.Root);
+        watcher.Scan();
+
+        Check.True(history.Contains("old"), "the run is kept");
+        Check.True(Session(server, "old") is null, "and a run of another sitting is not pushed at every open page, whenever it is found");
     }
 }

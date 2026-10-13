@@ -112,8 +112,12 @@ public sealed record TestSourceResultMessage(string RequestId, bool Ok, string? 
 /// </summary>
 public sealed record HistoryMessage(string? ProjectPath, DateTimeOffset? Before, IReadOnlyList<RunSummaryView> Runs, bool More) : UiMessage;
 
-/// <summary>A run was added to history, or runs were dropped from it. The page asks for what it shows again.</summary>
-public sealed record HistoryChangedMessage : UiMessage;
+/// <summary>
+/// A run was added to history, or runs were dropped from it. The page asks for what it shows again.
+/// <see cref="RunId"/> is the run that was just kept, when it was one: a page holding that run knows
+/// from this, whatever its list is filtered to, that the run is history's now.
+/// </summary>
+public sealed record HistoryChangedMessage(string? RunId = null) : UiMessage;
 
 /// <summary>
 /// A past run the page asked to open. Its messages follow as <c>message</c>, exactly as a live run's

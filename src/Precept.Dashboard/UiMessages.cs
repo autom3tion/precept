@@ -83,8 +83,8 @@ internal static class UiMessages
     public static byte[] History(string? projectPath, DateTimeOffset? before, IReadOnlyList<RunSummaryView> runs, bool more) =>
         Write(new HistoryMessage(projectPath, before, runs, more));
 
-    public static byte[] HistoryChanged() =>
-        Write(new HistoryChangedMessage());
+    public static byte[] HistoryChanged(string? runId = null) =>
+        Write(new HistoryChangedMessage(runId));
 
     /// <summary>A past run, for the one page that asked to open it.</summary>
     public static byte[] StoredSession(SessionView view) =>

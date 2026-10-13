@@ -22,6 +22,9 @@ internal sealed class RunHistory(ICommandChannel connection, RunsState runs)
     private readonly HashSet<string> _asked = new(StringComparer.Ordinal);
     private readonly HashSet<string> _gone = new(StringComparer.Ordinal);
 
+    // Runs the dashboard said it has kept, whatever the list is filtered to.
+    private readonly HashSet<string> _stored = new(StringComparer.Ordinal);
+
     // Oldest opened first.
     private readonly List<string> _opened = [];
     private bool _listAsked;
@@ -54,9 +57,13 @@ internal sealed class RunHistory(ICommandChannel connection, RunsState runs)
 
     /// <summary>
     /// Whether a run the page holds belongs at the top, above history: one still going, one the
-    /// dashboard refused, and one that was lost and is not in history yet. With no history kept,
-    /// every run of this sitting does.
+    /// dashboard refused, and one that is over and not kept yet. With no history kept, every run of
+    /// this sitting does.
     /// </summary>
+    /// <remarks>
+    /// A finished run is history's only once the dashboard has it there. Until then, and for good
+    /// if the store could not take it, it stays at the top: a run must never be on neither list.
+    /// </remarks>
     public bool IsNow(RunView run)
     {
         if (run.Stored || run.Session is not { } session)
@@ -64,11 +71,20 @@ internal sealed class RunHistory(ICommandChannel connection, RunsState runs)
             return false;
         }
 
-        return !Kept || session.Status switch
+        if (!Kept)
+        {
+            return true;
+        }
+
+        var kept = Has(run.Id) || _stored.Contains(run.Id);
+        return session.Status switch
         {
             SessionStatus.Running or SessionStatus.Rejected => true,
-            SessionStatus.Disconnected => !Has(run.Id),
-            _ => false,
+            SessionStatus.Disconnected => !kept,
+
+            // Only once the list has answered, and only where the list would show it: before that
+            // every finished run would flash at the top, and a filtered list is silent about the rest.
+            _ => !kept && Loaded && (ProjectFilter is null || session.ProjectPath == ProjectFilter),
         };
     }
 
@@ -133,18 +149,40 @@ internal sealed class RunHistory(ICommandChannel connection, RunsState runs)
 
                 if (m.Before is null)
                 {
+                    // The newest page again, after a change. Older runs the reader had loaded stay
+                    // below it: one run ending must not throw someone back to the top of the list.
+                    List<RunSummaryView> older = m.More && m.Runs.Count > 0
+                        ? [.. _runs.Where(run => run.StartTime < m.Runs[^1].StartTime)]
+                        : [];
+                    var hadMore = More;
                     _runs.Clear();
+                    _runs.AddRange(m.Runs);
+                    _runs.AddRange(older);
+                    More = older.Count > 0 ? hadMore : m.More;
+                }
+                else
+                {
+                    _runs.AddRange(m.Runs.Where(run => !Has(run.Id)));
+                    More = m.More;
                 }
 
-                _runs.AddRange(m.Runs.Where(run => !Has(run.Id)));
-                More = m.More;
                 Loaded = true;
                 break;
 
-            case HistoryChangedMessage:
+            case HistoryChangedMessage m:
+                if (m.RunId is { } kept)
+                {
+                    _stored.Add(kept);
+                }
+
                 // Asked for again by the next Sync, and only by a page that is showing it.
                 _listAsked = false;
                 _latestAsked.Clear();
+
+                // "Gone" was true of history as it was. A run asked for before the dashboard had
+                // imported it is there now.
+                _asked.ExceptWith(_gone);
+                _gone.Clear();
                 break;
 
             case StoredSessionMessage m:
@@ -229,6 +267,7 @@ internal sealed class RunHistory(ICommandChannel connection, RunsState runs)
         _latest.Clear();
         _opened.Clear();
         _gone.Clear();
+        _stored.Clear();
         More = false;
         Loaded = false;
         Changed?.Invoke();

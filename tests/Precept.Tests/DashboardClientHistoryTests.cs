@@ -227,6 +227,12 @@ public class DashboardClientHistoryTests
         string Now() => string.Join(",", page.Runs.Runs.Where(page.History.IsNow).Select(r => r.Id).Order());
         Check.Equal("going,refused", Now(), "a finished run is history's, and so is one opened from it");
 
+        page.History.Sync(showingRuns: true, null, null);
+        page.Receive(UiMessages.History(null, null, [], more: false));
+        Check.Equal("done,going,refused", Now(), "but a finished run the dashboard has not kept is not left on neither list");
+        page.Receive(UiMessages.HistoryChanged("done"));
+        Check.Equal("going,refused", Now(), "until the dashboard says it has kept it");
+
         page.Receive(UiMessages.Settings(90, historyKept: false, "The run history could not be opened."));
         Check.Equal("done,going,refused", Now(), "with no history kept, the top list is all there is");
     }
@@ -291,5 +297,37 @@ public class DashboardClientHistoryTests
         Check.False(missing.Contains("r1", "/out/a.png"), "a file that opened is not");
         Check.True(missing.Contains("r1", "/out/b.png"), "one the dashboard had no file for is");
         Check.False(missing.Contains("r2", "/out/b.png"), "for that run only");
+    }
+
+    [Test("A change keeps the older runs the reader had loaded")]
+    public void AChangeKeepsOlderPages()
+    {
+        var page = new Page();
+        page.History.Sync(showingRuns: true, null, null);
+        page.Receive(UiMessages.History(null, null, [Summary("r3", 30), Summary("r2", 20)], more: true));
+        page.History.LoadOlder();
+        page.Receive(UiMessages.History(null, Day.AddMinutes(20), [Summary("r1", 10)], more: false));
+
+        page.Receive(UiMessages.HistoryChanged("r4"));
+        page.History.Sync(showingRuns: true, null, null);
+        page.Receive(UiMessages.History(null, null, [Summary("r4", 40), Summary("r3", 30)], more: true));
+
+        Check.Equal("r4,r3,r2,r1", string.Join(",", page.History.Runs.Select(r => r.Id)), "a new run goes on top; what was scrolled to stays");
+        Check.False(page.History.More, "and the end of the list is still the end");
+    }
+
+    [Test("A run said to be gone is asked for again once history changes")]
+    public void GoneIsNotForEver()
+    {
+        var page = new Page();
+        page.History.Sync(showingRuns: true, selectedRun: "early", null);
+        page.Receive(UiMessages.RunGone("early"));
+        Check.True(page.History.IsGone("early"), "asked before the dashboard had imported it");
+
+        page.Receive(UiMessages.HistoryChanged("early"));
+        page.History.Sync(showingRuns: true, selectedRun: "early", null);
+
+        Check.False(page.History.IsGone("early"), "history changed, so the answer may have");
+        Check.Equal(2, page.Channel.Sent.Count(c => c.Kind == "openRun"), "and it is asked for again");
     }
 }

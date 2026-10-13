@@ -61,7 +61,7 @@ internal static class ArtifactEndpoint
             {
                 reported = history.Reported(run, path);
             }
-            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException)
+            catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
             {
                 reported = false;
             }

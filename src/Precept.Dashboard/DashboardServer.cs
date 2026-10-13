@@ -139,12 +139,19 @@ internal sealed class DashboardServer : IAsyncDisposable
             // The card too, not only the list: the catalog read each project's latest run when it
             // started, which is before the first look imports a run that ended while the dashboard
             // was closed.
-            HistoryChanged = project =>
+            HistoryChanged = (runId, project) =>
             {
-                historyHub.Changed();
-                if (project.Length > 0 && history?.LatestOf(project) is { } latest)
+                historyHub.Changed(runId);
+                try
                 {
-                    catalog.RecordRun(project, latest);
+                    if (project.Length > 0 && history?.LatestOf(project) is { } latest)
+                    {
+                        catalog.RecordRun(project, latest);
+                    }
+                }
+                catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or InvalidOperationException)
+                {
+                    // The card keeps what it had; the run itself is in history.
                 }
             },
         };

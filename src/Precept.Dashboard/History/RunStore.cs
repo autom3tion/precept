@@ -95,7 +95,14 @@ internal sealed class RunStore : IDisposable
             try
             {
                 SqliteConnection.ClearAllPools();
-                File.Move(path, backup, overwrite: true);
+
+                // An earlier backup is not written over: it may be the one worth having.
+                if (File.Exists(backup))
+                {
+                    backup = $"{path}.{DateTimeOffset.UtcNow:yyyyMMddHHmmss}.bak";
+                }
+
+                File.Move(path, backup);
                 var store = Open(path, out _);
                 problem = $"The run history in {path} could not be read ({ex.Message}). It was kept as {backup}, and history starts again from now.";
                 return store;
@@ -106,9 +113,12 @@ internal sealed class RunStore : IDisposable
                 return null;
             }
         }
-        catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
+        catch (Exception ex)
         {
-            problem = $"The run history in {path} could not be opened ({ex.Message}). Runs are shown while the dashboard is open and not kept.";
+            // Everything, not a list of types: SQLite's native library failing to load arrives as a
+            // TypeInitializationException, and whatever else can go wrong here, a dashboard without
+            // history still follows runs.
+            problem = $"The run history in {path} could not be opened ({(ex.InnerException ?? ex).Message}). Runs are shown while the dashboard is open and not kept.";
             return null;
         }
     }

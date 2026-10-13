@@ -7,7 +7,7 @@ and logs are kept for 90 days. The dashboard can also start runs for you.
 
 The page has two tabs:
 
-- **Runs** shows what is running now, and every run of the last 90 days. A run shows its tests as
+- **Runs** shows what is running now, and the runs of your listed projects from the last 90 days. A run shows its tests as
   they start and finish, their outcome and retries, and each test's log as it is written. While
   tests have browsers open, **Watch browsers** shows them all side by side. The page opens on this
   tab. See [Runs](#runs), [History](#history) and [Grid](#grid).
@@ -172,7 +172,8 @@ Under **History** the tab lists the runs the dashboard keeps.
 
 Runs are kept in `~/.precept/dashboard.db`, which only you can read, for 90 days. **⚙ → Keep runs
 for** changes that to 30, 90 or 180 days, or a year. This is the dashboard's setting, not the
-browser's: every page open on the dashboard shares it.
+browser's: every page open on the dashboard shares it. Choosing a shorter time deletes the older
+runs at once, and they cannot be brought back from the page.
 
 What is kept for each test: its outcome, duration, failure and log, and the paths of its artifacts.
 Screenshots, videos and traces are not copied. They stay where the run wrote them. If one has been
@@ -308,7 +309,7 @@ The dialog also has **+ Add folder**.
 | `Precept x.y.z` | The Precept version the project uses. |
 | Test count | How many tests the project has. The dashboard counts them when you open the project, and remembers the number. Until then the card shows "—". |
 | Ring | The pass rate of the latest run: passed tests out of all its results. Green when nothing failed, red otherwise. |
-| Latest run | Where and when it ran, and how long it took, for example "Latest on dev · 12 min ago · 2 min 42 s". Then the passed, failed and skipped counts, each with a bar and a percentage. A run that covered only some tests says so, for example "6 of 38 run". A project never run shows "Not run yet". It is read from history, so it is still there after a restart. |
+| Latest run | Where and when it ran, and how long it took, for example "Latest on dev · 12 min ago · 2 min 42 s". Then the passed, failed and skipped counts, each with a bar and a percentage. A run that covered only some tests says so, for example "6 of 38 run". A project never run shows "Not run yet". It is the latest run that finished, read from history, so it is still there after a restart. |
 | "Building…", "Running n / m" | A run started from the dashboard is in progress. |
 | "Reading project…" | The dashboard is asking MSBuild about the project. |
 | `Error: …` | Why the project could not be read. Hover for the full message. |
@@ -530,7 +531,7 @@ the dashboard. A run does not read it.
 | The run prints `A dashboard tried to follow this run but speaks protocol N` | Update whichever is older. The message says which: `dotnet tool update --global Precept.Dashboard`, or the project's Precept packages. |
 | A run shows "The run ended without finishing" | Its process stopped before the run ended, or was killed. The page shows the tests it got to. |
 | A running test has no picture | The test is not using Chromium, the session was opened outside a test, or the dashboard tab is hidden. |
-| **History** says it is unavailable | The dashboard could not open `~/.precept/dashboard.db`. The message says why. Runs are shown while the dashboard is open and not kept. |
+| **History** shows a notice that it could not be opened | The dashboard could not open `~/.precept/dashboard.db`. The message says why. Runs are shown while the dashboard is open and not kept. |
 | A past run's screenshot says "No longer on disk" | The file was deleted after the run, often by a clean build. History keeps the path, not the file. |
 | A run with `IsContinuousIntegration` set is not shown live | Such a run opens no pipe, as on a build agent. It appears when it has finished. |
 

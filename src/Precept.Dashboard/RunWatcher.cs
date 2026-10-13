@@ -135,11 +135,11 @@ internal sealed class RunWatcher(
     public RunStore? History { get; init; }
 
     /// <summary>
-    /// Raised after a run is written to <see cref="History"/>, with the project file it was built
-    /// from (empty when the run could not tell): the pages ask for the list again, and that project's
-    /// card shows what is now its latest run.
+    /// Raised after a run is written to <see cref="History"/>, with its id and the project file it
+    /// was built from (empty when the run could not tell): the pages ask for the list again, and that
+    /// project's card shows what is now its latest run.
     /// </summary>
-    public Action<string>? HistoryChanged { get; init; }
+    public Action<string, string>? HistoryChanged { get; init; }
 
     /// <summary>
     /// Looks every tenth of a second for the next half minute, instead of every two seconds, and
@@ -236,35 +236,13 @@ internal sealed class RunWatcher(
         if (!_looked)
         {
             _looked = true;
-            var over = ordered.Where(run => run.Header.Format <= RunRecord.FormatVersion && IsOver(run.Header)).ToList();
 
-            if (History is { } history)
+            // With no store the page is all there is. A folder can hold twenty runs per project;
+            // reading every one to show the last twenty overall would be wasted on the rest. With a
+            // store, Handle sends every run of another sitting to history instead.
+            if (History is null)
             {
-                // Every run that ended while the dashboard was closed goes into the store, and none
-                // onto the page: history is where a run of another sitting is looked for.
-                foreach (var ended in over)
-                {
-                    try
-                    {
-                        if (!history.Contains(ended.Header.RunId))
-                        {
-                            var finished = ended.Header.State == RunRecordState.Finished;
-                            Import(ended.Header, finished, finished ? null : EndedWithoutFinishing, ReadResults(ended.Folder, ended.Header));
-                        }
-                    }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
-                    {
-                        // One record that cannot be read does not stop the others being imported.
-                    }
-
-                    Settle(ended.Header.RunId);
-                    ordered.Remove(ended);
-                }
-            }
-            else
-            {
-                // With no store the page is all there is. A folder can hold twenty runs per project;
-                // reading every one to show the last twenty overall would be wasted on the rest.
+                var over = ordered.Where(run => run.Header.Format <= RunRecord.FormatVersion && IsOver(run.Header)).ToList();
                 foreach (var skipped in over.Take(Math.Max(0, over.Count - SessionStore.MaxSessions)))
                 {
                     Settle(skipped.Header.RunId);
@@ -340,6 +318,21 @@ internal sealed class RunWatcher(
                 Settle(header.RunId);
             }
 
+            return;
+        }
+
+        // A run of another sitting goes to history and not onto the page, whenever it is found: at
+        // the first look, in a folder added later, or under an output folder MSBuild has only now
+        // named. Pushing it at every open page would put last week's runs above today's.
+        if (History is not null && IsOver(header) && IsOfAnotherSitting(header))
+        {
+            var ended = header.State == RunRecordState.Finished;
+            if (NeedsImport(header, ended))
+            {
+                Import(header, ended, ended ? null : EndedWithoutFinishing, ReadResults(folder, header));
+            }
+
+            Settle(header.RunId);
             return;
         }
 
@@ -556,12 +549,21 @@ internal sealed class RunWatcher(
         string project;
         try
         {
+            // What the next prune would drop is not brought back: a record can outlive the retention
+            // for as long as nobody cleans the build output.
+            if (header.StartTime < DateTimeOffset.UtcNow.AddDays(-history.RetentionDays))
+            {
+                return;
+            }
+
             var (run, stored) = StoredRuns.From(header, finished, detail, results);
             history.Save(run, stored);
             project = run.ProjectPath;
         }
-        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or ObjectDisposedException)
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or InvalidOperationException)
         {
+            // InvalidOperationException too: a store that was closed says so with one, and so does a
+            // record whose header left out something every run writes.
             // A full disk, or the file taken away. The run is still on the page; say once that
             // nothing is being kept, not once per run.
             if (!_historyFailed)
@@ -573,8 +575,47 @@ internal sealed class RunWatcher(
             return;
         }
 
-        HistoryChanged?.Invoke(project);
+        try
+        {
+            HistoryChanged?.Invoke(header.RunId, project);
+        }
+        catch (Exception)
+        {
+            // The run is kept. Whoever was to be told failed, which is no reason to set the run aside.
+        }
     }
+
+    /// <summary>
+    /// Whether a run was over before this dashboard started and was never on its page: one that
+    /// finished earlier, or one whose process was already gone.
+    /// </summary>
+    private bool IsOfAnotherSitting(RunRecordHeader header)
+    {
+        lock (store.Gate)
+        {
+            if (store.Sessions.Any(known => known.Id == header.RunId))
+            {
+                return false;
+            }
+        }
+
+        return header.State == RunRecordState.Finished
+            ? (header.EndTime ?? header.StartTime) < _startedAt
+            : header.StartTime < _startedAt;
+    }
+
+    /// <summary>
+    /// Whether the store lacks this run, or holds less of it than the record now does: a run kept as
+    /// "ended without finishing" because its process looked gone may have gone on to its end, and one
+    /// kept as written by a newer Precept can be read once the tool is updated.
+    /// </summary>
+    private bool NeedsImport(RunRecordHeader header, bool finished) =>
+        History?.Find(header.RunId) switch
+        {
+            null => true,
+            { Finished: true } => false,
+            var kept => finished || kept.Detail == StoredRuns.NewerPrecept,
+        };
 
     private static List<TestFinishedMessage> ReadResults(string folder, RunRecordHeader header) =>
         [.. RunRecord.ReadResults(folder).Select(result => RecordSessions.Finished(result, header))];

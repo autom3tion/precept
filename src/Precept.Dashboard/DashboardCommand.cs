@@ -107,7 +107,7 @@ internal static class DashboardCommand
         await using (server)
         {
             await output.WriteLineAsync($"Precept dashboard {DashboardServer.Version} is running at {server.Address.PageUrlWithKey}");
-            await output.WriteLineAsync("It follows the runs of the projects on its list, and keeps them. Press Ctrl+C to stop.");
+            await output.WriteLineAsync("It follows the runs of the projects on its list. Press Ctrl+C to stop.");
 
             if (openBrowser)
             {

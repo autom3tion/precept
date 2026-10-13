@@ -22,8 +22,8 @@ internal sealed class HistoryHub(RunStore? store, string? problem, Func<string, 
 
     public bool Handles(string? kind) => kind is "history" or "openRun" or "projectResults" or "setRetention";
 
-    /// <summary>A run was written to the store: pages showing history ask for it again.</summary>
-    public void Changed() => broadcast(UiMessages.HistoryChanged());
+    /// <summary>History changed: pages showing it ask again. <paramref name="runId"/> is the run just kept, if that is what changed.</summary>
+    public void Changed(string? runId = null) => broadcast(UiMessages.HistoryChanged(runId));
 
     /// <summary>Drops what is past its retention; tells the pages only when something went.</summary>
     public int Prune(DateTimeOffset now)
@@ -38,7 +38,7 @@ internal sealed class HistoryHub(RunStore? store, string? problem, Func<string, 
 
             return dropped;
         }
-        catch (Exception ex) when (ex is SqliteException or ObjectDisposedException)
+        catch (Exception ex) when (ex is SqliteException or InvalidOperationException)
         {
             Report(ex);
             return 0;
@@ -82,7 +82,7 @@ internal sealed class HistoryHub(RunStore? store, string? problem, Func<string, 
                     break;
             }
         }
-        catch (Exception ex) when (ex is SqliteException or ObjectDisposedException)
+        catch (Exception ex) when (ex is SqliteException or InvalidOperationException)
         {
             Report(ex);
         }
@@ -135,7 +135,7 @@ internal sealed class HistoryHub(RunStore? store, string? problem, Func<string, 
         {
             return store?.RetentionDays ?? RunStore.DefaultRetentionDays;
         }
-        catch (Exception ex) when (ex is SqliteException or ObjectDisposedException)
+        catch (Exception ex) when (ex is SqliteException or InvalidOperationException)
         {
             return RunStore.DefaultRetentionDays;
         }

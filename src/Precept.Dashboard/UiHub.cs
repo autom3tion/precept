@@ -238,7 +238,7 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
         if (History is { } history && history.Handles(command.Kind))
         {
             // Off the page's read loop: a past run can be thousands of results read from disk.
-            _ = Task.Run(() => history.Handle(command, payload => Send(page, payload)));
+            _ = Task.Run(() => history.Handle(command, payload => SendAsked(page, payload)));
             return;
         }
 
@@ -277,6 +277,19 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
         }
     }
 
+    /// <summary>
+    /// A reply the page asked for and is waiting on, such as a past run in full. Counted like the
+    /// replay, not against the backlog: closing a page for falling behind on what it asked for only
+    /// makes it reconnect and ask again.
+    /// </summary>
+    private void SendAsked(Guid page, byte[] payload)
+    {
+        if (_clients.TryGetValue(page, out var client))
+        {
+            client.Replay(payload);
+        }
+    }
+
     private sealed class UiClient(WebSocket socket, UiHub hub)
     {
         // Not SingleReader, although there is one reader: that variant cannot count, and Enqueue
@@ -298,7 +311,7 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
 
         public void Replay(byte[] payload)
         {
-            _replayed++;
+            Interlocked.Increment(ref _replayed);
             _queue.Writer.TryWrite(payload);
             _wake.Writer.TryWrite(true);
         }
@@ -307,7 +320,7 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
         {
             // A page this far behind is closed rather than buffered without limit. It reconnects on
             // its own and is replayed from the store, which is cheaper than what it was about to read.
-            if (_queue.Reader.Count > _replayed + MaxBacklog)
+            if (_queue.Reader.Count > Volatile.Read(ref _replayed) + MaxBacklog)
             {
                 _abandon.Cancel();
                 return;
@@ -344,9 +357,11 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
                     if (_queue.Reader.TryRead(out var payload))
                     {
                         await WebSocketText.SendAsync(socket, payload, linked.Token);
-                        if (_replayed > 0)
+                        // Not below zero: replayed payloads and live ones share the queue, and this
+                        // only needs to be right about how many of the first kind are still in it.
+                        if (Volatile.Read(ref _replayed) > 0)
                         {
-                            _replayed--;
+                            Interlocked.Decrement(ref _replayed);
                         }
 
                         continue;

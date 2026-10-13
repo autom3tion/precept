@@ -203,4 +203,26 @@ public class DashboardHistoryServerTests
         await run.CompleteAsync();
         await ReadUntil(page, m => Kind(m) == "message" && m.GetProperty("message").GetProperty("type").GetString() == "runFinished");
     }
+
+    [Test("A very large past run arrives whole")]
+    public async Task ALargePastRunArrivesWhole()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
+        var count = UiHub.MaxBacklog + 2_000;
+
+        // Each result as large as one with a real log, so the socket's own buffer cannot swallow the run.
+        var json = System.Text.Encoding.UTF8.GetBytes($$"""{"type":"testFinished","testId":"t","messages":["{{new string('x', 2000)}}"]}""");
+        server.History!.Save(Run("big", 5), [.. Enumerable.Range(0, count).Select(i => new StoredResult($"t{i}", "Passed", Now, 1, 1, 1, json, []))]);
+        using var page = await DashboardTestPage.OpenAsync(server);
+        await ReadUntil(page, m => Kind(m) == "replayed");
+
+        await SendAsync(page, new { kind = "openRun", run = "big" });
+
+        // A page that is slow to read, as a browser drawing thousands of rows is: the whole run is
+        // queued for it before it has taken any.
+        await Task.Delay(1500);
+        var seen = await ReadUntil(page, m => Kind(m) == "message" && m.GetProperty("message").GetProperty("type").GetString() == "runFinished");
+
+        Check.Equal(count + 1, seen.Count(m => Kind(m) == "message"), "a page that asked for a run is not closed for being sent it");
+    }
 }
