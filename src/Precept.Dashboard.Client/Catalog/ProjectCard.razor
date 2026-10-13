@@ -163,7 +163,8 @@
             run.Failed > 0 ? $"{run.Failed} failed" : null,
             run.Skipped > 0 ? $"{run.Skipped} skipped" : null,
         }.OfType<string>());
-        return $"{run.Environment} · {CatalogText.Ago(run.EndTime, Now)} · {(run.Finished ? counts : "ended without finishing")}";
+        var came = !run.Finished ? "ended without finishing" : counts.Length > 0 ? counts : "no tests ran";
+        return $"{run.Environment} · {CatalogText.Ago(run.EndTime, Now)} · {came}";
     }
 
     private string Working(LaunchView? launch) =>

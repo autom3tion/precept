@@ -309,13 +309,20 @@ The dialog also has **+ Add folder**.
 | `Precept x.y.z` | The Precept version the project uses. |
 | Test count | How many tests the project has. The dashboard counts them when you open the project, and remembers the number. Until then the card shows "—". |
 | Ring | The pass rate of the latest run: passed tests out of all its results. Green when nothing failed, red otherwise. |
-| Latest run | Where and when it ran, and how long it took, for example "Latest on dev · 12 min ago · 2 min 42 s". Then the passed, failed and skipped counts, each with a bar and a percentage. A run that covered only some tests says so, for example "6 of 38 run". A project never run shows "Not run yet". It is the latest run that finished, read from history, so it is still there after a restart. |
+| Latest run | Where and when it ran, and how long it took: the environment in its colour, then for example "12 min ago · 2 min 42 s". Then the passed, failed and skipped counts, each with a bar and a percentage. A run that covered only some tests says so, for example "6 of 38 run". A project never run shows "Not run yet". It is the latest run that finished, read from history, so it is still there after a restart. |
+| Last runs | One small bar for each of the project's last runs the dashboard keeps, up to ten, oldest on the left. A bar is green for a run that passed, red for one with a failure, amber for one that only skipped, and short and grey for one that ended without finishing. Hover a bar for where and when it ran and its counts. Beside it, the average duration of the runs that finished. |
 | "Building…", "Running n / m" | A run started from the dashboard is in progress. |
 | "Reading project…" | The dashboard is asking MSBuild about the project. |
 | `Error: …` | Why the project could not be read. Hover for the full message. |
 
 The latest run includes runs started from a terminal or an IDE. A run saved by an older version of
 the dashboard shows no environment or duration.
+
+A card starts nothing: open the project to run its tests, which is where the environment is chosen.
+
+One line above the cards says how the projects stand, for example
+"6 projects · 1,176 tests · 3 passing · 3 not run yet". A project is passing when its latest run
+had no failure.
 
 Search the list by name or path with the box at the top.
 

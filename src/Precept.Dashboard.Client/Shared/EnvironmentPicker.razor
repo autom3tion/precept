@@ -13,7 +13,7 @@
 @if (environments.Count > 1)
 {
     <span class="env-picker">
-        <MudSelect T="string" Label="Environment" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" FullWidth="false"
+        <MudSelect T="string" Label="Environment" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" FullWidth="false" RelativeWidth="DropdownWidth.Adaptive"
                    Value="@current" ValueChanged="@(name => Page.ChooseEnvironment(Project.Id, name ?? current))">
             @foreach (var name in environments)
             {
