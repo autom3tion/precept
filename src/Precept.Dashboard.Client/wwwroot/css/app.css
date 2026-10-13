@@ -166,6 +166,20 @@ body.offline .btn:not(.keep-online), body.offline .icon-btn:not(.keep-online), b
 /* What index.html shows until .NET has loaded: the brand where the bar will put it. */
 .boot { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 0 16px; border-bottom: 1px solid var(--line); }
 .boot-state { margin-left: auto; font-size: 12px; color: var(--muted); }
+/* The routed view. It takes the column's remaining height, as <main> did when it was the body's child. */
+.view { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.view.from-right { --view-x: 24px; }
+.view.from-left { --view-x: -24px; }
+.view.in { --view-s: .985; }
+.view.out { --view-s: 1.015; }
+/* Two names for one animation: ViewTransition alternates them, and a changed name is what restarts it.
+   No fill mode, so no transform is left behind: a transformed ancestor would become the containing
+   block of every fixed layer inside the view, and the old dialogs are fixed. */
+.view.a { animation: view-a 150ms ease-out; }
+.view.b { animation: view-b 150ms ease-out; }
+@keyframes view-a { from { opacity: 0; transform: translateX(var(--view-x, 0)) scale(var(--view-s, 1)); } }
+@keyframes view-b { from { opacity: 0; transform: translateX(var(--view-x, 0)) scale(var(--view-s, 1)); } }
+@media (prefers-reduced-motion: reduce) { .view.a, .view.b { animation: none; } }
 
 main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .locked { align-items: center; justify-content: center; padding: 16px; }

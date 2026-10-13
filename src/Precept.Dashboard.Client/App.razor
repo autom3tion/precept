@@ -24,17 +24,19 @@
     }
     else
     {
-        <main>
-            @switch (route)
-            {
-                case { Tab: PageTab.Projects }:
-                    <ProjectsView />
-                    break;
-                default:
-                    <LiveRuns Layout="route.Layout" />
-                    break;
-            }
-        </main>
+        <ViewTransition Route="route">
+            <main>
+                @switch (route)
+                {
+                    case { Tab: PageTab.Projects }:
+                        <ProjectsView />
+                        break;
+                    default:
+                        <LiveRuns Layout="route.Layout" />
+                        break;
+                }
+            </main>
+        </ViewTransition>
         <ViewTabs Tab="route.Tab" RunningCount="running" Class="bottom-nav d-flex d-sm-none" />
     }
 </MudLayout>

@@ -15,6 +15,8 @@ using RunMessage = client::Precept.Dashboard.Client.Wire.RunMessage;
 using ToastAction = client::Precept.Dashboard.Client.Feedback.ToastAction;
 using ToastKind = client::Precept.Dashboard.Client.Feedback.ToastKind;
 using Toasts = client::Precept.Dashboard.Client.Feedback.Toasts;
+using ViewMove = client::Precept.Dashboard.Client.Shell.ViewMove;
+using ViewMoves = client::Precept.Dashboard.Client.Shell.ViewMoves;
 
 namespace Precept.Tests;
 
@@ -40,6 +42,41 @@ public class DashboardClientPageTests
     {
         Check.Equal(typeof(UiMessage), PageMessages.Read("{\"kind\":\"somethingNew\",\"x\":1}"u8)!.GetType(), "an unknown kind is ignored, not an error");
         Check.True(PageMessages.Read("not json"u8) is null, "garbage is skipped");
+    }
+
+    [Test("A change of tab slides in from the side the tab is on")]
+    public void TabChangeSlides()
+    {
+        Check.Equal(ViewMove.FromRight, ViewMoves.Between(Route.LiveList, Route.Projects), "Projects is to the right of Runs");
+        Check.Equal(ViewMove.FromLeft, ViewMoves.Between(Route.Projects, Route.LiveList), "and Runs to the left of Projects");
+        Check.Equal(ViewMove.FromLeft, ViewMoves.Between(Route.Project("a"), Route.LiveList), "from inside a project too: the tab changed");
+        Check.Equal(ViewMove.FromRight, ViewMoves.Between(Route.Parse("#/live/grid"), Route.Project("a")), "and straight into a project from Runs");
+    }
+
+    [Test("Opening a project moves inward, and going back moves outward")]
+    public void ProjectOpensInward()
+    {
+        Check.Equal(ViewMove.In, ViewMoves.Between(Route.Projects, Route.Project("a")), "list to project");
+        Check.Equal(ViewMove.Out, ViewMoves.Between(Route.Project("a"), Route.Projects), "project to list, which is also what Back does");
+        Check.Equal(ViewMove.In, ViewMoves.Between(Route.Project("a"), Route.Project("b")), "one project to another is still arriving somewhere");
+    }
+
+    [Test("A change that stays on the same view does not move")]
+    public void SameViewDoesNotMove()
+    {
+        Check.Equal(ViewMove.None, ViewMoves.Between(Route.LiveList, Route.LiveList), "nothing changed");
+        Check.Equal(ViewMove.None, ViewMoves.Between(Route.LiveList, Route.Parse("#/live/grid")), "list and grid are two layouts of one view");
+        Check.Equal(ViewMove.None, ViewMoves.Between(Route.Project("a"), Route.Project("a")), "the same project");
+    }
+
+    [Test("Every move but none has a class, and none has none")]
+    public void MovesHaveClasses()
+    {
+        Check.True(ViewMoves.CssClass(ViewMove.None) is null, "no class, so no animation");
+        Check.Equal("from-right", ViewMoves.CssClass(ViewMove.FromRight), "from the right");
+        Check.Equal("from-left", ViewMoves.CssClass(ViewMove.FromLeft), "from the left");
+        Check.Equal("in", ViewMoves.CssClass(ViewMove.In), "inward");
+        Check.Equal("out", ViewMoves.CssClass(ViewMove.Out), "outward");
     }
 
     [Test("Every route reads back from the fragment it writes")]
