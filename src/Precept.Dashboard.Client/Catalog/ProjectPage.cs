@@ -11,10 +11,39 @@ namespace Precept.Dashboard.Client.Catalog;
 /// was asked to run nor whether the reader closed its bar, so both come from the click that started
 /// it, matched by launch id, and outlive a reconnect.
 /// </summary>
-public sealed record RunBarState(string LaunchId, string? Scope, int? Total, bool Dismissed, DateTimeOffset? EndedAt);
+public sealed record RunBarState(string LaunchId, string? Scope, int? Total, bool Dismissed, DateTimeOffset? EndedAt, string? Environment = null);
 
-/// <summary>A run this page asked for and has not heard back about: what it asked to run, and which button asked.</summary>
-public sealed record PendingRun(string Scope, int? Total, string Key);
+/// <summary>A run this page asked for and has not heard back about: what it asked to run, which button asked, and the environment that button named.</summary>
+public sealed record PendingRun(string Scope, int? Total, string Key, string? Environment = null);
+
+/// <summary>The project page's filter by a test's latest status.</summary>
+public enum TestFilter
+{
+    All,
+    Failed,
+    Passed,
+    Skipped,
+    NotRun,
+}
+
+/// <summary>How a project's tests stand by their latest run.</summary>
+public sealed record OutcomeCounts(int Passed, int Failed, int Skipped, int NotRun);
+
+/// <summary>
+/// Everything the project page's two panes show, worked out once per redraw. <see cref="Groups"/>
+/// are narrowed by both filters; <see cref="Complete"/> holds each whole group by key, because a
+/// row's status and a run of it are the whole group's, whatever the filters hide.
+/// <see cref="Counts"/> are of what the name filter leaves, so each status chip says how many
+/// tests it would show. <see cref="Summary"/> is of the whole project.
+/// </summary>
+public sealed record ExplorerView(
+    GroupBy By,
+    IReadOnlyList<TestGroup> Groups,
+    IReadOnlyList<TestGroup> Selected,
+    IReadOnlyDictionary<string, TestGroup> Complete,
+    IReadOnlyDictionary<TestFilter, int> Counts,
+    OutcomeCounts Summary,
+    bool Filtered);
 
 /// <summary>
 /// The Projects view's behaviour: what the reader chose on each project page, the run bar, and the
@@ -42,6 +71,7 @@ internal sealed class ProjectPage
     private readonly Dictionary<string, GroupBy> _groupBy = [];
     private readonly Dictionary<(string Project, GroupBy By), List<string>> _picked = [];
     private readonly Dictionary<string, string> _environment = [];
+    private readonly Dictionary<string, TestFilter> _statusFilter = [];
     private readonly Dictionary<string, RunBarState> _runBar = [];
     private readonly Dictionary<string, PendingRun> _pending = [];
     private readonly HashSet<string> _stopping = [];
@@ -96,6 +126,70 @@ internal sealed class ProjectPage
 
     /// <summary>A project page's test filter, by name. One for every project page.</summary>
     public string Filter { get; set; } = "";
+
+    public TestFilter StatusFilterOf(string projectId) => _statusFilter.GetValueOrDefault(projectId);
+
+    public void SetStatusFilter(string projectId, TestFilter filter)
+    {
+        _statusFilter[projectId] = filter;
+        _schedule.Request();
+    }
+
+    /// <summary>Takes both filters off: the way out of "no test matches".</summary>
+    public void ClearFilters(string projectId)
+    {
+        Filter = "";
+        _statusFilter.Remove(projectId);
+        _schedule.Request();
+    }
+
+    /// <summary>The filter a status is counted under. A running test has no verdict yet, so none.</summary>
+    public static TestFilter? BucketOf(TestStatus status) => status switch
+    {
+        TestStatus.Passed => TestFilter.Passed,
+        TestStatus.Failed => TestFilter.Failed,
+        TestStatus.Skipped => TestFilter.Skipped,
+        TestStatus.Running => null,
+        _ => TestFilter.NotRun,
+    };
+
+    /// <summary>Whether a filter shows a test. A running test is shown under every one: the test running now is never what a filter is for hiding.</summary>
+    public static bool Shows(TestFilter filter, TestStatus status) =>
+        filter == TestFilter.All || status == TestStatus.Running || BucketOf(status) == filter;
+
+    /// <summary>
+    /// What the project page shows. Each test's status is looked up once here and used for the
+    /// filter, the counts and the summary, rather than once in each pane: a status is a search of
+    /// the project's runs and of the store, and a large project has thousands of tests.
+    /// </summary>
+    public ExplorerView Explorer(string projectId, TestListing? listing, bool alphabetically)
+    {
+        var tests = listing?.Tests ?? [];
+        var by = GroupByOf(projectId);
+        var all = TestGroups.Of(tests, by, alphabetically);
+        var name = Filter.Trim();
+        var filter = StatusFilterOf(projectId);
+        var statuses = tests.GroupBy(t => t.Id).ToDictionary(g => g.Key, g => _runs.StatusOf(projectId, g.Key));
+
+        bool Named(ListedTestView test) => name.Length == 0 || test.Name.Contains(name, StringComparison.OrdinalIgnoreCase);
+        var filtered = name.Length > 0 || filter != TestFilter.All;
+        IReadOnlyList<TestGroup> groups = !filtered ? all
+            : [.. all.Select(g => g.WithTests([.. g.Tests.Where(t => Named(t) && Shows(filter, statuses[t.Id]))])).Where(g => g.Tests.Count > 0)];
+
+        var named = tests.Where(Named).ToList();
+        var counts = Enum.GetValues<TestFilter>().ToDictionary(
+            f => f,
+            f => f == TestFilter.All ? named.Count : named.Count(t => BucketOf(statuses[t.Id]) == f));
+
+        int Of(TestFilter bucket) => statuses.Values.Count(s => BucketOf(s) == bucket);
+        var summary = new OutcomeCounts(
+            Of(TestFilter.Passed),
+            Of(TestFilter.Failed),
+            Of(TestFilter.Skipped),
+            statuses.Count - Of(TestFilter.Passed) - Of(TestFilter.Failed) - Of(TestFilter.Skipped));
+
+        return new ExplorerView(by, groups, Selected(projectId, groups), all.ToDictionary(g => g.Key), counts, summary, filtered);
+    }
 
     /// <summary>A tag's suite the reader jumped to, as JSON of [tag, suite]; marked on both sides.</summary>
     public string? FocusedSub { get; set; }
@@ -198,6 +292,52 @@ internal sealed class ProjectPage
 
     /// <summary>This page's own label first, from the click; else the dashboard's.</summary>
     public string ScopeOf(string projectId, LaunchView launch) => RunBar(projectId, launch)?.Scope ?? (launch.Scope.Length > 0 ? launch.Scope : "Tests");
+
+    /// <summary>
+    /// What a launch came to, for its bar's colour and icon: under way, failed, stopped, or the
+    /// worst of what its run's tests did. A run that left a test running is stopped, not passed:
+    /// the process that ran it is gone.
+    /// </summary>
+    public TestStatus Verdict(LaunchView launch)
+    {
+        switch (launch.State)
+        {
+            case LaunchState.Building or LaunchState.Running:
+                return TestStatus.Running;
+            case LaunchState.Failed:
+                return TestStatus.Failed;
+            case LaunchState.Stopped:
+                return TestStatus.Stopped;
+        }
+
+        var run = _runs.LinkedRun(launch);
+        var counts = run?.Counts();
+        return counts?.Failed > 0 || (run is null && launch.ExitCode is not null and not 0) ? TestStatus.Failed
+            : counts?.Running > 0 ? TestStatus.Stopped
+            : counts?.Skipped > 0 ? TestStatus.Skipped
+            : counts?.Passed > 0 ? TestStatus.Passed
+            : TestStatus.Idle;
+    }
+
+    /// <summary>
+    /// The environment a launch runs on: the run's own word once it has connected, and until then
+    /// what the button named when it was clicked. The two can differ — a default edited on disk
+    /// since the dashboard last read it — and the run is the one that knows.
+    /// </summary>
+    public string? LaunchEnvironment(string projectId, LaunchView launch) =>
+        _runs.LinkedRun(launch)?.Session?.Environment is { Length: > 0 } said ? said : RunBar(projectId, launch)?.Environment;
+
+    /// <summary>
+    /// How long a launch took: the run's own time when it said it finished; else from the launch to
+    /// when this page saw it end, which a launch replayed after a reconnect does not have.
+    /// </summary>
+    public TimeSpan? RunTime(string projectId, LaunchView launch)
+    {
+        var run = _runs.LinkedRun(launch);
+        return run?.Summary?.EndTime is { } end && run.Session is { } session ? end - session.StartTime
+            : RunBar(projectId, launch)?.EndedAt is { } ended ? ended - launch.StartedAt
+            : null;
+    }
 
     /// <summary>Whether the output panel should open by itself: a build that failed, or a run that ended without saying why. Asked once.</summary>
     public bool TakeOpenOutput(string projectId) => _openOutput.Remove(projectId);
@@ -323,7 +463,8 @@ internal sealed class ProjectPage
         // sake, and null lets the run resolve its environment the way a terminal run would.
         var picked = _environment.GetValueOrDefault(project.Id);
         var environment = picked is not null && picked == EnvironmentOf(project) && picked != project.Facts!.DefaultEnvironment ? picked : null;
-        _pending[project.Id] = asked;
+        // What the button named, kept for the run bar until the run says its own.
+        _pending[project.Id] = asked with { Environment = EnvironmentOf(project) is { Length: > 0 } named ? named : null };
         _lastAsked = project.Id;
         _pendingToast = project.Id;
         _connection.Send(command with { Environment = environment });
@@ -368,7 +509,7 @@ internal sealed class ProjectPage
             if (_runBar.GetValueOrDefault(projectId)?.LaunchId != launch.Id)
             {
                 var asked = _pending.GetValueOrDefault(projectId);
-                _runBar[projectId] = new RunBarState(launch.Id, asked?.Scope, asked?.Total, Dismissed: false, EndedAt: null);
+                _runBar[projectId] = new RunBarState(launch.Id, asked?.Scope, asked?.Total, Dismissed: false, EndedAt: null, asked?.Environment);
             }
 
             _pending.Remove(projectId);

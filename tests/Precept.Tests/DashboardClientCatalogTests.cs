@@ -9,6 +9,7 @@ using BrowserPage = client::Precept.Dashboard.Client.Browser.BrowserPage;
 using CatalogText = client::Precept.Dashboard.Client.Catalog.CatalogText;
 using DetailTab = client::Precept.Dashboard.Client.Catalog.DetailTab;
 using EditorLinks = client::Precept.Dashboard.Client.Catalog.EditorLinks;
+using ExplorerView = client::Precept.Dashboard.Client.Catalog.ExplorerView;
 using FolderCatalog = client::Precept.Dashboard.Client.Catalog.FolderCatalog;
 using GroupBy = client::Precept.Dashboard.Client.Catalog.GroupBy;
 using HashRouter = client::Precept.Dashboard.Client.Navigation.HashRouter;
@@ -23,6 +24,7 @@ using RunHistory = client::Precept.Dashboard.Client.State.RunHistory;
 using RunsState = client::Precept.Dashboard.Client.State.RunsState;
 using SourceHighlighter = client::Precept.Dashboard.Client.Catalog.SourceHighlighter;
 using TestDetail = client::Precept.Dashboard.Client.Catalog.TestDetail;
+using TestFilter = client::Precept.Dashboard.Client.Catalog.TestFilter;
 using TestGroups = client::Precept.Dashboard.Client.Catalog.TestGroups;
 using TestStatus = client::Precept.Dashboard.Client.Catalog.TestStatus;
 using Toasts = client::Precept.Dashboard.Client.Feedback.Toasts;
@@ -314,6 +316,121 @@ public class DashboardClientCatalogTests
 
         var old = run with { StartedAt = null };
         Check.Equal(CatalogText.Ago(old.At, now), CatalogText.LatestFacts(old, 3, now), "a run saved before its start was recorded says only when");
+    }
+
+    private static TestListing Listing(params ListedTestView[] tests) => new(tests, "0.12.0", false, false, null, DateTimeOffset.Now);
+
+    [Test("A status is in one filter's bucket, and a running test in none")]
+    public void StatusBuckets()
+    {
+        Check.Equal(TestFilter.Passed, ProjectPage.BucketOf(TestStatus.Passed)!.Value, "passed");
+        Check.Equal(TestFilter.Failed, ProjectPage.BucketOf(TestStatus.Failed)!.Value, "failed");
+        Check.Equal(TestFilter.Skipped, ProjectPage.BucketOf(TestStatus.Skipped)!.Value, "skipped");
+        Check.Equal(TestFilter.NotRun, ProjectPage.BucketOf(TestStatus.Idle)!.Value, "never run");
+        Check.Equal(TestFilter.NotRun, ProjectPage.BucketOf(TestStatus.Stopped)!.Value, "a test whose process went away has no verdict either");
+        Check.True(ProjectPage.BucketOf(TestStatus.Running) is null, "a running test has no verdict yet");
+
+        Check.True(ProjectPage.Shows(TestFilter.Failed, TestStatus.Running), "and is shown under every filter: the test running now is never what a filter hides");
+        Check.True(ProjectPage.Shows(TestFilter.All, TestStatus.Passed), "All shows everything");
+        Check.True(!ProjectPage.Shows(TestFilter.Failed, TestStatus.Passed), "a filter hides the other verdicts");
+    }
+
+    [Test("The explorer narrows by name and by status together, and counts what the name leaves")]
+    public void ExplorerFilters()
+    {
+        var (projects, runs, projectRuns) = World();
+        var page = Page(projects, projectRuns, new RecordingChannel(), new Toasts());
+        var listing = Listing(Listed("a", "Pay by card", "Checkout"), Listed("b", "Pay by invoice", "Checkout"), Listed("c", "Sign in", "Login"));
+        Feed(runs, UiMessages.Session(Session("r1", SessionStatus.Running)), Run("r1", new TestStartingMessage { TestId = "a" }));
+
+        ExplorerView all = page.Explorer(ProjectId, listing, alphabetically: false);
+        Check.Equal("Checkout,Login", string.Join(",", all.Groups.Select(g => g.Name)), "no filter: every group");
+        Check.True(!all.Filtered, "and it says nothing is filtered");
+        Check.Equal(3, all.Counts[TestFilter.All], "three tests in all");
+        Check.Equal(2, all.Counts[TestFilter.NotRun], "two never run");
+        Check.Equal(0, all.Counts[TestFilter.Failed], "none failed");
+
+        page.Filter = "pay";
+        var named = page.Explorer(ProjectId, listing, false);
+        Check.Equal("Checkout", string.Join(",", named.Groups.Select(g => g.Name)), "by name: only the group that has a match");
+        Check.Equal(2, named.Counts[TestFilter.All], "the counts are of what the name leaves");
+        Check.True(named.Filtered, "and it says so");
+
+        page.SetStatusFilter(ProjectId, TestFilter.NotRun);
+        var both = page.Explorer(ProjectId, listing, false);
+        Check.Equal("a,b", string.Join(",", both.Groups.Single().Tests.Select(t => t.Id)), "the running test stays beside the one never run");
+        Check.Equal(2, both.Complete["Checkout"].Tests.Count, "the whole group is still on hand, for a run of the suite");
+
+        page.Filter = "";
+        page.SetStatusFilter(ProjectId, TestFilter.Failed);
+        var failed = page.Explorer(ProjectId, listing, false);
+        Check.Equal("a", string.Join(",", failed.Groups.SelectMany(g => g.Tests).Select(t => t.Id)), "nothing failed: only the running test is left");
+        Check.Equal("Checkout", failed.Selected.Single().Name, "and the selection is the first group that is left");
+    }
+
+    [Test("The status filter is each project's own, and clearing takes both filters off")]
+    public void StatusFilterPerProject()
+    {
+        var (projects, _, projectRuns) = World();
+        var page = Page(projects, projectRuns, new RecordingChannel(), new Toasts());
+
+        page.SetStatusFilter(ProjectId, TestFilter.Failed);
+        Check.Equal(TestFilter.Failed, page.StatusFilterOf(ProjectId), "kept for the project");
+        Check.Equal(TestFilter.All, page.StatusFilterOf("other"), "and not for another");
+
+        page.Filter = "pay";
+        page.ClearFilters(ProjectId);
+        Check.Equal(TestFilter.All, page.StatusFilterOf(ProjectId), "cleared");
+        Check.Equal("", page.Filter, "with the name filter");
+    }
+
+    [Test("The explorer's summary counts every test of the project, whatever the filters")]
+    public void ExplorerSummary()
+    {
+        var (projects, runs, projectRuns) = World();
+        var page = Page(projects, projectRuns, new RecordingChannel(), new Toasts());
+        var listing = Listing(Listed("a", "Pay by card", "Checkout"), Listed("b", "Sign in", "Login"));
+        Feed(runs, UiMessages.Session(Session("r1", SessionStatus.Running)), Run("r1", new TestStartingMessage { TestId = "a" }));
+
+        page.Filter = "sign";
+        var view = page.Explorer(ProjectId, listing, false);
+
+        Check.Equal(2, view.Summary.NotRun, "a running test and one never run: neither has a verdict, and the name filter hides neither from the summary");
+        Check.Equal(0, view.Summary.Passed + view.Summary.Failed + view.Summary.Skipped, "nothing else");
+        Check.Equal(0, page.Explorer(ProjectId, null, false).Groups.Count, "and a project not listed yet has no groups, not a crash");
+    }
+
+    [Test("A launch's verdict is what its bar is coloured by")]
+    public void LaunchVerdict()
+    {
+        var (projects, _, projectRuns) = World();
+        var page = Page(projects, projectRuns, new RecordingChannel(), new Toasts());
+        LaunchView Launch(LaunchState state, int? exit = null) => new("l1", ProjectId, state, null, exit, null, DateTimeOffset.Now, "All tests");
+
+        Check.Equal(TestStatus.Running, page.Verdict(Launch(LaunchState.Building)), "building is under way");
+        Check.Equal(TestStatus.Running, page.Verdict(Launch(LaunchState.Running)), "so is running");
+        Check.Equal(TestStatus.Failed, page.Verdict(Launch(LaunchState.Failed)), "a launch that could not start failed");
+        Check.Equal(TestStatus.Stopped, page.Verdict(Launch(LaunchState.Stopped)), "a stopped one was stopped");
+        Check.Equal(TestStatus.Failed, page.Verdict(Launch(LaunchState.Finished, exit: 1)), "finished with a bad exit and no run to explain it");
+        Check.Equal(TestStatus.Idle, page.Verdict(Launch(LaunchState.Finished, exit: 0)), "finished cleanly with no run linked: nothing to colour it by");
+    }
+
+    [Test("The run bar names the environment the click named, until the run says its own")]
+    public void LaunchEnvironmentComesFromTheRun()
+    {
+        var (projects, runs, projectRuns) = World();
+        var page = Page(projects, projectRuns, new RecordingChannel(), new Toasts());
+        page.ChooseEnvironment(ProjectId, "ci");
+        page.RunAll(Project);
+        var launch = new LaunchView("l1", ProjectId, LaunchState.Running, null, null, null, DateTimeOffset.Now, "All tests");
+        projects.Apply(new LaunchMessage(ProjectId, launch));
+
+        Check.Equal("ci", page.LaunchEnvironment(ProjectId, launch), "what the button said when it was clicked");
+
+        var linked = launch with { RunId = "r1" };
+        projects.Apply(new LaunchMessage(ProjectId, linked));
+        Feed(runs, UiMessages.Session(Session("r1", SessionStatus.Running)));
+        Check.Equal("local", page.LaunchEnvironment(ProjectId, linked), "the run's own word wins once it is heard, even when it differs");
     }
 
     private static (ProjectsState Projects, RunsState Runs, ProjectRuns ProjectRuns) World()
