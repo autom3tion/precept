@@ -296,6 +296,23 @@ public class DashboardClientCatalogTests
         Check.True(!ProjectPage.Matches(Project, "billing"), "and not by what it does not say");
     }
 
+    [Test("The Projects page says in one line how its projects stand")]
+    public void ProjectsOverview()
+    {
+        var at = new DateTimeOffset(2026, 10, 13, 12, 0, 0, TimeSpan.Zero);
+        ProjectView With(string id, int? tests, LastRun? last) => Project with { Id = id, TestCount = tests, LastRun = last };
+
+        var line = CatalogText.Overview([
+            With("a", 1000, new LastRun(990, 0, 10, at)),
+            With("b", 38, new LastRun(30, 2, 6, at)),
+            With("c", 8, null),
+            With("d", null, null),
+        ]);
+        Check.Equal("4 projects · 1,046 tests · 1 passing · 1 failing · 2 not run yet", line, "counted from each project's latest run");
+        Check.Equal("1 project · 8 tests · 1 not run yet", CatalogText.Overview([With("c", 8, null)]), "only what there is, and one project is not 'projects'");
+        Check.Equal("", CatalogText.Overview([]), "nothing to say about none");
+    }
+
     [Test("A card says when its latest run was, how long it took and how much of the project it ran")]
     public void LatestFacts()
     {
@@ -309,10 +326,6 @@ public class DashboardClientCatalogTests
         Check.True(!all.Contains("ci", StringComparison.Ordinal), "the environment is the chip's to say, not this line's");
 
         Check.Contains("3 of 10 run", CatalogText.LatestFacts(run, testCount: 10, now), "a partial run says how much");
-        Check.Equal(7, CatalogText.NotRun(run, 10), "and that many were not run");
-        Check.Equal(0, CatalogText.NotRun(run, 3), "none, when all ran");
-        Check.Equal(0, CatalogText.NotRun(run, null), "none that we know of, for a project not counted yet");
-        Check.Equal(0, CatalogText.NotRun(run, 2), "and never fewer than none, when tests were removed since");
 
         var old = run with { StartedAt = null };
         Check.Equal(CatalogText.Ago(old.At, now), CatalogText.LatestFacts(old, 3, now), "a run saved before its start was recorded says only when");

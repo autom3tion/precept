@@ -34,6 +34,7 @@ else
                     <span class="chip">Precept @(project.Facts?.PreceptVersion ?? listing?.PreceptVersion ?? "?")</span>
                 </span>
                 <div class="pv-actions">
+                    <EnvironmentPicker Project="project" />
                     @* The dashboard skips a listing while the project's tests run, and cannot build a project it could not inspect. *@
                     <MudButton Variant="Variant.Outlined" Size="Size.Small" Class="needs-connection" StartIcon="@Icons.Material.Filled.Refresh"
                                Disabled="@(project.Facts is null || active || Page.IsRefreshing(ProjectId))" aria-busy="@(Page.IsRefreshing(ProjectId) ? "true" : "false")"

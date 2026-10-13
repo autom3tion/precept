@@ -208,23 +208,17 @@ body.offline .btn:not(.keep-online), body.offline .icon-btn:not(.keep-online), b
 .empty-state { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 46em; margin: 48px auto; padding: 0 16px; text-align: center; color: var(--muted); }
 .empty-state p { margin: 0; }
 .empty-state-icon { opacity: .6; }
-/* RunButton */
-/* The label is one line however narrow its card: what it runs never shrinks, and the environment's
-   name gives way with an ellipsis before anything wraps. */
-.run-button > .mud-button-root:first-child { flex: 1; min-width: 0; }
-.run-button .mud-button-label { gap: 6px; min-width: 0; white-space: nowrap; }
-.run-button .mud-button-label > span:not(.env-chip) { flex: none; }
-/* The arrow is an icon, and the library pads it like a word: the width is the label's to have. */
-.run-button .mud-menu .mud-button-root { min-width: 0; padding-inline: 6px; }
-.run-on { opacity: .8; font-weight: 400; }
-/* On the filled button the chip sits on the accent, where its own tint would vanish and a dot of
-   the accent's colour would not show at all: it takes the page's surface instead. */
-.run-button .env-chip { color: var(--text); background: var(--bg-1); border-color: transparent; }
+/* RunButton, and the one place its target is chosen */
+.run-button { white-space: nowrap; }
+.env-picker { display: inline-flex; align-items: center; }
+.env-picker .mud-select { min-width: 150px; max-width: 240px; }
+/* Where the default comes from is worth a line in the list, and too long for the field itself. */
+.env-picker .mud-input-slot .env-note, .env-picker .mud-select-input .env-note { display: none; }
+.env-static { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; }
 .run-compact { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 3px; height: 26px; min-width: 26px; padding: 0 5px; border-radius: var(--r-control); color: var(--accent); transition: background var(--fast); }
 .run-compact:not(:disabled):hover { background: var(--accent-soft); }
 .run-compact:disabled { opacity: .5; }
 .run-glyph { width: 14px; height: 14px; fill: currentColor; }
-.run-compact .env-dot { width: 6px; height: 6px; }
 /* StatusFilter */
 .status-filter { display: flex; flex-wrap: wrap; gap: 6px; }
 .status-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; font-size: 12px; font-weight: 500; border-radius: 999px; color: var(--muted); border: 1px solid var(--line-2); transition: background var(--fast), color var(--fast), border-color var(--fast); }
@@ -415,26 +409,56 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
 .project-card:hover, .project-card:focus-within { border-color: var(--line-2); background: var(--bg-2); box-shadow: var(--shadow); }
 /* Four pixels kept whether or not the bar is in it, so a card that starts working does not grow. */
 .project-card-edge { height: 4px; margin: 0 -16px; }
-.project-card-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-right: 28px; }
+.card-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-right: 28px; }
+.card-name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.card-path, .card-meta { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-path { font-family: var(--mono); }
+/* The headline: how many tests the project has, and the latest run's pass rate beside it. */
+.card-hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; }
+.card-count { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.count-number { font-size: 40px; font-weight: 600; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.count-label { font-size: 13px; color: var(--muted); }
+.card-count.unknown .count-number { color: var(--muted); }
+.card-ring { position: relative; flex: none; width: 56px; height: 56px; color: var(--pass); }
+.card-ring.fail { color: var(--fail); }
+.card-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.card-ring circle { fill: none; stroke-width: 5; }
+.ring-track { stroke: var(--line-2); }
+.ring-fill { stroke: currentColor; stroke-linecap: round; }
+.ring-text { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* The latest run, or whatever is happening to the project instead. */
+.card-latest, .card-running, .card-reading, .card-error { border-top: 1px solid var(--line); padding-top: 14px; font-size: 12px; }
+.card-latest { display: flex; flex-direction: column; gap: 10px; }
+.card-latest-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--muted); }
+.card-rows { display: flex; flex-direction: column; gap: 6px; }
+.card-row { display: grid; grid-template-columns: 76px minmax(0, 1fr) 4ch 4ch; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
+.card-row.pass { --tone: var(--pass); } .card-row.fail { --tone: var(--fail); } .card-row.skip { --tone: var(--skip); }
+.row-label { display: flex; align-items: center; gap: 6px; }
+.row-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--tone); }
+.row-bar { height: 5px; border-radius: 5px; background: var(--line-2); overflow: hidden; }
+.row-fill { display: block; height: 100%; border-radius: inherit; background: var(--tone); }
+.row-count { text-align: right; }
+.row-pct { text-align: right; color: var(--muted); }
+.card-reading { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.card-running { display: flex; flex-direction: column; gap: 6px; color: var(--accent); }
+.card-error { display: block; color: var(--fail); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-bar .bar-fill { fill: var(--tone); }
+/* Above the stretched link, so the pointer reaches the full error and each past run. */
+.card-error, .card-recent { position: relative; z-index: 1; }
+/* How the project has been doing: one bar per kept run, oldest on the left, in its verdict's colour. */
+.card-recent { display: flex; align-items: center; gap: 10px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.card-recent-label { flex: none; }
+.recent-strip { flex: 1; display: flex; align-items: flex-end; gap: 3px; height: 18px; min-width: 0; }
+.recent-run { flex: 0 1 8px; min-width: 3px; height: 100%; border-radius: 2px; background: var(--idle); }
+.recent-run.passed { background: var(--pass); } .recent-run.failed { background: var(--fail); } .recent-run.skipped { background: var(--skip); }
+/* A run that ended without finishing is drawn short: it is not a verdict, and should not read as one. */
+.recent-run.stopped { height: 45%; }
+.card-recent-avg { flex: none; font-variant-numeric: tabular-nums; }
 .project-card-name { font-size: 15px; font-weight: 600; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
 /* The link covers the card, so the whole card opens the project. */
 .project-card-name::after { content: ""; position: absolute; inset: 0; }
 .project-card-name:focus-visible { outline: none; }
 .project-card:has(.project-card-name:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-.project-card-path, .project-card-meta { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.project-card-path { font-family: var(--mono); }
-.project-card-count { display: flex; align-items: baseline; gap: 8px; }
-.count-number { font-size: 32px; font-weight: 600; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-.count-number.unknown, .count-label { color: var(--muted); }
-.count-label { font-size: 13px; }
-/* A fixed floor, so a card with a run and one without are the same height in a row. */
-.project-card-latest { display: flex; flex-direction: column; justify-content: center; gap: 8px; min-height: 56px; padding-top: 12px; border-top: 1px solid var(--line); }
-.project-card-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; font-size: 12px; }
-.project-card-working { color: var(--accent); }
-.project-card-error { color: var(--fail); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Above the stretched link, or a click on Run would open the project instead. */
-.project-card-actions { position: relative; z-index: 1; display: flex; margin-top: auto; }
-.project-card-actions .run-button { flex: 1; min-width: 0; }
 .project-card-remove { position: absolute; top: 10px; right: 8px; z-index: 1; }
 /* The frames are the @keyframes card-new below. */
 .project-card.new { animation: card-new 2000ms ease-out both; }

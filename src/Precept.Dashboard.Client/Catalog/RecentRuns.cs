@@ -14,6 +14,19 @@ internal static class RecentRuns
         : run.Skipped > 0 ? TestStatus.Skipped
         : TestStatus.Idle;
 
+    /// <summary>The strip in words, for a reader who cannot see its colours: "Last 3 runs: 2 passed, 1 failed".</summary>
+    public static string Describe(IReadOnlyList<RunSummaryView> runs)
+    {
+        if (runs.Count == 0)
+        {
+            return "";
+        }
+
+        var verdicts = runs.GroupBy(Verdict).OrderByDescending(g => g.Count()).ThenBy(g => g.Key)
+            .Select(g => $"{g.Count()} {Theme.StatusStyle.Of(g.Key).Label}");
+        return $"{(runs.Count == 1 ? "Last run" : $"Last {runs.Count} runs")}: {string.Join(", ", verdicts)}";
+    }
+
     /// <summary>The average time of the runs that finished; a run cut short would skew it. Null when none did.</summary>
     public static TimeSpan? Average(IReadOnlyList<RunSummaryView> runs)
     {

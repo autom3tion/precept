@@ -106,9 +106,38 @@ public static partial class CatalogText
         return string.Join(" · ", facts);
     }
 
-    /// <summary>How many of the project's tests its latest run did not reach; none when the project has not been counted.</summary>
-    public static int NotRun(LastRun run, int? testCount) =>
-        Math.Max(0, (testCount ?? 0) - (run.Passed + run.Failed + run.Skipped));
+    /// <summary>
+    /// The Projects page in one line: how many projects, how many tests, and how their latest runs
+    /// stand. Only the kinds there are, so a page of passing projects does not say "0 failing".
+    /// </summary>
+    public static string Overview(IReadOnlyCollection<ProjectView> projects)
+    {
+        if (projects.Count == 0)
+        {
+            return "";
+        }
+
+        var parts = new List<string> { Plural(projects.Count, "project") };
+        var tests = projects.Sum(p => p.TestCount ?? 0);
+        if (tests > 0)
+        {
+            // Said the same way whatever the machine's own separators are.
+            parts.Add($"{tests.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)} test{(tests == 1 ? "" : "s")}");
+        }
+
+        void Add(int count, string what)
+        {
+            if (count > 0)
+            {
+                parts.Add($"{count} {what}");
+            }
+        }
+
+        Add(projects.Count(p => p.LastRun is { Failed: 0 }), "passing");
+        Add(projects.Count(p => p.LastRun is { Failed: > 0 }), "failing");
+        Add(projects.Count(p => p.LastRun is null), "not run yet");
+        return string.Join(" · ", parts);
+    }
 
     private static string[] Segments(string path) => path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
 

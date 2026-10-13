@@ -272,6 +272,14 @@ public class DashboardClientHistoryTests
         Check.Equal(TestStatus.Idle, RecentRuns.Verdict(Past("f", 0, 0)), "a run of no tests");
     }
 
+    [Test("The strip of recent runs says in words what its colours show")]
+    public void RecentRunsInWords()
+    {
+        Check.Equal("Last 3 runs: 2 passed, 1 failed", RecentRuns.Describe([Past("a", 1, 0), Past("b", 1, 1), Past("c", 2, 0)]), "by verdict, the commonest wording first");
+        Check.Equal("Last run: 1 stopped", RecentRuns.Describe([Past("a", 1, 0, finished: false)]), "one run is not 'runs'");
+        Check.Equal("", RecentRuns.Describe([]), "nothing to say about none");
+    }
+
     [Test("The average duration is of the runs that finished")]
     public void RecentRunAverage()
     {

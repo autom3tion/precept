@@ -407,3 +407,45 @@ artifact.
 
 The page works after each step: until step 6 the old stylesheet is still loaded for the views not
 yet moved.
+
+---
+
+## 14. Amendments
+
+### 14.1 The environment is its own control, and the Projects page starts nothing (2026-10-13)
+
+Decided after plans 2 and 3 were built and looked at. This replaces what sections 2, 5, 6.2 and 7
+say about the same things.
+
+**The environment is not part of a button.**
+
+- A project's page has one `Environment` dropdown in its header, beside Refresh and Run. Each entry
+  shows the environment in its colour; the default is marked with where it comes from, in the list
+  only.
+- A project with one environment shows it as a label. A project with none shows nothing.
+- Every run button says only what it runs: `Run all 38`, `Run 3 suites`, `Run this test`, and a bare
+  ▶ on rows and group heads. There is no split button, no menu on a button, and no dot on a row's
+  button.
+- A button's tooltip still names the target ("Run all 38 on staging"), from the same answer the
+  command is built from.
+- The run bar keeps its environment chip: it reports a run, and says what the run itself reports.
+
+**The Projects page is a summary.**
+
+- A card has no Run button. Runs are started on the project's own page, where the environment is
+  chosen.
+- A card shows the test count, the pass-rate ring, the latest run's environment, when and how long,
+  and the Passed / Failed / Skipped rows with bars, counts and percentages.
+- **New:** a strip of the project's last runs, up to ten, one bar per run in its verdict's colour,
+  oldest on the left, with the average duration of the runs that finished. A run that ended without
+  finishing is drawn short.
+- **New:** one line above the cards says how the projects stand:
+  `6 projects · 1,176 tests · 3 passing · 3 not run yet`.
+- While a project builds or runs, its card says so in place of the latest result.
+
+**On the server**, one request beside `projectResults`: the page sends `recentRuns` with a project
+file's path, and `HistoryHub` answers the asking page with a `RecentRunsMessage` holding up to ten
+`RunSummaryView`s, newest first. With no store the answer is empty. An older page never sends it.
+
+**Not included:** analytics per test (flaky tests, slowest tests, a test's duration over time). The
+store keeps only each test's latest result, so that needs its own design.

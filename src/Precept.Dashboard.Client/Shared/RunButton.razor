@@ -1,13 +1,12 @@
 @inject ProjectPage Page
 
 @*
-    The one way to start a run. It names the environment itself, from the same answer the command is
-    built from, so no caller can start a run without showing its target. The default it names is the
-    one the dashboard last read from the project: see ProjectPage.RunLabel for what that leaves open.
+    The one way to start a run. It says what it runs and nothing else: the environment is chosen in
+    one place on the page, beside the project's name, and a target drawn on every button was noise.
+    The pointer and a screen reader are still told the target, from the same answer the command is
+    built from.
 *@
 @{
-    var environments = Project.Facts?.Environments ?? [];
-    var environment = Page.EnvironmentOf(Project);
     var busy = Page.IsPending(Project.Id, Key);
     var off = Disabled || busy || !Page.CanRun(Project);
     var says = Page.RunLabel(Project, Label);
@@ -16,8 +15,7 @@
 @if (Compact)
 {
     @* Plain markup: a project lists thousands of tests and each row has one of these. The click stops
-       here, because the row or card it sits in opens something when clicked. The name is said once,
-       by the label; the dot is for the eye. *@
+       here, because the row it sits in opens something when clicked. *@
     <button type="button" class="run-compact needs-connection" disabled="@off" aria-busy="@Busy(busy)" aria-label="@says" title="@says"
             @onclick="OnRun" @onclick:stopPropagation="true">
         @if (busy)
@@ -28,54 +26,25 @@
         {
             <svg class="run-glyph" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4l10 6-10 6z" /></svg>
         }
-        @if (environment.Length > 0)
-        {
-            <span class="env-dot @EnvironmentColor.CssClass(environment, environments)" aria-hidden="true"></span>
-        }
     </button>
 }
 else
 {
-    <MudButtonGroup Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Class="run-button needs-connection">
-        <MudButton StartIcon="@(busy ? null : Icons.Material.Filled.PlayArrow)" Disabled="off" aria-label="@says" aria-busy="@Busy(busy)" OnClick="OnRun">
-            @if (busy)
-            {
-                <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" aria-hidden="true" />
-            }
-            <span>@Label</span>
-            @if (environment.Length > 0)
-            {
-                <span class="run-on">on</span>
-                <EnvironmentChip Name="@environment" Among="environments" />
-            }
-        </MudButton>
-        @* One environment is nothing to choose between. *@
-        @if (environments.Count > 1)
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Class="run-button needs-connection"
+               StartIcon="@(busy ? null : Icons.Material.Filled.PlayArrow)" Disabled="off" title="@says" aria-busy="@Busy(busy)" OnClick="OnRun">
+        @if (busy)
         {
-            <MudMenu Icon="@Icons.Material.Filled.ArrowDropDown" AriaLabel="Choose the environment" Dense="true"
-                     AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
-                @foreach (var name in environments)
-                {
-                    <MudMenuItem Icon="@Mark(name == environment)" OnClick="@(() => Page.ChooseEnvironment(Project.Id, name))">
-                        <span class="env-option">
-                            <EnvironmentChip Name="@name" Among="environments" />
-                            @if (name == Project.Facts!.DefaultEnvironment)
-                            {
-                                <span class="faint">@CatalogText.DefaultNote(Project.Facts.DefaultEnvironmentOrigin)</span>
-                            }
-                        </span>
-                    </MudMenuItem>
-                }
-            </MudMenu>
+            <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" aria-hidden="true" />
         }
-    </MudButtonGroup>
+        @Label
+    </MudButton>
 }
 
 @code {
     [Parameter, EditorRequired]
     public ProjectView Project { get; set; } = null!;
 
-    /// <summary>What it runs: "Run all 128", "Run suite". The environment is added here, not by the caller.</summary>
+    /// <summary>What it runs: "Run all 128", "Run suite".</summary>
     [Parameter, EditorRequired]
     public string Label { get; set; } = "";
 
@@ -86,7 +55,7 @@ else
     [Parameter]
     public EventCallback OnRun { get; set; }
 
-    /// <summary>An icon with the environment's dot, for a row or a header; the label is its tooltip.</summary>
+    /// <summary>An icon alone, for a row or a header; the label is its tooltip.</summary>
     [Parameter]
     public bool Compact { get; set; }
 
@@ -95,7 +64,4 @@ else
     public bool Disabled { get; set; }
 
     private static string Busy(bool busy) => busy ? "true" : "false";
-
-    // One of several, so a radio mark, as in the settings menu.
-    private static string Mark(bool chosen) => chosen ? Icons.Material.Filled.RadioButtonChecked : Icons.Material.Filled.RadioButtonUnchecked;
 }

@@ -1,0 +1,41 @@
+@inject ProjectPage Page
+
+@*
+    Where the environment is chosen: once, beside the project's name, for every run started from its
+    page. A project with one environment has nothing to choose and is only told which; one with none
+    is told nothing.
+*@
+@{
+    var environments = Project.Facts?.Environments ?? [];
+    var current = Page.EnvironmentOf(Project);
+}
+
+@if (environments.Count > 1)
+{
+    <span class="env-picker">
+        <MudSelect T="string" Label="Environment" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" FullWidth="false"
+                   Value="@current" ValueChanged="@(name => Page.ChooseEnvironment(Project.Id, name ?? current))">
+            @foreach (var name in environments)
+            {
+                <MudSelectItem T="string" Value="@name">
+                    <span class="env-option">
+                        <EnvironmentChip Name="@name" Among="environments" />
+                        @if (name == Project.Facts!.DefaultEnvironment)
+                        {
+                            <span class="faint env-note">@CatalogText.DefaultNote(Project.Facts.DefaultEnvironmentOrigin)</span>
+                        }
+                    </span>
+                </MudSelectItem>
+            }
+        </MudSelect>
+    </span>
+}
+else if (current.Length > 0)
+{
+    <span class="env-static"><span class="faint">Environment</span><EnvironmentChip Name="@current" Among="environments" /></span>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public ProjectView Project { get; set; } = null!;
+}

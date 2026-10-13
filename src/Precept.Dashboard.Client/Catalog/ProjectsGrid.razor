@@ -2,6 +2,7 @@
 @inject ProjectsState Projects
 @inject ProjectPage Page
 @inject FolderCatalog Folders
+@inject RunHistory History
 @inject RenderSchedule Schedule
 
 @{
@@ -45,7 +46,7 @@
     }
     else
     {
-        <div class="group">@(search.Length > 0 ? $"{shown.Count} of {all.Count} projects" : CatalogText.Plural(all.Count, "project"))</div>
+        <div class="group">@(search.Length > 0 ? $"{shown.Count} of {all.Count} projects" : CatalogText.Overview(all))</div>
         <div class="cards">
             @foreach (var project in shown)
             {
@@ -56,6 +57,10 @@
 </div>
 
 @code {
+    // After the draw, not during it: asking is a command, and a draw must not send one.
+    protected override void OnAfterRender(bool firstRender) =>
+        History.WantRecent(Projects.Projects.Select(project => project.Path));
+
     private void Searched(string? text)
     {
         Page.Search = text ?? string.Empty;
