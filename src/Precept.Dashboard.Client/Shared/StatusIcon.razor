@@ -1,7 +1,15 @@
 @{
     var look = StatusStyle.Of(Status);
 }
-<MudIcon Icon="@look.Icon" Color="@look.Color" Size="Size" Title="@look.Label" />
+@* Beside the status's own word the icon says nothing more, and a title would say the word twice. *@
+@if (Decorative)
+{
+    <MudIcon Icon="@look.Icon" Color="@look.Color" Size="Size" aria-hidden="true" />
+}
+else
+{
+    <MudIcon Icon="@look.Icon" Color="@look.Color" Size="Size" Title="@look.Label" />
+}
 
 @code {
     [Parameter, EditorRequired]
@@ -9,4 +17,8 @@
 
     [Parameter]
     public Size Size { get; set; } = Size.Small;
+
+    /// <summary>The status is written out next to the icon.</summary>
+    [Parameter]
+    public bool Decorative { get; set; }
 }

@@ -30,7 +30,7 @@
                     <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="Close the detail panel" OnClick="Detail.Close" />
                 </div>
                 <div class="dp-meta">
-                    <span class="dp-status @StatusStyle.Of(status).Tone"><StatusIcon Status="status" />@StatusStyle.Of(status).Label</span>
+                    <span class="dp-status @StatusStyle.Of(status).Tone"><StatusIcon Status="status" Decorative="true" />@StatusStyle.Of(status).Label</span>
                     @if (test?.ClassName is { Length: > 0 } cls)
                     {
                         <span class="dp-class">@cls</span>
@@ -48,7 +48,7 @@
                 </div>
             </div>
             @* The tabs only choose; the body below draws, so it keeps its own scrolling. *@
-            <MudTabs ActivePanelIndex="@((int)Detail.Tab)" ActivePanelIndexChanged="@(i => Detail.ShowTab((DetailTab)i))" Elevation="0" Class="dp-tabs" aria-label="Test detail">
+            <MudTabs ActivePanelIndex="@((int)Detail.Tab)" ActivePanelIndexChanged="@(i => Detail.ShowTab((DetailTab)i))" Elevation="0" MinimumTabWidth="72px" Class="dp-tabs" aria-label="Test detail">
                 <MudTabPanel Text="Source" />
                 <MudTabPanel Text="Last run" />
             </MudTabs>

@@ -14,7 +14,7 @@ else
     var final = test.Final;
     var status = Runs.StatusOf(ProjectId, TestId);
     <div class="dp-facts">
-        <span class="dp-status @StatusStyle.Of(status).Tone"><StatusIcon Status="status" />@StatusStyle.Of(status).Label</span>
+        <span class="dp-status @StatusStyle.Of(status).Tone"><StatusIcon Status="status" Decorative="true" />@StatusStyle.Of(status).Label</span>
         @if (!test.IsRunning)
         {
             <span>@ShortDuration(test.DurationMs)</span>

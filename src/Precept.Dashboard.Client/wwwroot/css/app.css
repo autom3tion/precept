@@ -596,6 +596,9 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
 .dp-tabs { flex: none; border-bottom: 1px solid var(--line); }
 /* The tabs choose and the body below draws: the library's empty panels take no room. */
 .dp-tabs .mud-tabs-panels { display: none; }
+/* Two short words in a panel that can be 320px wide. The library sets a tab's least width itself, as
+   a style, so that is its MinimumTabWidth parameter; the rest is here. */
+.dp-tabs .mud-tab { min-height: 36px; padding: 0 14px; text-transform: none; letter-spacing: normal; font-size: 13px; }
 .dp-status { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; }
 .dp-status.passed { color: var(--pass); } .dp-status.failed { color: var(--fail); } .dp-status.skipped { color: var(--skip); } .dp-status.running { color: var(--accent); }
 .dp-status.idle, .dp-status.stopped { color: var(--muted); }
@@ -686,6 +689,8 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
   .pv-suites, .pv-side-handle { display: none; }
   .pv-suite-select { display: block; }
   .pv-tests { overflow: visible; padding-left: 0; }
+  /* The page scrolls as a whole here and the output drawer is stuck to its bottom: the bar sits above it. */
+  .pv-selection { bottom: 48px; }
   /* On a phone the drawer is the whole screen. */
   .pv-body.has-panel { grid-template-columns: minmax(0, 1fr); }
   .detail-panel { width: 100%; }
