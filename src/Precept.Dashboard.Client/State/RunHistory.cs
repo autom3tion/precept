@@ -19,6 +19,10 @@ internal sealed class RunHistory(ICommandChannel connection, RunsState runs)
     private readonly Dictionary<string, Dictionary<string, LatestResultView>> _latest = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _latestVersions = new(StringComparer.Ordinal);
     private readonly HashSet<string> _latestAsked = new(StringComparer.Ordinal);
+
+    // By project file. What was shown stays until a newer answer replaces it.
+    private readonly Dictionary<string, IReadOnlyList<RunSummaryView>> _recent = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _recentAsked = new(StringComparer.Ordinal);
     private readonly HashSet<string> _asked = new(StringComparer.Ordinal);
     private readonly HashSet<string> _gone = new(StringComparer.Ordinal);
 
@@ -91,6 +95,30 @@ internal sealed class RunHistory(ICommandChannel connection, RunsState runs)
     /// <summary>The test's newest stored result in a project, or null when the store has none or was not asked yet.</summary>
     public LatestResultView? Latest(string projectId, string testId) =>
         _latest.TryGetValue(projectId, out var results) ? results.GetValueOrDefault(testId) : null;
+
+    /// <summary>A project's newest kept runs, newest first; none until the dashboard has answered.</summary>
+    public IReadOnlyList<RunSummaryView> Recent(string projectPath) => _recent.GetValueOrDefault(projectPath) ?? [];
+
+    /// <summary>
+    /// Asks for the recent runs of the projects on screen: each once, and again on a new connection
+    /// or when the dashboard says history changed. Called after a draw, never during one.
+    /// </summary>
+    public void WantRecent(IEnumerable<string> projectPaths)
+    {
+        if (!connection.IsOpen)
+        {
+            return;
+        }
+
+        NewConnection();
+        foreach (var path in projectPaths)
+        {
+            if (_recentAsked.Add(path) && !connection.Send(new UiCommand("recentRuns", null, null, null, null, path, null)))
+            {
+                _recentAsked.Remove(path);
+            }
+        }
+    }
 
     /// <summary>Goes up when a project's stored results arrive, so the project page knows to redraw.</summary>
     public int LatestVersion(string projectId) => _latestVersions.GetValueOrDefault(projectId);
@@ -178,6 +206,7 @@ internal sealed class RunHistory(ICommandChannel connection, RunsState runs)
                 // Asked for again by the next Sync, and only by a page that is showing it.
                 _listAsked = false;
                 _latestAsked.Clear();
+                _recentAsked.Clear();
 
                 // "Gone" was true of history as it was. A run asked for before the dashboard had
                 // imported it is there now.
@@ -197,6 +226,10 @@ internal sealed class RunHistory(ICommandChannel connection, RunsState runs)
             case ProjectResultsMessage m:
                 _latest[m.Id] = m.Results.ToDictionary(result => result.TestId, StringComparer.Ordinal);
                 _latestVersions[m.Id] = LatestVersion(m.Id) + 1;
+                break;
+
+            case RecentRunsMessage m:
+                _recent[m.ProjectPath] = m.Runs;
                 break;
 
             case SettingsMessage m:
@@ -226,14 +259,7 @@ internal sealed class RunHistory(ICommandChannel connection, RunsState runs)
             return;
         }
 
-        // Every answer owed on the old connection died with it.
-        if (connection.Generation != _generation)
-        {
-            _generation = connection.Generation;
-            _listAsked = false;
-            _asked.Clear();
-            _latestAsked.Clear();
-        }
+        NewConnection();
 
         if (showingRuns && !_listAsked)
         {
@@ -257,6 +283,19 @@ internal sealed class RunHistory(ICommandChannel connection, RunsState runs)
             _opened.Remove(oldest);
             _asked.Remove(oldest);
             runs.Forget(oldest);
+        }
+    }
+
+    // Every answer owed on the old connection died with it.
+    private void NewConnection()
+    {
+        if (connection.Generation != _generation)
+        {
+            _generation = connection.Generation;
+            _listAsked = false;
+            _asked.Clear();
+            _latestAsked.Clear();
+            _recentAsked.Clear();
         }
     }
 

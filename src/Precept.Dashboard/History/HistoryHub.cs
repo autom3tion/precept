@@ -15,12 +15,15 @@ internal sealed class HistoryHub(RunStore? store, string? problem, Func<string, 
 {
     public const int PageSize = 50;
 
+    /// <summary>How many of a project's runs its card is sent: enough for a trend, few enough to draw as one strip.</summary>
+    public const int RecentCount = 10;
+
     private bool _failed;
 
     public byte[] Settings() =>
         UiMessages.Settings(Days(), store is not null, problem);
 
-    public bool Handles(string? kind) => kind is "history" or "openRun" or "projectResults" or "setRetention";
+    public bool Handles(string? kind) => kind is "history" or "openRun" or "projectResults" or "recentRuns" or "setRetention";
 
     /// <summary>History changed: pages showing it ask again. <paramref name="runId"/> is the run just kept, if that is what changed.</summary>
     public void Changed(string? runId = null) => broadcast(UiMessages.HistoryChanged(runId));
@@ -70,6 +73,11 @@ internal sealed class HistoryHub(RunStore? store, string? problem, Func<string, 
                     var latest = projectPath(command.Id) is { } path && store is not null ? store.LatestResults(path) : [];
                     reply(UiMessages.ProjectResults(command.Id, [.. latest.Select(result => new LatestResultView(
                         result.TestId, result.RunId, result.RunStartTime, result.Outcome, result.EndTime, result.DurationMs, result.Attempts, result.MaxAttempts))]));
+                    break;
+
+                case "recentRuns" when !string.IsNullOrEmpty(command.Path):
+                    // Always answered, with none when there is no store: the card waits on nothing.
+                    reply(UiMessages.RecentRuns(command.Path, [.. (store?.List(command.Path, null, RecentCount) ?? []).Select(Summary)]));
                     break;
 
                 case "setRetention" when command.Days is { } days && store is not null && RunStore.AllowedRetentionDays.Contains(days):

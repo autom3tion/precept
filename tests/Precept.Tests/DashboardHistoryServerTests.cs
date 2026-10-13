@@ -98,6 +98,31 @@ public class DashboardHistoryServerTests
         Check.Equal("/src/Other/Other.csproj", filtered.GetProperty("projectPath").GetString()!, "and the answer says which question it answers");
     }
 
+    [Test("A project's recent runs are its newest ten, and no other project's")]
+    public async Task RecentRunsOfAProject()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
+        for (var i = 0; i < 14; i++)
+        {
+            server.History!.Save(Run($"r{i:00}", minutesAgo: i), []);
+        }
+
+        server.History!.Save(Run("other", 1, "/src/Other/Other.csproj"), []);
+        using var page = await DashboardTestPage.OpenAsync(server);
+
+        await SendAsync(page, new { kind = "recentRuns", path = "/src/Acme.Tests/Acme.Tests.csproj" });
+        var answer = (await ReadUntil(page, m => Kind(m) == "recentRuns")).Last();
+        var runs = answer.GetProperty("runs").EnumerateArray().ToList();
+        Check.Equal(HistoryHub.RecentCount, runs.Count, "ten, not all fourteen");
+        Check.Equal("r00", runs[0].GetProperty("id").GetString()!, "newest first");
+        Check.False(runs.Any(r => r.GetProperty("id").GetString() == "other"), "another project's run is not among them");
+        Check.Equal("/src/Acme.Tests/Acme.Tests.csproj", answer.GetProperty("projectPath").GetString()!, "and the answer says whose they are");
+
+        await SendAsync(page, new { kind = "recentRuns", path = "/src/Never/Ran.csproj" });
+        var none = (await ReadUntil(page, m => Kind(m) == "recentRuns")).Last();
+        Check.Equal(0, none.GetProperty("runs").GetArrayLength(), "a project with no runs is answered with none, not left waiting");
+    }
+
     [Test("A past run is sent to the page that asks, as the messages a live run sends")]
     public async Task APastRunIsReplayedToThePageThatAsks()
     {

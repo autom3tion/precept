@@ -5,6 +5,7 @@ using Precept.Dashboard.Projects;
 using ICommandChannel = client::Precept.Dashboard.Client.Connection.ICommandChannel;
 using PageMessages = client::Precept.Dashboard.Client.Wire.PageMessages;
 using ProjectRuns = client::Precept.Dashboard.Client.Catalog.ProjectRuns;
+using RecentRuns = client::Precept.Dashboard.Client.Catalog.RecentRuns;
 using ProjectsState = client::Precept.Dashboard.Client.State.ProjectsState;
 using RunHistory = client::Precept.Dashboard.Client.State.RunHistory;
 using RunsState = client::Precept.Dashboard.Client.State.RunsState;
@@ -235,6 +236,48 @@ public class DashboardClientHistoryTests
 
         page.Receive(UiMessages.Settings(90, historyKept: false, "The run history could not be opened."));
         Check.Equal("done,going,refused", Now(), "with no history kept, the top list is all there is");
+    }
+
+    private static RunSummaryView Past(string id, int passed, int failed, int skipped = 0, bool finished = true, int seconds = 30) =>
+        new(id, "Shop.Tests", "local", "/shop/Shop.Tests.csproj", Day, Day.AddSeconds(seconds), finished, null, passed + failed + skipped, passed, failed, skipped);
+
+    [Test("A project's recent runs are asked for once, and again when history changes")]
+    public void RecentRunsAreAskedOnce()
+    {
+        var page = new Page();
+        string[] paths = ["/shop/Shop.Tests.csproj"];
+
+        page.History.WantRecent(paths);
+        page.History.WantRecent(paths);
+        Check.Equal(1, page.Channel.Sent.Count(c => c.Kind == "recentRuns" && c.Path == paths[0]), "asked once, however often the list is drawn");
+        Check.Equal(0, page.History.Recent(paths[0]).Count, "nothing to show until the answer");
+
+        page.Receive(UiMessages.RecentRuns(paths[0], [Past("r2", 3, 0), Past("r1", 2, 1)]));
+        Check.Equal("r2,r1", string.Join(",", page.History.Recent(paths[0]).Select(r => r.Id)), "newest first, as sent");
+
+        page.Receive(UiMessages.HistoryChanged("r3"));
+        page.History.WantRecent(paths);
+        Check.Equal(2, page.Channel.Sent.Count(c => c.Kind == "recentRuns"), "a run was kept since: asked again");
+        Check.Equal(2, page.History.Recent(paths[0]).Count, "and what was shown stays until the new answer");
+    }
+
+    [Test("A past run's verdict is its worst outcome, and a run that never finished has none")]
+    public void RecentRunVerdicts()
+    {
+        Check.Equal(TestStatus.Passed, RecentRuns.Verdict(Past("a", 5, 0)), "all passed");
+        Check.Equal(TestStatus.Failed, RecentRuns.Verdict(Past("b", 5, 1)), "one failure fails the run");
+        Check.Equal(TestStatus.Skipped, RecentRuns.Verdict(Past("c", 0, 0, skipped: 2)), "nothing but skips");
+        Check.Equal(TestStatus.Passed, RecentRuns.Verdict(Past("d", 4, 0, skipped: 1)), "a skip beside passes is still a pass");
+        Check.Equal(TestStatus.Stopped, RecentRuns.Verdict(Past("e", 5, 0, finished: false)), "a run that ended without finishing is not a pass, whatever it had counted");
+        Check.Equal(TestStatus.Idle, RecentRuns.Verdict(Past("f", 0, 0)), "a run of no tests");
+    }
+
+    [Test("The average duration is of the runs that finished")]
+    public void RecentRunAverage()
+    {
+        Check.Equal(TimeSpan.FromSeconds(20), RecentRuns.Average([Past("a", 1, 0, seconds: 10), Past("b", 1, 0, seconds: 30), Past("c", 1, 0, finished: false, seconds: 600)])!.Value, "a run cut short would skew it");
+        Check.True(RecentRuns.Average([Past("c", 1, 0, finished: false)]) is null, "none finished: no average");
+        Check.True(RecentRuns.Average([]) is null, "no runs: no average");
     }
 
     [Test("A test's status comes from the store when the page holds no run of it")]

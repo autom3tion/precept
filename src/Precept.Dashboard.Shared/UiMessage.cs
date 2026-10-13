@@ -39,6 +39,7 @@ namespace Precept.Dashboard;
 [JsonDerivedType(typeof(StoredSessionMessage), "storedSession")]
 [JsonDerivedType(typeof(RunGoneMessage), "runGone")]
 [JsonDerivedType(typeof(ProjectResultsMessage), "projectResults")]
+[JsonDerivedType(typeof(RecentRunsMessage), "recentRuns")]
 [JsonDerivedType(typeof(SettingsMessage), "settings")]
 public record UiMessage;
 
@@ -130,6 +131,12 @@ public sealed record RunGoneMessage(string Id) : UiMessage;
 
 /// <summary>Each test's newest stored result in one project.</summary>
 public sealed record ProjectResultsMessage(string Id, IReadOnlyList<LatestResultView> Results) : UiMessage;
+
+/// <summary>
+/// A project's newest kept runs, newest first, for its card on the Projects page. Sent to the asking
+/// page only, and keyed by the project file: the store knows runs by where they were built from.
+/// </summary>
+public sealed record RecentRunsMessage(string ProjectPath, IReadOnlyList<RunSummaryView> Runs) : UiMessage;
 
 /// <summary>
 /// The dashboard's own settings, which every page shares. <see cref="HistoryKept"/> is false when the

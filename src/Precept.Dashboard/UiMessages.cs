@@ -96,6 +96,9 @@ internal static class UiMessages
     public static byte[] ProjectResults(string id, IReadOnlyList<LatestResultView> results) =>
         Write(new ProjectResultsMessage(id, results));
 
+    public static byte[] RecentRuns(string projectPath, IReadOnlyList<RunSummaryView> runs) =>
+        Write(new RecentRunsMessage(projectPath, runs));
+
     public static byte[] Settings(int retentionDays, bool historyKept, string? problem) =>
         Write(new SettingsMessage(retentionDays, historyKept, problem));
 
