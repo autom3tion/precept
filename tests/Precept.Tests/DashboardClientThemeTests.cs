@@ -35,6 +35,19 @@ public class DashboardClientThemeTests
         Check.Equal("not run", StatusStyle.Of(TestStatus.Idle).Label, "and says so, not 'idle'");
     }
 
+    // The stylesheet's status classes are these words (.dot.passed, .pv-runbar.failed): a tone that
+    // spelled one differently would colour nothing, and nothing would say so.
+    [Test("A status's tone is the word the stylesheet uses for it")]
+    public void TonesAreTheStylesheetsWords()
+    {
+        Check.Equal("passed", StatusStyle.Of(TestStatus.Passed).Tone, "passed");
+        Check.Equal("failed", StatusStyle.Of(TestStatus.Failed).Tone, "failed");
+        Check.Equal("skipped", StatusStyle.Of(TestStatus.Skipped).Tone, "skipped");
+        Check.Equal("running", StatusStyle.Of(TestStatus.Running).Tone, "running");
+        Check.Equal("stopped", StatusStyle.Of(TestStatus.Stopped).Tone, "stopped");
+        Check.Equal("idle", StatusStyle.Of(TestStatus.Idle).Tone, "idle");
+    }
+
     // Pinned values: string.GetHashCode is seeded per process, and a colour that changed on every
     // reload would be worse than none. These are FNV-1a of the lower-cased name, modulo 8.
     [Test("An environment's colour is the same on every visit")]

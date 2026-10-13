@@ -220,7 +220,18 @@ body.offline .btn:not(.keep-online), body.offline .icon-btn:not(.keep-online), b
 /* On the filled button the chip sits on the accent, where its own tint would vanish and a dot of
    the accent's colour would not show at all: it takes the page's surface instead. */
 .run-button .env-chip { color: var(--text); background: var(--bg-1); border-color: transparent; }
-.run-compact { display: inline-flex; align-items: center; gap: 2px; }
+.run-compact { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 3px; height: 26px; min-width: 26px; padding: 0 5px; border-radius: var(--r-control); color: var(--accent); transition: background var(--fast); }
+.run-compact:not(:disabled):hover { background: var(--accent-soft); }
+.run-compact:disabled { opacity: .5; }
+.run-glyph { width: 14px; height: 14px; fill: currentColor; }
+.run-compact .env-dot { width: 6px; height: 6px; }
+/* StatusFilter */
+.status-filter { display: flex; flex-wrap: wrap; gap: 6px; }
+.status-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; font-size: 12px; font-weight: 500; border-radius: 999px; color: var(--muted); border: 1px solid var(--line-2); transition: background var(--fast), color var(--fast), border-color var(--fast); }
+.status-chip:hover { color: var(--text); }
+.status-chip[aria-pressed=true] { color: var(--text); background: var(--bg-2); border-color: var(--tone, var(--accent)); box-shadow: inset 0 0 0 1px var(--tone, var(--accent)); }
+.status-chip.failed { --tone: var(--fail); } .status-chip.passed { --tone: var(--pass); } .status-chip.skipped { --tone: var(--skip); }
+.status-chip-count { font-variant-numeric: tabular-nums; color: var(--muted); }
 .env-option { display: inline-flex; align-items: center; gap: 8px; }
 
 main { flex: 1; display: flex; flex-direction: column; min-height: 0; }

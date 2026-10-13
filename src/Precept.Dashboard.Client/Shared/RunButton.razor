@@ -15,13 +15,24 @@
 
 @if (Compact)
 {
-    <MudTooltip Text="@says">
-        <span class="run-compact needs-connection">
-            <MudIconButton Icon="@Icons.Material.Filled.PlayArrow" Size="Size.Small" Color="Color.Primary" Disabled="off"
-                           aria-label="@says" aria-busy="@Busy(busy)" OnClick="OnRun" />
-            <EnvironmentChip Name="@environment" Among="environments" DotOnly="true" />
-        </span>
-    </MudTooltip>
+    @* Plain markup: a project lists thousands of tests and each row has one of these. The click stops
+       here, because the row or card it sits in opens something when clicked. The name is said once,
+       by the label; the dot is for the eye. *@
+    <button type="button" class="run-compact needs-connection" disabled="@off" aria-busy="@Busy(busy)" aria-label="@says" title="@says"
+            @onclick="OnRun" @onclick:stopPropagation="true">
+        @if (busy)
+        {
+            <span class="spinner" aria-hidden="true"></span>
+        }
+        else
+        {
+            <svg class="run-glyph" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4l10 6-10 6z" /></svg>
+        }
+        @if (environment.Length > 0)
+        {
+            <span class="env-dot @EnvironmentColor.CssClass(environment, environments)" aria-hidden="true"></span>
+        }
+    </button>
 }
 else
 {

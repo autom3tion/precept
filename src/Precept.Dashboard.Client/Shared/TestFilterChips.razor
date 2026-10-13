@@ -1,0 +1,33 @@
+@*
+    The filter by a test's latest status, as chips that say how many tests each would show. Plain
+    buttons with aria-pressed: one of them is always on, which is what a toggle group is.
+*@
+<div class="status-filter" role="group" aria-label="Show tests">
+    @foreach (var (filter, label, tone) in Filters)
+    {
+        <button type="button" class="status-chip @tone" aria-pressed="@(Value == filter ? "true" : "false")" @onclick="() => ValueChanged.InvokeAsync(filter)">
+            @label<span class="status-chip-count">@Counts.GetValueOrDefault(filter)</span>
+        </button>
+    }
+</div>
+
+@code {
+    // Failed first after All: it is the one a reader comes for.
+    private static readonly (TestFilter Filter, string Label, string Tone)[] Filters =
+    [
+        (TestFilter.All, "All", "idle"),
+        (TestFilter.Failed, "Failed", "failed"),
+        (TestFilter.Passed, "Passed", "passed"),
+        (TestFilter.Skipped, "Skipped", "skipped"),
+        (TestFilter.NotRun, "Not run", "idle"),
+    ];
+
+    [Parameter, EditorRequired]
+    public TestFilter Value { get; set; }
+
+    [Parameter]
+    public EventCallback<TestFilter> ValueChanged { get; set; }
+
+    [Parameter, EditorRequired]
+    public IReadOnlyDictionary<TestFilter, int> Counts { get; set; } = new Dictionary<TestFilter, int>();
+}
