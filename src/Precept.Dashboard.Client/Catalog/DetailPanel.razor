@@ -27,37 +27,37 @@
             <div class="dp-head">
                 <div class="dp-title-row">
                     <h3 class="dp-title">@(test?.Name ?? testId)</h3>
-                    <button type="button" class="icon-btn keep-online dp-close" aria-label="Close the detail panel" @onclick="Detail.Close">✕</button>
+                    <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="Close the detail panel" OnClick="Detail.Close" />
                 </div>
                 <div class="dp-meta">
-                    <span class="@Chip(status)">@(status == TestStatus.Idle ? "not run" : status.ToString().ToLowerInvariant())</span>
+                    <span class="dp-status @StatusStyle.Of(status).Tone"><StatusIcon Status="status" />@StatusStyle.Of(status).Label</span>
                     @if (test?.ClassName is { Length: > 0 } cls)
                     {
                         <span class="dp-class">@cls</span>
                     }
                 </div>
                 <div class="dp-actions">
-                    <ActionButton Class="btn primary dp-run" Busy="Page.IsPending(Project.Id, runKey)" Disabled="@(!Page.CanRun(Project) || test is null)"
-                                  OnClick="() => Page.RunTest(Project, test!, runKey)">▶ Run this test</ActionButton>
+                    @if (test is not null)
+                    {
+                        <RunButton Project="Project" Label="Run this test" Key="@runKey" OnRun="@(() => Page.RunTest(Project, test, runKey))" />
+                    }
                     @if (link is not null)
                     {
-                        <a class="btn ghost dp-editor" href="@link">Open in @Preferences.Editors.First(e => e.Id == Preferences.Editor).Label ↗</a>
+                        <MudButton Href="@link" Variant="Variant.Text" Size="Size.Small" EndIcon="@Icons.Material.Filled.OpenInNew">Open in @Preferences.Editors.First(e => e.Id == Preferences.Editor).Label</MudButton>
                     }
                 </div>
             </div>
-            <div class="dp-tabs" role="tablist" aria-label="Test detail">
-                @foreach (var (tab, label) in new[] { (DetailTab.Source, "Source"), (DetailTab.Run, "Last run") })
-                {
-                    <button type="button" role="tab" class="@(Detail.Tab == tab ? "dp-tab selected" : "dp-tab")" aria-selected="@(Detail.Tab == tab ? "true" : "false")"
-                            @onclick="() => Detail.ShowTab(tab)">@label</button>
-                }
-            </div>
+            @* The tabs only choose; the body below draws, so it keeps its own scrolling. *@
+            <MudTabs ActivePanelIndex="@((int)Detail.Tab)" ActivePanelIndexChanged="@(i => Detail.ShowTab((DetailTab)i))" Elevation="0" Class="dp-tabs" aria-label="Test detail">
+                <MudTabPanel Text="Source" />
+                <MudTabPanel Text="Last run" />
+            </MudTabs>
             <div class="dp-body">
                 @if (Detail.Tab == DetailTab.Source)
                 {
                     @if (Detail.Loading)
                     {
-                        <div class="dp-loading"><span class="spinner" aria-hidden="true"></span>Loading source…</div>
+                        <div class="dp-loading"><MudProgressCircular Size="Size.Small" Indeterminate="true" aria-hidden="true" />Loading source…</div>
                     }
                     else if (source is null)
                     {
@@ -99,7 +99,7 @@
                         {
                             @if (source.Approximate)
                             {
-                                <div class="notice">Showing the lines around this test; the method's end could not be found.</div>
+                                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">Showing the lines around this test; the method's end could not be found.</MudAlert>
                             }
                             <CodeView Block="source.Block" Language="csharp" Marked="n => n == source.Block.MarkLine" />
                         }
@@ -150,15 +150,6 @@
         _escape?.Dispose();
         _self?.Dispose();
     }
-
-    private static string Chip(TestStatus status) => status switch
-    {
-        TestStatus.Passed => "chip pass",
-        TestStatus.Failed => "chip fail",
-        TestStatus.Skipped => "chip skip",
-        TestStatus.Running => "chip env",
-        _ => "chip",
-    };
 
     private async Task CopyAsync(string text)
     {

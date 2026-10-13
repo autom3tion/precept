@@ -12,9 +12,9 @@ else
 {
     var test = found.Test;
     var final = test.Final;
-    var status = test.IsRunning ? "running" : test.Status;
+    var status = Runs.StatusOf(ProjectId, TestId);
     <div class="dp-facts">
-        <span class="@Chip(status)">@status</span>
+        <span class="dp-status @StatusStyle.Of(status).Tone"><StatusIcon Status="status" />@StatusStyle.Of(status).Label</span>
         @if (!test.IsRunning)
         {
             <span>@ShortDuration(test.DurationMs)</span>
@@ -32,7 +32,7 @@ else
     }
     else if (final?.SkipReason is { } reason)
     {
-        <div class="notice">@reason</div>
+        <MudAlert Severity="Severity.Info" Dense="true">@reason</MudAlert>
     }
 
     <h4>@(test.IsRunning ? "Log (live)" : "Log")</h4>
@@ -76,12 +76,4 @@ else
             : s < 60 ? s.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s"
             : $"{(int)(s / 60)} min {(int)(s % 60):00} s";
     }
-
-    private static string Chip(string status) => status switch
-    {
-        "passed" => "chip pass",
-        "failed" => "chip fail",
-        "running" => "chip env",
-        _ => "chip skip",
-    };
 }
