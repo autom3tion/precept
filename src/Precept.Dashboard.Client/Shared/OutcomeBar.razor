@@ -1,0 +1,55 @@
+@using System.Globalization
+
+@*
+    A run's verdict as one bar and, beneath it, the counts. Drawn in SVG because a stretch's width is
+    an attribute there, and the page's components carry no style attribute.
+*@
+@{
+    var segments = OutcomeSegments.Of(Passed, Failed, Skipped, NotRun);
+}
+<div class="outcome">
+    <svg class="outcome-bar" viewBox="0 0 100 1" preserveAspectRatio="none" role="img" aria-label="@Summary">
+        @foreach (var segment in segments)
+        {
+            <rect class="outcome-@segment.Tone" x="@Number(segment.X)" width="@Number(segment.Width)" height="1" />
+        }
+    </svg>
+    @if (ShowCounts)
+    {
+        <div class="outcome-counts" aria-hidden="true">
+            @if (Failed > 0) { <span class="failed-text">@Failed failed</span> }
+            @if (Passed > 0) { <span class="passed-text">@Passed passed</span> }
+            @if (Skipped > 0) { <span class="skipped-text">@Skipped skipped</span> }
+            @if (NotRun > 0) { <span class="faint">@NotRun not run</span> }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public int Passed { get; set; }
+
+    [Parameter]
+    public int Failed { get; set; }
+
+    [Parameter]
+    public int Skipped { get; set; }
+
+    /// <summary>Tests the run did not reach, drawn in grey after the rest.</summary>
+    [Parameter]
+    public int NotRun { get; set; }
+
+    [Parameter]
+    public bool ShowCounts { get; set; } = true;
+
+    // Said once, on the bar: the counts beneath repeat it for the eye and are hidden from a screen reader.
+    private string Summary => string.Join(", ", new[]
+    {
+        Failed > 0 ? $"{Failed} failed" : null,
+        Passed > 0 ? $"{Passed} passed" : null,
+        Skipped > 0 ? $"{Skipped} skipped" : null,
+        NotRun > 0 ? $"{NotRun} not run" : null,
+    }.OfType<string>());
+
+    private static string Number(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+}

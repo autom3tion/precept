@@ -2,6 +2,7 @@ extern alias client;
 
 using MudBlazor;
 using EnvironmentColor = client::Precept.Dashboard.Client.Theme.EnvironmentColor;
+using OutcomeSegments = client::Precept.Dashboard.Client.Shared.OutcomeSegments;
 using StatusStyle = client::Precept.Dashboard.Client.Theme.StatusStyle;
 using TestStatus = client::Precept.Dashboard.Client.Catalog.TestStatus;
 
@@ -56,5 +57,36 @@ public class DashboardClientThemeTests
             Check.True(slot is >= 0 and < EnvironmentColor.Slots, $"'{name}' lands inside the palette");
             Check.Equal($"env-{slot}", EnvironmentColor.CssClass(name), "and its class names that slot");
         }
+    }
+
+    [Test("The outcome bar's segments fill it, failures first")]
+    public void SegmentsFillTheBar()
+    {
+        var segments = OutcomeSegments.Of(passed: 6, failed: 2, skipped: 2);
+
+        Check.Equal("fail,pass,skip", string.Join(",", segments.Select(s => s.Tone)), "failures lead: they are what the reader came for");
+        Check.Equal(100.0, Math.Round(segments.Sum(s => s.Width), 6), "together they fill the bar");
+        Check.Equal(0.0, segments[0].X, "the first starts at the left edge");
+        Check.Equal(Math.Round(segments[0].Width, 6), Math.Round(segments[1].X, 6), "and each starts where the last ended");
+    }
+
+    // 1 failure in 1,000 tests is 0.1% of the bar: a tenth of a pixel on most cards, which draws nothing.
+    [Test("One failure among a thousand tests can still be seen")]
+    public void SmallSegmentIsVisible()
+    {
+        var segments = OutcomeSegments.Of(passed: 999, failed: 1, skipped: 0);
+
+        var failed = segments.Single(s => s.Tone == "fail");
+        Check.True(failed.Width >= OutcomeSegments.MinimumWidth, $"the failed segment is {failed.Width} wide");
+        Check.Equal(100.0, Math.Round(segments.Sum(s => s.Width), 6), "and the bar is still exactly full");
+    }
+
+    [Test("A kind with no tests has no segment, and no tests at all have no bar")]
+    public void EmptySegments()
+    {
+        Check.Equal("pass", string.Join(",", OutcomeSegments.Of(5, 0, 0).Select(s => s.Tone)), "only what there is");
+        Check.Equal(0, OutcomeSegments.Of(0, 0, 0).Count, "nothing ran: nothing to draw");
+        Check.Equal("pass,idle", string.Join(",", OutcomeSegments.Of(3, 0, 0, notRun: 7).Select(s => s.Tone)), "tests not run close the bar in grey");
+        Check.Equal(0, OutcomeSegments.Of(-1, -5, 0).Count, "a count below zero is no tests, not a crash");
     }
 }

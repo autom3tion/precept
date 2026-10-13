@@ -1,0 +1,18 @@
+@* Nothing to show here: what is missing, in one sentence, and the one thing that fixes it. *@
+<div class="empty-state">
+    <MudIcon Icon="@Icon" Size="Size.Large" Class="empty-state-icon" aria-hidden="true" />
+    <p>@Text</p>
+    @ChildContent
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Icon { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string Text { get; set; } = "";
+
+    /// <summary>The action that fixes it, if there is one.</summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}
