@@ -6,13 +6,12 @@
     var status = Runs.StatusOf(Project.Id, Test.Id);
     var latest = Runs.Latest(Project.Id, Test.Id);
     var selected = Detail.SelectedFor(Project.Id) == Test.Id;
-    var runKey = $"run-test:{Test.Id}";
 }
 
 @* aria-current, not aria-selected: a plain list item has no selection state to report. *@
 <li class="@(selected ? "pv-row selected" : "pv-row")" tabindex="0" data-row="@Test.Id" aria-current="@(selected ? "true" : null)"
     @onclick="() => Detail.Open(Project.Id, Test.Id)">
-    <span class="@ProjectRuns.DotClass(status)" title="@(status == TestStatus.Idle ? null : status.ToString().ToLowerInvariant())"></span>
+    <StatusIcon Status="status" />
     <span class="pv-main">
         <span class="pv-name">@Test.Name</span>
         @foreach (var tag in Test.Tags)
@@ -42,8 +41,7 @@
             <a href="#/live" class="pv-log-link" @onclick="() => Page.OpenLog(latest.Run.Id, Test.Id)" @onclick:preventDefault="true" @onclick:stopPropagation="true">Log →</a>
         }
     </span>
-    <ActionButton Class="btn ghost pv-run" AriaLabel="@($"Run {Test.Name}")" Busy="Page.IsPending(Project.Id, runKey)" Disabled="!Page.CanRun(Project)"
-                  OnClick="() => Page.RunTest(Project, Test, runKey)">▶</ActionButton>
+    <RunButton Project="Project" Compact="true" Label="@($"Run {Test.Name}")" Key="@($"run-test:{Test.Id}")" OnRun="@(() => Page.RunTest(Project, Test, $"run-test:{Test.Id}"))" />
 </li>
 
 @code {

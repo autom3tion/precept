@@ -520,9 +520,9 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
 .pv-side-handle { position: absolute; right: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 2; touch-action: none; }
 .pv-side-handle:hover, .pv-side-handle:focus-visible { background: var(--accent-soft); outline: none; }
 .pv-check { flex: none; width: 14px; height: 14px; margin: 0 2px 0 4px; accent-color: var(--accent); cursor: pointer; }
-.pv-selection { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 4px 8px 12px; padding: 8px 10px; background: var(--bg-2); border: 1px solid var(--line-2); border-radius: var(--r-card); }
+.pv-selection { position: sticky; bottom: 8px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 12px 8px 0; padding: 8px 10px; background: var(--bg-2); border: 1px solid var(--line-2); border-radius: var(--r-card); box-shadow: var(--shadow); }
 .pv-selection-text { font-weight: 500; }
-.pv-selection .btn { margin-left: auto; }
+.pv-selection .run-button { margin-left: auto; }
 .list + .pv-suite-head { margin-top: 16px; }
 .pv-children { margin: 0 0 6px 22px; padding-left: 8px; border-left: 1px solid var(--line-2); }
 .pv-child .pv-suite { padding: 3px 8px; font-size: 12px; }
@@ -544,21 +544,23 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
 .pv-suite .n { margin-left: auto; font-size: 11px; color: var(--muted); }
 .pv-tests { overflow: auto; padding: 8px 0 8px 12px; min-width: 0; }
 .pv-suite-select { display: none; width: 100%; margin-bottom: 8px; }
-.pv-suite-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin: 4px 8px 8px; }
+/* A group's head stays at the top of the pane while its tests scroll under it. */
+.pv-suite-head { position: sticky; top: -8px; z-index: 1; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; margin: 0 0 4px; padding: 10px 8px 6px; background: var(--bg); }
+.pv-shown { font-size: 12px; }
 .pv-suite-head h3 { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 .pv-class { font: 12px var(--mono); overflow-wrap: anywhere; }
-.pv-suite-head .pv-run { margin-left: auto; }
+.pv-suite-head .run-compact { margin-left: auto; }
 .pv-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 4px 8px; border-radius: var(--r-control); transition: background var(--fast); }
 .pv-row:hover { background: var(--bg-2); }
 .pv-row { cursor: pointer; }
 .pv-row.selected { background: var(--bg-2); box-shadow: inset 2px 0 0 var(--accent); }
 .pv-row:focus-visible { outline-offset: -2px; }
-/* A row's ▶ shows where the pointer or the focus is; a touch screen has no hover to reveal it with. */
-.pv-row .btn.pv-run { opacity: 0; }
-.pv-row:hover .btn.pv-run, .pv-row:focus-within .btn.pv-run { opacity: 1; }
-.pv-row:hover .btn.pv-run:disabled, .pv-row:focus-within .btn.pv-run:disabled { opacity: .5; }
-@media (hover: none) { .pv-row .btn.pv-run { opacity: 1; } .pv-row .btn.pv-run:disabled { opacity: .5; } }
-.pv-row .dot { margin-right: 0; }
+/* A row's run button shows where the pointer or the focus is; a touch screen has no hover to reveal it with. */
+.pv-row .run-compact { opacity: 0; }
+.pv-row:hover .run-compact, .pv-row:focus-within .run-compact { opacity: 1; }
+.pv-row:hover .run-compact:disabled, .pv-row:focus-within .run-compact:disabled { opacity: .5; }
+@media (hover: none) { .pv-row .run-compact { opacity: 1; } .pv-row .run-compact:disabled { opacity: .5; } }
+.pv-row .mud-icon-root { flex: none; }
 .pv-ran { display: flex; gap: 8px; align-items: baseline; font-size: 12px; white-space: nowrap; }
 .pv-log-link { text-decoration: none; }
 .pv-log-link:hover { text-decoration: underline; }

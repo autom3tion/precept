@@ -6,66 +6,57 @@
 @inject BrowserPage Browser
 
 @{
-    var by = Page.GroupByOf(Project.Id);
-    var all = TestGroups.Of(Listing?.Tests ?? [], by, Preferences.SortAlphabetically);
-    var filter = Page.Filter.Trim();
-    var groups = filter.Length == 0 ? all
-        : all.Select(g => g.WithTests([.. g.Tests.Where(t => t.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))])).Where(g => g.Tests.Count > 0).ToList();
-    var selected = Page.Selected(Project.Id, groups);
-    var complete = all.ToDictionary(g => g.Key);
+    var by = View.By;
+    var selected = View.Selected;
     var noun = by == GroupBy.Tag ? "tag" : "suite";
 }
 
 <section @ref="_pane" class="pv-tests" aria-label="Tests">
     @if (Listing is null)
     {
-        <p class="faint">@(Projects.IsListing(Project.Id) || Project.Facts is null ? "" : "Not listed yet.")</p>
+        @if (!Projects.IsListing(Project.Id) && Project.Facts is not null)
+        {
+            <EmptyState Icon="@Icons.Material.Outlined.Checklist" Text="Not listed yet." />
+        }
     }
-    else if (all.Count == 0)
+    else if (View.Complete.Count == 0)
     {
-        <p class="faint">No tests found.</p>
+        <EmptyState Icon="@Icons.Material.Outlined.Checklist" Text="No tests found." />
     }
     else if (selected.Count == 0)
     {
-        <p class="faint">No test matches "@filter".</p>
+        <EmptyState Icon="@Icons.Material.Outlined.FilterAltOff" Text="No test matches the filters.">
+            <MudButton Variant="Variant.Text" OnClick="@(() => Page.ClearFilters(Project.Id))">Clear the filters</MudButton>
+        </EmptyState>
     }
     else
     {
         @* Narrow screens show this instead of the list beside it; the stylesheet decides which one is visible. *@
         <select class="pv-suite-select" aria-label="@(by == GroupBy.Tag ? "Tag" : "Suite")" value="@selected[0].Key" @onchange="e => Page.Pick(Project.Id, e.Value as string ?? string.Empty)">
-            @foreach (var group in groups)
+            @foreach (var group in View.Groups)
             {
                 <option value="@group.Key">@group.Name (@group.Tests.Count)</option>
             }
         </select>
 
-        @if (selected.Count > 1)
-        {
-            var whole = selected.Select(g => complete[g.Key]).ToList();
-            var total = TestGroups.DistinctTests(whole);
-            <div class="pv-selection">
-                <span class="pv-selection-text">@selected.Count @(noun)s · @CatalogText.Plural(total, "test")</span>
-                <button type="button" class="link-btn" @onclick="() => Page.Pick(Project.Id, selected[0].Key)">Clear</button>
-                <ActionButton Class="btn primary" Busy="Page.IsPending(Project.Id, RunSelectionKey)"
-                              Disabled="@(!Page.CanRun(Project) || (by == GroupBy.Suite && !whole.Any(g => g.ClassNames.Count > 0)))"
-                              OnClick="() => Page.RunGroups(Project, by, whole, RunSelectionKey)">▶ Run @selected.Count @(noun)s</ActionButton>
-            </div>
-        }
-
-        <div @ref="_rows">
+        <div>
             @foreach (var group in selected)
             {
                 var headKey = $"run-group-head:{by}:{group.Key}";
-                var wholeGroup = complete[group.Key];
+                // A run of the group is of the whole group, whatever the filters hide.
+                var whole = View.Complete[group.Key];
                 <div class="pv-suite-head" @key="group.Key">
                     <h3>@group.Name</h3>
                     @if (group.ClassName is { } cls && cls != group.Name)
                     {
                         <span class="faint pv-class">@cls</span>
                     }
-                    <ActionButton Class="btn ghost pv-run" Busy="Page.IsPending(Project.Id, headKey)"
-                                  Disabled="@(!Page.CanRun(Project) || (by == GroupBy.Suite && wholeGroup.ClassNames.Count == 0))"
-                                  OnClick="() => Page.RunGroups(Project, by, [wholeGroup], headKey)">▶ Run @noun</ActionButton>
+                    @if (View.Filtered && group.Tests.Count != whole.Tests.Count)
+                    {
+                        <span class="faint pv-shown">@group.Tests.Count of @whole.Tests.Count shown</span>
+                    }
+                    <RunButton Project="Project" Compact="true" Label="@($"Run {noun} {group.Name}")" Key="@headKey"
+                               Disabled="@(by == GroupBy.Suite && whole.ClassNames.Count == 0)" OnRun="@(() => Page.RunGroups(Project, by, [whole], headKey))" />
                 </div>
                 @if (by != GroupBy.Tag)
                 {
@@ -95,6 +86,18 @@
                 }
             }
         </div>
+
+        @* Last in the pane and stuck to its bottom: several rows are selected, and this runs them all. *@
+        @if (selected.Count > 1)
+        {
+            var wholes = selected.Select(g => View.Complete[g.Key]).ToList();
+            <div class="pv-selection">
+                <span class="pv-selection-text">@selected.Count @(noun)s · @CatalogText.Plural(TestGroups.DistinctTests(wholes), "test")</span>
+                <button type="button" class="link-btn" @onclick="() => Page.Pick(Project.Id, selected[0].Key)">Clear</button>
+                <RunButton Project="Project" Label="@($"Run {selected.Count} {noun}s")" Key="@RunSelectionKey"
+                           Disabled="@(by == GroupBy.Suite && !wholes.Any(g => g.ClassNames.Count > 0))" OnRun="@(() => Page.RunGroups(Project, by, wholes, RunSelectionKey))" />
+            </div>
+        }
     }
 </section>
 
@@ -102,7 +105,6 @@
     private const string RunSelectionKey = "run-selection";
 
     private ElementReference _pane;
-    private ElementReference _rows;
     private DotNetObjectReference<TestsPane>? _self;
 
     [Parameter, EditorRequired]
