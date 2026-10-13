@@ -486,17 +486,30 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
 /* Add folder never changes size: a dialog that grew and shrank with each keystroke moved the field
    being typed in, since the dialog is centred. The body has a fixed height, the suggestions float
    over it, the status keeps one line, and the results scroll in whatever is left. */
-.dialog-add-folder .dialog-body { display: flex; flex-direction: column; height: min(340px, calc(100dvh - 220px)); overflow: visible; }
-.add-folder { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+/* Add folder: places on the left, the folder being looked at on the right. Wide enough for both, and
+   a fixed height so the list scrolls inside it and the dialog does not jump as folders differ. */
+.dialog-add-folder { width: min(760px, 100%); }
+.dialog-add-folder .dialog-body { display: flex; flex-direction: column; height: min(520px, 70dvh); }
+.add-folder { flex: 1; min-height: 0; display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 12px; }
+.fb-places { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow: auto; padding-right: 8px; border-right: 1px solid var(--line); }
+.fb-places-head { margin: 10px 8px 2px; font-size: 11px; font-weight: 600; color: var(--muted); }
+.fb-place, .fb-folder { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 8px; text-align: left; border-radius: var(--r-control); font-size: 13px; }
+.fb-place > span, .fb-folder > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-place:hover, .fb-folder:hover { background: var(--bg-2); }
+.fb-main { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
+.fb-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-height: 26px; }
+.fb-crumb { padding: 2px 6px; border-radius: var(--r-control); font-size: 13px; color: var(--muted); }
+.fb-crumb:hover { background: var(--bg-2); color: var(--text); }
+.fb-crumb + .fb-crumb::before { content: "›"; margin-right: 6px; color: var(--muted); }
+.fb-crumb:last-child { color: var(--text); font-weight: 600; }
+.fb-folders { flex: 1; min-height: 0; overflow: auto; padding: 4px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-control); }
+.fb-folders p { margin: 8px; }
+.fb-main .preview-list { flex: none; max-height: 96px; overflow: auto; }
 .add-folder .combo { position: relative; }
 .add-folder .suggestions { position: absolute; top: 100%; left: 0; right: 0; z-index: 2; box-shadow: var(--shadow); }
 .folder-status { flex: none; height: 18px; font-size: 13px; }
 .folder-status p { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .folder-status .searching { display: inline-flex; align-items: center; gap: 6px; }
-.folder-results { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-control); }
-.folder-results .preview-list { max-height: none; overflow: visible; }
-.folder-help { font-size: 13px; }
-.folder-help p { margin: 0 0 6px; }
 .folder-input { width: 100%; font-family: var(--mono); font-size: 12px; }
 .suggestions { list-style: none; margin: 4px 0 0; padding: 4px; max-height: 176px; overflow: auto; background: var(--bg-1); border: 1px solid var(--line-2); border-radius: var(--r-control); }
 .suggestions li { padding: 4px 8px; border-radius: 5px; font: 12px var(--mono); cursor: pointer; overflow-wrap: anywhere; }
@@ -699,6 +712,11 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
   .dp-handle { display: none; }
 }
 @media (max-width: 900px) {
+  /* On a phone the places are a row above the folder, and the dialog is the screen. */
+  .add-folder { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .fb-places { flex-direction: row; flex-wrap: wrap; padding: 0 0 8px; border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
+  .fb-place { width: auto; }
+  .fb-places-head { display: none; }
   /* A column that scrolls as a whole: grid rows in a container of fixed height would only share it. */
   .panes { display: flex; flex-direction: column; overflow: auto; }
   .pane { flex: none; min-height: 200px; border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }

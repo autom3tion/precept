@@ -107,6 +107,7 @@ public class DashboardClientCatalogTests
 
         Check.Equal("Can't read this folder.", browser.Listing!.Problem!, "the reason");
         Check.Equal("Home", browser.Listing.Places[0].Name, "and the way out");
+        Check.Equal("here", browser.Crumbs[^1].Name, "and the crumbs of the last folder that could be listed, so the way back up stays");
         Check.Equal(previews, channel.Sent.Count(c => c.Kind == "previewFolder"), "nothing is searched: there is no folder to search");
         Check.Equal("/home/me", add.Text, "and the add dialog still holds the last folder that was");
     }

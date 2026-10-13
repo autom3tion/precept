@@ -6,59 +6,113 @@
 @{
     var shown = _model.Shown;
     var preview = _model.Preview;
+    var listing = _browser.Listing;
 }
 
 <Dialog Title="Add a folder with test projects" Size="add-folder" Subtitle="The dashboard asks MSBuild about each project it finds. Add only folders you trust." OnClose="Folders.CloseAdd">
     <ChildContent>
         <div class="add-folder">
-            <div class="combo">
-                <input @ref="_input" type="text" class="folder-input" role="combobox" aria-autocomplete="list"
-                       aria-expanded="@(shown.Count > 0 ? "true" : "false")" aria-controls="folder-suggestions" aria-label="Folder path"
-                       aria-activedescendant="@(shown.Count > 0 && _model.Active >= 0 ? $"folder-suggestion-{_model.Active}" : null)"
-                       placeholder="~/work/acme" autocomplete="off" autocapitalize="off" spellcheck="false" readonly="@_model.IsAdding"
-                       value="@_model.Text" @oninput="e => _model.Changed(e.Value as string ?? string.Empty)">
-                <ul class="suggestions" role="listbox" id="folder-suggestions" aria-label="Folders" hidden="@(shown.Count == 0)">
-                    @for (var i = 0; i < shown.Count; i++)
-                    {
-                        var name = shown[i];
-                        var active = i == _model.Active;
-                        @* Taken on mousedown, with the default cancelled, so the field keeps focus and the reader types on. *@
-                        <li role="option" id="folder-suggestion-@i" class="@(active ? "active" : null)" aria-selected="@(active ? "true" : "false")"
-                            @onmousedown="() => _model.Accept(name)" @onmousedown:preventDefault="true">@name</li>
-                    }
-                </ul>
-            </div>
-            @* One line, always there, so a status that comes and goes never moves what is below it. *@
-            <div class="folder-status">
-                <p class="field-problem" role="alert" hidden="@(_model.ProblemText is null)">@_model.ProblemText</p>
-                <p role="status" hidden="@(_model.ProblemText is not null)">
-                    @if (preview is { Done: false })
-                    {
-                        <span class="muted searching"><span class="spinner" aria-hidden="true"></span>Searching… @preview.Found.Count found</span>
-                    }
-                    else if (preview is { Done: true, Problem: null } && _model.Text.Trim().Length > 0)
-                    {
-                        <span class="@(preview.Count > 0 ? "found-count" : "muted")">@(preview.Count > 0 ? $"{CatalogText.Plural(preview.Count, "test project")} found" : "No test projects here")</span>
-                        @if (preview.Truncated)
-                        {
-                            <span class="warn-text"> · Stopped after 500. Add a smaller folder.</span>
-                        }
-                        @if (_model.Listed)
-                        {
-                            <span class="muted"> · Already on the list.</span>
-                        }
-                    }
-                </p>
-            </div>
-            @* Fills the rest of the dialog and scrolls: the help before anything is typed, then what was found. *@
-            <div class="folder-results">
-                @if (_model.Text.Trim().Length == 0)
+            @* Where to start from: the dashboard's places, then the folders already on its list. *@
+            <nav class="fb-places" aria-label="Places">
+                @foreach (var place in listing?.Places ?? [])
                 {
-                    <div class="folder-help muted">
-                        <p>Type or paste a folder's full path, like ~/work. Suggestions appear as you type.</p>
-                        <p>To copy a path, Shift+right-click the folder in Explorer and choose Copy as path, or select it in Finder and press ⌥⌘C.</p>
-                    </div>
+                    <button type="button" class="fb-place keep-online" @onclick="() => _browser.Go(place.Path)" @key="place.Path">
+                        <MudIcon Icon="@PlaceIcon(place.Name)" Size="Size.Small" aria-hidden="true" /><span>@place.Name</span>
+                    </button>
                 }
+                @if (Folders.Folders.Count > 0)
+                {
+                    <span class="fb-places-head">On the list</span>
+                    @foreach (var folder in Folders.Folders)
+                    {
+                        <button type="button" class="fb-place keep-online" title="@folder.Path" @onclick="() => _browser.Go(folder.Path)" @key="folder.Path">
+                            <MudIcon Icon="@Icons.Material.Outlined.Folder" Size="Size.Small" aria-hidden="true" /><span>@Folders.Short(folder.Path)</span>
+                        </button>
+                    }
+                }
+            </nav>
+            <div class="fb-main">
+                @* Where the reader is, each part a way back up. *@
+                <nav class="fb-crumbs" aria-label="Folder path">
+                    @foreach (var crumb in _browser.Crumbs)
+                    {
+                        <button type="button" class="fb-crumb keep-online" @onclick="() => _browser.Go(crumb.Path)" @key="crumb.Path">@crumb.Name</button>
+                    }
+                </nav>
+                @* The same folder as text: for pasting a path, with completions as it is typed. *@
+                <div class="combo">
+                    <input @ref="_input" type="text" class="folder-input" role="combobox" aria-autocomplete="list"
+                           aria-expanded="@(shown.Count > 0 ? "true" : "false")" aria-controls="folder-suggestions" aria-label="Folder path"
+                           aria-activedescendant="@(shown.Count > 0 && _model.Active >= 0 ? $"folder-suggestion-{_model.Active}" : null)"
+                           placeholder="or paste a path, like ~/work/acme" autocomplete="off" autocapitalize="off" spellcheck="false" readonly="@_model.IsAdding"
+                           value="@_model.Text" @oninput="e => _model.Changed(e.Value as string ?? string.Empty)">
+                    <ul class="suggestions" role="listbox" id="folder-suggestions" aria-label="Folders" hidden="@(shown.Count == 0)">
+                        @for (var i = 0; i < shown.Count; i++)
+                        {
+                            var name = shown[i];
+                            var active = i == _model.Active;
+                            @* Taken on mousedown, with the default cancelled, so the field keeps focus and the reader types on. *@
+                            <li role="option" id="folder-suggestion-@i" class="@(active ? "active" : null)" aria-selected="@(active ? "true" : "false")"
+                                @onmousedown="() => _model.Accept(name)" @onmousedown:preventDefault="true">@name</li>
+                        }
+                    </ul>
+                </div>
+                @* The folder's own folders: a click goes in. *@
+                <div class="fb-folders" aria-busy="@(_browser.Loading ? "true" : "false")">
+                    @if (listing is null)
+                    {
+                        <p class="faint">Reading the folder…</p>
+                    }
+                    else if (listing.Problem is { } problem)
+                    {
+                        <p class="field-problem" role="alert">@problem</p>
+                    }
+                    else
+                    {
+                        @if (listing.Parent is { } parent)
+                        {
+                            <button type="button" class="fb-folder keep-online" @onclick="() => _browser.Go(parent)">
+                                <MudIcon Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" aria-hidden="true" /><span>Up</span>
+                            </button>
+                        }
+                        @foreach (var folder in listing.Folders)
+                        {
+                            <button type="button" class="fb-folder keep-online" @onclick="() => _browser.Go(folder.Path)" @key="folder.Path">
+                                <MudIcon Icon="@Icons.Material.Outlined.Folder" Size="Size.Small" aria-hidden="true" /><span>@folder.Name</span>
+                            </button>
+                        }
+                        @if (listing.Folders.Count == 0)
+                        {
+                            <p class="faint">No folders inside this one.</p>
+                        }
+                        @if (listing.Truncated)
+                        {
+                            <p class="warn-text">Showing the first @listing.Folders.Count folders. Paste the path of one that is not shown.</p>
+                        }
+                    }
+                </div>
+                @* One line, always there, so a status that comes and goes never moves what is below it. *@
+                <div class="folder-status">
+                    <p class="field-problem" role="alert" hidden="@(_model.ProblemText is null)">@_model.ProblemText</p>
+                    <p role="status" hidden="@(_model.ProblemText is not null)">
+                        @if (preview is { Done: false })
+                        {
+                            <span class="muted searching"><span class="spinner" aria-hidden="true"></span>Searching… @preview.Found.Count found</span>
+                        }
+                        else if (preview is { Done: true, Problem: null } && _model.Text.Trim().Length > 0)
+                        {
+                            <span class="@(preview.Count > 0 ? "found-count" : "muted")">@(preview.Count > 0 ? $"{CatalogText.Plural(preview.Count, "test project")} found in this folder" : "No test projects in this folder")</span>
+                            @if (preview.Truncated)
+                            {
+                                <span class="warn-text"> · Stopped after 500. Add a smaller folder.</span>
+                            }
+                            @if (_model.Listed)
+                            {
+                                <span class="muted"> · Already on the list.</span>
+                            }
+                        }
+                    </p>
+                </div>
                 <ul class="preview-list">
                     @foreach (var project in preview?.Found ?? [])
                     {
@@ -84,12 +138,16 @@
 @code {
     private ElementReference _input;
     private AddFolderModel _model = null!;
+    private FolderBrowserModel _browser = null!;
     private DotNetObjectReference<AddFolderDialog>? _self;
 
     protected override void OnInitialized()
     {
         _model = new AddFolderModel(Folders, Toasts, () => _ = InvokeAsync(StateHasChanged));
+        _browser = new FolderBrowserModel(Folders, _model, () => _ = InvokeAsync(StateHasChanged));
         Folders.AddDialog = _model;
+        Folders.Browser = _browser;
+        _browser.Open();
     }
 
     protected override void OnAfterRender(bool firstRender)
@@ -103,14 +161,28 @@
 
     public void Dispose()
     {
+        _browser.Closed();
         _model.Closed();
         if (Folders.AddDialog == _model)
         {
             Folders.AddDialog = null;
         }
 
+        if (Folders.Browser == _browser)
+        {
+            Folders.Browser = null;
+        }
+
         _self?.Dispose();
     }
+
+    private static string PlaceIcon(string name) => name switch
+    {
+        "Home" => Icons.Material.Outlined.Home,
+        "Desktop" => Icons.Material.Outlined.DesktopWindows,
+        "Documents" => Icons.Material.Outlined.Description,
+        _ => Icons.Material.Outlined.Storage,
+    };
 
     [JSInvokable]
     public void Arrow(bool down) => _model.Arrow(down);

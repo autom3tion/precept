@@ -248,7 +248,7 @@ suites and tests, and run them without a terminal.
 
 ### Adding projects
 
-- **Add a folder.** Press **+ Add folder** and type the folder's path. See
+- **Add a folder.** Press **+ Add folder** and browse to the folder, or paste its path. See
   [The Add folder dialog](#the-add-folder-dialog).
 
 A run of a project that is not on the list is not shown. Add the project's folder first.
@@ -273,18 +273,25 @@ dashboard started for it is stopped.
 
 #### The Add folder dialog
 
-1. Type or paste a path. `~` and `~/…` work. Subfolders that match appear under the field. Click one,
-   or pick it with ↑/↓ and Enter, and the list closes so you can see what is in that folder. Type `/`
-   to open it again on the folder's subfolders. Tab takes one and keeps going down. To copy a folder's path, Shift+right-click it
-   in Explorer and choose **Copy as path**, or select it in Finder and press ⌥⌘C. The quotes Explorer
-   adds are removed for you.
-2. Stop typing, and the dialog looks for test projects in that folder. It shows each one it finds,
-   with its name and relative path. This step reads the project files, but it runs no MSBuild and no code.
-3. Press **Add folder · n projects**. The button stays disabled until at least one project is found.
+**+ Add folder** opens a dialog that browses the folders of the machine the dashboard runs on.
+
+| Part | What it does |
+| --- | --- |
+| Places | Home, Desktop and Documents when they exist, the file system's roots (the drives on Windows), and the folders already on the list. A click goes there. |
+| Path | Where you are, one part per folder. A click on a part goes back up to it. |
+| Path field | The same folder as text. Paste a path here instead of browsing; completions appear as you type. To copy a path, Shift+right-click the folder in Explorer and choose Copy as path, or select it in Finder and press ⌥⌘C. |
+| Folders | The folders inside the one you are in. A click goes in; **Up** goes back. Hidden folders and links are not shown. A folder with more than 500 folders shows the first 500. |
+| Found | The test projects in the folder you are in, searched as you arrive. |
+
+**Add folder** adds the folder you are in, and says how many test projects it found. It is off when
+there are none. For a folder already on the list it reads **Search again**.
+
+The dashboard only reads folder names while you browse. It asks MSBuild about a project only once
+its folder is added, so add only folders you trust.
 
 The dialog tells you when there is no folder at that path, when it cannot read the folder, and when
 it found no test projects. If the search stops after 500 projects, the dialog says so. You can
-still add the folder, but a smaller one is better. For a folder already on the list the button reads **Search again**.
+still add the folder, but a smaller one is better.
 
 Once added, the dialog closes, a message confirms how many projects were added, and their cards
 appear.

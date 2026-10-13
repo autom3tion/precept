@@ -25,6 +25,13 @@ internal sealed class FolderBrowserModel
     /// <summary>The folder on screen: the last one the dashboard listed for the path waited for.</summary>
     public FolderListing? Listing { get; private set; }
 
+    /// <summary>
+    /// The way back up from where the reader is. A folder that could not be listed has no path of its
+    /// own to break into parts, so the parts of the last folder that could be stay: a dead end must
+    /// not take the way out with it.
+    /// </summary>
+    public IReadOnlyList<FolderEntry> Crumbs { get; private set; } = [];
+
     /// <summary>The path last asked for. An answer for any other is for a folder the reader has left.</summary>
     public string? Asked { get; private set; }
 
@@ -50,6 +57,10 @@ internal sealed class FolderBrowserModel
 
         Loading = false;
         Listing = m.Listing;
+        if (m.Listing.Problem is null)
+        {
+            Crumbs = m.Listing.Crumbs;
+        }
 
         // Handed on unless the add dialog is already there: it is, when a pasted path brought the
         // browser here, and searching the folder again would only restart what it has just finished.
