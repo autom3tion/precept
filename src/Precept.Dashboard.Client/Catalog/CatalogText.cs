@@ -85,6 +85,31 @@ public static partial class CatalogText
     public static string DefaultNote(string origin) =>
         origin is "" or "default" ? "default" : $"default, from {origin}";
 
+    /// <summary>
+    /// A card's line about its latest run: when, how long, and how much of the project it ran. The
+    /// environment is not in it: the chip beside it says that, in its colour.
+    /// </summary>
+    public static string LatestFacts(LastRun run, int? testCount, DateTimeOffset now)
+    {
+        var ran = run.Passed + run.Failed + run.Skipped;
+        var facts = new List<string> { Ago(run.At, now) };
+        if (run.StartedAt is { } started)
+        {
+            facts.Add(Duration(run.At - started));
+        }
+
+        if (testCount is { } count && ran < count)
+        {
+            facts.Add($"{ran} of {count} run");
+        }
+
+        return string.Join(" · ", facts);
+    }
+
+    /// <summary>How many of the project's tests its latest run did not reach; none when the project has not been counted.</summary>
+    public static int NotRun(LastRun run, int? testCount) =>
+        Math.Max(0, (testCount ?? 0) - (run.Passed + run.Failed + run.Skipped));
+
     private static string[] Segments(string path) => path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
 
     [GeneratedRegex(@"\.[^.]+proj$", RegexOptions.IgnoreCase)]

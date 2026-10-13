@@ -4,7 +4,7 @@
 *@
 @if (!string.IsNullOrEmpty(Name))
 {
-    <span class="env-chip @EnvironmentColor.CssClass(Name) @(DotOnly ? "dot-only" : null)" title="@(DotOnly ? Name : null)">
+    <span class="env-chip @EnvironmentColor.CssClass(Name) @(DotOnly ? "dot-only" : null)" title="@Name">
         <span class="env-dot" aria-hidden="true"></span>
         @if (DotOnly)
         {

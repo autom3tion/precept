@@ -284,6 +284,38 @@ public class DashboardClientCatalogTests
         Check.Equal("default, from PRECEPT_ENVIRONMENT", CatalogText.DefaultNote("PRECEPT_ENVIRONMENT"), "a variable is named");
     }
 
+    [Test("A project is found by its name or by any part of its path, whatever the case")]
+    public void ProjectSearch()
+    {
+        Check.True(ProjectPage.Matches(Project, "shop"), "by name");
+        Check.True(ProjectPage.Matches(Project, "SHOP.TESTS"), "whatever the case");
+        Check.True(ProjectPage.Matches(Project, "C:/shop"), "by its folder");
+        Check.True(ProjectPage.Matches(Project, ""), "an empty search hides nothing");
+        Check.True(!ProjectPage.Matches(Project, "billing"), "and not by what it does not say");
+    }
+
+    [Test("A card says when its latest run was, how long it took and how much of the project it ran")]
+    public void LatestFacts()
+    {
+        var now = new DateTimeOffset(2026, 10, 13, 12, 0, 0, TimeSpan.Zero);
+        var run = new LastRun(Passed: 2, Failed: 1, Skipped: 0, At: now.AddHours(-2), Environment: "ci", StartedAt: now.AddHours(-2).AddSeconds(-90));
+
+        var all = CatalogText.LatestFacts(run, testCount: 3, now);
+        Check.Contains(CatalogText.Ago(run.At, now), all, "when");
+        Check.Contains(CatalogText.Duration(TimeSpan.FromSeconds(90)), all, "how long");
+        Check.True(!all.Contains(" of ", StringComparison.Ordinal), "a run of every test does not say '3 of 3'");
+        Check.True(!all.Contains("ci", StringComparison.Ordinal), "the environment is the chip's to say, not this line's");
+
+        Check.Contains("3 of 10 run", CatalogText.LatestFacts(run, testCount: 10, now), "a partial run says how much");
+        Check.Equal(7, CatalogText.NotRun(run, 10), "and that many were not run");
+        Check.Equal(0, CatalogText.NotRun(run, 3), "none, when all ran");
+        Check.Equal(0, CatalogText.NotRun(run, null), "none that we know of, for a project not counted yet");
+        Check.Equal(0, CatalogText.NotRun(run, 2), "and never fewer than none, when tests were removed since");
+
+        var old = run with { StartedAt = null };
+        Check.Equal(CatalogText.Ago(old.At, now), CatalogText.LatestFacts(old, 3, now), "a run saved before its start was recorded says only when");
+    }
+
     private static (ProjectsState Projects, RunsState Runs, ProjectRuns ProjectRuns) World()
     {
         var projects = new ProjectsState();

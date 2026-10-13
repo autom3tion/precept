@@ -89,6 +89,11 @@ internal sealed class ProjectPage
     /// <summary>The projects grid's search, by name or path.</summary>
     public string Search { get; set; } = "";
 
+    /// <summary>Whether the Projects list shows a project for a search: by its name or any part of its path.</summary>
+    public static bool Matches(ProjectView project, string search) =>
+        CatalogText.NameOf(project).Contains(search, StringComparison.OrdinalIgnoreCase) ||
+        project.Path.Contains(search, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>A project page's test filter, by name. One for every project page.</summary>
     public string Filter { get; set; } = "";
 

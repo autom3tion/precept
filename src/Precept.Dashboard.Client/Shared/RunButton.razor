@@ -25,7 +25,7 @@
 else
 {
     <MudButtonGroup Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Class="run-button needs-connection">
-        <MudButton StartIcon="@(busy ? null : Icons.Material.Filled.PlayArrow)" Disabled="off" aria-busy="@Busy(busy)" OnClick="OnRun">
+        <MudButton StartIcon="@(busy ? null : Icons.Material.Filled.PlayArrow)" Disabled="off" aria-label="@says" aria-busy="@Busy(busy)" OnClick="OnRun">
             @if (busy)
             {
                 <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" aria-hidden="true" />

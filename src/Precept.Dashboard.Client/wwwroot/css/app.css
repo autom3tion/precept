@@ -154,12 +154,11 @@ body.offline .btn:not(.keep-online), body.offline .icon-btn:not(.keep-online), b
 .toasts { gap: 0; }
 .toast-stack { display: flex; flex-direction: column; align-items: inherit; gap: 8px; }
 .toast-stack:not(:empty) + .toast-stack:not(:empty) { margin-top: 8px; }
-.toast { pointer-events: auto; display: flex; align-items: center; gap: 8px; max-width: 420px; padding: 6px 6px 6px 12px; font-size: 13px; background: var(--bg-2); color: var(--text); border: 1px solid var(--line-2); border-radius: var(--r-card); box-shadow: var(--shadow); animation: rise-in var(--fast) ease-out; transition: opacity var(--fast), transform var(--fast); }
+/* The alert draws the box and the colour; these place it in the stack and move it in and out. An
+   outlined alert is see-through, and a toast sits over the page, so it takes the surface colour. */
+.toast { pointer-events: auto; max-width: 420px; background: var(--bg-1); animation: rise-in var(--fast) ease-out; transition: opacity var(--fast), transform var(--fast); }
+.toast-row { display: flex; align-items: center; gap: 8px; }
 .toast-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.toast.success { box-shadow: inset 3px 0 0 var(--pass), var(--shadow); }
-.toast.error { box-shadow: inset 3px 0 0 var(--fail), var(--shadow); }
-.toast .btn { height: 26px; padding: 0 10px; font-size: 12px; }
-.toast .icon-btn { width: 26px; height: 26px; font-size: 12px; }
 .toast.leaving { opacity: 0; transform: translateY(4px); }
 
 /* Shell. MudBlazor draws the bar and its controls; these rules place them in the page's column. */
@@ -210,10 +209,17 @@ body.offline .btn:not(.keep-online), body.offline .icon-btn:not(.keep-online), b
 .empty-state p { margin: 0; }
 .empty-state-icon { opacity: .6; }
 /* RunButton */
-.run-button .mud-button-label { gap: 6px; }
+/* The label is one line however narrow its card: what it runs never shrinks, and the environment's
+   name gives way with an ellipsis before anything wraps. */
+.run-button > .mud-button-root:first-child { flex: 1; min-width: 0; }
+.run-button .mud-button-label { gap: 6px; min-width: 0; white-space: nowrap; }
+.run-button .mud-button-label > span:not(.env-chip) { flex: none; }
+/* The arrow is an icon, and the library pads it like a word: the width is the label's to have. */
+.run-button .mud-menu .mud-button-root { min-width: 0; padding-inline: 6px; }
 .run-on { opacity: .8; font-weight: 400; }
-/* On the filled button the chip sits on the accent, not on the page: its own tint would vanish there. */
-.run-button .env-chip { color: inherit; background: color-mix(in srgb, currentColor 14%, transparent); border-color: color-mix(in srgb, currentColor 35%, transparent); }
+/* On the filled button the chip sits on the accent, where its own tint would vanish and a dot of
+   the accent's colour would not show at all: it takes the page's surface instead. */
+.run-button .env-chip { color: var(--text); background: var(--bg-1); border-color: transparent; }
 .run-compact { display: inline-flex; align-items: center; gap: 2px; }
 .env-option { display: inline-flex; align-items: center; gap: 8px; }
 
@@ -383,62 +389,55 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
 .projects { flex: 1; overflow: auto; padding: 16px; min-height: 0; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .page-title { margin: 0 8px 0 0; font-size: 18px; font-weight: 600; }
-#project-search { flex: 1 1 220px; }
 #projects > .notice:first-child, #projects > .cards:first-child { margin-top: 12px; }
-.empty .btn { margin-top: 4px; }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; }
-.card-wrap { position: relative; min-width: 0; }
-.card-wrap > .card { display: flex; flex-direction: column; gap: 16px; width: 100%; height: 100%; text-align: left; padding: 18px 20px 20px; border-radius: 14px; transition: border-color var(--fast), background var(--fast); }
-.card-wrap > .card:hover { border-color: var(--line-2); background: var(--bg-2); }
-.card-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-right: 32px; }
-.card-name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
-.card-path, .card-meta { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.card-path { font-family: var(--mono); }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
 /* The headline: how many tests the project has, and the latest run's pass rate beside it. */
-.card-hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; }
-.card-count { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.count-number { font-size: 40px; font-weight: 600; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-.count-label { font-size: 13px; color: var(--muted); }
-.card-count.unknown .count-number { color: var(--muted); }
-.card-ring { position: relative; flex: none; width: 56px; height: 56px; color: var(--pass); }
-.card-ring.fail { color: var(--fail); }
-.card-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
-.card-ring circle { fill: none; stroke-width: 5; }
-.ring-track { stroke: var(--line-2); }
-.ring-fill { stroke: currentColor; stroke-linecap: round; }
-.ring-text { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 /* The latest run, or whatever is happening to the project instead. */
-.card-latest, .card-running, .card-reading, .card-error { border-top: 1px solid var(--line); padding-top: 14px; font-size: 12px; }
-.card-latest { display: flex; flex-direction: column; gap: 10px; }
-.card-latest-title { color: var(--muted); }
-.card-rows { display: flex; flex-direction: column; gap: 6px; }
-.card-row { display: grid; grid-template-columns: 76px minmax(0, 1fr) 4ch 4ch; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
-.card-row.pass { --tone: var(--pass); } .card-row.fail { --tone: var(--fail); } .card-row.skip { --tone: var(--skip); }
-.row-label { display: flex; align-items: center; gap: 6px; }
-.row-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--tone); }
-.row-bar { height: 5px; border-radius: 5px; background: var(--line-2); overflow: hidden; }
-.row-fill { display: block; height: 100%; border-radius: inherit; background: var(--tone); }
-.row-count { text-align: right; }
-.row-pct { text-align: right; color: var(--muted); }
-.card-reading { display: flex; align-items: center; gap: 6px; color: var(--muted); }
-.card-running { display: flex; flex-direction: column; gap: 6px; color: var(--accent); }
 /* A card new since the page opened fades in and keeps an accent ring for a moment. The page rebuilds
    cards as messages arrive, and a rebuilt one resumes the animation through a negative delay. */
-.card-wrap > .card.new { animation: card-new 2000ms ease-out both; }
+/* The Projects list */
+.projects-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.projects-search { flex: 1 1 220px; min-width: 0; }
+/* One column on a phone, as many as fit after that, and never more than four. */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(300px, (100% - 48px) / 4), 1fr)); gap: 16px; }
+.project-card { position: relative; display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 0 16px 14px; background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--r-card); overflow: hidden; transition: border-color var(--fast), background var(--fast), box-shadow var(--fast); }
+.project-card:hover, .project-card:focus-within { border-color: var(--line-2); background: var(--bg-2); box-shadow: var(--shadow); }
+/* Four pixels kept whether or not the bar is in it, so a card that starts working does not grow. */
+.project-card-edge { height: 4px; margin: 0 -16px; }
+.project-card-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-right: 28px; }
+.project-card-name { font-size: 15px; font-weight: 600; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+/* The link covers the card, so the whole card opens the project. */
+.project-card-name::after { content: ""; position: absolute; inset: 0; }
+.project-card-name:focus-visible { outline: none; }
+.project-card:has(.project-card-name:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.project-card-path, .project-card-meta { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-card-path { font-family: var(--mono); }
+.project-card-count { display: flex; align-items: baseline; gap: 8px; }
+.count-number { font-size: 32px; font-weight: 600; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.count-number.unknown, .count-label { color: var(--muted); }
+.count-label { font-size: 13px; }
+/* A fixed floor, so a card with a run and one without are the same height in a row. */
+.project-card-latest { display: flex; flex-direction: column; justify-content: center; gap: 8px; min-height: 56px; padding-top: 12px; border-top: 1px solid var(--line); }
+.project-card-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; font-size: 12px; }
+.project-card-working { color: var(--accent); }
+.project-card-error { color: var(--fail); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Above the stretched link, or a click on Run would open the project instead. */
+.project-card-actions { position: relative; z-index: 1; display: flex; margin-top: auto; }
+.project-card-actions .run-button { flex: 1; min-width: 0; }
+.project-card-remove { position: absolute; top: 10px; right: 8px; z-index: 1; }
+/* The frames are the @keyframes card-new below. */
+.project-card.new { animation: card-new 2000ms ease-out both; }
+@media (prefers-reduced-motion: reduce) { .project-card.new { animation: none; box-shadow: 0 0 0 2px var(--accent); } }
 @keyframes card-new {
   0% { opacity: 0; transform: translateY(4px); box-shadow: 0 0 0 2px var(--accent); }
   8% { opacity: 1; transform: none; box-shadow: 0 0 0 2px var(--accent); }
   70% { box-shadow: 0 0 0 2px var(--accent); }
   100% { box-shadow: 0 0 0 2px transparent; }
 }
-@media (prefers-reduced-motion: reduce) { .card-wrap > .card.new { animation: none; box-shadow: 0 0 0 2px var(--accent); } }
-.card-error { display: block; color: var(--fail); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .more { position: absolute; top: 12px; right: 12px; }
 .more .icon { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .more:not(:disabled):hover { color: var(--fail); }
 .inspecting { display: block; position: relative; height: 3px; border-radius: 3px; overflow: hidden; background: var(--line-2); }
-.card .inspecting { margin-top: 4px; }
 .inspecting::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 30%; background: var(--accent); animation: sweep 1.4s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .inspecting::after { animation: none; left: 0; width: 100%; opacity: .5; } }
 .back { color: var(--muted); font-size: 13px; }
@@ -654,8 +653,6 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
   .dialog { width: 100%; }
   .toasts { left: 16px; align-items: stretch; }
   .toast { max-width: none; }
-  .cards { grid-template-columns: minmax(0, 1fr); }
-  #project-search { order: 5; flex-basis: 100%; }
   .page-title { flex: 1; }
   .projects.project-mode { overflow: auto; }
   /* The page scrolls as a whole, and the output still sits at the bottom of a short list. */
@@ -710,6 +707,5 @@ pre .ln { display: block; }
 
 /* Bar.razor: an SVG rect sized by attribute, since the page's components carry no style attribute. */
 .bar-svg { display: block; width: 100%; height: 100%; }
-.row-bar .bar-fill { fill: var(--tone); }
 .progress .bar-fill { fill: var(--accent); }
 .at-tile.missing .at-open { opacity: 0.6; cursor: default; }
