@@ -24,6 +24,7 @@ builder.Services.AddSingleton<ArtifactFiles>();
 builder.Services.AddSingleton<DashboardConnection>();
 builder.Services.AddSingleton<ICommandChannel>(services => services.GetRequiredService<DashboardConnection>());
 builder.Services.AddSingleton(_ => new RunsState());
+builder.Services.AddSingleton<RunHistory>();
 builder.Services.AddSingleton(_ => new ProjectsState());
 builder.Services.AddSingleton<ProjectRuns>();
 builder.Services.AddSingleton(services => new ProjectPage(

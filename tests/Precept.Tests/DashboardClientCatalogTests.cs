@@ -19,6 +19,7 @@ using ProjectPage = client::Precept.Dashboard.Client.Catalog.ProjectPage;
 using ProjectRuns = client::Precept.Dashboard.Client.Catalog.ProjectRuns;
 using ProjectsState = client::Precept.Dashboard.Client.State.ProjectsState;
 using RenderSchedule = client::Precept.Dashboard.Client.State.RenderSchedule;
+using RunHistory = client::Precept.Dashboard.Client.State.RunHistory;
 using RunsState = client::Precept.Dashboard.Client.State.RunsState;
 using SourceHighlighter = client::Precept.Dashboard.Client.Catalog.SourceHighlighter;
 using TestDetail = client::Precept.Dashboard.Client.Catalog.TestDetail;
@@ -254,7 +255,7 @@ public class DashboardClientCatalogTests
         var projects = new ProjectsState();
         projects.Apply(new ProjectMessage(Project));
         var runs = new RunsState();
-        return (projects, runs, new ProjectRuns(projects, runs));
+        return (projects, runs, new ProjectRuns(projects, runs, new RunHistory(new RecordingChannel(), runs)));
     }
 
     private static ProjectPage Page(ProjectsState projects, ProjectRuns projectRuns, RecordingChannel channel, Toasts toasts) =>

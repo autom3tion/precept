@@ -24,8 +24,12 @@ internal sealed class RunsState(Func<DateTimeOffset>? clock = null)
     /// <summary>False from a new connection until the dashboard's replay of what it holds has ended.</summary>
     public bool Replayed { get; private set; }
 
-    /// <summary>The runs the dashboard has described, newest first.</summary>
-    public IEnumerable<RunView> Runs => Enumerable.Reverse(_order).Where(r => r.Session is not null);
+    /// <summary>
+    /// The runs the dashboard has described, newest first by when they started. Not by when the page
+    /// heard of them: a past run opened from history arrives last and is not the newest run.
+    /// </summary>
+    public IEnumerable<RunView> Runs =>
+        Enumerable.Reverse(_order).Where(r => r.Session is not null).OrderByDescending(r => r.Session!.StartTime);
 
     public RunView? Run(string? id) => id is not null && _runs.TryGetValue(id, out var run) ? run : null;
 
@@ -36,6 +40,14 @@ internal sealed class RunsState(Func<DateTimeOffset>? clock = null)
             case SessionMessage m:
                 GetOrAddRun(m.Session.Id).Session = m.Session;
                 break;
+            case StoredSessionMessage m:
+            {
+                var stored = GetOrAddRun(m.Session.Id);
+                stored.Session = m.Session;
+                stored.Stored = true;
+                break;
+            }
+
             case RemovedMessage m:
                 if (_runs.Remove(m.Id, out var removed))
                 {
@@ -64,6 +76,17 @@ internal sealed class RunsState(Func<DateTimeOffset>? clock = null)
         _runs.Clear();
         Replayed = false;
         Changed?.Invoke();
+    }
+
+    /// <summary>Drops a run the page no longer needs to hold, as a <c>removed</c> message does.</summary>
+    public void Forget(string id)
+    {
+        if (_runs.Remove(id, out var removed))
+        {
+            _order.Remove(removed);
+            FramesEnded?.Invoke(id, null);
+            Changed?.Invoke();
+        }
     }
 
     private void Apply(RunView run, DashboardMessage message)

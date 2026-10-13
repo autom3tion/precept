@@ -10,6 +10,9 @@ public sealed class RunView(string id)
     /// <summary>Null until the dashboard's <c>session</c> message arrives; a run without one is not shown.</summary>
     public SessionView? Session { get; set; }
 
+    /// <summary>Opened from history rather than seen in this sitting: it is not a run that has just appeared.</summary>
+    public bool Stored { get; set; }
+
     /// <summary>Messages the run could not queue, so the page knows its picture has holes.</summary>
     public int Dropped { get; set; }
 

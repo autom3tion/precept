@@ -26,7 +26,7 @@ public sealed record LatestRun(RunView Run, TestView Test);
 /// IDE counts too. Only the same file: two checkouts of one project share every test id, and one's
 /// failure is not the other's last run.
 /// </summary>
-internal sealed class ProjectRuns(ProjectsState projects, RunsState runs)
+internal sealed class ProjectRuns(ProjectsState projects, RunsState runs, RunHistory history)
 {
     /// <summary>The project's runs, newest first.</summary>
     public IEnumerable<RunView> Of(string projectId)
@@ -36,15 +36,48 @@ internal sealed class ProjectRuns(ProjectsState projects, RunsState runs)
         return runs.Runs.Where(r => r.Id == linked || (path is not null && r.Session?.ProjectPath == path));
     }
 
-    /// <summary>The test's latest run in this project, whoever started it: a run of a few tags leaves the others alone.</summary>
-    public LatestRun? Latest(string projectId, string testId) =>
-        Of(projectId).Select(r => r.Test(testId) is { } test ? new LatestRun(r, test) : null).FirstOrDefault(found => found is not null);
+    /// <summary>
+    /// The test's latest run in this project, whoever started it: a run of a few tags leaves the others
+    /// alone. Null when it has none, and also while its latest is a stored run the page has not been
+    /// sent yet; <see cref="Pending"/> tells the two apart.
+    /// </summary>
+    public LatestRun? Latest(string projectId, string testId)
+    {
+        var held = Of(projectId).Select(r => r.Test(testId) is { } test ? new LatestRun(r, test) : null).FirstOrDefault(found => found is not null);
+        if (history.Latest(projectId, testId) is not { } stored)
+        {
+            return held;
+        }
+
+        // What the page holds wins when it is that very run or a newer one: a run of this sitting is
+        // not in the store until it ends, so it is newer than anything the store has.
+        if (held is not null && (held.Run.Id == stored.RunId || held.Run.Session!.StartTime >= stored.RunStartTime))
+        {
+            return held;
+        }
+
+        return runs.Run(stored.RunId) is { Session: not null } run && run.Test(testId) is { } result ? new LatestRun(run, result) : null;
+    }
+
+    /// <summary>The stored run that holds the test's latest result and has yet to be sent to the page, or null.</summary>
+    public string? Pending(string projectId, string testId) =>
+        Latest(projectId, testId) is null && history.Latest(projectId, testId) is { } stored && !history.IsGone(stored.RunId)
+            ? stored.RunId
+            : null;
 
     public TestStatus StatusOf(string projectId, string testId)
     {
         if (Latest(projectId, testId) is not { } found)
         {
-            return TestStatus.Idle;
+            // The dot needs the verdict, not the log: the store's summary is enough, and the whole
+            // run is fetched only when the reader opens the test.
+            return history.Latest(projectId, testId)?.Outcome switch
+            {
+                null => TestStatus.Idle,
+                nameof(PreceptOutcome.Passed) => TestStatus.Passed,
+                nameof(PreceptOutcome.Failed) => TestStatus.Failed,
+                _ => TestStatus.Skipped,
+            };
         }
 
         var (run, test) = (found.Run, found.Test);
@@ -88,6 +121,7 @@ internal sealed class ProjectRuns(ProjectsState projects, RunsState runs)
             }
         }
 
+        hash.Add(history.LatestVersion(projectId));
         return hash.ToHashCode();
     }
 

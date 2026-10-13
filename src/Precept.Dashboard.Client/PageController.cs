@@ -15,6 +15,7 @@ namespace Precept.Dashboard.Client;
 internal sealed class PageController(
     DashboardConnection connection,
     RunsState runs,
+    RunHistory history,
     ProjectsState projects,
     LiveSelection selection,
     WatchPlanner watches,
@@ -36,6 +37,7 @@ internal sealed class PageController(
         connection.StateChanged += OnConnectionStateChanged;
         router.Changed += schedule.Request;
         runs.Changed += schedule.Request;
+        history.Changed += schedule.Request;
         projects.Changed += schedule.Request;
         runs.FramesEnded += OnFramesEnded;
         selection.Changed += schedule.Request;
@@ -49,6 +51,7 @@ internal sealed class PageController(
     {
         runs.Apply(message);
         projects.Apply(message);
+        history.Apply(message);
         switch (message)
         {
             case ReplayedMessage:
@@ -86,6 +89,7 @@ internal sealed class PageController(
         watches.Reset();
         frames.Clear();
         runs.Clear();
+        history.Clear();
         projects.Clear();
         projectPage.Reset();
         folders.AddDialog?.OnReconnect();
@@ -143,6 +147,12 @@ internal sealed class PageController(
         // The project page's own requests: its tests, once per visit, and a source asked for again
         // when its answer died with a connection.
         projectPage.Sync();
+
+        // What the page shows of the past is asked for, never pushed: the Runs list while it is on
+        // screen, the run picked there, and the open project's latest results.
+        var onRuns = router.Current is { Tab: PageTab.Live, Layout: LiveLayout.List };
+        history.Sync(onRuns, onRuns ? selection.RunId : null, router.Current is { Tab: PageTab.Projects } ? router.Current.ProjectId : null);
+
         // The panel belongs to one project's page: another project's, or the grid, closes it. Live runs
         // does not, so going to a test's log and back finds the panel as it was left.
         if (router.Current is { Tab: PageTab.Projects })
