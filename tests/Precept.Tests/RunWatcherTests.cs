@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Precept.Dashboard;
+using Precept.Dashboard.History;
 using Precept.Dashboard.Projects;
 
 namespace Precept.Tests;
@@ -491,5 +492,129 @@ public class RunWatcherTests
         Check.True(seen.Contains((done.Header.Pid, "done")), "and one that had already ended when it was first seen");
         Check.Equal(2, seen.Count, "each once");
         Check.True(when.Contains(live.Header.StartTime), "with when the run says it started, which is what tells a run from an old record under the same process id");
+    }
+
+    private static RunStore Store() =>
+        RunStore.TryOpen(Path.Combine(Directory.CreateTempSubdirectory("precept-watch-store").FullName, RunStore.FileName), out _)!;
+
+    [Test("Runs that ended while the dashboard was closed are imported, and shown as history rather than as sessions")]
+    public async Task RunsThatEndedWhileClosedAreImported()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        using var history = Store();
+        var changes = 0;
+        await using var done = FakeRun.Create("done", withPipe: false);
+        done.Append(FakeRun.Result("a"), FakeRun.Result("b", PreceptOutcome.Failed));
+        done.Finish(passed: 1, failed: 1);
+        await using var crashed = FakeRun.Create("crashed", withPipe: false, pid: int.MaxValue - 7, root: done.Root);
+        crashed.Append(FakeRun.Result("a"));
+        var watcher = new RunWatcher(server.Store, server.Hub, server.Projects, () => [done.Root], None, isAlive: _ => false)
+        {
+            History = history,
+            HistoryChanged = () => changes++,
+        };
+
+        watcher.Scan();
+
+        Check.True(history.Find("done") is { Finished: true, Passed: 1, Failed: 1 }, "the finished run is in the store with its counts");
+        Check.Equal(2, history.Results("done").Count, "and every result");
+        Check.True(history.Find("crashed") is { Finished: false, Detail: RunWatcher.EndedWithoutFinishing, Passed: 1 }, "the one that crashed is there too, saying so");
+        Check.True(Session(server, "done") is null && Session(server, "crashed") is null, "neither is put on the page as a run of this sitting");
+        Check.Equal(2, changes, "and the pages are told history changed, once per run");
+    }
+
+    [Test("A record that is already in the store is not read again")]
+    public async Task ARecordAlreadyStoredIsNotReadAgain()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        using var history = Store();
+        await using var done = FakeRun.Create("done", withPipe: false);
+        done.Append(FakeRun.Result("a"));
+        done.Finish(passed: 1);
+        new RunWatcher(server.Store, server.Hub, server.Projects, () => [done.Root], None) { History = history }.Scan();
+
+        // A second dashboard start: the record has grown since, which it cannot have for a run that
+        // finished, so a difference shows a second read.
+        done.Append(FakeRun.Result("b"));
+        var changes = 0;
+        new RunWatcher(server.Store, server.Hub, server.Projects, () => [done.Root], None) { History = history, HistoryChanged = () => changes++ }.Scan();
+
+        Check.Equal(1, history.Results("done").Count, "what was imported is what is kept");
+        Check.Equal(0, changes, "and nothing was announced");
+    }
+
+    [Test("A run that ends while the dashboard is open is shown and stored")]
+    public async Task ARunThatEndsWhileOpenIsShownAndStored()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        using var history = Store();
+
+        // No pipe: a run that cannot be followed is left alone until its record says it is over.
+        await using var run = FakeRun.Create("late", withPipe: false);
+        var watcher = new RunWatcher(server.Store, server.Hub, server.Projects, () => [run.Root], None) { History = history };
+        watcher.Scan();
+        Check.False(history.Contains("late"), "a run still going is not history yet");
+
+        run.Append(FakeRun.Result("a"));
+        run.Finish(passed: 1);
+        watcher.Scan();
+
+        Check.Equal(SessionStatus.Finished, Session(server, "late")?.Status, "the page that was open sees it end");
+        Check.True(history.Find("late") is { Finished: true }, "and it is kept");
+    }
+
+    [Test("A run followed live to its end gets, from its record, any result the connection missed")]
+    public async Task AFollowedRunIsHealedFromItsRecord()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        using var history = Store();
+        await using var run = FakeRun.Create("live");
+        var watcher = new RunWatcher(server.Store, server.Hub, server.Projects, () => [run.Root], None) { History = history };
+        watcher.Scan();
+        var connection = await run.AcceptAsync();
+        connection.Post(new TestFinishedMessage { TestId = "a", DisplayName = "Test a", Outcome = PreceptOutcome.Passed });
+        connection.Post(new RunFinishedMessage { EndTime = DateTimeOffset.UtcNow, Passed = 2 });
+        await connection.CompleteAsync(TimeSpan.FromSeconds(5));
+        await Eventually.Until(() => Session(server, "live")?.Status == SessionStatus.Finished, "the run was followed to its end");
+        await Eventually.Until(() => !watcher.IsFollowing("live"), "and the conversation is over, so the next look reads its record");
+
+        // "b" finished in the moment the dashboard was connecting: in the run's record, in no message.
+        run.Append(FakeRun.Result("a"), FakeRun.Result("b"));
+        run.Finish(passed: 2);
+        watcher.Scan();
+
+        Check.Equal("testFinished,runFinished,testFinished", Kinds(server, "live"), "the missing result reaches the pages, after what they already had");
+        Check.Equal(2, history.Results("live").Count, "and the store holds the record's two, not the connection's one");
+    }
+
+    [Test("A record written by a newer Precept is listed, with no results")]
+    public async Task ANewerRecordIsListedNotRead()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        using var history = Store();
+        await using var run = FakeRun.Create("future", withPipe: false);
+        run.Append(FakeRun.Result("a"));
+        run.Finish(passed: 1);
+        run.Rewrite(header => header with { Format = RunRecord.FormatVersion + 1 });
+        var watcher = new RunWatcher(server.Store, server.Hub, server.Projects, () => [run.Root], None) { History = history };
+
+        watcher.Scan();
+
+        Check.True(history.Find("future") is { Finished: false, Detail: StoredRuns.NewerPrecept }, "it is listed, and says what to do");
+        Check.Equal(0, history.Results("future").Count, "its results may mean something else by the same words, so none are read");
+    }
+
+    [Test("With no store the newest runs are still shown from their records")]
+    public async Task WithoutAStoreRecordsAreShown()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), None);
+        await using var done = FakeRun.Create("done", withPipe: false);
+        done.Append(FakeRun.Result("a"));
+        done.Finish(passed: 1);
+        var watcher = new RunWatcher(server.Store, server.Hub, server.Projects, () => [done.Root], None);
+
+        watcher.Scan();
+
+        Check.Equal(SessionStatus.Finished, Session(server, "done")?.Status, "a dashboard that could not open its history still shows what the records hold");
     }
 }

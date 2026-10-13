@@ -1,3 +1,4 @@
+using Precept.Dashboard.History;
 using Precept.Dashboard.Projects;
 
 namespace Precept.Dashboard;
@@ -52,6 +53,7 @@ internal sealed class RunWatcher(
     private IReadOnlyList<string> _projectRoots = [];
     private long _projectRootsAt = long.MinValue;
     private bool _looked;
+    private bool _historyFailed;
     private long _hurryUntil;
 
     // Completed by Hurry to end the loop's wait; replaced before every wait.
@@ -129,6 +131,12 @@ internal sealed class RunWatcher(
     /// <summary>Told of every run the first time it is seen, with the process id and start time its record names.</summary>
     public Action<int, string, DateTimeOffset>? RunSeen { get; init; }
 
+    /// <summary>The dashboard's own copy of results, or null when it could not be opened: runs are then only shown.</summary>
+    public RunStore? History { get; init; }
+
+    /// <summary>Raised after a run is written to <see cref="History"/>, so the pages can ask for the list again.</summary>
+    public Action? HistoryChanged { get; init; }
+
     /// <summary>
     /// Looks every tenth of a second for the next half minute, instead of every two seconds, and
     /// ends the wait it is in now: called mid-delay, a hurried look two seconds away would be late.
@@ -201,8 +209,7 @@ internal sealed class RunWatcher(
 
             foreach (var folder in folders)
             {
-                // A format newer than this dashboard knows may mean something else by the same words.
-                if (RunRecord.TryReadHeader(folder) is not { RunId.Length: > 0 } header || header.Format > RunRecord.FormatVersion)
+                if (RunRecord.TryReadHeader(folder) is not { RunId.Length: > 0 } header)
                 {
                     continue;
                 }
@@ -225,14 +232,40 @@ internal sealed class RunWatcher(
         if (!_looked)
         {
             _looked = true;
+            var over = ordered.Where(run => run.Header.Format <= RunRecord.FormatVersion && IsOver(run.Header)).ToList();
 
-            // A folder can hold twenty runs per project. Reading every one to show the last twenty
-            // overall would be wasted on the rest.
-            var over = ordered.Where(run => IsOver(run.Header)).ToList();
-            foreach (var skipped in over.Take(Math.Max(0, over.Count - SessionStore.MaxSessions)))
+            if (History is { } history)
             {
-                Settle(skipped.Header.RunId);
-                ordered.Remove(skipped);
+                // Every run that ended while the dashboard was closed goes into the store, and none
+                // onto the page: history is where a run of another sitting is looked for.
+                foreach (var ended in over)
+                {
+                    try
+                    {
+                        if (!history.Contains(ended.Header.RunId))
+                        {
+                            var finished = ended.Header.State == RunRecordState.Finished;
+                            Import(ended.Header, finished, finished ? null : EndedWithoutFinishing, ReadResults(ended.Folder, ended.Header));
+                        }
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+                    {
+                        // One record that cannot be read does not stop the others being imported.
+                    }
+
+                    Settle(ended.Header.RunId);
+                    ordered.Remove(ended);
+                }
+            }
+            else
+            {
+                // With no store the page is all there is. A folder can hold twenty runs per project;
+                // reading every one to show the last twenty overall would be wasted on the rest.
+                foreach (var skipped in over.Take(Math.Max(0, over.Count - SessionStore.MaxSessions)))
+                {
+                    Settle(skipped.Header.RunId);
+                    ordered.Remove(skipped);
+                }
             }
         }
 
@@ -289,6 +322,23 @@ internal sealed class RunWatcher(
 
     private void Handle(string folder, RunRecordHeader header)
     {
+        // A format newer than this dashboard knows may mean something else by the same words: the
+        // run is listed once it is over, so it is not simply missing, and none of it is read.
+        if (header.Format > RunRecord.FormatVersion)
+        {
+            if (IsOver(header))
+            {
+                if (History is { } known && !known.Contains(header.RunId))
+                {
+                    Import(header, finished: false, StoredRuns.NewerPrecept, []);
+                }
+
+                Settle(header.RunId);
+            }
+
+            return;
+        }
+
         if (header.State == RunRecordState.Finished)
         {
             Show(folder, header, finished: true);
@@ -394,74 +444,90 @@ internal sealed class RunWatcher(
         }
     }
 
-    /// <summary>Shows a run that is over from its record, unless it was followed to its end already.</summary>
+    /// <summary>
+    /// Shows a run that is over from its record and writes it to the store. A run followed live to
+    /// its end is already shown: it is given whatever its record holds that the connection missed.
+    /// </summary>
     private void Show(string folder, RunRecordHeader header, bool finished)
     {
-        lock (store.Gate)
-        {
-            if (IsShownFinished(header.RunId))
-            {
-                return;
-            }
-        }
-
         // Everything that can fail is done before the session is touched: a record that cannot be
         // read must not leave a run on the page that looks live and never ends.
         var hello = RecordSessions.Hello(header);
         var summary = RecordSessions.Summary(header);
-        var results = new List<(TestFinishedMessage Message, byte[] Json)>();
-        foreach (var result in RunRecord.ReadResults(folder))
-        {
-            var message = RecordSessions.Finished(result, header);
-            results.Add((message, DashboardProtocol.Serialize(message)));
-        }
-
+        var messages = ReadResults(folder, header);
+        var results = messages.ConvertAll(message => (Message: message, Json: DashboardProtocol.Serialize(message)));
         var summaryJson = DashboardProtocol.Serialize(summary);
+        var healed = false;
 
         lock (store.Gate)
         {
-            if (IsShownFinished(header.RunId))
+            if (store.Sessions.FirstOrDefault(known => known.Id == header.RunId) is { Status: SessionStatus.Finished } followed)
             {
-                return;
-            }
+                // A test that finished while a dashboard was mid-handshake is in the run's snapshot as
+                // a row and in no message; its result reached the record a moment after the catch-up
+                // read it. The record is whole now, so the page gets what it lacks.
+                foreach (var (message, json) in results)
+                {
+                    if (!followed.FinishedTests.Add(message.TestId))
+                    {
+                        continue;
+                    }
 
-            var evicted = new List<string>();
+                    followed.ArtifactPaths.UnionWith(message.Artifacts.Select(artifact => artifact.Path));
+                    store.Append(followed, json, isLog: false);
+                    hub.Broadcast(UiMessages.Message(followed.Id, json));
+                }
 
-            // Opened as running so the store, making room, cannot pick this very run to drop.
-            var session = store.Open(hello, SessionStatus.Running, null, evicted);
-            foreach (var id in evicted)
-            {
-                hub.Broadcast(UiMessages.Removed(id));
-            }
-
-            // Whatever a lost connection left is replaced: the record is the whole of what the run wrote.
-            session.Messages.Clear();
-            session.LogCount = 0;
-            session.ArtifactPaths.Clear();
-            session.FinishedTests.Clear();
-            hub.Broadcast(UiMessages.Session(session.View()));
-
-            foreach (var (message, json) in results)
-            {
-                session.ArtifactPaths.UnionWith(message.Artifacts.Select(artifact => artifact.Path));
-                session.FinishedTests.Add(message.TestId);
-                store.Append(session, json, isLog: false);
-                hub.Broadcast(UiMessages.Message(session.Id, json));
-            }
-
-            if (finished)
-            {
-                store.Append(session, summaryJson, isLog: false);
-                hub.Broadcast(UiMessages.Message(session.Id, summaryJson));
-                store.Finish(session);
+                healed = true;
             }
             else
             {
-                session.Status = SessionStatus.Disconnected;
-                session.Detail = EndedWithoutFinishing;
-            }
+                var evicted = new List<string>();
 
-            hub.Broadcast(UiMessages.Session(session.View()));
+                // Opened as running so the store, making room, cannot pick this very run to drop.
+                var session = store.Open(hello, SessionStatus.Running, null, evicted);
+                foreach (var id in evicted)
+                {
+                    hub.Broadcast(UiMessages.Removed(id));
+                }
+
+                // Whatever a lost connection left is replaced: the record is the whole of what the run wrote.
+                session.Messages.Clear();
+                session.LogCount = 0;
+                session.ArtifactPaths.Clear();
+                session.FinishedTests.Clear();
+                hub.Broadcast(UiMessages.Session(session.View()));
+
+                foreach (var (message, json) in results)
+                {
+                    session.ArtifactPaths.UnionWith(message.Artifacts.Select(artifact => artifact.Path));
+                    session.FinishedTests.Add(message.TestId);
+                    store.Append(session, json, isLog: false);
+                    hub.Broadcast(UiMessages.Message(session.Id, json));
+                }
+
+                if (finished)
+                {
+                    store.Append(session, summaryJson, isLog: false);
+                    hub.Broadcast(UiMessages.Message(session.Id, summaryJson));
+                    store.Finish(session);
+                }
+                else
+                {
+                    session.Status = SessionStatus.Disconnected;
+                    session.Detail = EndedWithoutFinishing;
+                }
+
+                hub.Broadcast(UiMessages.Session(session.View()));
+            }
+        }
+
+        // Outside the gate: a save of a large run takes a moment, and no page should wait on it.
+        Import(header, finished, finished ? null : EndedWithoutFinishing, messages);
+
+        if (healed)
+        {
+            return;
         }
 
         // Only a run that ended while this dashboard was open: an older record must not put an older
@@ -472,9 +538,40 @@ internal sealed class RunWatcher(
         }
     }
 
-    // Called with the store's gate held.
-    private bool IsShownFinished(string runId) =>
-        store.Sessions.FirstOrDefault(known => known.Id == runId) is { Status: SessionStatus.Finished };
+    /// <summary>
+    /// Writes a run that is over into the store, from its record alone. Never from the session: what
+    /// a connection carried is not kept, so what the store holds is what the run itself wrote down.
+    /// </summary>
+    private void Import(RunRecordHeader header, bool finished, string? detail, IReadOnlyList<TestFinishedMessage> results)
+    {
+        if (History is not { } history)
+        {
+            return;
+        }
+
+        try
+        {
+            var (run, stored) = StoredRuns.From(header, finished, detail, results);
+            history.Save(run, stored);
+        }
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or ObjectDisposedException)
+        {
+            // A full disk, or the file taken away. The run is still on the page; say once that
+            // nothing is being kept, not once per run.
+            if (!_historyFailed)
+            {
+                _historyFailed = true;
+                Console.Error.WriteLine($"[Precept] Run history could not be written: {ex.Message}");
+            }
+
+            return;
+        }
+
+        HistoryChanged?.Invoke();
+    }
+
+    private static List<TestFinishedMessage> ReadResults(string folder, RunRecordHeader header) =>
+        [.. RunRecord.ReadResults(folder).Select(result => RecordSessions.Finished(result, header))];
 
     private void Settle(string runId)
     {
