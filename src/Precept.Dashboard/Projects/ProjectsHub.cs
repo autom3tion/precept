@@ -167,6 +167,11 @@ internal sealed class ProjectsHub
                 page.Send(UiMessages.FolderSuggestions(command.Path, FolderBrowser.Suggest(command.Path)));
                 break;
 
+            // An empty path is a question too: it asks for the home folder.
+            case "browseFolder" when command.Path is not null:
+                page.Send(UiMessages.FolderListing(command.Path, FolderBrowser.Browse(command.Path)));
+                break;
+
             case "previewFolder" when !string.IsNullOrEmpty(command.PreviewId):
                 await PreviewAsync(page, command.PreviewId, command.Path, ct);
                 break;

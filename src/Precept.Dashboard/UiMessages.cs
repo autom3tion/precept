@@ -27,6 +27,10 @@ internal static class UiMessages
     public static byte[] FolderSuggestions(string path, FolderSuggestions s) =>
         Write(new FolderSuggestionsMessage(path, s.Names, s.Problem));
 
+    /// <summary>A folder's folders for the page that is browsing to it.</summary>
+    public static byte[] FolderListing(string path, FolderListing listing) =>
+        Write(new FolderListingMessage(path, listing));
+
     /// <summary>A batch of projects a folder preview found; more may follow before <see cref="FolderPreviewDone"/>.</summary>
     public static byte[] FolderPreviewFound(string previewId, IReadOnlyList<PreviewedProject> found) =>
         Write(new FolderPreviewMessage(previewId, found, Done: false));

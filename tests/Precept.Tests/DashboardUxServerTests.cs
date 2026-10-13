@@ -95,6 +95,30 @@ public class DashboardUxServerTests
         Check.False(otherSaw.Any(m => Kind(m) == "folderSuggestions"), "the other page gets nothing");
     }
 
+    [Test("A folder's listing goes only to the page that asked, and says which question it answers")]
+    public async Task ListingIsOnlyForTheAsker()
+    {
+        var root = Root("precept-ux-browse");
+        root.CreateSubdirectory("acme");
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
+        using var asker = await DashboardTestPage.OpenAsync(server);
+        using var other = await DashboardTestPage.OpenAsync(server);
+        await ReadUntil(asker, m => Kind(m) == "replayed");
+        await ReadUntil(other, m => Kind(m) == "replayed");
+
+        await WebSocketText.SendAsync(asker, JsonSerializer.SerializeToUtf8Bytes(new { kind = "browseFolder", path = root.FullName }), CancellationToken.None);
+        var reply = (await ReadUntil(asker, m => Kind(m) == "folderListing")).Last();
+
+        Check.Equal(root.FullName, reply.GetProperty("path").GetString(), "the path as it was asked, so a late answer can be told from the one waited for");
+        Check.Equal("acme", reply.GetProperty("listing").GetProperty("folders")[0].GetProperty("name").GetString(), "with the folder's folders");
+        var otherSaw = await ReadUntilQuiet(other, TimeSpan.FromMilliseconds(500));
+        Check.False(otherSaw.Any(m => Kind(m) == "folderListing"), "the other page gets nothing");
+
+        await WebSocketText.SendAsync(asker, JsonSerializer.SerializeToUtf8Bytes(new { kind = "browseFolder", path = "" }), CancellationToken.None);
+        var home = (await ReadUntil(asker, m => Kind(m) == "folderListing")).Last();
+        Check.True(home.GetProperty("listing").GetProperty("folder").GetString() is { Length: > 0 }, "an empty path is answered with the home folder, not ignored");
+    }
+
     [Test("A newer preview cancels the older one, and each reply carries its previewId")]
     public async Task NewerPreviewWins()
     {

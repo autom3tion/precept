@@ -32,6 +32,7 @@ namespace Precept.Dashboard;
 [JsonDerivedType(typeof(LaunchMessage), "launch")]
 [JsonDerivedType(typeof(LaunchRefusedMessage), "launchRefused")]
 [JsonDerivedType(typeof(FolderSuggestionsMessage), "folderSuggestions")]
+[JsonDerivedType(typeof(FolderListingMessage), "folderListing")]
 [JsonDerivedType(typeof(FolderPreviewMessage), "folderPreview")]
 [JsonDerivedType(typeof(TestSourceResultMessage), "testSourceResult")]
 [JsonDerivedType(typeof(HistoryMessage), "history")]
@@ -84,6 +85,12 @@ public sealed record LaunchRefusedMessage(string Id, string Reason) : UiMessage;
 
 /// <summary>Suggestions for the folder the asking page is typing, as it types. Sent to that page only.</summary>
 public sealed record FolderSuggestionsMessage(string Path, IReadOnlyList<string> Names, string? Problem) : UiMessage;
+
+/// <summary>
+/// One folder as the asking page browses it. <see cref="Path"/> is the path as it was asked, so a
+/// page that has since moved on can tell this answer from the one it is waiting for.
+/// </summary>
+public sealed record FolderListingMessage(string Path, FolderListing Listing) : UiMessage;
 
 /// <summary>
 /// Part of a folder preview, sent to the asking page only. Batches of <see cref="Found"/> arrive with
