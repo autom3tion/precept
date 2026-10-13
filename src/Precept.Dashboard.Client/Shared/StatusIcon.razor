@@ -1,0 +1,12 @@
+@{
+    var look = StatusStyle.Of(Status);
+}
+<MudIcon Icon="@look.Icon" Color="@look.Color" Size="Size" Title="@look.Label" />
+
+@code {
+    [Parameter, EditorRequired]
+    public TestStatus Status { get; set; }
+
+    [Parameter]
+    public Size Size { get; set; } = Size.Small;
+}

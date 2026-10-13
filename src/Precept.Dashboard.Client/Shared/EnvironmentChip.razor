@@ -1,0 +1,27 @@
+@*
+    An environment by name, in its colour. Plain markup, so a list can hold hundreds of them. Nothing
+    at all for a project with no environments: an empty chip would say there is one.
+*@
+@if (!string.IsNullOrEmpty(Name))
+{
+    <span class="env-chip @EnvironmentColor.CssClass(Name) @(DotOnly ? "dot-only" : null)" title="@(DotOnly ? Name : null)">
+        <span class="env-dot" aria-hidden="true"></span>
+        @if (DotOnly)
+        {
+            <span class="visually-hidden">@Name</span>
+        }
+        else
+        {
+            <span class="env-name">@Name</span>
+        }
+    </span>
+}
+
+@code {
+    [Parameter]
+    public string? Name { get; set; }
+
+    /// <summary>Only the coloured dot, for a small button; the name stays for a screen reader and a tooltip.</summary>
+    [Parameter]
+    public bool DotOnly { get; set; }
+}
