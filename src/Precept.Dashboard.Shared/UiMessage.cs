@@ -34,6 +34,12 @@ namespace Precept.Dashboard;
 [JsonDerivedType(typeof(FolderSuggestionsMessage), "folderSuggestions")]
 [JsonDerivedType(typeof(FolderPreviewMessage), "folderPreview")]
 [JsonDerivedType(typeof(TestSourceResultMessage), "testSourceResult")]
+[JsonDerivedType(typeof(HistoryMessage), "history")]
+[JsonDerivedType(typeof(HistoryChangedMessage), "historyChanged")]
+[JsonDerivedType(typeof(StoredSessionMessage), "storedSession")]
+[JsonDerivedType(typeof(RunGoneMessage), "runGone")]
+[JsonDerivedType(typeof(ProjectResultsMessage), "projectResults")]
+[JsonDerivedType(typeof(SettingsMessage), "settings")]
 public record UiMessage;
 
 /// <summary>A run appeared, or its status changed.</summary>
@@ -98,6 +104,34 @@ public sealed record FolderPreviewMessage(
 /// <see cref="RequestId"/>, because two panels can ask at once and a slow read must not land in the wrong one.
 /// </summary>
 public sealed record TestSourceResultMessage(string RequestId, bool Ok, string? Problem, TestSource? Source) : UiMessage;
+
+/// <summary>
+/// A page of past runs, newest first, sent to the page that asked. <see cref="ProjectPath"/> and
+/// <see cref="Before"/> repeat the question, so an answer to a filter the reader has since changed is
+/// told from the one they are waiting for, and a later page is added rather than shown in place of the first.
+/// </summary>
+public sealed record HistoryMessage(string? ProjectPath, DateTimeOffset? Before, IReadOnlyList<RunSummaryView> Runs, bool More) : UiMessage;
+
+/// <summary>A run was added to history, or runs were dropped from it. The page asks for what it shows again.</summary>
+public sealed record HistoryChangedMessage : UiMessage;
+
+/// <summary>
+/// A past run the page asked to open. Its messages follow as <c>message</c>, exactly as a live run's
+/// do. A kind of its own because the page must not take it for a run that has just appeared.
+/// </summary>
+public sealed record StoredSessionMessage(SessionView Session) : UiMessage;
+
+/// <summary>The run the page asked for is not kept any more.</summary>
+public sealed record RunGoneMessage(string Id) : UiMessage;
+
+/// <summary>Each test's newest stored result in one project.</summary>
+public sealed record ProjectResultsMessage(string Id, IReadOnlyList<LatestResultView> Results) : UiMessage;
+
+/// <summary>
+/// The dashboard's own settings, which every page shares. <see cref="HistoryKept"/> is false when the
+/// store could not be opened; <see cref="Problem"/> then says why.
+/// </summary>
+public sealed record SettingsMessage(int RetentionDays, bool HistoryKept, string? Problem) : UiMessage;
 
 /// <summary>Which stream a binary frame for the page belongs to: the JSON in front of the run's frame.</summary>
 public sealed record FrameMeta(string Run, string TestId, string Name);

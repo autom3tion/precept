@@ -634,4 +634,30 @@ public class ProjectCatalogTests
         Check.True(app.IsTestProject, "a test exe does");
         Check.True(unrestored.IsTestProject, "an unrestored project is kept: it reads as a library until its packages are restored");
     }
+
+    [Test("With a store a card's last run comes from it, and the project list no longer carries one")]
+    public async Task LastRunComesFromTheStore()
+    {
+        var root = Root();
+        var home = Root();
+        var project = Project(root, "Acme.Tests/Acme.Tests.csproj");
+        var stored = new LastRun(7, 1, 0, DateTimeOffset.UnixEpoch.AddMinutes(9), "dev", DateTimeOffset.UnixEpoch);
+        var catalog = new ProjectCatalog(
+            Path.Combine(home.FullName, CatalogFile.FileName), Facts, _ => { }, _ => { },
+            latestRun: path => path == project ? stored : null);
+        await catalog.StartAsync(CancellationToken.None);
+
+        await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
+        await Settled(catalog, "inspected");
+        catalog.RecordRun(project, new LastRun(1, 0, 0, DateTimeOffset.UnixEpoch.AddMinutes(20)));
+
+        var saved = CatalogFile.Read(Path.Combine(home.FullName, CatalogFile.FileName), out _);
+        Check.True(saved.Projects.Single().LastRun is null, "the store is where a run is remembered; the list keeps none");
+
+        var again = new ProjectCatalog(
+            Path.Combine(home.FullName, CatalogFile.FileName), Facts, _ => { }, _ => { },
+            latestRun: path => path == project ? stored : null);
+        await again.StartAsync(CancellationToken.None);
+        Check.Equal(stored, again.Projects.Single().LastRun!, "and a restart reads it back from the store");
+    }
 }

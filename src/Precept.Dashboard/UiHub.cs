@@ -4,6 +4,7 @@ using System.Net.WebSockets;
 using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.AspNetCore.Http;
+using Precept.Dashboard.History;
 using Precept.Dashboard.Projects;
 
 namespace Precept.Dashboard;
@@ -29,6 +30,9 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
     /// Null only in a test that has no use for the project catalog.
     /// </summary>
     public ProjectsHub? Projects { get; set; }
+
+    /// <summary>Set once, by <see cref="DashboardServer.StartAsync"/>. Null only in a test with no use for history.</summary>
+    public HistoryHub? History { get; set; }
 
     public async Task HandleAsync(HttpContext context, int port)
     {
@@ -66,6 +70,11 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
                 {
                     client.Replay(UiMessages.Message(session.Id, json));
                 }
+            }
+
+            if (History is { } settings)
+            {
+                client.Replay(settings.Settings());
             }
 
             client.Replay(UiMessages.Replayed());
@@ -223,6 +232,13 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
                 });
             }
 
+            return;
+        }
+
+        if (History is { } history && history.Handles(command.Kind))
+        {
+            // Off the page's read loop: a past run can be thousands of results read from disk.
+            _ = Task.Run(() => history.Handle(command, payload => Send(page, payload)));
             return;
         }
 

@@ -80,6 +80,25 @@ internal static class UiMessages
     public static byte[] Replayed() =>
         Write(new ReplayedMessage());
 
+    public static byte[] History(string? projectPath, DateTimeOffset? before, IReadOnlyList<RunSummaryView> runs, bool more) =>
+        Write(new HistoryMessage(projectPath, before, runs, more));
+
+    public static byte[] HistoryChanged() =>
+        Write(new HistoryChangedMessage());
+
+    /// <summary>A past run, for the one page that asked to open it.</summary>
+    public static byte[] StoredSession(SessionView view) =>
+        Write(new StoredSessionMessage(view));
+
+    public static byte[] RunGone(string id) =>
+        Write(new RunGoneMessage(id));
+
+    public static byte[] ProjectResults(string id, IReadOnlyList<LatestResultView> results) =>
+        Write(new ProjectResultsMessage(id, results));
+
+    public static byte[] Settings(int retentionDays, bool historyKept, string? problem) =>
+        Write(new SettingsMessage(retentionDays, historyKept, problem));
+
     /// <summary>
     /// A run's message, embedded as it arrived rather than re-serialized: the page reads exactly what
     /// the run wrote, including fields this build of the dashboard does not know.

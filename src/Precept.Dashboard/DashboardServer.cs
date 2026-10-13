@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Precept.Dashboard.History;
 using Precept.Dashboard.Projects;
 
 namespace Precept.Dashboard;
@@ -22,9 +23,11 @@ internal sealed class DashboardServer : IAsyncDisposable
     private readonly string _addressFile;
     private readonly ProjectsHub _projects;
     private readonly CancellationTokenSource _stopping;
+    private readonly RunStore? _history;
 
-    private DashboardServer(WebApplication app, DashboardAddress address, string addressFile, SessionStore store, UiHub hub, ProjectsHub projects, RunWatcher runs, int viewerPort, CancellationTokenSource stopping)
+    private DashboardServer(WebApplication app, DashboardAddress address, string addressFile, SessionStore store, UiHub hub, ProjectsHub projects, RunWatcher runs, int viewerPort, CancellationTokenSource stopping, RunStore? history)
     {
+        _history = history;
         _app = app;
         _stopping = stopping;
         ViewerPort = viewerPort;
@@ -51,6 +54,9 @@ internal sealed class DashboardServer : IAsyncDisposable
     internal UiHub Hub { get; }
 
     internal ProjectsHub Projects => _projects;
+
+    /// <summary>The run store, or null when it could not be opened.</summary>
+    internal RunStore? History => _history;
 
     /// <summary>Finds runs from their records; see <see cref="RunWatcher"/>.</summary>
     internal RunWatcher Runs { get; }
@@ -80,6 +86,14 @@ internal sealed class DashboardServer : IAsyncDisposable
         var key = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
         var store = new SessionStore();
         var hub = new UiHub(store, stopping);
+
+        // Before anything that reads it. A dashboard whose history cannot be opened still follows
+        // runs: it says why here, and on the page, and keeps nothing.
+        var history = RunStore.TryOpen(RunStore.PathBeside(addressFile), out var historyProblem);
+        if (historyProblem is not null)
+        {
+            await Console.Error.WriteLineAsync($"[Precept] {historyProblem}").ConfigureAwait(false);
+        }
         var viewer = new TraceViewer(TimeProvider.System);
 
         // Assigned right below, before the catalog is started: nothing can remove a project until then.
@@ -110,13 +124,18 @@ internal sealed class DashboardServer : IAsyncDisposable
                 watcher?.ProjectsChanged();
             },
             removed: id => projects!.ProjectRemoved(id),
-            foldersChanged: () => projects!.FoldersChanged());
+            foldersChanged: () => projects!.FoldersChanged(),
+            latestRun: history is null ? null : history.LatestOf);
         var lister = new TestLister(new ProcessRunner(), () => Path.Combine(Path.GetTempPath(), $"precept-tests-{Guid.NewGuid():N}.json"));
         projects = new ProjectsHub(catalog, broadcastProjects, lister, store.Gate, new ProcessRunner(), stopping);
         hub.Projects = projects;
+        var historyHub = new HistoryHub(history, historyProblem, id => catalog.Find(id)?.Path, broadcastProjects);
+        hub.History = historyHub;
         watcher = new RunWatcher(store, hub, projects, () => [.. catalog.Listed.SelectMany(RunWatcher.RootsOf)], stopping)
         {
             RunSeen = projects.OnRunSeen,
+            History = history,
+            HistoryChanged = historyHub.Changed,
         };
 
         // A launched app's run folder is watched from before it starts, and looked at often for a
@@ -194,9 +213,9 @@ internal sealed class DashboardServer : IAsyncDisposable
 
         // The key is checked above like every other /api route.
         app.MapGet("/api/artifact", (HttpContext context, string? run, string? path) =>
-            ArtifactEndpoint.Serve(context, store, run, path));
+            ArtifactEndpoint.Serve(context, store, history, run, path));
         app.MapPost("/api/trace", (string? run, string? path) =>
-            ArtifactEndpoint.IssueTrace(store, viewer, viewerPort, run, path));
+            ArtifactEndpoint.IssueTrace(store, history, viewer, viewerPort, run, path));
 
         StaticAssets.Map(app);
 
@@ -224,6 +243,7 @@ internal sealed class DashboardServer : IAsyncDisposable
             await app.StopAsync(CancellationToken.None).ConfigureAwait(false);
             await app.DisposeAsync().ConfigureAwait(false);
             shutdown.Dispose();
+            history?.Dispose();
             throw;
         }
 
@@ -236,8 +256,28 @@ internal sealed class DashboardServer : IAsyncDisposable
         // records it finds, before its first await, and a dashboard that is otherwise ready should
         // not wait for that to open its page.
         _ = Task.Run(watcher.RunAsync);
+        _ = PruneDailyAsync(historyHub, stopping);
 
-        return new DashboardServer(app, address, addressFile, store, hub, projects, watcher, viewerPort, shutdown);
+        return new DashboardServer(app, address, addressFile, store, hub, projects, watcher, viewerPort, shutdown, history);
+    }
+
+    /// <summary>
+    /// Drops runs past their retention when the dashboard starts and once a day after: a dashboard
+    /// left running for weeks must not keep everything it ever saw.
+    /// </summary>
+    private static async Task PruneDailyAsync(HistoryHub history, CancellationToken stopping)
+    {
+        try
+        {
+            while (!stopping.IsCancellationRequested)
+            {
+                history.Prune(DateTimeOffset.UtcNow);
+                await Task.Delay(TimeSpan.FromDays(1), stopping).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
     }
 
     private static async Task StartCatalogAsync(ProjectCatalog catalog, CancellationToken stopping)
@@ -299,5 +339,8 @@ internal sealed class DashboardServer : IAsyncDisposable
         await _app.StopAsync(timeout.Token).ConfigureAwait(false);
         await _app.DisposeAsync().ConfigureAwait(false);
         _stopping.Dispose();
+
+        // Last: the watcher and the pages have stopped, so nothing is mid-write.
+        _history?.Dispose();
     }
 }

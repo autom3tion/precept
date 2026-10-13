@@ -20,4 +20,10 @@ public sealed record UiCommand(string? Kind, string? Run, string? TestId, string
 
     /// <summary>Correlates a per-page reply, such as <c>testSource</c>, with the request that asked for it.</summary>
     public string? RequestId { get; init; }
+
+    /// <summary>For <c>history</c>: only runs that started before this. Null asks for the newest.</summary>
+    public DateTimeOffset? Before { get; init; }
+
+    /// <summary>For <c>setRetention</c>: how many days a run is kept.</summary>
+    public int? Days { get; init; }
 }

@@ -11,7 +11,8 @@ internal sealed class ProjectCatalog(
     ProjectInspect inspect,
     Action<ProjectView> changed,
     Action<string> removed,
-    Action? foldersChanged = null)
+    Action? foldersChanged = null,
+    Func<string, LastRun?>? latestRun = null)
 {
     private readonly Lock _gate = new();
 
@@ -128,7 +129,7 @@ internal sealed class ProjectCatalog(
                 _entries[saved.Path] = new Entry(saved.Path, saved.Source)
                 {
                     Removed = saved.Removed,
-                    LastRun = saved.LastRun,
+                    LastRun = ReadLatest(saved.Path) ?? saved.LastRun,
                     TestCount = saved.TestCount,
                 };
             }
@@ -482,7 +483,7 @@ internal sealed class ProjectCatalog(
                         continue;
                     }
 
-                    entry = new Entry(path, ProjectSource.Folder);
+                    entry = new Entry(path, ProjectSource.Folder) { LastRun = ReadLatest(path) };
                     _entries[path] = entry;
                     added = true;
                 }
@@ -608,6 +609,19 @@ internal sealed class ProjectCatalog(
         }
     }
 
+    private LastRun? ReadLatest(string path)
+    {
+        try
+        {
+            return latestRun?.Invoke(path);
+        }
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException)
+        {
+            // A card without its last run is a small loss; a catalog that will not start is not.
+            return null;
+        }
+    }
+
     private void Save()
     {
         if (_savesHeld)
@@ -625,7 +639,7 @@ internal sealed class ProjectCatalog(
                     [.. _entries.Values
                         .Where(e => !e.NotATest || e.Removed)
                         .OrderBy(e => e.Path, StringComparer.Ordinal)
-                        .Select(e => new CatalogEntry(e.Path, e.Source, e.Removed, e.LastRun, e.TestCount))]);
+                        .Select(e => new CatalogEntry(e.Path, e.Source, e.Removed, latestRun is null ? e.LastRun : null, e.TestCount))]);
             }
 
             try
