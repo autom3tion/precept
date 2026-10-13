@@ -6,15 +6,18 @@
 @inject RenderSchedule Schedule
 
 @{
-    var by = Page.GroupByOf(Project.Id);
-    var all = TestGroups.Of(Listing?.Tests ?? [], by, Preferences.SortAlphabetically);
-    var groups = Filtered(all);
-    var selected = Page.Selected(Project.Id, groups);
-    // A row's status and its run are its whole group's, whatever the filter hides.
-    var complete = all.ToDictionary(g => g.Key);
+    var by = View.By;
+    var summary = View.Summary;
 }
 
 <div class="pv-side">
+    @* How the whole project stands, whatever is filtered or selected below. *@
+    @if (summary.Passed + summary.Failed + summary.Skipped + summary.NotRun > 0)
+    {
+        <div class="pv-summary">
+            <OutcomeBar Passed="summary.Passed" Failed="summary.Failed" Skipped="summary.Skipped" NotRun="summary.NotRun" />
+        </div>
+    }
     <div class="pv-side-bar">
         <div class="seg" role="group" aria-label="Group tests by">
             <button type="button" class="seg-btn" aria-pressed="@Pressed(by == GroupBy.Suite)" @onclick="() => Page.SetGroupBy(Project.Id, GroupBy.Suite)">Suites</button>
@@ -31,22 +34,22 @@
         }
         else
         {
-            @foreach (var group in groups)
+            @foreach (var group in View.Groups)
             {
-                var on = selected.Contains(group);
-                var whole = complete[group.Key];
+                var on = View.Selected.Contains(group);
+                // A row's status and its run are its whole group's, whatever the filters hide.
+                var whole = View.Complete[group.Key];
                 <div class="pv-suite-row" @key="group.Key">
                     <input type="checkbox" class="pv-check" aria-label="Select @group.Name" checked="@on"
-                           @onchange="() => Page.Toggle(Project.Id, selected, group.Key)">
+                           @onchange="() => Page.Toggle(Project.Id, View.Selected, group.Key)">
                     <button type="button" class="@(on ? "pv-suite selected" : "pv-suite")" aria-pressed="@Pressed(on)"
                             title="@(group.ClassName is { } cls && cls != group.Name ? cls : null)" @onclick="() => Page.Pick(Project.Id, group.Key)">
-                        <span class="@ProjectRuns.DotClass(StatusOf(whole))"></span>
+                        <StatusIcon Status="StatusOf(whole)" />
                         <span class="pv-suite-name">@group.Name</span>
                         <span class="n">@group.Tests.Count</span>
                     </button>
-                    <ActionButton Class="btn ghost pv-run" AriaLabel="@($"Run {group.Name}")" Busy="Page.IsPending(Project.Id, RunKey(by, group))"
-                                  Disabled="@(!Page.CanRun(Project) || (by == GroupBy.Suite && whole.ClassNames.Count == 0))"
-                                  OnClick="() => Page.RunGroups(Project, by, [whole], RunKey(by, group))">▶</ActionButton>
+                    <RunButton Project="Project" Compact="true" Label="@($"Run {group.Name}")" Key="@RunKey(by, group)"
+                               Disabled="@(by == GroupBy.Suite && whole.ClassNames.Count == 0)" OnRun="@(() => Page.RunGroups(Project, by, [whole], RunKey(by, group)))" />
                 </div>
                 @* A selected tag lists its suites beneath it: a click finds that suite among the tests on the right. *@
                 @if (by == GroupBy.Tag && on)
@@ -60,13 +63,12 @@
                             <div class="pv-suite-row pv-child" @key="sub">
                                 <button type="button" class="@(focused ? "pv-suite selected" : "pv-suite")" aria-current="@(focused ? "true" : null)"
                                         title="@(suite.ClassName is { } suiteClass && suiteClass != suite.Name ? suiteClass : null)" @onclick="() => ShowSub(sub)">
-                                    <span class="@ProjectRuns.DotClass(StatusOf(suite))"></span>
+                                    <StatusIcon Status="StatusOf(suite)" />
                                     <span class="pv-suite-name">@suite.Name</span>
                                     <span class="n">@suite.Tests.Count</span>
                                 </button>
-                                <ActionButton Class="btn ghost pv-run" AriaLabel="@($"Run {group.Name} in {suite.Name}")" Busy="Page.IsPending(Project.Id, runKey)"
-                                              Disabled="@(!Page.CanRun(Project) || suite.ClassNames.Count == 0)"
-                                              OnClick="() => Page.RunTagInSuite(Project, whole, suite, runKey)">▶</ActionButton>
+                                <RunButton Project="Project" Compact="true" Label="@($"Run {group.Name} in {suite.Name}")" Key="@runKey"
+                                           Disabled="@(suite.ClassNames.Count == 0)" OnRun="@(() => Page.RunTagInSuite(Project, whole, suite, runKey))" />
                             </div>
                         }
                     </div>
@@ -113,13 +115,6 @@
     public static string SubKey(TestGroup tag, TestGroup suite) => System.Text.Json.JsonSerializer.Serialize(new[] { tag.Key, suite.Name });
 
     public static string RunKey(GroupBy by, TestGroup group) => $"run-group:{by}:{group.Key}";
-
-    private IReadOnlyList<TestGroup> Filtered(IReadOnlyList<TestGroup> all)
-    {
-        var filter = Page.Filter.Trim();
-        return filter.Length == 0 ? all
-            : [.. all.Select(g => g.WithTests([.. g.Tests.Where(t => t.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))])).Where(g => g.Tests.Count > 0)];
-    }
 
     private TestStatus StatusOf(TestGroup group) => ProjectRuns.Worst(group.Tests.Select(t => Runs.StatusOf(Project.Id, t.Id)));
 
