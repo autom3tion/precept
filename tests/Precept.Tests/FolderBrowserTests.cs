@@ -182,4 +182,105 @@ public class FolderBrowserTests
 
         await Check.ThrowsAsync<OperationCanceledException>(() => FolderBrowser.PreviewAsync(root.FullName, _ => { }, cts.Token), "cancelled");
     }
+
+    [Test("Browsing lists a folder's folders by name, and never a file, a hidden folder or a link")]
+    public void BrowseListsFolders()
+    {
+        var root = Root();
+        foreach (var name in new[] { "beta", "Acme", ".git" })
+        {
+            root.CreateSubdirectory(name);
+        }
+
+        File.WriteAllText(Path.Combine(root.FullName, "notes.txt"), "");
+        var elsewhere = Root();
+        Directory.CreateSymbolicLink(Path.Combine(root.FullName, "link"), elsewhere.FullName);
+
+        var listing = FolderBrowser.Browse(root.FullName);
+
+        Check.Equal("Acme,beta", string.Join(",", listing.Folders.Select(f => f.Name)), "folders only, in name order whatever the case");
+        Check.Equal(Path.Combine(root.FullName, "Acme"), listing.Folders[0].Path, "each with its full path, so the page never joins one");
+        Check.Equal(root.FullName, listing.Folder!, "the folder it resolved to");
+        Check.True(listing.Problem is null && !listing.Truncated, "and nothing to say");
+    }
+
+    [Test("Browsing says the way up and the way back, and a root has no way up")]
+    public void BrowseKnowsTheWayUp()
+    {
+        var root = Root();
+        var deep = root.CreateSubdirectory("a").CreateSubdirectory("b");
+
+        var listing = FolderBrowser.Browse(deep.FullName);
+
+        Check.Equal(Path.Combine(root.FullName, "a"), listing.Parent!, "one up");
+        Check.Equal("b", listing.Crumbs[^1].Name, "the last crumb is the folder itself");
+        Check.Equal(deep.FullName, listing.Crumbs[^1].Path, "with its path");
+        Check.Equal(Path.Combine(root.FullName, "a"), listing.Crumbs[^2].Path, "and each crumb before it is a folder above");
+        Check.Equal(Path.GetPathRoot(deep.FullName)!, listing.Crumbs[0].Path, "starting at the root");
+
+        var top = FolderBrowser.Browse(Path.GetPathRoot(deep.FullName)!);
+        Check.True(top.Parent is null, "the root has nothing above it");
+        Check.Equal(1, top.Crumbs.Count, "and is its own only crumb");
+    }
+
+    [Test("Browsing resolves a path before it lists it")]
+    public void BrowseResolvesThePath()
+    {
+        var home = Root();
+        home.CreateSubdirectory("work").CreateSubdirectory("acme");
+
+        Check.Equal(home.FullName, FolderBrowser.Browse("", home.FullName).Folder!, "no path is home");
+        Check.Equal(Path.Combine(home.FullName, "work"), FolderBrowser.Browse("~/work", home.FullName).Folder!, "~ is home");
+        Check.Equal(home.FullName, FolderBrowser.Browse(Path.Combine(home.FullName, "work", ".."), home.FullName).Folder!, "dots are walked, and the answer names where they led");
+        Check.Equal(Path.Combine(home.FullName, "work"), FolderBrowser.Browse(Path.Combine(home.FullName, "work") + Path.DirectorySeparatorChar, home.FullName).Folder!, "a trailing separator is the same folder");
+    }
+
+    [Test("Browsing a path it cannot list says why, and still offers the places")]
+    public void BrowseProblems()
+    {
+        var home = Root();
+        var file = Path.Combine(home.FullName, "notes.txt");
+        File.WriteAllText(file, "");
+
+        var relative = FolderBrowser.Browse("work/acme", home.FullName);
+        Check.Equal("Use a full path, like ~/work.", relative.Problem!, "a relative path");
+        var missing = FolderBrowser.Browse(Path.Combine(home.FullName, "nope"), home.FullName);
+        Check.Equal("No folder here.", missing.Problem!, "a folder that is not there");
+        Check.Equal("No folder here.", FolderBrowser.Browse(file, home.FullName).Problem!, "a file is not a folder");
+
+        foreach (var listing in new[] { relative, missing })
+        {
+            Check.True(listing.Folder is null && listing.Folders.Count == 0, "nothing is listed");
+            Check.Equal("Home", listing.Places[0].Name, "and the places are still offered, as the way out");
+            Check.Equal(home.FullName, listing.Places[0].Path, "home first");
+        }
+    }
+
+    [Test("Browsing offers home, the folders under it that exist, and the roots")]
+    public void BrowsePlaces()
+    {
+        var home = Root();
+        home.CreateSubdirectory("Documents");
+
+        var places = FolderBrowser.Browse("", home.FullName).Places;
+
+        Check.Equal("Home,Documents", string.Join(",", places.Take(2).Select(p => p.Name)), "Desktop is not there on this machine's pretend home, so it is not offered");
+        Check.True(places.Any(p => p.Path == Path.GetPathRoot(home.FullName)), "the root this folder is on is among them");
+    }
+
+    [Test("Browsing a folder with too many folders lists the first and says there were more")]
+    public void BrowseIsCapped()
+    {
+        var root = Root();
+        for (var i = 0; i < FolderBrowser.MaxListed + 3; i++)
+        {
+            root.CreateSubdirectory($"f{i:0000}");
+        }
+
+        var listing = FolderBrowser.Browse(root.FullName);
+
+        Check.Equal(FolderBrowser.MaxListed, listing.Folders.Count, "capped");
+        Check.True(listing.Truncated, "and it says so");
+        Check.Equal("f0000", listing.Folders[0].Name, "the first by name, not whichever the disk gave first");
+    }
 }

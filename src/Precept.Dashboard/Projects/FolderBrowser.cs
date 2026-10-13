@@ -13,6 +13,9 @@ internal static class FolderBrowser
 {
     public const int MaxSuggestions = 50;
 
+    /// <summary>How many of a folder's folders a listing holds: more than anyone reads, few enough to send at once.</summary>
+    public const int MaxListed = 500;
+
     /// <summary>
     /// Set only by a test, called synchronously right before a found candidate reaches
     /// <see cref="PreviewAsync(string, Action{PreviewedProject}, CancellationToken, string?, Action{int}?)"/>'s
@@ -61,6 +64,98 @@ internal static class FolderBrowser
         {
             return new FolderSuggestions([], "Can't read this folder.");
         }
+    }
+
+    /// <summary>
+    /// A folder as the dialog browses it: its folders, the way up, and the places to start from.
+    /// Like <see cref="Suggest"/> it reads directory entries only, never names a file, and leaves
+    /// out hidden folders and links, so a folder is shown before the dashboard trusts it with
+    /// anything. An empty path is the home folder.
+    /// </summary>
+    public static FolderListing Browse(string path, string? home = null)
+    {
+        home = ProjectCatalog.ExpandHome("~", home);
+        var places = Places(home);
+        FolderListing Refused(string why) => new(null, null, [], [], false, places, why);
+
+        var asked = string.IsNullOrWhiteSpace(path) ? home : ProjectCatalog.ExpandHome(path, home);
+        if (string.IsNullOrWhiteSpace(asked) || !Path.IsPathFullyQualified(asked))
+        {
+            return Refused("Use a full path, like ~/work.");
+        }
+
+        // GetFullPath walks any "..", so the answer names where the path led, not what was typed.
+        var full = Path.GetFullPath(asked);
+        var root = Path.GetPathRoot(full) ?? "";
+        if (full.Length > root.Length)
+        {
+            full = Path.TrimEndingDirectorySeparator(full);
+        }
+
+        if (!Directory.Exists(full))
+        {
+            return Refused("No folder here.");
+        }
+
+        try
+        {
+            // Sorted before the cap: the first five hundred by name, not whichever the disk gave first.
+            var names = Directory.EnumerateDirectories(full, "*", Options)
+                .Select(Path.GetFileName)
+                .OfType<string>()
+                .Where(name => !name.StartsWith('.'))
+                .Order(StringComparer.OrdinalIgnoreCase)
+                .Take(MaxListed + 1)
+                .ToList();
+            return new FolderListing(
+                full,
+                full.Length > root.Length ? Path.GetDirectoryName(full) : null,
+                Crumbs(full, root),
+                [.. names.Take(MaxListed).Select(name => new FolderEntry(name, Path.Combine(full, name)))],
+                names.Count > MaxListed,
+                places,
+                null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Refused("Can't read this folder.");
+        }
+    }
+
+    // From the root down to the folder itself, each with the path a click on it asks for.
+    private static List<FolderEntry> Crumbs(string full, string root)
+    {
+        var crumbs = new List<FolderEntry> { new(root, root) };
+        var at = root;
+        foreach (var part in full[root.Length..].Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries))
+        {
+            at = Path.Combine(at, part);
+            crumbs.Add(new FolderEntry(part, at));
+        }
+
+        return crumbs;
+    }
+
+    // Home, the two folders under it most people keep work in when they exist, and the roots: on
+    // Windows the drives, elsewhere the one root. Not every mount point: a Mac has a dozen nobody browses.
+    private static List<FolderEntry> Places(string home)
+    {
+        var places = new List<FolderEntry> { new("Home", home) };
+        foreach (var name in new[] { "Desktop", "Documents" })
+        {
+            var folder = Path.Combine(home, name);
+            if (Directory.Exists(folder))
+            {
+                places.Add(new FolderEntry(name, folder));
+            }
+        }
+
+        foreach (var root in OperatingSystem.IsWindows() ? Directory.GetLogicalDrives() : ["/"])
+        {
+            places.Add(new FolderEntry(root, root));
+        }
+
+        return places;
     }
 
     public static Task<FolderPreview> PreviewAsync(string path, Action<PreviewedProject> onFound, CancellationToken ct, string? home = null, Action<int>? onFolder = null)
