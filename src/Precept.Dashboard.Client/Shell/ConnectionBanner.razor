@@ -1,7 +1,9 @@
 @* Says the page cannot reach the dashboard. A locked page says nothing here: it waits for a new link. *@
 @if (Text is { } text)
 {
-    <div class="banner" role="status"><span class="spinner" aria-hidden="true"></span><span>@text</span></div>
+    <MudAlert Severity="Severity.Warning" Dense="true" Square="true" NoIcon="true" Class="connection-banner" role="status">
+        <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" aria-hidden="true" />@text
+    </MudAlert>
 }
 
 @code {

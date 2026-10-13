@@ -9,6 +9,7 @@ using Precept.Dashboard.Client.Connection;
 using Precept.Dashboard.Client.Feedback;
 using Precept.Dashboard.Client.Navigation;
 using Precept.Dashboard.Client.State;
+using Precept.Dashboard.Client.Theme;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<App>("#root");
@@ -47,12 +48,14 @@ builder.Services.AddSingleton<WatchPlanner>();
 builder.Services.AddSingleton<GridWall>();
 builder.Services.AddSingleton<FrameDisplay>();
 builder.Services.AddSingleton<RenderSchedule>();
+builder.Services.AddSingleton<ThemeMode>();
 builder.Services.AddSingleton<PageController>();
 
 var host = builder.Build();
 var services = host.Services;
 
 await services.GetRequiredService<BrowserPage>().InitializeAsync();
+services.GetRequiredService<ThemeMode>().Start();
 
 // The key is taken out of the address before anything else is requested.
 services.GetRequiredService<PageKey>().Take();

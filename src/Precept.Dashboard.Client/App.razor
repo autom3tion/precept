@@ -2,29 +2,40 @@
 @inject DashboardConnection Connection
 @inject HashRouter Router
 @inject RunsState Runs
+@inject ThemeMode Theme
 
 @{
     var route = Router.Current;
+    var locked = Connection.State == ConnectionState.Locked;
+    var running = Runs.Runs.Count(r => r.Session?.Status == SessionStatus.Running);
 }
 
-<TopBar State="Connection.State" Tab="route.Tab" RunningCount="Runs.Runs.Count(r => r.Session?.Status == SessionStatus.Running)" />
-<ConnectionBanner State="Connection.State" />
-@if (Connection.State == ConnectionState.Locked)
-{
-    <LockedNotice />
-}
-else
-{
-    <main>
-        @switch (route)
-        {
-            case { Tab: PageTab.Projects }:
-                <ProjectsView />
-                break;
-            default:
-                <LiveRuns Layout="route.Layout" />
-                break;
-        }
-    </main>
-}
+<MudThemeProvider Theme="DashboardTheme.Value" IsDarkMode="Theme.IsDark" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<MudLayout Class="shell">
+    <AppBar State="Connection.State" Tab="route.Tab" RunningCount="running" />
+    <ConnectionBanner State="Connection.State" />
+    @if (locked)
+    {
+        <LockedNotice />
+    }
+    else
+    {
+        <main>
+            @switch (route)
+            {
+                case { Tab: PageTab.Projects }:
+                    <ProjectsView />
+                    break;
+                default:
+                    <LiveRuns Layout="route.Layout" />
+                    break;
+            }
+        </main>
+        <ViewTabs Tab="route.Tab" RunningCount="running" Class="bottom-nav d-flex d-sm-none" />
+    }
+</MudLayout>
 <ToastHost />

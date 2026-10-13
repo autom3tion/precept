@@ -22,6 +22,9 @@ internal sealed class BrowserPage(IJSRuntime js) : IPageStorage, IAsyncDisposabl
     /// <summary>Another tab stored a value: its name and the value.</summary>
     public event Action<string, string>? Stored;
 
+    /// <summary>The OS switched between light and dark while the page was open.</summary>
+    public event Action? ThemeChanged;
+
     private IJSInProcessObjectReference Module =>
         _module ?? throw new InvalidOperationException("BrowserPage.InitializeAsync has not run yet.");
 
@@ -41,6 +44,8 @@ internal sealed class BrowserPage(IJSRuntime js) : IPageStorage, IAsyncDisposabl
     public void Remove(string name) => Module.InvokeVoid("storageRemove", name);
 
     public void ToggleTheme() => Module.InvokeVoid("toggleTheme");
+
+    public bool IsDark => Module.Invoke<bool>("isDark");
 
     public void GoToHash(string fragment) => Module.InvokeVoid("goToHash", fragment);
 
@@ -127,6 +132,9 @@ internal sealed class BrowserPage(IJSRuntime js) : IPageStorage, IAsyncDisposabl
 
     [JSInvokable]
     public void OnStored(string name, string value) => Stored?.Invoke(name, value);
+
+    [JSInvokable]
+    public void OnThemeChanged() => ThemeChanged?.Invoke();
 
     public async ValueTask DisposeAsync()
     {

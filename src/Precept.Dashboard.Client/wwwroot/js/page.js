@@ -26,6 +26,8 @@ export function listen(page) {
   window.addEventListener("storage", e => {
     if (e.key && e.newValue) page.invokeMethod("OnStored", e.key, e.newValue);
   });
+  // With no stored choice the stylesheet follows the OS as it changes; the theme has to follow too.
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => page.invokeMethod("OnThemeChanged"));
 }
 
 // Blazor's NavigateTo does not act on a change to the hash alone. Setting location.hash adds a history
@@ -45,12 +47,18 @@ export async function copyText(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
 }
 
-export function toggleTheme() {
+// What is showing now: the reader's stored choice if there is one, else what the OS prefers. The
+// stylesheet decides the same way, and MudBlazor's theme has to be told, since it cannot read CSS.
+export function isDark() {
   const root = document.documentElement;
-  const dark = root.dataset.theme
+  return root.dataset.theme
     ? root.dataset.theme === "dark"
     : window.matchMedia("(prefers-color-scheme: dark)").matches;
-  root.dataset.theme = dark ? "light" : "dark";
+}
+
+export function toggleTheme() {
+  const root = document.documentElement;
+  root.dataset.theme = isDark() ? "light" : "dark";
   storageSet("precept-theme", root.dataset.theme);
 }
 
