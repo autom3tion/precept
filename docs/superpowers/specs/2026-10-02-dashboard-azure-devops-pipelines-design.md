@@ -118,6 +118,11 @@ New screens are built on the Blazor page only. The switch in
 
 ## 7. Open questions, in order
 
+Questions 5 and 6 are answered by `2026-10-12-dashboard-connects-to-runs-design.md`, which is
+implemented: local runs are kept, in the dashboard's own store (its section 6.3), and a run on a
+build agent writes the same record a local run does (its section 5.1), which is what this part will
+read.
+
 1. **Where the server keeps the token.** Options discussed:
    - an owner-only file under `~/.precept`, encrypted with the per-user protection Windows offers
      and plain text elsewhere (recommended: one small piece of code, survives restarts);

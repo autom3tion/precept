@@ -1,6 +1,6 @@
 namespace Precept.Dashboard.Client.State;
 
-/// <summary>What the reader picked on Live runs: a run, a test in it, one of its browsers, and a filter.</summary>
+/// <summary>What the reader picked on Runs: a run, a test in it, one of its browsers, and a filter.</summary>
 internal sealed class LiveSelection
 {
     public event Action? Changed;

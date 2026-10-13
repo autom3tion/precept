@@ -153,7 +153,7 @@ internal sealed class PageController(
         var onRuns = router.Current is { Tab: PageTab.Live, Layout: LiveLayout.List };
         history.Sync(onRuns, onRuns ? selection.RunId : null, router.Current is { Tab: PageTab.Projects } ? router.Current.ProjectId : null);
 
-        // The panel belongs to one project's page: another project's, or the grid, closes it. Live runs
+        // The panel belongs to one project's page: another project's, or the grid, closes it. Runs
         // does not, so going to a test's log and back finds the panel as it was left.
         if (router.Current is { Tab: PageTab.Projects })
         {

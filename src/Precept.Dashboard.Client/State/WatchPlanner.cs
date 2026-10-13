@@ -19,7 +19,7 @@ public readonly record struct FrameKey(string Run, string TestId, string Name)
 /// <summary>
 /// Turns what the page wants to watch into commands, and remembers what it asked for. It has no socket
 /// and no browser, so its rules are testable alone. What to watch comes from the view on screen:
-/// <see cref="ListWatches"/> for Live runs' list, <see cref="GridWall.Watches"/> for the Grid.
+/// <see cref="ListWatches"/> for Runs' list, <see cref="GridWall.Watches"/> for the Grid.
 /// </summary>
 internal sealed class WatchPlanner(RunsState runs, LiveSelection selection)
 {
@@ -77,7 +77,7 @@ internal sealed class WatchPlanner(RunsState runs, LiveSelection selection)
     public IReadOnlyCollection<FrameKey> Watched => _sent.Keys;
 
     /// <summary>
-    /// What Live runs' list watches: a thumbnail for every running test with a browser that the filter
+    /// What Runs' list watches: a thumbnail for every running test with a browser that the filter
     /// shows, and the full view for the selected test's selected browser.
     /// </summary>
     public Dictionary<FrameKey, string> ListWatches()

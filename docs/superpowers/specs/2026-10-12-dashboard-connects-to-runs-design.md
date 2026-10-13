@@ -1,7 +1,7 @@
 # Precept dashboard — the dashboard connects to the run
 
-Status: **implemented through plan 3 of 4** (the record, the pipe, the switch). The run store and
-the Runs tab (sections 6.3 and 6.4) are plan 4. Date: 2026-10-12.
+Status: **implemented** (plans 1 to 4: the record, the pipe, the switch, history). The Windows and
+Linux cells of section 9 are still not run. Date: 2026-10-12.
 
 This is part 1 of turning `precept-dashboard` into a local hub for Precept test projects. It
 reverses who connects to whom and makes runs last on disk. The later parts are named in section 2
@@ -189,6 +189,9 @@ framework started from a terminal.
 
 **How.** The operating system's file notifications, with a rescan every two seconds, because file
 notifications get lost.
+
+*As built:* a scan every two seconds, and every tenth of a second for half a minute after the
+dashboard starts a run. File notifications were not needed and are not used.
 
 **What it does with a record.**
 

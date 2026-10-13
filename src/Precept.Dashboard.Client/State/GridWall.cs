@@ -24,7 +24,7 @@ public enum TileSize
 }
 
 /// <summary>
-/// The Grid: Live runs laid out as one tile per browser a test has open, across every run. It decides
+/// The Grid: Runs laid out as one tile per browser a test has open, across every run. It decides
 /// what is on the wall and which tiles are streamed, and has no browser of its own: the page tells it
 /// which tiles are near the screen and what time it is, so every rule here is testable.
 /// </summary>

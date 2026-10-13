@@ -196,13 +196,12 @@ rm -rf "$template_root" "$template_hive"
 tool_path="$repo_root/artifacts/tool-install"
 rm -rf "$tool_path"
 
-tool_args=()
-if [[ -n "$version" ]]; then
-	tool_args+=(--version "$version")
-else
-	# eng/pack.sh --suffix produces a prerelease, which tool install will not take without this.
-	tool_args+=(--prerelease)
-fi
+# The exact version that was just packed, read off the package's own file name. Without one, tool
+# install takes the highest version on any source, and once a release candidate is on nuget.org
+# that is the published tool: this check then passes or fails on a package it did not build.
+packed_mcp="$(ls "$repo_root/artifacts/packages"/Precept.Mcp.*.nupkg | head -n 1)"
+tool_version="${version:-$(basename "$packed_mcp" .nupkg | sed 's/^Precept\.Mcp\.//')}"
+tool_args=(--version "$tool_version")
 
 echo
 echo "==> Installing Precept.Mcp as a tool"
@@ -302,6 +301,13 @@ fi
 
 if [[ "$ui_without_key" != "401" || "$api_without_key" != "401" ]]; then
 	echo "FAILED: precept-dashboard let a request without the key in (/ui: $ui_without_key, /api/sessions: $api_without_key)." >&2
+	exit 1
+fi
+
+# The run store is SQLite, whose native library the tool package has to carry for this machine. A
+# dashboard without it still starts and says so on stderr, so the file it would have made is the check.
+if [[ ! -f "$tool_path/dashboard.db" ]]; then
+	echo "FAILED: precept-dashboard did not open its run store; the package is missing SQLite's native library for this platform." >&2
 	exit 1
 fi
 

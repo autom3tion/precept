@@ -26,7 +26,7 @@ public sealed record Route(PageTab Tab, LiveLayout Layout = LiveLayout.List, str
     public static Route Project(string id) => new(PageTab.Projects, ProjectId: id);
 
     /// <summary>
-    /// Reads a fragment, with or without its <c>#</c>. Anything it does not recognise is Live runs:
+    /// Reads a fragment, with or without its <c>#</c>. Anything it does not recognise is Runs:
     /// that is where a run started from a terminal is looked for.
     /// </summary>
     public static Route Parse(string? fragment)
@@ -57,7 +57,7 @@ public sealed record Route(PageTab Tab, LiveLayout Layout = LiveLayout.List, str
         return LiveList;
     }
 
-    /// <summary>The Grid had a tab of its own before it became a layout of Live runs.</summary>
+    /// <summary>The Grid had a tab of its own before it became a layout of Runs.</summary>
     public const string LegacyGrid = "/grid";
 
     /// <summary>The fragment for this route, <c>#</c> included.</summary>

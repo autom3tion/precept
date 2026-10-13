@@ -4,7 +4,7 @@
 @inject Preferences Preferences
 @inject RenderSchedule Schedule
 
-@* In Live runs' toolbar, beside the search the tiles share with the list, shown only in the Grid. *@
+@* In Runs' toolbar, beside the search the tiles share with the list, shown only in the Grid. *@
 <div class="grid-controls">
     <select aria-label="Run" value="@(Grid.RunFilter ?? "")" @onchange="PickRun">
         <option value="">All runs</option>

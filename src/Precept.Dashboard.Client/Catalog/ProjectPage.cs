@@ -268,14 +268,14 @@ internal sealed class ProjectPage
     /// <summary>Takes a project off the list; the caller has asked the reader first.</summary>
     public bool Remove(string projectId) => _connection.Send(Command("removeProject", projectId));
 
-    /// <summary>Opens a run on Live runs, with nothing in it selected yet.</summary>
+    /// <summary>Opens a run on Runs, with nothing in it selected yet.</summary>
     public void OpenLiveRun(string runId)
     {
         _live.SelectRun(runId);
         _router.Go(Route.LiveList);
     }
 
-    /// <summary>Opens a test's latest run on Live runs, with the test selected.</summary>
+    /// <summary>Opens a test's latest run on Runs, with the test selected.</summary>
     public void OpenLog(string runId, string testId)
     {
         _live.SelectRun(runId);

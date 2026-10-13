@@ -91,7 +91,7 @@ await alice.Page.GetByRole(AriaRole.Button, new() { Name = "Share" }).ClickAsync
 await Assert.That(bob.Page.GetByText("Alice shared a document")).ToBeVisibleAsync();
 ```
 
-While [the dashboard](dashboard.md#what-you-see) is open, you can watch any running Chromium session
+While [the dashboard](dashboard.md#runs) is open, you can watch any running Chromium session
 live, headless ones included.
 
 Every member of `Browser` takes the name, so `Browser.PageAsync("bob")` and

@@ -14,10 +14,11 @@ dotnet tool install --global Precept.Dashboard
 precept-dashboard
 ```
 
-It opens a link with a key; the page opens only with that key. Leave it running and run your tests
-as usual. Local runs find it on their own; runs on a build agent never look for it.
+It opens a link with a key; the page opens only with that key. Add the folder that holds your test
+projects, leave it running, and run your tests as usual. The dashboard finds the runs of the
+projects on its list and keeps them for 90 days. A run knows nothing about it.
 
-See [Watching a run](https://autom3tion.github.io/precept-docs/dashboard.html) for what it shows,
-what it costs a run, and how to switch it off, and
+See [Watching a run](https://autom3tion.github.io/precept-docs/dashboard.html) for what it shows
+and keeps, and
 [Projects](https://autom3tion.github.io/precept-docs/dashboard.html#projects) for running tests from
 it.

@@ -1,14 +1,16 @@
 # Watching a run
 
-`precept-dashboard` is a page on your own machine that shows local test runs as they happen. You can
-run a large suite headless and still follow which tests are running, what they log, and the
-Chromium page a test drives. It can also start runs for you.
+`precept-dashboard` is a page on your own machine that shows local test runs as they happen, and
+keeps them. You can run a large suite headless and still follow which tests are running, what they
+log, and the Chromium page a test drives. Afterwards the run is still there: its results, failures
+and logs are kept for 90 days. The dashboard can also start runs for you.
 
 The page has two tabs:
 
-- **Live runs** shows each run's tests as they start and finish, their outcome and retries, and each
-  test's log as it is written. While tests have browsers open, **Watch browsers** shows them all side
-  by side. The page opens on this tab. See [What you see](#what-you-see) and [Grid](#grid).
+- **Runs** shows what is running now, and every run of the last 90 days. A run shows its tests as
+  they start and finish, their outcome and retries, and each test's log as it is written. While
+  tests have browsers open, **Watch browsers** shows them all side by side. The page opens on this
+  tab. See [Runs](#runs), [History](#history) and [Grid](#grid).
 - **Projects** lists the test projects on your machine. From there you read a test's source and run
   a test, a suite or a whole project. See [Projects](#projects).
 
@@ -63,8 +65,8 @@ same machine.
 A run is usually picked up within two seconds of starting, whether the dashboard was already open
 or not, and the page shows everything the run has done so far, logs included. The first run from a
 build output folder the dashboard has not seen yet, such as a first Release build, can take up to
-half a minute to appear. When the dashboard starts it
-also shows the latest runs of your listed projects, up to 20, even if they ended while it was closed.
+half a minute to appear. Runs that ended while the dashboard was closed are added to
+[History](#history) when it next starts.
 
 | Option | What it does |
 | --- | --- |
@@ -114,16 +116,30 @@ Good to know:
 - The dashboard keeps a console window. Closing it stops the dashboard.
 - The key changes every time the dashboard starts. An old bookmarked link shows the locked page.
   Run `precept-dashboard` to get in again.
-- The page shows the last 20 runs. After a restart it shows the latest runs of your listed
-  projects again, from their records. The project list is kept on disk. See [Where it keeps the list](#where-it-keeps-the-list).
+- Runs are kept on disk for 90 days. See [History](#history). The project list is kept on disk
+  too. See [Where it keeps the list](#where-it-keeps-the-list).
 
-## What you see
+## How it finds runs
 
-The **Live runs** tab shows every local run, whether you started it from a terminal, an IDE or the
-Projects tab.
+Every local run writes a small record beside its built app and opens a pipe that only your account
+can use. See [the run record](artifacts-and-logging.md#the-run-record). A run does this whether or
+not a dashboard is running, and never looks for one.
 
-- **Runs.** One card per test run, with its environment, its start time and live counts. The
-  dashboard shows the last 20 runs.
+The dashboard looks in the output folders of the projects on its list. A run of a project that is
+not on the list is not shown. Add its folder under [Projects](#adding-projects).
+
+A run on a build agent, or with `IsContinuousIntegration` set, opens no pipe. It is not followed
+live, and appears in history when it ends.
+
+## Runs
+
+The **Runs** tab shows every run of the projects on your list, whether you started it from a
+terminal, an IDE or the Projects tab.
+
+- **Now.** The runs that are going, one card each, with the environment, the start time and live
+  counts.
+- **History.** Every run the dashboard keeps, newest first, with its environment, start time and
+  counts. See [History](#history).
 - **Tests.** Running tests at the top, with their latest log line. Finished tests grouped by class,
   each with a status dot and its duration. A retried test shows which attempt it is on.
 - **Detail.** The selected test's log, live while it runs. Its failure and stack trace. Its
@@ -136,15 +152,43 @@ A run you started from the **Projects** tab says so on its card, for example "fr
 Checkout". Click that line to go back to the project. Runs started from a terminal or an IDE have
 no such line.
 
+Click any run, going or past, to see its tests. Click a test to see its log, failure and artifacts.
+A past run opens the same way as one that is running.
+
 Before the first run the tab says "No runs yet". Start one from **Projects**, or run your tests as
 usual.
 
 If you ran tests and nothing appeared, the project is not on the list yet. See
 [When a run does not appear](#when-a-run-does-not-appear).
 
+### History
+
+Under **History** the tab lists the runs the dashboard keeps.
+
+- The box beside the heading shows one project's runs, or every project's.
+- **Show older runs** loads more.
+- A run that stopped before it finished says "The run ended without finishing", and shows the tests
+  it got to.
+
+Runs are kept in `~/.precept/dashboard.db`, which only you can read, for 90 days. **⚙ → Keep runs
+for** changes that to 30, 90 or 180 days, or a year. This is the dashboard's setting, not the
+browser's: every page open on the dashboard shares it.
+
+What is kept for each test: its outcome, duration, failure and log, and the paths of its artifacts.
+Screenshots, videos and traces are not copied. They stay where the run wrote them. If one has been
+deleted since, for example by a clean build, its tile says "No longer on disk" and still offers the
+path.
+
+If the file cannot be opened, the dashboard says why when it starts and on the **Runs** tab. It
+then shows runs while it is open and keeps none. A file that is not a database is kept as
+`dashboard.db.bak`. A file written by a newer dashboard is left alone.
+
+A run written by a newer Precept than the dashboard reads is listed as "Written by a newer Precept",
+with no results. Update the tool.
+
 ### Filtering tests
 
-The toolbar at the top of **Live runs** narrows the tests you see.
+The toolbar at the top of **Runs** narrows the tests you see.
 
 | Control | What it does |
 | --- | --- |
@@ -159,11 +203,11 @@ When nothing matches, **Clear filter** resets both. The search also applies in t
 The Grid shows every Chromium browser that a running test has open, across all runs. Use it to
 watch a parallel run at a glance.
 
-While any test has a browser open, **Live runs** shows a **Watch browsers** button with the number
+While any test has a browser open, **Runs** shows a **Watch browsers** button with the number
 of live browsers. Click it to open the Grid, and **← Results** to go back. The Grid stays on screen
 when the last browser closes. It then says "No browsers open", and **← Results** takes you back.
 
-Only Chromium browsers appear for now. Firefox and WebKit get no tile yet, as in **Live runs**.
+Only Chromium browsers appear for now. Firefox and WebKit get no tile yet, as in **Runs**.
 
 There is one tile per browser. A test with two browser sessions has two tiles.
 
@@ -180,7 +224,7 @@ There is one tile per browser. A test with two browser sessions has two tiles.
 Hover over a tile, or move the focus to it, to see the test's latest log line.
 
 **Focus a tile.** Click it to open it large, with the page at full size and the test's log beside
-it. **Open in results →** takes you to the test in **Live runs**. Press `Esc` or ✕ to
+it. **Open in results →** takes you to the test in **Runs**. Press `Esc` or ✕ to
 close it.
 
 The Grid keeps the search box and hides the outcome buttons, because a finished tile fades within
@@ -264,7 +308,7 @@ The dialog also has **+ Add folder**.
 | `Precept x.y.z` | The Precept version the project uses. |
 | Test count | How many tests the project has. The dashboard counts them when you open the project, and remembers the number. Until then the card shows "—". |
 | Ring | The pass rate of the latest run: passed tests out of all its results. Green when nothing failed, red otherwise. |
-| Latest run | Where and when it ran, and how long it took, for example "Latest on dev · 12 min ago · 2 min 42 s". Then the passed, failed and skipped counts, each with a bar and a percentage. A run that covered only some tests says so, for example "6 of 38 run". A project never run shows "Not run yet". |
+| Latest run | Where and when it ran, and how long it took, for example "Latest on dev · 12 min ago · 2 min 42 s". Then the passed, failed and skipped counts, each with a bar and a percentage. A run that covered only some tests says so, for example "6 of 38 run". A project never run shows "Not run yet". It is read from history, so it is still there after a restart. |
 | "Building…", "Running n / m" | A run started from the dashboard is in progress. |
 | "Reading project…" | The dashboard is asking MSBuild about the project. |
 | `Error: …` | Why the project could not be read. Hover for the full message. |
@@ -321,7 +365,7 @@ tests and Enter opens the panel. Drag the panel's left edge to resize it. On a s
 | Tab | What it shows |
 | --- | --- |
 | **Source** | A Gherkin test shows its scenario, the feature's Background, and the Examples row it ran. **Show whole feature** shows the whole file. A C# test shows its method. The file and line are shown with **Copy path**. |
-| **Last run** | The test's latest run in this project: status, duration, attempts, the failure, the log, and the [artifacts](#artifacts). |
+| **Last run** | The test's latest run in this project: status, duration, attempts, the failure, the log, and the [artifacts](#artifacts). The last run may be from days ago. Its log is loaded from history when you open the tab. |
 
 The panel opens on **Last run** for a test that failed, and on **Source** otherwise.
 
@@ -359,8 +403,8 @@ never leaves your machine. A trace from a newer Playwright than the dashboard's 
 Copy its path and run `pwsh bin/Debug/net10.0/playwright.ps1 show-trace <file>` in the test
 project, which uses the project's own Playwright.
 
-The dashboard opens only files a run reported, and only while it shows that run. Once a run
-falls out of the last 20, use the path instead.
+The dashboard opens only files a run reported, for as long as it keeps that run and the file is
+still on disk.
 
 ### Running
 
@@ -378,7 +422,7 @@ last built.
 - **Environment.** Pick one from the list beside the buttons. It offers the default environment and
   every `precept.{environment}.json` in the project.
 - **Output.** The build and the run's console output, up to the last 5,000 lines.
-- **Log →.** On a test that ran, opens it in the **Live runs** tab with its full log.
+- **Log →.** On a test that ran, opens it in the **Runs** tab with its full log.
 
 When you press a Run button, a message confirms the launch, and a run bar appears under the header.
 
@@ -395,9 +439,9 @@ If the dashboard refuses a run, the run does not start. A message and a notice o
 why, for example that the project is still being listed.
 
 While the run is going, **■ Stop** ends it. **Open live run →**, on the bar and in the message, opens
-the run in the **Live runs** tab.
+the run in the **Runs** tab.
 
-Tests turn green or red in place as the run goes. The run also appears in **Live runs**. Its results
+Tests turn green or red in place as the run goes. The run also appears in **Runs**. Its results
 are written to `TestResults` in the project folder. The page follows a run started here from its
 first test. See [What it costs a run](#what-it-costs-a-run).
 
@@ -413,7 +457,8 @@ the same time.
 ### Where it keeps the list
 
 The folders and projects are saved in `~/.precept/dashboard-projects.json`, which only you can read.
-It sits beside `dashboard.json`, so `PRECEPT_DASHBOARD_FILE` moves it too.
+It sits beside `dashboard.json`, so `PRECEPT_DASHBOARD_FILE` moves it too. A project's latest run
+is not in this file. It comes from history.
 
 If the file cannot be read, the dashboard starts with an empty list and says why. A file that is not
 valid JSON is kept as `dashboard-projects.json.bak`. A file it could not open is left alone, and
@@ -447,6 +492,8 @@ The dashboard listens on `127.0.0.1` only. When it starts it writes its port and
 
 - **Runs** are not reached over the network at all. The dashboard connects to a run through a pipe
   that only your account can open, and it finds the pipe's name in the run's record.
+- **History** is one file, `~/.precept/dashboard.db`, readable only by you. It holds what your
+  tests logged.
 - **The page** needs the key. The link the dashboard prints carries it once. The page stores the
   key in the browser for this address and port only, and takes it out of the address bar. Other
   tabs on the same address use the stored key.
@@ -478,11 +525,13 @@ the dashboard. A run does not read it.
 
 | What you see | What to do |
 | --- | --- |
-| The run is not in **Live runs** at all | Add the project's folder under **Projects**. The dashboard only looks at the runs of projects on its list. |
+| The run is not in **Runs** at all | Add the project's folder under **Projects**. The dashboard only looks at the runs of projects on its list. |
 | The run appears only when it has finished | The run could not open its pipe. Its console says "This run cannot be followed live" and why. |
 | The run prints `A dashboard tried to follow this run but speaks protocol N` | Update whichever is older. The message says which: `dotnet tool update --global Precept.Dashboard`, or the project's Precept packages. |
 | A run shows "The run ended without finishing" | Its process stopped before the run ended, or was killed. The page shows the tests it got to. |
 | A running test has no picture | The test is not using Chromium, the session was opened outside a test, or the dashboard tab is hidden. |
+| **History** says it is unavailable | The dashboard could not open `~/.precept/dashboard.db`. The message says why. Runs are shown while the dashboard is open and not kept. |
+| A past run's screenshot says "No longer on disk" | The file was deleted after the run, often by a clean build. History keeps the path, not the file. |
 | A run with `IsContinuousIntegration` set is not shown live | Such a run opens no pipe, as on a build agent. It appears when it has finished. |
 
 On the page itself:
