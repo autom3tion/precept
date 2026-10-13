@@ -1,0 +1,89 @@
+@inject ProjectPage Page
+
+@*
+    The one way to start a run. It names the environment itself, from the same answer the command is
+    built from, so no caller can start a run without showing its target.
+*@
+@{
+    var environments = Project.Facts?.Environments ?? [];
+    var environment = Page.EnvironmentOf(Project);
+    var busy = Page.IsPending(Project.Id, Key);
+    var off = Disabled || busy || !Page.CanRun(Project);
+    var says = Page.RunLabel(Project, Label);
+}
+
+@if (Compact)
+{
+    <MudTooltip Text="@says">
+        <span class="run-compact needs-connection">
+            <MudIconButton Icon="@Icons.Material.Filled.PlayArrow" Size="Size.Small" Color="Color.Primary" Disabled="off"
+                           aria-label="@says" aria-busy="@Busy(busy)" OnClick="OnRun" />
+            <EnvironmentChip Name="@environment" DotOnly="true" />
+        </span>
+    </MudTooltip>
+}
+else
+{
+    <MudButtonGroup Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Class="run-button needs-connection">
+        <MudButton StartIcon="@(busy ? null : Icons.Material.Filled.PlayArrow)" Disabled="off" aria-busy="@Busy(busy)" OnClick="OnRun">
+            @if (busy)
+            {
+                <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" aria-hidden="true" />
+            }
+            <span>@Label</span>
+            @if (environment.Length > 0)
+            {
+                <span class="run-on">on</span>
+                <EnvironmentChip Name="@environment" />
+            }
+        </MudButton>
+        @* One environment is nothing to choose between. *@
+        @if (environments.Count > 1)
+        {
+            <MudMenu Icon="@Icons.Material.Filled.ArrowDropDown" AriaLabel="Choose the environment" Dense="true"
+                     AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+                @foreach (var name in environments)
+                {
+                    <MudMenuItem Icon="@Mark(name == environment)" OnClick="@(() => Page.ChooseEnvironment(Project.Id, name))">
+                        <span class="env-option">
+                            <EnvironmentChip Name="@name" />
+                            @if (name == Project.Facts!.DefaultEnvironment)
+                            {
+                                <span class="faint">@CatalogText.DefaultNote(Project.Facts.DefaultEnvironmentOrigin)</span>
+                            }
+                        </span>
+                    </MudMenuItem>
+                }
+            </MudMenu>
+        }
+    </MudButtonGroup>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public ProjectView Project { get; set; } = null!;
+
+    /// <summary>What it runs: "Run all 128", "Run suite". The environment is added here, not by the caller.</summary>
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = "";
+
+    /// <summary>The key the click's pending run is filed under, so this button and no other shows busy.</summary>
+    [Parameter, EditorRequired]
+    public string Key { get; set; } = "";
+
+    [Parameter]
+    public EventCallback OnRun { get; set; }
+
+    /// <summary>An icon with the environment's dot, for a row or a header; the label is its tooltip.</summary>
+    [Parameter]
+    public bool Compact { get; set; }
+
+    /// <summary>A reason of the caller's own for the button to be off, beside the page's.</summary>
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    private static string Busy(bool busy) => busy ? "true" : "false";
+
+    // One of several, so a radio mark, as in the settings menu.
+    private static string Mark(bool chosen) => chosen ? Icons.Material.Filled.RadioButtonChecked : Icons.Material.Filled.RadioButtonUnchecked;
+}

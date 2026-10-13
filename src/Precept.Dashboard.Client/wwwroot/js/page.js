@@ -65,7 +65,7 @@ export function toggleTheme() {
 // While the dashboard is unreachable, a command would be lost: app.css greys command buttons out
 // under body.offline. pointer-events only stops the mouse, and Enter or Space on a focused button
 // arrives as a click too, so one capturing check stops every way of firing one.
-const offlineControls = ".btn:not(.keep-online), .icon-btn:not(.keep-online), .chip-x";
+const offlineControls = ".btn:not(.keep-online), .icon-btn:not(.keep-online), .chip-x, .needs-connection";
 
 export function setOffline(offline) {
   document.body.classList.toggle("offline", offline);

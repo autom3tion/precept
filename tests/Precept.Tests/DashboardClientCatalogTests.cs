@@ -250,6 +250,40 @@ public class DashboardClientCatalogTests
         Check.Equal("\"C:\\work", model.Text, "an unmatched quote is the reader's, and stays");
     }
 
+    [Test("A run button's label names the environment the run will use")]
+    public void RunLabelNamesTheEnvironment()
+    {
+        var (projects, _, projectRuns) = World();
+        var page = Page(projects, projectRuns, new RecordingChannel(), new Toasts());
+
+        Check.Equal("Run all 3 on local", page.RunLabel(Project, "Run all 3"), "the default, before any pick");
+
+        page.ChooseEnvironment(ProjectId, "ci");
+        Check.Equal("Run all 3 on ci", page.RunLabel(Project, "Run all 3"), "the reader's pick");
+
+        var narrowed = Project with { Facts = Facts with { Environments = ["local"] } };
+        Check.Equal("Run all 3 on local", page.RunLabel(narrowed, "Run all 3"), "a pick the project no longer offers falls back to its default, as the command does");
+    }
+
+    [Test("A project with no environments is not said to run on one")]
+    public void RunLabelWithoutEnvironments()
+    {
+        var (projects, _, projectRuns) = World();
+        var page = Page(projects, projectRuns, new RecordingChannel(), new Toasts());
+
+        var none = Project with { Facts = Facts with { Environments = [], DefaultEnvironment = "" } };
+        Check.Equal("Run all 3", page.RunLabel(none, "Run all 3"), "nothing to name");
+        Check.Equal("Run all 3", page.RunLabel(Project with { Facts = null }, "Run all 3"), "nor for a project not inspected yet");
+    }
+
+    [Test("The default environment says where it comes from, unless that is only the built-in default")]
+    public void DefaultNote()
+    {
+        Check.Equal("default", CatalogText.DefaultNote("default"), "the built-in default has no origin worth naming");
+        Check.Equal("default", CatalogText.DefaultNote(""), "nor does an unknown one");
+        Check.Equal("default, from PRECEPT_ENVIRONMENT", CatalogText.DefaultNote("PRECEPT_ENVIRONMENT"), "a variable is named");
+    }
+
     private static (ProjectsState Projects, RunsState Runs, ProjectRuns ProjectRuns) World()
     {
         var projects = new ProjectsState();

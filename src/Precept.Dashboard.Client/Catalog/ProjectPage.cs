@@ -146,6 +146,15 @@ internal sealed class ProjectPage
         _schedule.Request();
     }
 
+    /// <summary>
+    /// What a run button says: what it runs, and on which environment. Read from
+    /// <see cref="EnvironmentOf"/>, the same answer the command is built from, so the button cannot
+    /// name one environment and the run use another. A project that offers none is not said to run
+    /// on one.
+    /// </summary>
+    public string RunLabel(ProjectView project, string what) =>
+        EnvironmentOf(project) is { Length: > 0 } environment ? $"{what} on {environment}" : what;
+
     /// <summary>The dashboard refuses a run while the project is being listed, is not ready, or already runs.</summary>
     public bool CanRun(ProjectView project) =>
         project.State == ProjectState.Ready && project.Facts is not null && !_projects.IsListing(project.Id) &&

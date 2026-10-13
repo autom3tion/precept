@@ -78,6 +78,13 @@ public static partial class CatalogText
     /// <summary>The first line only: a whole error can be an MSBuild log.</summary>
     public static string FirstLine(string? text) => (text ?? "").Split('\n')[0].TrimEnd('\r');
 
+    /// <summary>
+    /// The note beside a project's default environment in the picker: where the default comes from,
+    /// when that is somewhere a reader could go and change it.
+    /// </summary>
+    public static string DefaultNote(string origin) =>
+        origin is "" or "default" ? "default" : $"default, from {origin}";
+
     private static string[] Segments(string path) => path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
 
     [GeneratedRegex(@"\.[^.]+proj$", RegexOptions.IgnoreCase)]

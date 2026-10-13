@@ -92,7 +92,7 @@ pre { background: var(--bg); border: 1px solid var(--line); padding: 10px 12px; 
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: var(--r-control); color: var(--muted); font-size: 15px; line-height: 1; transition: background var(--fast), color var(--fast); }
 .icon-btn:not(:disabled):hover { background: var(--bg-2); color: var(--text); }
 /* While the dashboard is unreachable nothing an action sends would arrive. */
-body.offline .btn:not(.keep-online), body.offline .icon-btn:not(.keep-online), body.offline .chip-x { pointer-events: none; opacity: .5; }
+body.offline .btn:not(.keep-online), body.offline .icon-btn:not(.keep-online), body.offline .chip-x, body.offline .needs-connection { pointer-events: none; opacity: .5; }
 
 /* Chips, dots, counts */
 .chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 18px; padding: 0 8px; border-radius: 999px; background: var(--bg-2); color: var(--muted); border: 1px solid var(--line-2); max-width: 100%; white-space: nowrap; }
@@ -209,6 +209,13 @@ body.offline .btn:not(.keep-online), body.offline .icon-btn:not(.keep-online), b
 .empty-state { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 46em; margin: 48px auto; padding: 0 16px; text-align: center; color: var(--muted); }
 .empty-state p { margin: 0; }
 .empty-state-icon { opacity: .6; }
+/* RunButton */
+.run-button .mud-button-label { gap: 6px; }
+.run-on { opacity: .8; font-weight: 400; }
+/* On the filled button the chip sits on the accent, not on the page: its own tint would vanish there. */
+.run-button .env-chip { color: inherit; background: color-mix(in srgb, currentColor 14%, transparent); border-color: color-mix(in srgb, currentColor 35%, transparent); }
+.run-compact { display: inline-flex; align-items: center; gap: 2px; }
+.env-option { display: inline-flex; align-items: center; gap: 8px; }
 
 main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .locked { align-items: center; justify-content: center; padding: 16px; }
