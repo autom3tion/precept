@@ -8,7 +8,8 @@
   <!-- The icons are the repository's logo, which the tool embeds beside this page's own files. -->
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="icon" href="/icon.png" type="image/png" sizes="128x128">
-  <!-- Before app.css: the page's own rules for body, links and inputs have to win over the library's. -->
+  <!-- Before app.css, so the page's own rules win a tie with the library's. Order does not win against
+       a more specific rule: app.css undoes the library's element reset by name, under "Until every view". -->
   <link rel="stylesheet" href="_content/MudBlazor/MudBlazor.min.css">
   <link rel="stylesheet" href="css/app.css">
   <!-- No defer: this must run before the body paints, so a dark-mode reader never sees a light flash. -->

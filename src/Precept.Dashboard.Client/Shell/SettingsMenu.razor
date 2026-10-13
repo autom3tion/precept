@@ -1,30 +1,38 @@
 @inject Preferences Preferences
 @inject RunHistory History
 
+@*
+    A menu of menus, not a panel of selects: a menu may hold only menu items, and its arrow keys walk
+    only those, so a select inside one cannot be reached from the keyboard. Each choice is a submenu
+    whose label says the current value, so nothing has to be opened to read it.
+*@
 <MudMenu Icon="@Icons.Material.Outlined.Settings" AriaLabel="Settings" Dense="true"
          AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
-    <div class="settings">
-        @* Per browser, like the choice itself: the machine that clicks the link is the one whose editor opens. *@
-        <MudSelect T="string" Label="Open tests in" Variant="Variant.Outlined" Margin="Margin.Dense"
-                   Value="@Preferences.Editor" ValueChanged="@(id => Preferences.Editor = id ?? Preferences.DefaultEditor)">
-            @foreach (var (id, label) in Preferences.Editors)
-            {
-                <MudSelectItem T="string" Value="@id">@label</MudSelectItem>
-            }
-        </MudSelect>
-        @* The dashboard's, not this browser's: one store, however many pages are open on it. *@
-        <MudSelect T="int" Label="Keep runs for" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="@(!History.Kept)"
-                   Value="@History.RetentionDays" ValueChanged="@History.SetRetention">
-            @foreach (var days in RunHistory.RetentionChoices)
-            {
-                <MudSelectItem T="int" Value="@days">@(days == 365 ? "1 year" : $"{days} days")</MudSelectItem>
-            }
-        </MudSelect>
-    </div>
+    @* Per browser, like the choice itself: the machine that clicks the link is the one whose editor opens. *@
+    <MudMenu Label="@($"Open tests in: {EditorLabel}")" Dense="true">
+        @foreach (var (id, label) in Preferences.Editors)
+        {
+            <MudMenuItem Icon="@Mark(id == Preferences.Editor)" OnClick="@(() => Preferences.Editor = id)">@label</MudMenuItem>
+        }
+    </MudMenu>
+    @* The dashboard's, not this browser's: one store, however many pages are open on it. *@
+    <MudMenu Label="@($"Keep runs for: {Days(History.RetentionDays)}")" Dense="true" Disabled="@(!History.Kept)">
+        @foreach (var days in RunHistory.RetentionChoices)
+        {
+            <MudMenuItem Icon="@Mark(days == History.RetentionDays)" OnClick="@(() => History.SetRetention(days))">@Days(days)</MudMenuItem>
+        }
+    </MudMenu>
     <MudDivider />
     <MudMenuItem Href="@DocsUrl" Target="_blank" Icon="@Icons.Material.Outlined.OpenInNew">Dashboard documentation</MudMenuItem>
 </MudMenu>
 
 @code {
     private const string DocsUrl = "https://autom3tion.github.io/precept-docs/dashboard.html";
+
+    private string EditorLabel => Preferences.Editors.First(e => e.Id == Preferences.Editor).Label;
+
+    // One of several, so a radio mark: it also keeps every label at the same indent.
+    private static string Mark(bool chosen) => chosen ? Icons.Material.Filled.RadioButtonChecked : Icons.Material.Filled.RadioButtonUnchecked;
+
+    private static string Days(int days) => days == 365 ? "1 year" : $"{days} days";
 }
