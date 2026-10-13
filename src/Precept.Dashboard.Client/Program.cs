@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using MudBlazor.Services;
 using Precept.Dashboard.Client;
 using Precept.Dashboard.Client.Attachments;
 using Precept.Dashboard.Client.Browser;
@@ -14,6 +15,7 @@ builder.RootComponents.Add<App>("#root");
 
 // One page, one of each: in WebAssembly a singleton lives exactly as long as the tab.
 builder.Services.AddSingleton(_ => new HttpClient { BaseAddress = new Uri(builder.HostEnvironment.BaseAddress) });
+builder.Services.AddMudServices();
 builder.Services.AddSingleton<BrowserPage>();
 builder.Services.AddSingleton<IPageStorage>(services => services.GetRequiredService<BrowserPage>());
 builder.Services.AddSingleton<Preferences>();

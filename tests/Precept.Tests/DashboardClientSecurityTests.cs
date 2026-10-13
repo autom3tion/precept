@@ -59,6 +59,28 @@ public partial class DashboardClientSecurityTests
         Check.Equal(0, InlineStyle().Count(html), "no style attributes or elements: the policy allows no inline style");
     }
 
+    // The policy allows inline styles because MudBlazor writes them. Our own components do not get to:
+    // a style in markup is layout nobody can find from the stylesheet. The pattern is case-insensitive,
+    // so it catches a Mud component's Style parameter as well.
+    [Test("No component of the page sets an inline style")]
+    public void NoInlineStyleInComponents()
+    {
+        var found = new List<string>();
+        foreach (var file in ClientSources().Where(f => f.EndsWith(".razor", StringComparison.Ordinal)))
+        {
+            var lines = File.ReadAllLines(file);
+            for (var i = 0; i < lines.Length; i++)
+            {
+                if (InlineStyle().IsMatch(lines[i]))
+                {
+                    found.Add($"{Path.GetFileName(file)}:{i + 1}");
+                }
+            }
+        }
+
+        Check.Equal(0, found.Count, string.Join(Environment.NewLine, found));
+    }
+
     private static IEnumerable<string> ClientSources() =>
         Directory.EnumerateFiles(ClientRoot(), "*", SearchOption.AllDirectories)
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal)

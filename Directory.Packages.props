@@ -37,6 +37,7 @@
 
   <ItemGroup Label="Dashboard">
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.12" />
+    <PackageVersion Include="MudBlazor" Version="9.11.0" />
   </ItemGroup>
 
   <ItemGroup Label="MCP">

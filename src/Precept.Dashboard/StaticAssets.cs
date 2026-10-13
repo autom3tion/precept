@@ -17,10 +17,13 @@ internal static class StaticAssets
     // defence behind Razor writing every value as text: no inline script, nothing from elsewhere.
     // 'wasm-unsafe-eval' is there because .NET runs as WebAssembly, and a policy without it stops the
     // runtime from compiling; it allows compiling WebAssembly and nothing else - no eval, no inline
-    // script. A video artifact plays from a blob the page fetched, which media-src has to name. A
-    // trace opens in a tab of its own, so the page frames nothing.
+    // script. Inline styles are allowed because MudBlazor cannot run without them: its theme is a
+    // <style> element and its components set style attributes, which no nonce covers. A style can
+    // only be injected by injecting markup, which is what the first line of defence prevents, and
+    // script-src is no looser for it. A video artifact plays from a blob the page fetched, which
+    // media-src has to name. A trace opens in a tab of its own, so the page frames nothing.
     private const string ContentSecurityPolicy =
-        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; frame-ancestors 'none'";
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; frame-ancestors 'none'";
 
     private const string ResourcePrefix = "wwwroot/";
 

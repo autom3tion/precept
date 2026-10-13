@@ -68,6 +68,22 @@ public class DashboardPageKeyTests
         Check.Equal(HttpStatusCode.Unauthorized, (await http.GetAsync($"{server.Address.PageUrl}_framework/nothing.wasm")).StatusCode, "a path that is no file needs the key like any other");
     }
 
+    // Asserted whole, not by fragment: MudBlazor needs inline styles, and the day that was allowed is
+    // the day a second relaxation could ride along unnoticed. script-src is the line that matters.
+    [Test("The page's policy allows inline styles and no script but its own")]
+    public async Task PagePolicyIsExact()
+    {
+        await using var server = await DashboardServer.StartAsync(0, TempFile(), CancellationToken.None);
+        using var http = new HttpClient();
+
+        var response = await http.GetAsync(server.Address.PageUrl);
+
+        Check.Equal(
+            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; frame-ancestors 'none'",
+            string.Join(";", response.Headers.GetValues("Content-Security-Policy")),
+            "the page's policy, whole");
+    }
+
     [Test("Without the key, the page socket and the api are refused with 401")]
     public async Task NoKeyNoAccess()
     {
