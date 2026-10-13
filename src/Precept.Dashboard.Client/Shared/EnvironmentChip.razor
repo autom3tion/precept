@@ -4,7 +4,7 @@
 *@
 @if (!string.IsNullOrEmpty(Name))
 {
-    <span class="env-chip @EnvironmentColor.CssClass(Name) @(DotOnly ? "dot-only" : null)" title="@Name">
+    <span class="env-chip @EnvironmentColor.CssClass(Name, Among) @(DotOnly ? "dot-only" : null)" title="@Name">
         <span class="env-dot" aria-hidden="true"></span>
         @if (DotOnly)
         {
@@ -20,6 +20,10 @@
 @code {
     [Parameter]
     public string? Name { get; set; }
+
+    /// <summary>The environments of the project this one belongs to, so no two of them share a colour.</summary>
+    [Parameter]
+    public IReadOnlyList<string>? Among { get; set; }
 
     /// <summary>Only the coloured dot, for a small button; the name stays for a screen reader and a tooltip.</summary>
     [Parameter]

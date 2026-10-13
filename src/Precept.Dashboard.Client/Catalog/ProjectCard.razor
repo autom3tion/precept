@@ -58,7 +58,7 @@
         }
         else
         {
-            <span class="project-card-facts"><EnvironmentChip Name="@last.Environment" /><span class="faint">@CatalogText.LatestFacts(last, Project.TestCount, Now)</span></span>
+            <span class="project-card-facts"><EnvironmentChip Name="@last.Environment" Among="Project.Facts?.Environments" /><span class="faint">@CatalogText.LatestFacts(last, Project.TestCount, Now)</span></span>
             <OutcomeBar Passed="last.Passed" Failed="last.Failed" Skipped="last.Skipped" NotRun="CatalogText.NotRun(last, Project.TestCount)" />
         }
     </div>
@@ -126,8 +126,9 @@
     // Taking a project off the list loses its last run and its place on the page, so it asks first.
     private async Task ConfirmRemoveAsync(string name)
     {
-        var yes = await Dialogs.ShowMessageBoxAsync("Remove this project?", $"Remove {name} from the list? Add its folder again to bring it back.", yesText: "Remove", cancelText: "Cancel");
-        if (yes == true && Page.Remove(Project.Id))
+        var parameters = new DialogParameters<ConfirmRemoveDialog> { { d => d.Name, name }, { d => d.Path, Project.Path } };
+        var dialog = await Dialogs.ShowAsync<ConfirmRemoveDialog>("Remove this project?", parameters, new DialogOptions { CloseOnEscapeKey = true });
+        if (await dialog.Result is { Canceled: false } && Page.Remove(Project.Id))
         {
             Toasts.Show($"{name} removed from the list", ToastKind.Success);
         }

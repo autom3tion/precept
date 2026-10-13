@@ -485,6 +485,7 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
 /* A busy button's spinner stands in for its icon. */
 .btn.row-btn[aria-busy=true] > .row-btn-icon { display: none; }
 .confirm-text { margin: 0; overflow-wrap: anywhere; }
+.confirm-path { margin: 6px 0 0; font: 12px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
 
 /* Project view. Full height, with the suites, the tests and the output log each scrolling on their own. */
 .projects.project-mode { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }

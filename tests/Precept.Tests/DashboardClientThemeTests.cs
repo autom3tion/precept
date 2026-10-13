@@ -59,6 +59,45 @@ public class DashboardClientThemeTests
         }
     }
 
+    // dev and prod hash to one slot, and so do development and production: by the hash alone a
+    // project's two targets would be the same colour, which is the one thing the colour is for.
+    [Test("Within one project no two environments share a colour")]
+    public void EnvironmentsOfAProjectAreDistinct()
+    {
+        Check.Equal(EnvironmentColor.SlotOf("dev"), EnvironmentColor.SlotOf("prod"), "the premise: by name alone these two collide");
+
+        string[] offered = ["local", "dev", "prod", "development", "production", "test", "uat", "qa"];
+        var slots = offered.Select(name => EnvironmentColor.SlotOf(name, offered)).ToList();
+        Check.Equal(offered.Length, slots.Distinct().Count(), $"eight environments, eight colours: {string.Join(",", slots)}");
+        Check.True(slots.All(slot => slot is >= 0 and < EnvironmentColor.Slots), "all inside the palette");
+    }
+
+    [Test("An environment keeps its own colour in a project unless an earlier one has it")]
+    public void EnvironmentKeepsItsColourWhereItCan()
+    {
+        string[] offered = ["local", "dev", "prod"];
+
+        Check.Equal(EnvironmentColor.SlotOf("local"), EnvironmentColor.SlotOf("local", offered), "nothing before it");
+        Check.Equal(EnvironmentColor.SlotOf("dev"), EnvironmentColor.SlotOf("dev", offered), "the first of two that collide keeps the colour");
+        Check.True(EnvironmentColor.SlotOf("prod", offered) != EnvironmentColor.SlotOf("dev", offered), "the second moves");
+        Check.Equal(EnvironmentColor.SlotOf("prod", offered), EnvironmentColor.SlotOf("PROD", offered), "whatever its case");
+        Check.Equal(EnvironmentColor.SlotOf("staging"), EnvironmentColor.SlotOf("staging", offered), "a name the project does not offer, such as an old run's, falls back to its own colour");
+        Check.Equal(EnvironmentColor.SlotOf("dev"), EnvironmentColor.SlotOf("dev", []), "and so does any name when the project offers none");
+    }
+
+    [Test("More environments than colours still each get one")]
+    public void MoreEnvironmentsThanColours()
+    {
+        var offered = Enumerable.Range(0, 20).Select(i => $"env{i}").ToArray();
+
+        foreach (var name in offered)
+        {
+            Check.True(EnvironmentColor.SlotOf(name, offered) is >= 0 and < EnvironmentColor.Slots, $"{name} lands inside the palette");
+        }
+
+        Check.Equal(EnvironmentColor.Slots, offered.Take(EnvironmentColor.Slots).Select(n => EnvironmentColor.SlotOf(n, offered)).Distinct().Count(), "and the first eight are still all different");
+    }
+
     [Test("The outcome bar's segments fill it, failures first")]
     public void SegmentsFillTheBar()
     {

@@ -153,9 +153,12 @@ internal sealed class ProjectPage
 
     /// <summary>
     /// What a run button says: what it runs, and on which environment. Read from
-    /// <see cref="EnvironmentOf"/>, the same answer the command is built from, so the button cannot
-    /// name one environment and the run use another. A project that offers none is not said to run
-    /// on one.
+    /// <see cref="EnvironmentOf"/>, the same answer the command is built from, so a pick is never
+    /// shown as one environment and sent as another. A project that offers none is not said to run
+    /// on one. One gap is left open on purpose: with no pick the command names no environment and
+    /// the run resolves its own, as a terminal run would, while the label shows the default the
+    /// dashboard last read. A default edited on disk since then is used by the run before it is
+    /// shown here.
     /// </summary>
     public string RunLabel(ProjectView project, string what) =>
         EnvironmentOf(project) is { Length: > 0 } environment ? $"{what} on {environment}" : what;
