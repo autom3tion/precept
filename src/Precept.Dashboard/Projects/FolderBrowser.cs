@@ -85,7 +85,18 @@ internal static class FolderBrowser
         }
 
         // GetFullPath walks any "..", so the answer names where the path led, not what was typed.
-        var full = Path.GetFullPath(asked);
+        // A path no file system could hold (a NUL in it) is not there either: said so, not thrown,
+        // because the page waits for an answer.
+        string full;
+        try
+        {
+            full = Path.GetFullPath(asked);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return Refused("No folder here.");
+        }
+
         var root = Path.GetPathRoot(full) ?? "";
         if (full.Length > root.Length)
         {
@@ -136,6 +147,24 @@ internal static class FolderBrowser
         return crumbs;
     }
 
+    private static string[] Roots()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return ["/"];
+        }
+
+        try
+        {
+            return Directory.GetLogicalDrives();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            // The places are a convenience; a listing without the drives is still a listing.
+            return [];
+        }
+    }
+
     // Home, the two folders under it most people keep work in when they exist, and the roots: on
     // Windows the drives, elsewhere the one root. Not every mount point: a Mac has a dozen nobody browses.
     private static List<FolderEntry> Places(string home)
@@ -150,9 +179,13 @@ internal static class FolderBrowser
             }
         }
 
-        foreach (var root in OperatingSystem.IsWindows() ? Directory.GetLogicalDrives() : ["/"])
+        foreach (var root in Roots())
         {
-            places.Add(new FolderEntry(root, root));
+            // Home can be a root itself (a service account's, a container's): said once.
+            if (places.All(place => place.Path != root))
+            {
+                places.Add(new FolderEntry(root, root));
+            }
         }
 
         return places;

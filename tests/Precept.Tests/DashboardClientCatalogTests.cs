@@ -71,8 +71,87 @@ public class DashboardClientCatalogTests
         Check.Equal("/home/me", browser.Listing!.Folder!, "the listing");
         Check.True(!browser.Loading, "no longer waiting");
         Check.Equal("/home/me", add.Text, "and the folder is handed to the add dialog");
-        Check.Equal("/home/me", channel.Sent.Single(c => c.Kind == "previewFolder").Path!, "which searches it for test projects at once");
         Check.Equal(0, channel.Sent.Count(c => c.Kind == "suggestFolders"), "without offering completions for a path nobody is typing");
+    }
+
+    // The dialog opens at home, and home is every checkout the reader has: searched on arrival it was
+    // walked eight folders deep on every open, and one Enter added all of it.
+    [Test("Home and a root are shown but not searched until the reader asks")]
+    public void BrowserDoesNotSearchHomeOrARoot()
+    {
+        var (browser, add, channel) = Browser();
+        browser.Open();
+        browser.OnListing(new FolderListingMessage("", Shown("/home/me", "work")));
+
+        Check.Equal(0, channel.Sent.Count(c => c.Kind == "previewFolder"), "home is not searched on arrival");
+        Check.True(add.Held && !add.CanAdd, "it is held: in the field, and not something to add yet");
+
+        browser.Go("/");
+        browser.OnListing(new FolderListingMessage("/", Shown("/", "home") with { Parent = null }));
+        Check.Equal(0, channel.Sent.Count(c => c.Kind == "previewFolder"), "nor is a root, which is the whole disk");
+
+        browser.SearchHere();
+        Check.Equal("/", channel.Sent.Single(c => c.Kind == "previewFolder").Path!, "until the reader asks for it");
+        Check.True(!add.Held, "and then it is being searched like any other");
+
+        browser.Go("/home/me/work");
+        browser.OnListing(new FolderListingMessage("/home/me/work", Shown("/home/me/work")));
+        Check.Equal("/home/me/work", channel.Sent.Last(c => c.Kind == "previewFolder").Path!, "a folder inside is searched at once");
+    }
+
+    [Test("Enter adds a path the reader typed, not a folder they only browsed to")]
+    public void EnterDoesNotAddABrowsedFolder()
+    {
+        var (_, add, channel) = Browser();
+
+        add.Show("/home/me/work");
+        add.OnPreview(new FolderPreviewMessage(add.Preview!.Id, [], Done: true, 2, false, null, "/home/me/work"));
+        Check.True(add.CanAdd, "the button would add it");
+
+        add.Enter();
+        Check.Equal(0, channel.Sent.Count(c => c.Kind == "addFolder"), "but Enter in the field does not: nobody typed that path");
+
+        add.Add(() => { });
+        Check.Equal("/home/me/work", channel.Sent.Single(c => c.Kind == "addFolder").Path!, "the button does");
+    }
+
+    [Test("The Add button names the folder it will add")]
+    public void AddLabelNamesTheFolder()
+    {
+        var (_, add, _) = Browser();
+
+        add.Show("/home/me/work");
+        Check.Equal("Add folder", add.AddLabel, "nothing to name until the search has answered");
+
+        add.OnPreview(new FolderPreviewMessage(add.Preview!.Id, [], Done: true, 2, false, null, "/home/me/work"));
+        Check.Equal("Add \"work\" · 2 projects", add.AddLabel, "the folder, and what it holds");
+    }
+
+    [Test("A listing that arrives while the reader is typing does not replace what they typed")]
+    public void ListingDoesNotOverwriteTyping()
+    {
+        var (browser, add, _) = Browser();
+        browser.Open();
+        browser.OnListing(new FolderListingMessage("", Shown("/home/me", "docs")));
+
+        browser.Go("/home/me/docs");
+        add.Changed("~/dev/sam");
+        browser.OnListing(new FolderListingMessage("/home/me/docs", Shown("/home/me/docs")));
+
+        Check.Equal("~/dev/sam", add.Text, "the field keeps what was typed after the click");
+        Check.Equal("/home/me/docs", browser.Listing!.Folder!, "and the list still shows the folder that was clicked");
+    }
+
+    [Test("A listing lost with the connection is asked for again")]
+    public void BrowserAsksAgainAfterAReconnect()
+    {
+        var (browser, _, channel) = Browser();
+        browser.Open();
+
+        browser.OnReconnect();
+        browser.OnOpen();
+
+        Check.Equal(2, channel.Sent.Count(c => c.Kind == "browseFolder"), "the answer died with the old connection, so the question is put again");
     }
 
     [Test("An answer for a folder the reader has left is not shown")]

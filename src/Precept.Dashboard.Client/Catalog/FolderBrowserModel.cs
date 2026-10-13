@@ -14,6 +14,9 @@ internal sealed class FolderBrowserModel
     private readonly Action _redraw;
     private bool _unsent;
 
+    // What the field held when the folder on its way was asked for.
+    private string _fieldWhenAsked = "";
+
     public FolderBrowserModel(FolderCatalog folders, AddFolderModel add, Action redraw)
     {
         _folders = folders;
@@ -42,6 +45,7 @@ internal sealed class FolderBrowserModel
 
     public void Go(string path)
     {
+        _fieldWhenAsked = _add.Text;
         Asked = path;
         Loading = true;
         _unsent = !_folders.Send("browseFolder", path);
@@ -64,13 +68,37 @@ internal sealed class FolderBrowserModel
 
         // Handed on unless the add dialog is already there: it is, when a pasted path brought the
         // browser here, and searching the folder again would only restart what it has just finished.
-        if (m.Listing is { Problem: null, Folder: { } folder } && _add.Preview?.Folder != folder)
+        // And not over something typed since the click: the answer is late, the typing is newer.
+        if (m.Listing is { Problem: null, Folder: { } folder } && _add.Preview?.Folder != folder && _add.Text == _fieldWhenAsked)
         {
-            _add.Show(folder);
+            if (IsWide(m.Listing))
+            {
+                _add.Hold(folder);
+            }
+            else
+            {
+                _add.Show(folder);
+            }
         }
 
         _redraw();
     }
+
+    /// <summary>Searches the folder on screen for test projects: for home or a root, which are not searched on arrival.</summary>
+    public void SearchHere()
+    {
+        if (Listing is { Problem: null, Folder: { } folder })
+        {
+            _add.Show(folder);
+        }
+    }
+
+    /// <summary>The connection dropped: an answer still owed died with it.</summary>
+    public void OnReconnect() => _unsent |= Loading;
+
+    // Home is every checkout the reader has and a root is the whole disk: shown, and searched only when asked.
+    private static bool IsWide(FolderListing listing) =>
+        listing.Parent is null || listing.Folder == listing.Places.FirstOrDefault()?.Path;
 
     /// <summary>The connection opened: a question asked before it is asked now.</summary>
     public void OnOpen()

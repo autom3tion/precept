@@ -96,6 +96,7 @@ internal sealed class PageController(
         projects.Clear();
         projectPage.Reset();
         folders.AddDialog?.OnReconnect();
+        folders.Browser?.OnReconnect();
     }
 
     private void OnFramesEnded(string run, string? testId)

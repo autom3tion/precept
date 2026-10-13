@@ -286,8 +286,13 @@ dashboard started for it is stopped.
 **Add folder** adds the folder you are in, and says how many test projects it found. It is off when
 there are none. For a folder already on the list it reads **Search again**.
 
-The dashboard only reads folder names while you browse. It asks MSBuild about a project only once
-its folder is added, so add only folders you trust.
+The dialog opens at your home folder. Arriving in a folder searches it for test projects, which
+reads folder names and project files up to eight folders deep. Home and the roots are not searched
+on arrival: go into a folder, or choose "search this one for test projects". The dashboard asks
+MSBuild about a project only once its folder is added, so add only folders you trust.
+
+**Add** names the folder it will add, for example **Add "samples" · 1 project**. Pressing Enter in
+the path field adds a path you typed or pasted there, and never a folder you only browsed to.
 
 The dialog tells you when there is no folder at that path, when it cannot read the folder, and when
 it found no test projects. If the search stops after 500 projects, the dialog says so. You can

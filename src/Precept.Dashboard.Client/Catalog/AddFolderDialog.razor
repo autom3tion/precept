@@ -16,7 +16,7 @@
             <nav class="fb-places" aria-label="Places">
                 @foreach (var place in listing?.Places ?? [])
                 {
-                    <button type="button" class="fb-place keep-online" @onclick="() => _browser.Go(place.Path)" @key="place.Path">
+                    <button type="button" class="fb-place keep-online" @onclick="() => Go(place.Path)" @key="@($"place:{place.Path}")">
                         <MudIcon Icon="@PlaceIcon(place.Name)" Size="Size.Small" aria-hidden="true" /><span>@place.Name</span>
                     </button>
                 }
@@ -25,7 +25,7 @@
                     <span class="fb-places-head">On the list</span>
                     @foreach (var folder in Folders.Folders)
                     {
-                        <button type="button" class="fb-place keep-online" title="@folder.Path" @onclick="() => _browser.Go(folder.Path)" @key="folder.Path">
+                        <button type="button" class="fb-place keep-online" title="@folder.Path" @onclick="() => Go(folder.Path)" @key="@($"listed:{folder.Path}")">
                             <MudIcon Icon="@Icons.Material.Outlined.Folder" Size="Size.Small" aria-hidden="true" /><span>@Folders.Short(folder.Path)</span>
                         </button>
                     }
@@ -33,10 +33,10 @@
             </nav>
             <div class="fb-main">
                 @* Where the reader is, each part a way back up. *@
-                <nav class="fb-crumbs" aria-label="Folder path">
+                <nav class="fb-crumbs" aria-label="Where you are">
                     @foreach (var crumb in _browser.Crumbs)
                     {
-                        <button type="button" class="fb-crumb keep-online" @onclick="() => _browser.Go(crumb.Path)" @key="crumb.Path">@crumb.Name</button>
+                        <button type="button" class="fb-crumb keep-online" @onclick="() => Go(crumb.Path)" @key="crumb.Path">@crumb.Name</button>
                     }
                 </nav>
                 @* The same folder as text: for pasting a path, with completions as it is typed. *@
@@ -58,7 +58,9 @@
                     </ul>
                 </div>
                 @* The folder's own folders: a click goes in. *@
-                <div class="fb-folders" aria-busy="@(_browser.Loading ? "true" : "false")">
+                @* Focusable by the page only: after a click into a folder the cursor lands here, on the new
+                   list, instead of falling out of the dialog with the button that was replaced. *@
+                <div @ref="_list" class="fb-folders" tabindex="-1" role="group" aria-label="@(listing?.Folder is { } here ? $"Folders in {here}" : "Folders")" aria-busy="@(_browser.Loading ? "true" : "false")">
                     @if (listing is null)
                     {
                         <p class="faint">Reading the folder…</p>
@@ -71,13 +73,13 @@
                     {
                         @if (listing.Parent is { } parent)
                         {
-                            <button type="button" class="fb-folder keep-online" @onclick="() => _browser.Go(parent)">
+                            <button type="button" class="fb-folder keep-online" @onclick="() => Go(parent)">
                                 <MudIcon Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" aria-hidden="true" /><span>Up</span>
                             </button>
                         }
                         @foreach (var folder in listing.Folders)
                         {
-                            <button type="button" class="fb-folder keep-online" @onclick="() => _browser.Go(folder.Path)" @key="folder.Path">
+                            <button type="button" class="fb-folder keep-online" @onclick="() => Go(folder.Path)" @key="folder.Path">
                                 <MudIcon Icon="@Icons.Material.Outlined.Folder" Size="Size.Small" aria-hidden="true" /><span>@folder.Name</span>
                             </button>
                         }
@@ -98,6 +100,11 @@
                         @if (preview is { Done: false })
                         {
                             <span class="muted searching"><span class="spinner" aria-hidden="true"></span>Searching… @preview.Found.Count found</span>
+                        }
+                        else if (_model.Held)
+                        {
+                            @* Home, or a root: too much to search just for having arrived. *@
+                            <span class="muted">Go into a folder, or </span><button type="button" class="link-btn keep-online" @onclick="_browser.SearchHere">search this one for test projects</button>
                         }
                         else if (preview is { Done: true, Problem: null } && _model.Text.Trim().Length > 0)
                         {
@@ -137,6 +144,8 @@
 
 @code {
     private ElementReference _input;
+    private ElementReference _list;
+    private bool _focusList;
     private AddFolderModel _model = null!;
     private FolderBrowserModel _browser = null!;
     private DotNetObjectReference<AddFolderDialog>? _self;
@@ -150,13 +159,27 @@
         _browser.Open();
     }
 
-    protected override void OnAfterRender(bool firstRender)
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
         {
             _self = DotNetObjectReference.Create(this);
             Browser.Combobox(_input, _self);
         }
+
+        // Once the folder that was clicked has been drawn. Only after a click in the browser: a
+        // listing that follows a pasted path must not take the cursor out of the field.
+        if (_focusList && !_browser.Loading)
+        {
+            _focusList = false;
+            await _list.FocusAsync();
+        }
+    }
+
+    private void Go(string path)
+    {
+        _focusList = true;
+        _browser.Go(path);
     }
 
     public void Dispose()

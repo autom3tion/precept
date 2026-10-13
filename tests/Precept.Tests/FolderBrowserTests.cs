@@ -256,6 +256,17 @@ public class FolderBrowserTests
         }
     }
 
+    [Test("A path no file system could hold is answered like any other that is not there")]
+    public void BrowseSurvivesAnImpossiblePath()
+    {
+        var home = Root();
+
+        var listing = FolderBrowser.Browse(Path.Combine(home.FullName, "a\0b"), home.FullName);
+
+        Check.Equal("No folder here.", listing.Problem!, "not an exception: the page would wait for an answer that never came");
+        Check.Equal("Home", listing.Places[0].Name, "and the places are still offered");
+    }
+
     [Test("Browsing offers home, the folders under it that exist, and the roots")]
     public void BrowsePlaces()
     {

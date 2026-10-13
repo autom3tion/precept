@@ -54,6 +54,9 @@ internal sealed class AddFolderModel(FolderCatalog folders, Toasts toasts, Actio
     private bool _suggestUnsent;
     private bool _reconnected;
 
+    // The field holds a folder the reader browsed to, not a path they typed.
+    private bool _browsed;
+
     // While an add is on its way: the folder, what to call it, and the note showing when Add was pressed.
     private (string Folder, string Label, string? Note)? _pending;
 
@@ -71,6 +74,7 @@ internal sealed class AddFolderModel(FolderCatalog folders, Toasts toasts, Actio
     /// </summary>
     public void Show(string folder)
     {
+        _browsed = true;
         Text = folder;
         Dismissed = true;
         Active = -1;
@@ -82,6 +86,33 @@ internal sealed class AddFolderModel(FolderCatalog folders, Toasts toasts, Actio
         Preview = null;
         StartPreview();
     }
+
+    /// <summary>
+    /// Puts a folder in the field without searching it: home, or a root. Those are every checkout
+    /// the reader has, or the whole disk, and the dialog opens on one of them; searched on arrival
+    /// that was a deep walk on every open and one keypress from adding all of it. The reader goes
+    /// inside, or asks for the search.
+    /// </summary>
+    public void Hold(string folder)
+    {
+        _browsed = true;
+        Text = folder;
+        Dismissed = true;
+        Active = -1;
+        AddError = null;
+        SuggestProblem = null;
+        Suggesting = false;
+        _suggestTimer?.Cancel();
+        _previewTimer?.Cancel();
+
+        // An answer still on its way for the folder before this one is no longer for what the field holds.
+        _previewSequence++;
+        Preview = null;
+        redraw();
+    }
+
+    /// <summary>A folder is in the field that the reader browsed to and that has not been searched.</summary>
+    public bool Held => _browsed && Preview is null && Text.Length > 0;
 
     public bool Dismissed { get; private set; }
 
@@ -128,13 +159,18 @@ internal sealed class AddFolderModel(FolderCatalog folders, Toasts toasts, Actio
     public string AddLabel =>
         IsAdding ? "Adding…"
         : Listed ? "Search again"
-        : Preview is { Done: true, Count: > 0, Problem: null } p ? $"Add folder · {FolderCatalog.Plural(p.Count, "project")}"
+        : Preview is { Done: true, Count: > 0, Problem: null, Folder: { } folder } p ? $"Add \"{NameOf(folder)}\" · {FolderCatalog.Plural(p.Count, "project")}"
         : "Add folder";
+
+    // The folder's own name, which is what the reader has just clicked; a root has only its path.
+    private static string NameOf(string folder) =>
+        folder.TrimEnd('/', '\\').Split('/', '\\') is [.., { Length: > 0 } last] ? last : folder;
 
     public bool CanAdd => !IsAdding && (Listed || Preview is { Done: true, Count: > 0, Problem: null });
 
     public void Changed(string text)
     {
+        _browsed = false;
         Text = Pasted(text);
         Dismissed = false;
         Active = -1;
@@ -204,8 +240,11 @@ internal sealed class AddFolderModel(FolderCatalog folders, Toasts toasts, Actio
         {
             Accept(Shown[Active]);
         }
-        else
+        else if (!_browsed)
         {
+            // Enter confirms what was typed. A folder only browsed to is added with the button, which
+            // names it: the dialog opens with the cursor in this field, and Enter must not add a
+            // folder the reader has merely passed through.
             Add(close: () => folders.CloseAdd());
         }
     }
