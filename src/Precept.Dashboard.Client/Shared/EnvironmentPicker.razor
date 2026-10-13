@@ -2,8 +2,10 @@
 
 @*
     Where the environment is chosen: once, beside the project's name, for every run started from its
-    page. A project with one environment has nothing to choose and is only told which; one with none
-    is told nothing.
+    page. The name is plain text: a chip inside a dropdown reads as a control inside a control. The
+    field itself carries the environment's colour, so a change of target changes how the field looks.
+    A project with one environment has nothing to choose and is only told which; one with none is
+    told nothing.
 *@
 @{
     var environments = Project.Facts?.Environments ?? [];
@@ -12,14 +14,15 @@
 
 @if (environments.Count > 1)
 {
-    <span class="env-picker">
+    <span class="env-picker @EnvironmentColor.CssClass(current, environments)">
         <MudSelect T="string" Label="Environment" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" FullWidth="false" RelativeWidth="DropdownWidth.Adaptive"
                    Value="@current" ValueChanged="@(name => Page.ChooseEnvironment(Project.Id, name ?? current))">
             @foreach (var name in environments)
             {
                 <MudSelectItem T="string" Value="@name">
                     <span class="env-option">
-                        <EnvironmentChip Name="@name" Among="environments" />
+                        <span class="env-dot @EnvironmentColor.CssClass(name, environments)" aria-hidden="true"></span>
+                        <span class="env-option-name">@name</span>
                         @if (name == Project.Facts!.DefaultEnvironment)
                         {
                             <span class="faint env-note">@CatalogText.DefaultNote(Project.Facts.DefaultEnvironmentOrigin)</span>
@@ -32,7 +35,7 @@
 }
 else if (current.Length > 0)
 {
-    <span class="env-static"><span class="faint">Environment</span><EnvironmentChip Name="@current" Among="environments" /></span>
+    <span class="env-static @EnvironmentColor.CssClass(current, environments)"><span class="faint">Environment</span><span class="env-static-name">@current</span></span>
 }
 
 @code {

@@ -210,11 +210,25 @@ body.offline .btn:not(.keep-online), body.offline .icon-btn:not(.keep-online), b
 .empty-state-icon { opacity: .6; }
 /* RunButton, and the one place its target is chosen */
 .run-button { white-space: nowrap; }
+/* The environment's dropdown. The name is plain text; the field carries the colour, as a bar on its
+   left edge and a tint on its outline, so a change of target changes how the field itself looks.
+   --env comes from the env-N class on the wrapper. */
 .env-picker { display: inline-flex; align-items: center; }
 .env-picker .mud-select { min-width: 150px; max-width: 240px; }
-/* Where the default comes from is worth a line in the list, and too long for the field itself. */
-.env-picker .mud-input-slot .env-note, .env-picker .mud-select-input .env-note { display: none; }
-.env-static { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; }
+/* MudBlazor's own border rule is three classes deep and so are its hover and focus rules, so these
+   match its depth: the tint is only the resting colour, and hover and focus still replace it. The bar
+   is a pseudo-element, not a border-left, because those same rules reset every border side. */
+.env-picker .mud-input.mud-input-outlined .mud-input-outlined-border { border-color: color-mix(in srgb, var(--env) 55%, var(--line-2)); }
+.env-picker .mud-input.mud-input-outlined .mud-input-outlined-border::before { content: ""; position: absolute; top: -1px; bottom: -1px; left: -1px; width: 4px; background: var(--env); border-radius: var(--r-control) 0 0 var(--r-control); }
+.env-picker .mud-input-slot.mud-select-input { font-weight: 600; }
+/* In the field: the name alone. The dot and where the default comes from are for the open list. */
+.env-picker .mud-input-slot .env-dot, .env-picker .mud-input-slot .env-note { display: none; }
+/* In the list: one line each, as wide as its longest entry. */
+.env-option { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.env-option .env-dot { flex: none; }
+/* One environment: nothing to choose, so only told, with the same bar. */
+.env-static { display: inline-flex; align-items: baseline; gap: 8px; padding-left: 8px; border-left: 4px solid var(--env); font-size: 12px; }
+.env-static-name { font-size: 13px; font-weight: 600; }
 .run-compact { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 3px; height: 26px; min-width: 26px; padding: 0 5px; border-radius: var(--r-control); color: var(--accent); transition: background var(--fast); }
 .run-compact:not(:disabled):hover { background: var(--accent-soft); }
 .run-compact:disabled { opacity: .5; }
@@ -226,9 +240,6 @@ body.offline .btn:not(.keep-online), body.offline .icon-btn:not(.keep-online), b
 .status-chip[aria-pressed=true] { color: var(--text); background: var(--bg-2); border-color: var(--tone, var(--accent)); box-shadow: inset 0 0 0 1px var(--tone, var(--accent)); }
 .status-chip.failed { --tone: var(--fail); } .status-chip.passed { --tone: var(--pass); } .status-chip.skipped { --tone: var(--skip); }
 .status-chip-count { font-variant-numeric: tabular-nums; color: var(--muted); }
-/* One line each: the list is as wide as its longest entry, not as narrow as the field. */
-.env-option { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
-.env-option .env-chip { flex: none; }
 
 main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .locked { align-items: center; justify-content: center; padding: 16px; }

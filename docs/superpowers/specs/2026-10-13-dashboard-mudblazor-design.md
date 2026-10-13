@@ -419,9 +419,11 @@ say about the same things.
 
 **The environment is not part of a button.**
 
-- A project's page has one `Environment` dropdown in its header, beside Refresh and Run. Each entry
-  shows the environment in its colour; the default is marked with where it comes from, in the list
-  only.
+- A project's page has one `Environment` dropdown in its header, beside Refresh and Run. The field
+  shows the environment's name as plain text, not as a chip: a chip inside a dropdown reads as a
+  control inside a control. The field carries the environment's colour instead, as a bar on its left
+  edge and a tint on its outline. In the open list each entry is a dot in its colour and a plain
+  name; the default is marked with where it comes from, in the list only.
 - A project with one environment shows it as a label. A project with none shows nothing.
 - Every run button says only what it runs: `Run all 38`, `Run 3 suites`, `Run this test`, and a bare
   ▶ on rows and group heads. There is no split button, no menu on a button, and no dot on a row's
