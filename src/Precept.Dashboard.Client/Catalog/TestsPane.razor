@@ -63,7 +63,7 @@
                     <ol class="list">
                         @foreach (var test in group.Tests)
                         {
-                            <ProjectTestRow @key="test.Id" Project="Project" Test="test" />
+                            <ProjectTestRow @key="test.Id" Project="Project" Test="test" Status="View.Statuses.GetValueOrDefault(test.Id)" />
                         }
                     </ol>
                 }
@@ -78,7 +78,7 @@
                             <ol class="list">
                                 @foreach (var test in suite.Tests)
                                 {
-                                    <ProjectTestRow @key="test.Id" Project="Project" Test="test" />
+                                    <ProjectTestRow @key="test.Id" Project="Project" Test="test" Status="View.Statuses.GetValueOrDefault(test.Id)" />
                                 }
                             </ol>
                         </section>

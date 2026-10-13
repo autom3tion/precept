@@ -528,7 +528,7 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
 .pv-child .pv-suite { padding: 3px 8px; font-size: 12px; }
 .pv-sub-head { display: flex; align-items: baseline; gap: 8px; margin: 4px 8px 2px; font-size: 12px; font-weight: 600; color: var(--muted); overflow-wrap: anywhere; }
 .pv-sub-head .n { font-weight: 400; }
-.pv-sub { margin: 6px 0; padding: 2px 0 4px; border-radius: var(--r-control); scroll-margin-top: 8px; transition: background var(--fast), box-shadow var(--fast); }
+.pv-sub { margin: 6px 0; padding: 2px 0 4px; border-radius: var(--r-control); scroll-margin-top: 52px; transition: background var(--fast), box-shadow var(--fast); }
 .pv-sub.focused { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
 .pv-sub.focused > .pv-sub-head { color: var(--accent); }
 .pv-sub.flash { animation: sub-flash 900ms ease-out; }
@@ -689,6 +689,9 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
   .pv-suites, .pv-side-handle { display: none; }
   .pv-suite-select { display: block; }
   .pv-tests { overflow: visible; padding-left: 0; }
+  /* The page scrolls as a whole here, so a group's head would stick in the same place as the run
+     bar, and under it. It goes with its tests instead. */
+  .pv-suite-head { position: static; }
   /* The page scrolls as a whole here and the output drawer is stuck to its bottom: the bar sits above it. */
   .pv-selection { bottom: 48px; }
   /* On a phone the drawer is the whole screen. */

@@ -3,7 +3,7 @@
 @inject TestDetail Detail
 
 @{
-    var status = Runs.StatusOf(Project.Id, Test.Id);
+    var status = Status;
     var latest = Runs.Latest(Project.Id, Test.Id);
     var selected = Detail.SelectedFor(Project.Id) == Test.Id;
 }
@@ -50,4 +50,8 @@
 
     [Parameter, EditorRequired]
     public ListedTestView Test { get; set; } = null!;
+
+    /// <summary>The test's status, which the page has already looked up for every test it lists.</summary>
+    [Parameter, EditorRequired]
+    public TestStatus Status { get; set; }
 }

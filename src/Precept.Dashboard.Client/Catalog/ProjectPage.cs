@@ -34,7 +34,8 @@ public sealed record OutcomeCounts(int Passed, int Failed, int Skipped, int NotR
 /// are narrowed by both filters; <see cref="Complete"/> holds each whole group by key, because a
 /// row's status and a run of it are the whole group's, whatever the filters hide.
 /// <see cref="Counts"/> are of what the name filter leaves, so each status chip says how many
-/// tests it would show. <see cref="Summary"/> is of the whole project.
+/// tests it would show. <see cref="Summary"/> is of the whole project. <see cref="Statuses"/> is
+/// every test's status by id, so neither pane looks one up again.
 /// </summary>
 public sealed record ExplorerView(
     GroupBy By,
@@ -43,7 +44,13 @@ public sealed record ExplorerView(
     IReadOnlyDictionary<string, TestGroup> Complete,
     IReadOnlyDictionary<TestFilter, int> Counts,
     OutcomeCounts Summary,
-    bool Filtered);
+    bool Filtered,
+    IReadOnlyDictionary<string, TestStatus> Statuses)
+{
+    /// <summary>A group's status, for its row: the worst among its tests, from the statuses already looked up.</summary>
+    public TestStatus StatusOf(TestGroup group) =>
+        ProjectRuns.Worst(group.Tests.Select(t => Statuses.GetValueOrDefault(t.Id)));
+}
 
 /// <summary>
 /// The Projects view's behaviour: what the reader chose on each project page, the run bar, and the
@@ -188,7 +195,7 @@ internal sealed class ProjectPage
             Of(TestFilter.Skipped),
             statuses.Count - Of(TestFilter.Passed) - Of(TestFilter.Failed) - Of(TestFilter.Skipped));
 
-        return new ExplorerView(by, groups, Selected(projectId, groups), all.ToDictionary(g => g.Key), counts, summary, filtered);
+        return new ExplorerView(by, groups, Selected(projectId, groups), all.ToDictionary(g => g.Key), counts, summary, filtered, statuses);
     }
 
     /// <summary>A tag's suite the reader jumped to, as JSON of [tag, suite]; marked on both sides.</summary>
@@ -221,10 +228,16 @@ internal sealed class ProjectPage
         _schedule.Request();
     }
 
-    /// <summary>Adds a row to the selection, or takes it out; the checkbox beside each row.</summary>
+    /// <summary>
+    /// Adds a row to the selection, or takes it out; the checkbox beside each row. It works on what
+    /// the reader picked, not on what is on screen: a filter hides picked rows without unpicking
+    /// them, and rebuilding the selection from the screen lost every pick the filter was hiding.
+    /// What is on screen stands in only when nothing was picked yet, which is the first row.
+    /// </summary>
     public void Toggle(string projectId, IReadOnlyList<TestGroup> selected, string key)
     {
-        var now = selected.Select(g => g.Key).ToList();
+        var picked = Picked(projectId, GroupByOf(projectId));
+        var now = picked.Count > 0 ? picked.ToList() : selected.Select(g => g.Key).ToList();
         _picked[(projectId, GroupByOf(projectId))] = now.Contains(key) ? [.. now.Where(k => k != key)] : [.. now, key];
         FocusedSub = null;
         _schedule.Request();

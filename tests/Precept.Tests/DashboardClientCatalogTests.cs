@@ -400,6 +400,46 @@ public class DashboardClientCatalogTests
         Check.Equal(0, page.Explorer(ProjectId, null, false).Groups.Count, "and a project not listed yet has no groups, not a crash");
     }
 
+    // Toggle used to rebuild the selection from what the filter left on screen: sixty-five suites
+    // picked, a filter typed, one box unticked, and sixty-three picks were gone when it was cleared.
+    [Test("A filter does not cost the reader the suites they picked")]
+    public void FilterKeepsTheSelection()
+    {
+        var (projects, _, projectRuns) = World();
+        var page = Page(projects, projectRuns, new RecordingChannel(), new Toasts());
+        var listing = Listing(Listed("a", "Pay by card", "Checkout"), Listed("b", "Sign in", "Login"), Listed("c", "Find a shop", "Search"));
+
+        var open = page.Explorer(ProjectId, listing, false);
+        page.Toggle(ProjectId, open.Selected, "Login");
+        page.Toggle(ProjectId, page.Explorer(ProjectId, listing, false).Selected, "Search");
+        Check.Equal("Checkout,Login,Search", string.Join(",", page.Explorer(ProjectId, listing, false).Selected.Select(g => g.Name)), "three picked");
+
+        page.Filter = "sign";
+        var narrowed = page.Explorer(ProjectId, listing, false);
+        Check.Equal("Login", string.Join(",", narrowed.Selected.Select(g => g.Name)), "the filter shows one of them");
+        page.Toggle(ProjectId, narrowed.Selected, "Login");
+
+        page.Filter = "";
+        Check.Equal("Checkout,Search", string.Join(",", page.Explorer(ProjectId, listing, false).Selected.Select(g => g.Name)), "unticking it took that one out and left the two the filter was hiding");
+    }
+
+    [Test("The explorer hands each test's status to the panes, so they do not look it up again")]
+    public void ExplorerCarriesStatuses()
+    {
+        var (projects, runs, projectRuns) = World();
+        var page = Page(projects, projectRuns, new RecordingChannel(), new Toasts());
+        var listing = Listing(Listed("a", "Pay by card", "Checkout"), Listed("b", "Pay by invoice", "Checkout"), Listed("c", "Sign in", "Login"));
+        Feed(runs, UiMessages.Session(Session("r1", SessionStatus.Running)), Run("r1", new TestStartingMessage { TestId = "a" }));
+
+        page.Filter = "invoice";
+        var view = page.Explorer(ProjectId, listing, false);
+
+        Check.Equal(TestStatus.Running, view.Statuses["a"], "a test the filter hides still has its status");
+        Check.Equal(TestStatus.Idle, view.Statuses["c"], "and one never run");
+        Check.Equal(TestStatus.Running, view.StatusOf(view.Complete["Checkout"]), "a group's status is the worst of its whole group");
+        Check.Equal(TestStatus.Idle, view.StatusOf(view.Complete["Login"]), "and idle when none of it ran");
+    }
+
     [Test("A launch's verdict is what its bar is coloured by")]
     public void LaunchVerdict()
     {

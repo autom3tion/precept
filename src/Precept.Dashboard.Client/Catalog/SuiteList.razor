@@ -1,6 +1,5 @@
 @implements IDisposable
 @inject ProjectPage Page
-@inject ProjectRuns Runs
 @inject Preferences Preferences
 @inject BrowserPage Browser
 @inject RenderSchedule Schedule
@@ -44,7 +43,7 @@
                            @onchange="() => Page.Toggle(Project.Id, View.Selected, group.Key)">
                     <button type="button" class="@(on ? "pv-suite selected" : "pv-suite")" aria-pressed="@Pressed(on)"
                             title="@(group.ClassName is { } cls && cls != group.Name ? cls : null)" @onclick="() => Page.Pick(Project.Id, group.Key)">
-                        <StatusIcon Status="StatusOf(whole)" />
+                        <StatusIcon Status="View.StatusOf(whole)" />
                         <span class="pv-suite-name">@group.Name</span>
                         <span class="n">@group.Tests.Count</span>
                     </button>
@@ -63,7 +62,7 @@
                             <div class="pv-suite-row pv-child" @key="sub">
                                 <button type="button" class="@(focused ? "pv-suite selected" : "pv-suite")" aria-current="@(focused ? "true" : null)"
                                         title="@(suite.ClassName is { } suiteClass && suiteClass != suite.Name ? suiteClass : null)" @onclick="() => ShowSub(sub)">
-                                    <StatusIcon Status="StatusOf(suite)" />
+                                    <StatusIcon Status="View.StatusOf(suite)" />
                                     <span class="pv-suite-name">@suite.Name</span>
                                     <span class="n">@suite.Tests.Count</span>
                                 </button>
@@ -115,8 +114,6 @@
     public static string SubKey(TestGroup tag, TestGroup suite) => System.Text.Json.JsonSerializer.Serialize(new[] { tag.Key, suite.Name });
 
     public static string RunKey(GroupBy by, TestGroup group) => $"run-group:{by}:{group.Key}";
-
-    private TestStatus StatusOf(TestGroup group) => ProjectRuns.Worst(group.Tests.Select(t => Runs.StatusOf(Project.Id, t.Id)));
 
     private void ToggleSort()
     {
