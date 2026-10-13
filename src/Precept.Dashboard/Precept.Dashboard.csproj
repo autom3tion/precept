@@ -31,6 +31,9 @@
       referenced or shipped, above all not its driver.
     -->
     <PackageReference Include="Microsoft.Playwright" ExcludeAssets="all" PrivateAssets="all" GeneratePathProperty="true" />
+
+    <!-- The run store: one file under ~/.precept, so history needs no service and no setup. -->
+    <PackageReference Include="Microsoft.Data.Sqlite" />
   </ItemGroup>
 
   <ItemGroup>
