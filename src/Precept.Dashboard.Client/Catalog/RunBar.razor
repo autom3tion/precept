@@ -6,35 +6,35 @@
 {
     var run = Runs.LinkedRun(Launch);
     var counts = run?.Counts();
-    var scope = Page.ScopeOf(Project.Id, Launch);
-    <div class="pv-runbar @Tone(run, counts)">
+    var verdict = Page.Verdict(Launch);
+    <div class="pv-runbar @StatusStyle.Of(verdict).Tone">
+        <StatusIcon Status="verdict" />
+        @* First on the bar, in its colour: which environment this run is on is the thing to see at a glance. *@
+        <EnvironmentChip Name="@Page.LaunchEnvironment(Project.Id, Launch)" Among="Project.Facts?.Environments" />
+        <span class="rb-scope">@Page.ScopeOf(Project.Id, Launch)</span>
         @switch (Launch.State)
         {
             case LaunchState.Building or LaunchState.Running:
                 var (phase, fraction) = Launch.State == LaunchState.Building ? ("Building…", (double?)null)
                     : run is null ? (Page.IsUnlinked(Launch) ? "Running" : "Starting…", null)
                     : Page.Progress(Launch);
-                <span class="dot running"></span>
-                <span class="rb-scope">@scope</span>
                 <span class="rb-phase">@phase</span>
-                <Progress Fraction="fraction" Label="Run progress" />
+                <MudProgressLinear Class="rb-progress" Color="Color.Primary" Indeterminate="@(fraction is null)" Value="@((fraction ?? 0) * 100)" aria-label="Run progress" />
                 @if (counts is { } c)
                 {
                     <span class="rb-counts"><Counts Passed="c.Passed" Failed="c.Failed" Skipped="c.Skipped" /></span>
                 }
                 <span class="rb-clock" title="Elapsed">@CatalogText.Clock(DateTimeOffset.UtcNow - Launch.StartedAt)</span>
                 <span class="rb-actions">
-                    <ActionButton Class="btn ghost" Busy="Page.IsStopping(Launch)" OnClick="() => Page.Stop(Project.Id, Launch)">■ Stop</ActionButton>
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" Class="needs-connection" StartIcon="@Icons.Material.Filled.Stop"
+                               Disabled="Page.IsStopping(Launch)" aria-busy="@(Page.IsStopping(Launch) ? "true" : "false")" OnClick="@(() => Page.Stop(Project.Id, Launch))">@(Page.IsStopping(Launch) ? "Stopping…" : "Stop")</MudButton>
                     @if (run is not null)
                     {
-                        <button type="button" class="btn ghost" @onclick="() => Page.OpenLiveRun(run.Id)">Open live run →</button>
+                        <MudButton Size="Size.Small" Variant="Variant.Text" EndIcon="@Icons.Material.Filled.ArrowForward" OnClick="@(() => Page.OpenLiveRun(run.Id))">Open live run</MudButton>
                     }
                 </span>
                 break;
             case LaunchState.Finished:
-                var failedExit = run is null && Launch.ExitCode is not null and not 0;
-                <span class="@DotOf(run, counts)"></span>
-                <span class="rb-scope">@scope</span>
                 <span class="rb-summary">
                     <span class="rb-verdict">Finished</span>
                     @if (counts is { } done)
@@ -46,11 +46,11 @@
                             @(" · ")<span class="faint">@done.Running stopped</span>
                         }
                     }
-                    @if (failedExit)
+                    @if (run is null && Launch.ExitCode is not null and not 0)
                     {
                         @(" · ")<span class="failed-text">exit code @Launch.ExitCode</span>
                     }
-                    @if (RunTime(run) is { } took)
+                    @if (Page.RunTime(Project.Id, Launch) is { } took)
                     {
                         @(" · ")<span class="rb-time">@CatalogText.Duration(took)</span>
                     }
@@ -58,25 +58,23 @@
                 <span class="rb-actions">
                     @if (Launch.RunId is { } runId)
                     {
-                        <button type="button" class="btn ghost" @onclick="() => Page.OpenLiveRun(runId)">Open live run →</button>
+                        <MudButton Size="Size.Small" Variant="Variant.Text" EndIcon="@Icons.Material.Filled.ArrowForward" OnClick="@(() => Page.OpenLiveRun(runId))">Open live run</MudButton>
                     }
-                    <CloseBar Project="Project" Launch="Launch" />
+                    <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="Close the run bar" OnClick="@(() => Page.DismissBar(Project.Id, Launch))" />
                 </span>
                 break;
             case LaunchState.Failed:
-                <span class="dot failed"></span>
-                <span class="rb-scope">@scope</span>
                 <span class="rb-reason">@(Launch.Reason ?? "The run could not be started.")</span>
                 <span class="rb-actions">
-                    <button type="button" class="btn ghost keep-online" @onclick="OnShowOutput">Show output</button>
-                    <CloseBar Project="Project" Launch="Launch" />
+                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="OnShowOutput">Show output</MudButton>
+                    <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="Close the run bar" OnClick="@(() => Page.DismissBar(Project.Id, Launch))" />
                 </span>
                 break;
             default:
-                <span class="dot stopped"></span>
-                <span class="rb-scope">@scope</span>
                 <span class="rb-phase">Stopped</span>
-                <span class="rb-actions"><CloseBar Project="Project" Launch="Launch" /></span>
+                <span class="rb-actions">
+                    <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="Close the run bar" OnClick="@(() => Page.DismissBar(Project.Id, Launch))" />
+                </span>
                 break;
         }
     </div>
@@ -91,29 +89,4 @@
 
     [Parameter]
     public EventCallback OnShowOutput { get; set; }
-
-    private string Tone(RunView? run, RunCounts? counts) => Launch.State switch
-    {
-        LaunchState.Building or LaunchState.Running => "active",
-        LaunchState.Failed => "failed",
-        LaunchState.Finished => FinishedTone(run, counts),
-        _ => "neutral",
-    };
-
-    private string FinishedTone(RunView? run, RunCounts? c) =>
-        c?.Failed > 0 || (run is null && Launch.ExitCode is not null and not 0) ? "failed"
-        : c?.Running > 0 ? "stopped"
-        : c?.Skipped > 0 ? "skipped"
-        : c?.Passed > 0 ? "passed"
-        : "neutral";
-
-    private string DotOf(RunView? run, RunCounts? counts) =>
-        FinishedTone(run, counts) is var tone && tone == "neutral" ? "dot idle" : "dot " + tone;
-
-    // The run's own time when it said it finished; else from the launch to when this page saw it end,
-    // which a launch replayed after a reconnect does not have.
-    private TimeSpan? RunTime(RunView? run) =>
-        run?.Summary?.EndTime is { } end && run.Session is { } session ? end - session.StartTime
-        : Page.RunBar(Project.Id, Launch)?.EndedAt is { } ended ? ended - Launch.StartedAt
-        : null;
 }

@@ -87,6 +87,10 @@
     [Parameter]
     public TestListing? Listing { get; set; }
 
+    /// <summary>What the page shows, worked out once by the page.</summary>
+    [Parameter, EditorRequired]
+    public ExplorerView View { get; set; } = null!;
+
     [Parameter]
     public EventCallback<string> OnSubShown { get; set; }
 

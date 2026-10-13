@@ -111,6 +111,10 @@
     [Parameter]
     public TestListing? Listing { get; set; }
 
+    /// <summary>What the page shows, worked out once by the page.</summary>
+    [Parameter, EditorRequired]
+    public ExplorerView View { get; set; } = null!;
+
     /// <summary>A tag's suite picked on the left: its section scrolls into view and flashes.</summary>
     public void ShowSection(string sub) => Browser.ShowSection(_pane, sub);
 

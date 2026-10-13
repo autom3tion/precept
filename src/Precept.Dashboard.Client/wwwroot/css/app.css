@@ -506,8 +506,11 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
 .pv-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .pv-title .project-title { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
 .pv-actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.pv-filter { width: 180px; }
-.pv-busy { display: flex; flex-direction: column; gap: 6px; }
+/* The filters sit between the page's head and its panes, and wrap under each other on a narrow screen. */
+.pv-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.pv-filter { flex: 0 1 240px; min-width: 140px; }
+.pv-status { display: flex; flex-direction: column; gap: 6px; }
+.pv-status > :first-child { margin-top: 10px; }
 .pv-body { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--side-w, 300px) minmax(0, 1fr); }
 .pv-side { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--line); }
 .pv-side-bar { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 8px 4px 0; }
@@ -629,12 +632,12 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
 .pv-runbar.passed { background: color-mix(in srgb, var(--pass) 7%, var(--bg-1)); border-color: color-mix(in srgb, var(--pass) 30%, var(--line)); }
 .pv-runbar.failed { background: color-mix(in srgb, var(--fail) 7%, var(--bg-1)); border-color: color-mix(in srgb, var(--fail) 32%, var(--line)); }
 .pv-runbar.skipped { background: color-mix(in srgb, var(--skip) 7%, var(--bg-1)); border-color: color-mix(in srgb, var(--skip) 30%, var(--line)); }
-.pv-runbar.neutral, .pv-runbar.stopped { background: var(--bg-1); border-color: var(--line-2); }
-.pv-runbar .dot { margin-right: 0; }
+.pv-runbar.idle, .pv-runbar.stopped { background: var(--bg-1); border-color: var(--line-2); }
+/* It follows the page down: on a narrow screen the page scrolls as a whole, and the run's state has to stay in sight. */
+.pv-runbar { position: sticky; top: 0; z-index: 4; }
 .rb-scope { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .rb-phase { color: var(--muted); white-space: nowrap; }
-.pv-runbar .progress { flex: 1 1 120px; min-width: 80px; height: 4px; }
-.pv-runbar .progress > i { transition: width var(--fast); }
+.pv-runbar .rb-progress { flex: 1 1 120px; min-width: 80px; }
 .rb-counts { display: flex; gap: 10px; font-size: 12px; white-space: nowrap; }
 .rb-counts:empty { display: none; }
 .rb-clock, .rb-time { font-variant-numeric: tabular-nums; }
@@ -646,8 +649,6 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
 .pv-runbar.skipped .rb-verdict { color: var(--skip); }
 .rb-reason { color: var(--fail); min-width: 0; overflow-wrap: anywhere; }
 .rb-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
-.pv-runbar .btn { height: 26px; padding: 0 10px; font-size: 12px; }
-.pv-runbar .icon-btn { width: 26px; height: 26px; font-size: 12px; }
 
 /* First open: nothing listed yet, so the whole body waits on the first build. */
 .pv-first { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 32px 16px; }
@@ -671,7 +672,7 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
   .project-mode #projects { flex: none; min-height: 100%; }
   .pv-body { flex: 1 0 auto; grid-template-columns: minmax(0, 1fr); }
   .pv-actions { margin-left: 0; width: 100%; }
-  .pv-filter { flex: 1 1 140px; width: auto; }
+  .pv-filter { flex: 1 1 140px; }
   .pv-side { border-right: 0; }
   .pv-suites, .pv-side-handle { display: none; }
   .pv-suite-select { display: block; }
