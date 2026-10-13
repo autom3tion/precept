@@ -13,10 +13,9 @@
 <MudThemeProvider Theme="DashboardTheme.Value" IsDarkMode="Theme.IsDark" />
 <MudPopoverProvider />
 <MudDialogProvider />
-<MudSnackbarProvider />
 
 <MudLayout Class="shell">
-    <AppBar State="Connection.State" Tab="route.Tab" RunningCount="running" />
+    <AppBar State="Connection.State" Tab="route.Tab" RunningCount="running" IsDark="Theme.IsDark" />
     <ConnectionBanner State="Connection.State" />
     @if (locked)
     {

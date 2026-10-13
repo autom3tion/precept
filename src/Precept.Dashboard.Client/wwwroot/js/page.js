@@ -267,8 +267,8 @@ export function observeTiles(root, grid) {
 }
 
 // An element drawn part-way through its animation (a Grid tile fading out, a new project card fading
-// in) carries on from where it would be. Set through the style object, which the page's policy allows
-// where a style attribute is not.
+// in) carries on from where it would be. Set through the style object: the page's components carry
+// no style attribute, and this is script, not markup.
 export function startAnimationAt(element, elapsedMs) {
   element.style.animationDelay = `-${Math.max(0, elapsedMs)}ms`;
 }

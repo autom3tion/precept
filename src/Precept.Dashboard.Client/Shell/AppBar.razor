@@ -15,7 +15,7 @@
     {
         <MudSpacer />
     }
-    <MudIconButton Icon="@(Theme.IsDark ? Icons.Material.Outlined.DarkMode : Icons.Material.Outlined.LightMode)"
+    <MudIconButton Icon="@(IsDark ? Icons.Material.Outlined.DarkMode : Icons.Material.Outlined.LightMode)"
                    aria-label="Switch between light and dark" OnClick="Theme.Toggle" />
 </MudAppBar>
 
@@ -28,6 +28,10 @@
 
     [Parameter]
     public int RunningCount { get; set; }
+
+    /// <summary>A parameter, not read from the service: this component redraws only when one changes.</summary>
+    [Parameter]
+    public bool IsDark { get; set; }
 
     private string ConnectionText => State switch
     {

@@ -9,6 +9,9 @@ namespace Precept.Tests;
 /// <remarks>
 /// A source scan rather than a behavioural test, because the guarantee is an absence: no line of the
 /// page may parse text as markup or run it as code, and only reading every line says so.
+/// The scan reads the page's own sources. MudBlazor's are not read: the page hands it text through
+/// parameters that render as text, and the one way to hand it markup is a MarkupString, which the
+/// scan does catch here.
 /// </remarks>
 [TestSuite("Dashboard page security")]
 [TestCategory("unit")]
@@ -56,7 +59,7 @@ public partial class DashboardClientSecurityTests
 
         Check.Equal(0, InlineScript().Count(html), "every script has a src: the policy allows no inline script");
         Check.Equal(0, InlineHandler().Count(html), "no on…= handler attributes");
-        Check.Equal(0, InlineStyle().Count(html), "no style attributes or elements: the policy allows no inline style");
+        Check.Equal(0, InlineStyle().Count(html), "no style attributes or elements: the policy allows them for MudBlazor, and the page's own markup still has none");
     }
 
     // The policy allows inline styles because MudBlazor writes them. Our own components do not get to:

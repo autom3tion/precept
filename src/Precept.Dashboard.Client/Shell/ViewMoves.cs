@@ -3,7 +3,7 @@ using Precept.Dashboard.Client.Navigation;
 namespace Precept.Dashboard.Client.Shell;
 
 /// <summary>How a view arrives when the route changes.</summary>
-public enum ViewMove
+internal enum ViewMove
 {
     None,
     FromRight,
@@ -17,7 +17,7 @@ public enum ViewMove
 /// the side the new tab is on; a project is inside the list, so opening one moves inward and leaving
 /// it moves outward — which is what Back looks like too, since Back is only another route change.
 /// </summary>
-public static class ViewMoves
+internal static class ViewMoves
 {
     public static ViewMove Between(Route from, Route to)
     {
