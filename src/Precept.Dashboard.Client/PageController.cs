@@ -69,6 +69,9 @@ internal sealed class PageController(
             case FolderPreviewMessage m:
                 folders.AddDialog?.OnPreview(m);
                 break;
+            case FolderListingMessage m:
+                folders.Browser?.OnListing(m);
+                break;
             case FoldersMessage:
                 folders.OnFolders();
                 break;
@@ -111,6 +114,7 @@ internal sealed class PageController(
         if (connection.State == ConnectionState.Live)
         {
             folders.AddDialog?.OnOpen();
+            folders.Browser?.OnOpen();
         }
 
         // A locked page is not reconnecting: it waits for a new link, and is not "offline" either.

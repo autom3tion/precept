@@ -62,6 +62,27 @@ internal sealed class AddFolderModel(FolderCatalog folders, Toasts toasts, Actio
     /// <summary>The highlighted suggestion; -1 is the text as typed.</summary>
     public int Active { get; private set; } = -1;
 
+    /// <summary>A preview finished and found its folder: the browser goes there when the path was pasted or typed.</summary>
+    public event Action<string>? Resolved;
+
+    /// <summary>
+    /// Puts a folder the reader browsed to in the field and searches it at once. Not
+    /// <see cref="Changed"/>: nobody is typing, so there is nothing to wait for and no completions to offer.
+    /// </summary>
+    public void Show(string folder)
+    {
+        Text = folder;
+        Dismissed = true;
+        Active = -1;
+        AddError = null;
+        SuggestProblem = null;
+        Suggesting = false;
+        _suggestTimer?.Cancel();
+        _previewTimer?.Cancel();
+        Preview = null;
+        StartPreview();
+    }
+
     public bool Dismissed { get; private set; }
 
     public bool Suggesting { get; private set; }
@@ -250,6 +271,11 @@ internal sealed class AddFolderModel(FolderCatalog folders, Toasts toasts, Actio
             if (p.Problem is not null)
             {
                 p.ClearFound();
+            }
+
+            if (p.Problem is null && p.Folder is { } resolved)
+            {
+                Resolved?.Invoke(resolved);
             }
         }
 

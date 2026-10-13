@@ -23,6 +23,9 @@ internal sealed class FolderCatalog(ProjectsState projects, ICommandChannel conn
     /// <summary>The Add folder dialog's model while it is open: its suggestions and preview are answered to it.</summary>
     public AddFolderModel? AddDialog { get; set; }
 
+    /// <summary>The Add folder dialog's browser while it is open: the listings it asks for are answered to it.</summary>
+    public FolderBrowserModel? Browser { get; set; }
+
     public bool ManageOpen { get; private set; }
 
     public IReadOnlyList<FolderView> Folders => projects.Folders;

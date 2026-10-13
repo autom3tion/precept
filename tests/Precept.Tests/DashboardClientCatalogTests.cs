@@ -10,6 +10,7 @@ using CatalogText = client::Precept.Dashboard.Client.Catalog.CatalogText;
 using DetailTab = client::Precept.Dashboard.Client.Catalog.DetailTab;
 using EditorLinks = client::Precept.Dashboard.Client.Catalog.EditorLinks;
 using ExplorerView = client::Precept.Dashboard.Client.Catalog.ExplorerView;
+using FolderBrowserModel = client::Precept.Dashboard.Client.Catalog.FolderBrowserModel;
 using FolderCatalog = client::Precept.Dashboard.Client.Catalog.FolderCatalog;
 using GroupBy = client::Precept.Dashboard.Client.Catalog.GroupBy;
 using HashRouter = client::Precept.Dashboard.Client.Navigation.HashRouter;
@@ -40,6 +41,93 @@ public class DashboardClientCatalogTests
     private const string ProjectPath = "C:/shop/Shop.Tests.csproj";
 
     private static readonly ProjectFacts Facts = new("Shop.Tests", "0.12.0", "local", "default", ["local", "ci"], "C:/shop/bin/Shop.Tests.dll", ["net10.0"]);
+    // Not "Listed": that name is the file's helper for a listed test, and three strings would fit both.
+    private static FolderListing Shown(string folder, params string[] children) => new(
+        folder,
+        "/up",
+        [new FolderEntry("/", "/"), new FolderEntry("here", folder)],
+        [.. children.Select(name => new FolderEntry(name, folder + "/" + name))],
+        false,
+        [new FolderEntry("Home", "/home/me")],
+        null);
+
+    private static (FolderBrowserModel Browser, AddFolderModel Add, RecordingChannel Channel) Browser()
+    {
+        var channel = new RecordingChannel();
+        var add = new AddFolderModel(Folders(channel), new Toasts(), () => { });
+        return (new FolderBrowserModel(Folders(channel), add, () => { }), add, channel);
+    }
+
+    [Test("The folder browser opens at home and shows what the dashboard lists there")]
+    public void BrowserOpensAtHome()
+    {
+        var (browser, add, channel) = Browser();
+
+        browser.Open();
+        Check.Equal("", channel.Sent.Single(c => c.Kind == "browseFolder").Path!, "no path asks for home");
+        Check.True(browser.Loading && browser.Listing is null, "waiting, with nothing to show yet");
+
+        browser.OnListing(new FolderListingMessage("", Shown("/home/me", "work")));
+        Check.Equal("/home/me", browser.Listing!.Folder!, "the listing");
+        Check.True(!browser.Loading, "no longer waiting");
+        Check.Equal("/home/me", add.Text, "and the folder is handed to the add dialog");
+        Check.Equal("/home/me", channel.Sent.Single(c => c.Kind == "previewFolder").Path!, "which searches it for test projects at once");
+        Check.Equal(0, channel.Sent.Count(c => c.Kind == "suggestFolders"), "without offering completions for a path nobody is typing");
+    }
+
+    [Test("An answer for a folder the reader has left is not shown")]
+    public void BrowserIgnoresALateListing()
+    {
+        var (browser, add, _) = Browser();
+        browser.Open();
+        browser.OnListing(new FolderListingMessage("", Shown("/home/me", "work", "play")));
+
+        browser.Go("/home/me/work");
+        browser.Go("/home/me/play");
+        browser.OnListing(new FolderListingMessage("/home/me/work", Shown("/home/me/work")));
+
+        Check.Equal("/home/me", browser.Listing!.Folder!, "the answer for the folder passed through is dropped");
+        Check.Equal("/home/me", add.Text, "and the add dialog is not given it either");
+
+        browser.OnListing(new FolderListingMessage("/home/me/play", Shown("/home/me/play")));
+        Check.Equal("/home/me/play", browser.Listing!.Folder!, "the one waited for is shown");
+        Check.Equal("/home/me/play", add.Text, "and handed on");
+    }
+
+    [Test("A folder that cannot be listed shows why and keeps the places")]
+    public void BrowserShowsAProblem()
+    {
+        var (browser, add, channel) = Browser();
+        browser.Open();
+        browser.OnListing(new FolderListingMessage("", Shown("/home/me")));
+        var previews = channel.Sent.Count(c => c.Kind == "previewFolder");
+
+        browser.Go("/secret");
+        browser.OnListing(new FolderListingMessage("/secret", new FolderListing(null, null, [], [], false, [new FolderEntry("Home", "/home/me")], "Can't read this folder.")));
+
+        Check.Equal("Can't read this folder.", browser.Listing!.Problem!, "the reason");
+        Check.Equal("Home", browser.Listing.Places[0].Name, "and the way out");
+        Check.Equal(previews, channel.Sent.Count(c => c.Kind == "previewFolder"), "nothing is searched: there is no folder to search");
+        Check.Equal("/home/me", add.Text, "and the add dialog still holds the last folder that was");
+    }
+
+    [Test("A path pasted into the field takes the browser there, once")]
+    public void BrowserFollowsAPastedPath()
+    {
+        var (browser, add, channel) = Browser();
+        browser.Open();
+        browser.OnListing(new FolderListingMessage("", Shown("/home/me")));
+
+        add.Show("/srv/tests");
+        add.OnPreview(new FolderPreviewMessage(add.Preview!.Id, [], Done: true, 2, false, null, "/srv/tests"));
+
+        Check.Equal("/srv/tests", channel.Sent.Last(c => c.Kind == "browseFolder").Path!, "the folder the preview resolved is browsed to");
+        var before = channel.Sent.Count;
+        browser.OnListing(new FolderListingMessage("/srv/tests", Shown("/srv/tests")));
+        Check.Equal(before, channel.Sent.Count, "and arriving there does not search it a second time, or ask again");
+        Check.Equal("/srv/tests", browser.Listing!.Folder!, "the browser is there");
+    }
+
     private static readonly ProjectView Project = new(ProjectId, ProjectPath, ProjectSource.Folder, ProjectState.Ready, null, Facts, null, 3);
 
     [Test("Suites keep the source's order, and A to Z sorts numbers as numbers")]
