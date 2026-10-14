@@ -1,0 +1,47 @@
+@inherits LiveComponent
+@inject RunsState Runs
+
+@if (Runs.Run(Key.Run) is { } run && run.Test(Key.TestId) is { } test)
+{
+    var live = test.IsRunning && test.Browsers.ContainsKey(Key.Name);
+    var status = RunText.StatusOf(test);
+    var look = StatusStyle.Of(status);
+    <div class="gf-meta">
+        <span class="dp-status @look.Tone"><StatusIcon Status="status" Decorative="true" />@look.Label</span>
+        <span class="gf-where muted">@(test.MaxAttempts > 1 ? $"{run.Label} · attempt {test.Attempt} of {test.MaxAttempts}" : run.Label)</span>
+    </div>
+    <div class="gf-body">
+        <div class="gf-frame">
+            @if (live)
+            {
+                <span class="tile-wait">Waiting for a frame…</span>
+                <img class="gf-img" data-frame="@Key.Id" alt="">
+                <p class="gf-note faint small">Live. Shows whatever the application shows, test credentials included.</p>
+            }
+            else
+            {
+                <p class="gf-gone muted">@(test.IsRunning ? "The browser session ended." : "The test finished. Its browser is closed.")</p>
+            }
+        </div>
+        <div class="gf-side">
+            <h4>Log</h4>
+            @if (test.Final?.Failure is { } failure)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true">@failure.Type: @failure.Message</MudAlert>
+            }
+            @if (!test.IsRunning && test.Final is null)
+            {
+                <pre class="log gf-log">This test finished before the dashboard connected. Its log is in the run's TRX report.</pre>
+            }
+            else
+            {
+                <LogView Class="log gf-log" Lines="test.LogLines()" Version="test.Version" />
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public FrameKey Key { get; set; }
+}

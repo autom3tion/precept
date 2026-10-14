@@ -4,26 +4,22 @@
 @inject Preferences Preferences
 @inject RenderSchedule Schedule
 
-@* In Runs' toolbar, beside the search the tiles share with the list, shown only in the Grid. *@
 <div class="grid-controls">
-    <select aria-label="Run" value="@(Grid.RunFilter ?? "")" @onchange="PickRun">
-        <option value="">All runs</option>
+    <MudSelect T="string" Value="@(Grid.RunFilter ?? "")" ValueChanged="PickRun" Label="Run" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true"
+               Class="grid-run" RelativeWidth="DropdownWidth.Adaptive">
+        <MudSelectItem Value="@("")">All runs</MudSelectItem>
         @foreach (var run in Runs.Runs)
         {
-            <option value="@run.Id">@run.Label</option>
+            <MudSelectItem @key="run.Id" Value="@run.Id">@run.Label</MudSelectItem>
         }
-    </select>
-    <div class="seg" role="group" aria-label="Tile size">
+    </MudSelect>
+    <MudToggleGroup T="TileSize" Value="Preferences.GridSize" ValueChanged="PickSize" SelectionMode="SelectionMode.SingleSelection" Size="Size.Small" Outlined="true" Class="grid-size" aria-label="Tile size">
         @foreach (var size in Enum.GetValues<TileSize>())
         {
-            <button type="button" class="seg-btn" aria-label="Tile size @size" aria-pressed="@(Preferences.GridSize == size ? "true" : "false")"
-                    @onclick="() => PickSize(size)">@size</button>
+            <MudToggleItem @key="size" Value="size" aria-label="@($"Tile size {size}")">@size</MudToggleItem>
         }
-    </div>
-    <label class="grid-keep" for="grid-keep">
-        <input type="checkbox" id="grid-keep" checked="@Grid.KeepFinished" @onchange="KeepFinished">
-        Keep finished
-    </label>
+    </MudToggleGroup>
+    <MudSwitch T="bool" Value="Grid.KeepFinished" ValueChanged="KeepFinished" Color="Color.Primary" Size="Size.Small" Label="Keep finished" />
     <span class="grid-live muted" role="status">@LiveText</span>
 </div>
 
@@ -37,9 +33,9 @@
         }
     }
 
-    private void PickRun(ChangeEventArgs e)
+    private void PickRun(string id)
     {
-        Grid.RunFilter = e.Value as string is { Length: > 0 } id ? id : null;
+        Grid.RunFilter = id.Length > 0 ? id : null;
         Schedule.Request();
     }
 
@@ -49,9 +45,9 @@
         Schedule.Request();
     }
 
-    private void KeepFinished(ChangeEventArgs e)
+    private void KeepFinished(bool keep)
     {
-        Grid.KeepFinished = e.Value is true;
+        Grid.KeepFinished = keep;
         Schedule.Request();
     }
 }

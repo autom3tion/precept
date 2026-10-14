@@ -3,7 +3,6 @@
 @inject LiveSelection Selection
 @inject Preferences Preferences
 @inject BrowserPage Browser
-@inject HashRouter Router
 @inject RenderSchedule Schedule
 
 @{
@@ -13,6 +12,13 @@
 }
 
 <div @ref="_root" class="grid-view" aria-label="Grid">
+    <div class="projects-bar grid-bar">
+        <MudIconButton Href="@Route.LiveList.ToFragment()" Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" aria-label="Back to Runs" />
+        <h1 class="page-title">Browsers</h1>
+        <input @ref="_search" type="search" class="pv-filter" placeholder="Search tests  ( / )" aria-label="Search tests" autocomplete="off"
+               value="@Selection.Search" @oninput="e => Selection.SearchFor(e.Value as string ?? string.Empty)">
+        <GridControls />
+    </div>
     <div id="grid" data-size="@Preferences.GridSize">
         @if (tiles.Count > 0)
         {
@@ -26,17 +32,15 @@
         }
         else if (Grid.EmptyReason(now) == GridEmpty.Filtered)
         {
-            <div class="empty no-match">
-                <p>No test matches this filter.</p>
-                <button type="button" class="btn" @onclick="Selection.ClearFilter">Clear filter</button>
-            </div>
+            <EmptyState Icon="@Icons.Material.Outlined.FilterAltOff" Text="No test matches this search.">
+                <MudButton Variant="Variant.Text" OnClick="Selection.ClearFilter">Clear the search</MudButton>
+            </EmptyState>
         }
         else
         {
-            <div class="empty">
-                <p>No browsers open. Tiles appear here while tests have a browser open.</p>
-                <button type="button" class="btn" @onclick="() => Router.Go(Route.LiveList)">← Results</button>
-            </div>
+            <EmptyState Icon="@Icons.Material.Outlined.GridView" Text="No browsers open. Tiles appear here while tests have a browser open.">
+                <MudButton Href="@Route.LiveList.ToFragment()" Variant="Variant.Outlined">Back to Runs</MudButton>
+            </EmptyState>
         }
     </div>
 </div>
@@ -51,6 +55,7 @@
     private static readonly TimeSpan TickEvery = TimeSpan.FromSeconds(1);
 
     private ElementReference _root;
+    private ElementReference _search;
     private DotNetObjectReference<GridView>? _self;
     private ScriptHandle? _observer;
     private readonly CancellationTokenSource _stop = new();
@@ -70,6 +75,7 @@
     {
         if (firstRender)
         {
+            Browser.SetSearch(_search);
             _self = DotNetObjectReference.Create(this);
             _observer = Browser.ObserveTiles(_root, _self);
             _ = TickAsync();
