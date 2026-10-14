@@ -1,0 +1,50 @@
+@inherits LiveComponent
+@inject RunsState Runs
+@inject RunHistory History
+@inject GridWall Grid
+
+@{
+    // Above: what is going on now. Below: what the dashboard keeps. A finished run of this sitting
+    // is in the store within moments, and is history's from then on.
+    var now = DateTimeOffset.UtcNow;
+    var live = Runs.Runs.Where(History.IsNow).ToList();
+    var nothing = live.Count == 0 && History.Loaded && History.Runs.Count == 0 && History.ProjectFilter is null;
+    var browsers = Grid.LiveCount;
+}
+
+<section class="runs-view" aria-label="Runs">
+    <div class="projects-bar">
+        <h1 class="page-title">Runs</h1>
+        @if (browsers > 0)
+        {
+            <MudButton Href="@(new Route(PageTab.Live, LiveLayout.Grid).ToFragment())" Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.GridView">Watch browsers · @browsers</MudButton>
+        }
+    </div>
+    @if (History.Problem is { } problem)
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">@problem</MudAlert>
+    }
+    @if (nothing)
+    {
+        <EmptyState Icon="@Icons.Material.Outlined.PlayCircle" Text="No runs yet. Start one from Projects, or run your tests as usual. Runs of the projects on your list appear here by themselves.">
+            <MudButton Href="@Route.Projects.ToFragment()" Variant="Variant.Outlined">Open Projects</MudButton>
+        </EmptyState>
+    }
+    else
+    {
+        @if (live.Count > 0)
+        {
+            <div class="group">Now · @live.Count</div>
+            <div class="cards">
+                @foreach (var run in live)
+                {
+                    <RunCard @key="run.Id" Run="run" Now="now" />
+                }
+            </div>
+        }
+        @if (History.Kept)
+        {
+            <HistoryTable Now="now" />
+        }
+    }
+</section>

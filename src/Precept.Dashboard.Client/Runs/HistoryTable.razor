@@ -1,0 +1,91 @@
+@using System.Globalization
+@inject RunHistory History
+@inject ProjectsState Projects
+@inject HashRouter Router
+
+@*
+    The runs the dashboard keeps. MudBlazor sorts the rows it was given, which are the ones loaded so
+    far: "Show older runs" adds to them, and the new rows take their sorted place.
+*@
+<MudTable T="RunSummaryView" Items="History.Runs" Dense="true" Hover="true" Elevation="0" Breakpoint="Breakpoint.Sm"
+          Loading="@(!History.Loaded)" RowClass="history-row" Class="history-table"
+          OnRowClick="@(row => Open(row.Item))">
+    <ToolBarContent>
+        <h2 class="history-title">History</h2>
+        <MudSpacer />
+        <MudSelect T="string" Value="@(History.ProjectFilter ?? "")" ValueChanged="History.FilterBy" Label="Project"
+                   Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Class="history-select" RelativeWidth="DropdownWidth.Adaptive">
+            <MudSelectItem Value="@("")">All projects</MudSelectItem>
+            @foreach (var project in Projects.Projects.OrderBy(p => CatalogText.NameOf(p), StringComparer.OrdinalIgnoreCase))
+            {
+                <MudSelectItem @key="project.Path" Value="@project.Path">@CatalogText.NameOf(project)</MudSelectItem>
+            }
+        </MudSelect>
+        @* The dashboard's, not this browser's: one store, however many pages are open on it. *@
+        <MudSelect T="int" Value="History.RetentionDays" ValueChanged="History.SetRetention" Label="Keep runs for"
+                   Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Class="history-select needs-connection">
+            @foreach (var days in RunHistory.RetentionChoices)
+            {
+                <MudSelectItem @key="days" Value="days">@Days(days)</MudSelectItem>
+            }
+        </MudSelect>
+    </ToolBarContent>
+    <HeaderContent>
+        <MudTh><MudTableSortLabel SortBy="@ByVerdict">Status</MudTableSortLabel></MudTh>
+        <MudTh><MudTableSortLabel SortBy="@ByName">Project</MudTableSortLabel></MudTh>
+        <MudTh><MudTableSortLabel SortBy="@ByEnvironment">Environment</MudTableSortLabel></MudTh>
+        <MudTh>Results</MudTh>
+        <MudTh><MudTableSortLabel SortBy="@ByDuration">Duration</MudTableSortLabel></MudTh>
+        <MudTh><MudTableSortLabel SortBy="@ByStart" InitialDirection="SortDirection.Descending">When</MudTableSortLabel></MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        @{
+            var verdict = RecentRuns.Verdict(context);
+            var look = StatusStyle.Of(verdict);
+        }
+        <MudTd DataLabel="Status"><span class="dp-status @look.Tone"><StatusIcon Status="verdict" Decorative="true" />@look.Label</span></MudTd>
+        @* A link, so the row has an address and the keyboard can reach it; the click on the row is for the pointer. *@
+        <MudTd DataLabel="Project"><a class="history-link" href="@Route.Run(context.Id).ToFragment()" title="@context.ProjectPath">@RunText.NameOf(context)</a></MudTd>
+        <MudTd DataLabel="Environment"><EnvironmentChip Name="@context.Environment" Among="Projects.EnvironmentsOf(context.ProjectPath)" /></MudTd>
+        <MudTd DataLabel="Results" Class="history-results">
+            @if (context.Passed + context.Failed + context.Skipped > 0)
+            {
+                <OutcomeBar Passed="context.Passed" Failed="context.Failed" Skipped="context.Skipped" />
+            }
+            @if (!context.Finished)
+            {
+                <span class="faint small">@(context.Detail ?? "Did not finish")</span>
+            }
+        </MudTd>
+        <MudTd DataLabel="Duration" Class="history-number">@CatalogText.Duration(RunText.Duration(context))</MudTd>
+        <MudTd DataLabel="When" Class="history-number"><span title="@context.StartTime.ToLocalTime().ToString("f", CultureInfo.InvariantCulture)">@CatalogText.Ago(context.StartTime, Now)</span></MudTd>
+    </RowTemplate>
+    <NoRecordsContent>
+        <span class="faint">@(History.ProjectFilter is null ? "No past runs are kept yet." : "No past runs of this project are kept.")</span>
+    </NoRecordsContent>
+</MudTable>
+@if (History.More)
+{
+    <MudButton Variant="Variant.Text" Class="history-older needs-connection" OnClick="History.LoadOlder">Show older runs</MudButton>
+}
+
+@code {
+    private static readonly Func<RunSummaryView, object> ByVerdict = run => (int)RecentRuns.Verdict(run);
+    private static readonly Func<RunSummaryView, object> ByName = run => RunText.NameOf(run);
+    private static readonly Func<RunSummaryView, object> ByEnvironment = run => run.Environment;
+    private static readonly Func<RunSummaryView, object> ByDuration = run => RunText.Duration(run);
+    private static readonly Func<RunSummaryView, object> ByStart = run => run.StartTime;
+
+    [Parameter]
+    public DateTimeOffset Now { get; set; }
+
+    private void Open(RunSummaryView? run)
+    {
+        if (run is not null)
+        {
+            Router.Go(Route.Run(run.Id));
+        }
+    }
+
+    private static string Days(int days) => days == 365 ? "1 year" : $"{days} days";
+}

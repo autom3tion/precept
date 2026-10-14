@@ -477,6 +477,23 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
 /* The frames are the @keyframes card-new below. */
 .project-card.new { animation: card-new 2000ms ease-out both; }
 @media (prefers-reduced-motion: reduce) { .project-card.new { animation: none; box-shadow: 0 0 0 2px var(--accent); } }
+
+/* The Runs overview: live runs as cards in the projects' grid, then the kept runs as a table. */
+.runs-view { padding: 12px 16px 24px; overflow: auto; }
+.run-card-state { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.run-card-progress { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.run-card-from { position: relative; z-index: 1; align-self: flex-start; font-size: 12px; color: var(--muted); }
+.run-card-from:hover { color: var(--accent); }
+.history-table { margin-top: 20px; background: transparent; }
+.history-title { margin: 0; font-size: 14px; font-weight: 600; }
+/* MudSelect puts its Class on an inner element; the toolbar's flex item is the wrapper around it. */
+.mud-select:has(> .history-select) { flex: 0 1 200px; margin-left: 8px; }
+.history-row { cursor: pointer; }
+.history-link { color: inherit; font-weight: 600; text-decoration: none; }
+.history-link:hover, .history-link:focus-visible { color: var(--accent); text-decoration: underline; }
+.history-results { min-width: 180px; }
+.history-number { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.history-older { margin-top: 8px; }
 @keyframes card-new {
   0% { opacity: 0; transform: translateY(4px); box-shadow: 0 0 0 2px var(--accent); }
   8% { opacity: 1; transform: none; box-shadow: 0 0 0 2px var(--accent); }

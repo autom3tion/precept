@@ -33,8 +33,11 @@
                     case { Tab: PageTab.Live, Layout: LiveLayout.List, RunId: { } runId }:
                         <RunPageView @key="runId" RunId="@runId" />
                         break;
+                    case { Tab: PageTab.Live, Layout: LiveLayout.Grid }:
+                        <GridView />
+                        break;
                     default:
-                        <LiveRuns Layout="route.Layout" />
+                        <RunsView />
                         break;
                 }
             </main>

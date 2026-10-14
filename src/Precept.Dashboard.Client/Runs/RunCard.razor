@@ -1,0 +1,51 @@
+@using System.Globalization
+@inject ProjectsState Projects
+
+@{
+    var session = Run.Session!;
+    var counts = Run.Counts();
+    var verdict = RunText.Verdict(Run);
+    var look = StatusStyle.Of(verdict);
+    var running = verdict == TestStatus.Running;
+    var origin = Projects.OriginOf(Run.Id);
+}
+
+<div class="project-card run-card">
+    <div class="project-card-edge">
+        @if (running)
+        {
+            <MudProgressLinear Color="Color.Primary" Indeterminate="@(RunText.Fraction(Run) is null)" Value="@((RunText.Fraction(Run) ?? 0) * 100)" aria-label="@RunText.Progress(Run)" />
+        }
+    </div>
+    <div class="card-head">
+        @* The name is the card's link, stretched over the whole card by the stylesheet. *@
+        <a class="project-card-name" href="@Route.Run(Run.Id).ToFragment()" title="@session.ProjectPath">@RunText.NameOf(Run)</a>
+        <span class="card-path">started @session.StartTime.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture)@(running ? $" · {CatalogText.Clock(Now - session.StartTime)}" : "")</span>
+    </div>
+    <div class="run-card-state">
+        <EnvironmentChip Name="@session.Environment" Among="Projects.EnvironmentsOf(session.ProjectPath)" />
+        <span class="dp-status @look.Tone"><StatusIcon Status="verdict" Decorative="true" />@look.Label</span>
+        <span class="run-card-progress">@(running ? RunText.Progress(Run) : session.Detail)</span>
+    </div>
+    @if (counts == default)
+    {
+        <span class="faint small">No results yet</span>
+    }
+    else
+    {
+        <OutcomeBar Passed="counts.Passed" Failed="counts.Failed" Skipped="counts.Skipped" NotRun="counts.Pending + counts.Running" />
+    }
+    @* A link of its own, lifted above the card's: it goes to the project, not into the run. *@
+    @if (origin is not null)
+    {
+        <a class="run-card-from" href="@Route.Project(origin.ProjectId).ToFragment()" title="@Projects.Project(origin.ProjectId)?.Path">from Projects · @origin.Scope</a>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public RunView Run { get; set; } = null!;
+
+    [Parameter]
+    public DateTimeOffset Now { get; set; }
+}

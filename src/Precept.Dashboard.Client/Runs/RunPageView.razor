@@ -1,4 +1,5 @@
 @inherits LiveComponent
+@using System.Globalization
 @inject RunsState Runs
 @inject RunHistory History
 @inject ProjectsState Projects
@@ -34,7 +35,7 @@ else
                 <h2 class="project-title" title="@session.ProjectPath">@RunText.NameOf(run)</h2>
                 <EnvironmentChip Name="@session.Environment" Among="Projects.EnvironmentsOf(session.ProjectPath)" />
                 <span class="dp-status @look.Tone"><StatusIcon Status="verdict" Decorative="true" />@look.Label</span>
-                <span class="faint rv-when">started @session.StartTime.ToLocalTime().ToString("MMM d, HH:mm:ss")</span>
+                <span class="faint rv-when">started @session.StartTime.ToLocalTime().ToString("MMM d, HH:mm:ss", CultureInfo.InvariantCulture)</span>
             </span>
             <div class="pv-actions">
                 @if (origin is not null)

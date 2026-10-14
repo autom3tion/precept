@@ -46,24 +46,6 @@ public sealed class RunView(string id)
         }
     }
 
-    /// <summary>The run's overall state for its card: a refused or broken run counts as failed.</summary>
-    public string Status
-    {
-        get
-        {
-            switch (Session?.Status)
-            {
-                case SessionStatus.Running:
-                    return "running";
-                case SessionStatus.Rejected or SessionStatus.Disconnected:
-                    return "failed";
-            }
-
-            var counts = Counts();
-            return counts.Failed > 0 ? "failed" : counts.Passed > 0 ? "passed" : "idle";
-        }
-    }
-
     public RunCounts Counts()
     {
         int passed = 0, failed = 0, skipped = 0, running = 0;

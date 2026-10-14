@@ -1,5 +1,4 @@
 @inject Preferences Preferences
-@inject RunHistory History
 
 @*
     A menu of menus, not a panel of selects: a menu may hold only menu items, and its arrow keys walk
@@ -15,13 +14,6 @@
             <MudMenuItem Icon="@Mark(id == Preferences.Editor)" OnClick="@(() => Preferences.Editor = id)">@label</MudMenuItem>
         }
     </MudMenu>
-    @* The dashboard's, not this browser's: one store, however many pages are open on it. *@
-    <MudMenu Label="@($"Keep runs for: {Days(History.RetentionDays)}")" Dense="true" Disabled="@(!History.Kept)">
-        @foreach (var days in RunHistory.RetentionChoices)
-        {
-            <MudMenuItem Icon="@Mark(days == History.RetentionDays)" OnClick="@(() => History.SetRetention(days))">@Days(days)</MudMenuItem>
-        }
-    </MudMenu>
     <MudDivider />
     <MudMenuItem Href="@DocsUrl" Target="_blank" Icon="@Icons.Material.Outlined.OpenInNew">Dashboard documentation</MudMenuItem>
 </MudMenu>
@@ -33,6 +25,4 @@
 
     // One of several, so a radio mark: it also keeps every label at the same indent.
     private static string Mark(bool chosen) => chosen ? Icons.Material.Filled.RadioButtonChecked : Icons.Material.Filled.RadioButtonUnchecked;
-
-    private static string Days(int days) => days == 365 ? "1 year" : $"{days} days";
 }
