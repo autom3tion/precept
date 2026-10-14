@@ -182,9 +182,9 @@ Under **History** the tab lists the runs the dashboard keeps.
   it got to.
 
 Runs are kept in `~/.precept/dashboard.db`, which only you can read, for 90 days. **Keep runs for**,
-above the table, changes that to 30, 90 or 180 days, or a year. This is the dashboard's setting, not the
-browser's: every page open on the dashboard shares it. Choosing a shorter time deletes the older
-runs at once, and they cannot be brought back from the page.
+above the table, changes that to 30, 90 or 180 days, or a year. This is the dashboard's setting,
+not the browser's: every page open on the dashboard shares it. Choosing a shorter time deletes the
+older runs at once, and they cannot be brought back from the page.
 
 What is kept for each test: its outcome, duration, failure and log, and the paths of its artifacts.
 Screenshots, videos and traces are not copied. They stay where the run wrote them. If one has been
@@ -215,9 +215,9 @@ When nothing matches, **Clear the filters** resets both. The search also applies
 The Grid shows every Chromium browser that a running test has open, across all runs. Use it to
 watch a parallel run at a glance.
 
-While any test has a browser open, **Runs** and an open run show a **Watch browsers** button with the number
-of live browsers. Click it to open the Grid, and the back arrow to go back. The Grid stays on screen
-when the last browser closes. It then says "No browsers open", and the back arrow takes you back.
+While any test has a browser open, **Runs** and an open run show a **Watch browsers** button with
+the number of live browsers. Click it to open the Grid, and the back arrow to go back. The Grid
+stays on screen when the last browser closes. It then says "No browsers open", and the back arrow takes you back.
 
 Only Chromium browsers appear for now. Firefox and WebKit get no tile yet, as in **Runs**.
 

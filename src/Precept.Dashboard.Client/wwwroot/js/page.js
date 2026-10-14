@@ -389,8 +389,9 @@ export function openDetails(details, log) {
 // first, and not while the reader types in a field, where Esc belongs to the field.
 export function onEscape(owner) {
   const listener = e => {
-    // Our own dialogs, and MudBlazor's: one press of Esc closes the dialog on top and nothing under it.
-    if (e.key !== "Escape" || e.defaultPrevented || dialogs.length > 0 || document.querySelector(".mud-dialog")) return;
+    // Our own dialogs, and MudBlazor's dialogs and open menus: one press of Esc closes the one on top and
+    // nothing under it, so a menu opened beside the panel takes the first press and the panel the second.
+    if (e.key !== "Escape" || e.defaultPrevented || dialogs.length > 0 || document.querySelector(".mud-dialog, .mud-popover-open")) return;
     if (e.target instanceof Element && e.target.closest("input, select, textarea")) return;
     e.preventDefault();
     owner.invokeMethod("Escaped");

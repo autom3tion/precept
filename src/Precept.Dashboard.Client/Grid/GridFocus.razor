@@ -1,4 +1,4 @@
-@inject GridWall Grid
+@implements IDisposable
 @inject RunsState Runs
 @inject LiveSelection Selection
 @inject HashRouter Router
@@ -18,7 +18,7 @@
 </MudDialog>
 
 @code {
-    private MudDialog _dialog = null!;
+    private MudDialog? _dialog;
 
     private static readonly DialogOptions Options = new() { FullWidth = true, MaxWidth = MaxWidth.ExtraLarge, CloseButton = true, CloseOnEscapeKey = true };
 
@@ -32,12 +32,15 @@
         Runs.Run(Key.Run)?.Test(Key.TestId) is { } test ? (Key.Name.Length == 0 ? test.Name : $"{test.Name} · {Key.Name}") : "Focused browser";
 
     // An inline MudDialog taken off the page while it is still shown is left behind in the provider, so every way out hides it first.
-    private Task CloseAsync() => _dialog.CloseAsync();
+    private Task CloseAsync() => _dialog?.CloseAsync() ?? Task.CompletedTask;
+
+    // Browser Back with a tile focused, or the focused run leaving the grid, removes this component while it is shown.
+    public void Dispose() => _ = CloseAsync();
 
     private async Task OpenInResultsAsync()
     {
         Selection.Show(Key.Run, Key.TestId, Key.Name);
-        await _dialog.CloseAsync();
+        await CloseAsync();
         Router.Go(Route.Run(Key.Run));
     }
 }
