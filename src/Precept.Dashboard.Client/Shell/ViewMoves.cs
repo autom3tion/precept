@@ -14,7 +14,7 @@ internal enum ViewMove
 
 /// <summary>
 /// Which way the page moves between two routes. The tabs sit in a row, so a change of tab comes from
-/// the side the new tab is on; a project is inside the list, so opening one moves inward and leaving
+/// the side the new tab is on; a project or a run is inside its list, so opening one moves inward and leaving
 /// it moves outward — which is what Back looks like too, since Back is only another route change.
 /// </summary>
 internal static class ViewMoves
@@ -26,13 +26,14 @@ internal static class ViewMoves
             return to.Tab > from.Tab ? ViewMove.FromRight : ViewMove.FromLeft;
         }
 
-        // The grid and the list are two layouts of one view, and say so in Layout, not here.
-        if (from.ProjectId == to.ProjectId)
+        // What the page is inside of: a project or a run. The grid and the list are inside nothing.
+        var (was, now) = (from.ProjectId ?? from.RunId, to.ProjectId ?? to.RunId);
+        if (was == now)
         {
             return ViewMove.None;
         }
 
-        return to.ProjectId is null ? ViewMove.Out : ViewMove.In;
+        return now is null ? ViewMove.Out : ViewMove.In;
     }
 
     public static string? CssClass(ViewMove move) => move switch

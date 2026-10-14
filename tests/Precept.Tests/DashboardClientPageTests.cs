@@ -99,6 +99,33 @@ public class DashboardClientPageTests
         Check.Equal(PageTab.Projects, Route.Parse("#/projects/%E0%A4%A").Tab, "a broken escape still lands on Projects");
     }
 
+    [Test("A run has an address of its own, whatever its id holds")]
+    public void RunRoute()
+    {
+        Check.Equal("#/live/run/abc", Route.Run("abc").ToFragment(), "a plain id");
+        Check.Equal("abc", Route.Parse("#/live/run/abc").RunId, "read back");
+        Check.Equal(PageTab.Live, Route.Parse("#/live/run/abc").Tab, "on the Runs tab");
+
+        var odd = Route.Run("a/b c%d");
+        Check.Equal("a/b c%d", Route.Parse(odd.ToFragment()).RunId, "an id that needs escaping survives the round trip");
+
+        Check.Equal(Route.LiveList, Route.Parse("#/live/run/"), "no id is the list");
+        Check.Equal(PageTab.Live, Route.Parse("#/live/run/%E0%A4%A").Tab, "a broken escape stays on Runs, not an exception");
+        Check.True(Route.Parse("#/live/grid").RunId is null, "the grid is not a run");
+    }
+
+    [Test("Opening a run moves inward and leaving it moves outward")]
+    public void RunMoves()
+    {
+        Check.Equal(ViewMove.In, ViewMoves.Between(Route.LiveList, Route.Run("a")), "list to run");
+        Check.Equal(ViewMove.Out, ViewMoves.Between(Route.Run("a"), Route.LiveList), "run to list");
+        Check.Equal(ViewMove.In, ViewMoves.Between(Route.Run("a"), Route.Run("b")), "one run to another");
+        Check.Equal(ViewMove.None, ViewMoves.Between(Route.Run("a"), Route.Run("a")), "the same run");
+        Check.Equal(ViewMove.Out, ViewMoves.Between(Route.Run("a"), Route.Parse("#/live/grid")), "a run to the grid leaves the run");
+        Check.Equal(ViewMove.In, ViewMoves.Between(Route.Parse("#/live/grid"), Route.Run("a")), "and the grid's 'Open in results' arrives in one");
+        Check.Equal(ViewMove.FromRight, ViewMoves.Between(Route.Run("a"), Route.Project("p")), "a change of tab still wins");
+    }
+
     [Test("Preferences read the values an earlier page stored, and fall back on anything unreadable")]
     public void PreferencesDefaults()
     {
