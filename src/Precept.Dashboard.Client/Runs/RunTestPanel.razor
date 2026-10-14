@@ -1,0 +1,95 @@
+@inject LiveSelection Selection
+@inject FrameDisplay Frames
+
+@if (Test is not null)
+{
+    var final = Test.Final;
+    var status = RunText.StatusOf(Test);
+    var look = StatusStyle.Of(status);
+    <div class="dp-head">
+        <div class="dp-title-row">
+            <h3 class="dp-title">@Test.Name</h3>
+            <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="Close the detail panel" OnClick="Selection.CloseTest" />
+        </div>
+        <div class="dp-meta">
+            <span class="dp-status @look.Tone"><StatusIcon Status="status" Decorative="true" />@look.Label</span>
+            @if (Test.ClassName.Length > 0)
+            {
+                <span class="dp-class">@Test.ClassName</span>
+            }
+            @if (!Test.IsRunning)
+            {
+                <span class="faint">@CatalogText.Duration(TimeSpan.FromMilliseconds(Test.DurationMs))</span>
+            }
+            @if (Test.MaxAttempts > 1)
+            {
+                <span class="tag">attempt @Test.Attempt of @Test.MaxAttempts</span>
+            }
+        </div>
+    </div>
+    <div class="dp-body rv-detail">
+        @if (Test.IsRunning && Selection.BrowserOf(Test) is { } shown)
+        {
+            <h4>Browser</h4>
+            @if (Test.Browsers.Count > 1)
+            {
+                var names = Test.Browsers.Keys.ToList();
+                <MudTabs Class="dp-tabs" ActivePanelIndex="@names.IndexOf(shown)" ActivePanelIndexChanged="@(i => Selection.SelectBrowser(names[i]))" Elevation="0" MinimumTabWidth="72px" aria-label="Browser sessions">
+                    @foreach (var name in names)
+                    {
+                        <MudTabPanel @key="name" Text="@(name.Length == 0 ? "default" : name)" />
+                    }
+                </MudTabs>
+            }
+            <div class="rv-screen">
+                <img class="rv-frame" alt="" data-frame="@(new FrameKey(Run.Id, Test.Id, shown).Id)">
+                <p class="faint small">Live. Shows whatever the application shows, test credentials included.</p>
+            </div>
+        }
+        else if (Test.IsRunning && Frames.HasFramesFor(Run.Id, Test.Id))
+        {
+            <h4>Browser</h4>
+            <p class="faint">The browser session ended.</p>
+        }
+
+        @if (final?.Failure is { } failure)
+        {
+            <h4>Failure</h4>
+            <pre class="log bad">@FailureText(failure)</pre>
+        }
+        else if (final?.SkipReason is { } skipReason)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true">@skipReason</MudAlert>
+        }
+
+        <h4>@(Test.IsRunning ? "Log (live)" : "Log")</h4>
+        @if (!Test.IsRunning && final is null)
+        {
+            <p class="faint">This test finished before the dashboard connected. Its log is in the run's TRX report.</p>
+        }
+        else
+        {
+            <LogView @key="(Run.Id, Test.Id)" Class="log dp-log" Lines="Test.LogLines()" Version="Test.Version" />
+        }
+
+        @if (final is { Artifacts.Count: > 0 })
+        {
+            <h4>Artifacts · @final.Artifacts.Count</h4>
+            <ArtifactList RunId="@Run.Id" Artifacts="final.Artifacts.Select(ArtifactInfo.From).ToList()" />
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public RunView Run { get; set; } = null!;
+
+    /// <summary>Null when the selected test is not in the run any more: the panel is then closed by its owner.</summary>
+    [Parameter]
+    public TestView? Test { get; set; }
+
+    private static string FailureText(DashboardFailure failure) =>
+        failure.StackTrace is null
+            ? $"{failure.Type}: {failure.Message}"
+            : $"{failure.Type}: {failure.Message}\n\n{failure.StackTrace}";
+}

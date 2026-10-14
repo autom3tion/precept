@@ -1,0 +1,53 @@
+@inject LiveSelection Selection
+
+@* aria-current, not aria-selected: a plain list item has no selection state to report. *@
+<li class="@(Selected ? "pv-row rv-row selected" : "pv-row rv-row")" tabindex="0" data-row="@Test.Id" aria-current="@(Selected ? "true" : null)"
+    @onclick="() => Selection.SelectTest(RunId, Test.Id)">
+    <StatusIcon Status="RunText.StatusOf(Test)" />
+    <span class="pv-main">
+        <span class="pv-name">@Test.Name</span>
+        @if (Test.MaxAttempts > 1)
+        {
+            <span class="tag">attempt @Test.Attempt of @Test.MaxAttempts</span>
+        }
+        @if (ShowLive && Test.Live.Count > 0)
+        {
+            <span class="rv-last">@Test.Live[^1].Text</span>
+        }
+    </span>
+    @if (ShowLive && Test.ThumbSession is { } thumb)
+    {
+        <img class="rv-thumb" alt="" data-frame="@(new FrameKey(RunId, Test.Id, thumb).Id)">
+    }
+    <span class="pv-ran faint">@(Test.IsRunning ? "" : CatalogText.Duration(TimeSpan.FromMilliseconds(Test.DurationMs)))</span>
+</li>
+
+@code {
+    private long _drawnVersion = -1;
+    private bool _drawnSelected;
+    private bool _drawnShowLive;
+
+    [Parameter, EditorRequired]
+    public string RunId { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public TestView Test { get; set; } = null!;
+
+    [Parameter]
+    public bool Selected { get; set; }
+
+    [Parameter]
+    public bool ShowLive { get; set; }
+
+    // A run of two thousand tests redraws its list on every tick; a row whose test has not changed
+    // since it was last drawn is skipped, so a log line costs one row, not the list.
+    protected override bool ShouldRender() =>
+        Test.Version != _drawnVersion || Selected != _drawnSelected || ShowLive != _drawnShowLive;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        _drawnVersion = Test.Version;
+        _drawnSelected = Selected;
+        _drawnShowLive = ShowLive;
+    }
+}

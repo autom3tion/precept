@@ -716,10 +716,28 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
 .link-btn { color: var(--accent); font-size: inherit; }
 .link-btn:hover { text-decoration: underline; }
 
+/* A run's own page. It wears the explorer's header, tools, rows and panel; only its body differs:
+   one list and a panel, with no suites beside them. */
+.run-view { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 12px 16px 0; }
+.rv-when { font-size: 12px; }
+.rv-summary { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.rv-progress { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rv-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.rv-body.has-panel { grid-template-columns: minmax(0, 1fr) var(--panel-w, 480px); }
+.rv-tests { padding-left: 0; }
+.rv-last { display: block; font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rv-thumb { width: 96px; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 4px; border: 1px solid var(--line); background: var(--bg-2); }
+.rv-thumb:not([src]) { visibility: hidden; }
+.rv-detail { padding: 0 16px 16px; overflow: auto; }
+.rv-detail h4 { margin: 14px 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.rv-screen { border: 1px solid var(--line); border-radius: var(--r-control); padding: 8px; background: var(--bg-2); }
+.rv-frame { display: block; width: 100%; border-radius: 4px; }
+
 /* Between a phone and a wide screen there is no room for a third column: the detail is a drawer over
    the right edge, with the view dimmed behind it, and the two panes keep their width. */
 @media (max-width: 1280px) {
   .pv-body.has-panel { grid-template-columns: var(--side-w, 300px) minmax(0, 1fr); }
+  .rv-body.has-panel { grid-template-columns: minmax(0, 1fr); }
   .dp-wrap { position: fixed; inset: 0; z-index: 45; justify-content: flex-end; }
   .dp-backdrop { display: block; position: absolute; inset: 0; background: #0009; animation: fade-in var(--fast) ease-out; }
   .detail-panel { flex: none; width: min(560px, 100%); height: 100%; border-left: 1px solid var(--line-2); box-shadow: var(--shadow); animation: slide-in var(--fast) ease-out; }
@@ -743,6 +761,9 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
   .project-mode #projects { flex: none; min-height: 100%; }
   /* One column, and its rows keep their own height: stretched, a short list left a gap above itself. */
   .pv-body { flex: 1 0 auto; grid-template-columns: minmax(0, 1fr); align-content: start; }
+  .rv-body { flex: 1 0 auto; }
+  .run-view { padding: 8px 8px 0; }
+  .rv-thumb { display: none; }
   .pv-actions { margin-left: 0; width: 100%; }
   .pv-filter { flex: 1 1 140px; }
   .pv-side { border-right: 0; }

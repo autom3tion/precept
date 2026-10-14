@@ -30,6 +30,9 @@
                     case { Tab: PageTab.Projects }:
                         <ProjectsView />
                         break;
+                    case { Tab: PageTab.Live, Layout: LiveLayout.List, RunId: { } runId }:
+                        <RunPageView @key="runId" RunId="@runId" />
+                        break;
                     default:
                         <LiveRuns Layout="route.Layout" />
                         break;

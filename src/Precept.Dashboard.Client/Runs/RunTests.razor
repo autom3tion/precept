@@ -1,0 +1,77 @@
+@implements IDisposable
+@inject LiveSelection Selection
+@inject BrowserPage Browser
+
+@{
+    var view = Selection.View(Run);
+    var selected = Selection.TestIn(Run.Id);
+}
+
+<section @ref="_pane" class="pv-tests rv-tests" aria-label="Tests">
+    @if (view.IsEmpty && Run.Tests.Any() && Selection.FilterActive)
+    {
+        <EmptyState Icon="@Icons.Material.Outlined.FilterAltOff" Text="No test matches the filters.">
+            <MudButton Variant="Variant.Text" OnClick="Selection.ClearFilter">Clear the filters</MudButton>
+        </EmptyState>
+    }
+    else if (view.IsEmpty)
+    {
+        <EmptyState Icon="@Icons.Material.Outlined.Checklist" Text="@(Run.IsActive ? "No test has started yet." : "This run has no results.")" />
+    }
+    else
+    {
+        @if (view.Running.Count > 0)
+        {
+            <div class="pv-suite-head"><h3>Running</h3><span class="faint">@view.Running.Count</span></div>
+            <ol class="list">
+                @foreach (var test in view.Running)
+                {
+                    <RunTestRow @key="test.Id" RunId="@Run.Id" Test="test" Selected="test.Id == selected" ShowLive="true" />
+                }
+            </ol>
+        }
+        @foreach (var group in view.Finished)
+        {
+            <div class="pv-suite-head" @key="group.ClassName"><h3>@group.ClassName</h3><span class="faint">@group.Tests.Count</span></div>
+            <ol class="list">
+                @foreach (var test in group.Tests)
+                {
+                    <RunTestRow @key="test.Id" RunId="@Run.Id" Test="test" Selected="test.Id == selected" ShowLive="false" />
+                }
+            </ol>
+        }
+    }
+</section>
+
+@code {
+    private ElementReference _pane;
+    private DotNetObjectReference<RunTests>? _self;
+
+    [Parameter, EditorRequired]
+    public RunView Run { get; set; } = null!;
+
+    /// <summary>Enter on a focused row opens it in the panel.</summary>
+    [JSInvokable]
+    public void RowOpened(string testId) => Selection.SelectTest(Run.Id, testId);
+
+    /// <summary>↑ or ↓ moved to another row: the panel follows the keyboard once it is open, and not before.</summary>
+    [JSInvokable]
+    public void RowMoved(string testId)
+    {
+        if (Selection.TestIn(Run.Id) is not null)
+        {
+            Selection.SelectTest(Run.Id, testId);
+        }
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _self = DotNetObjectReference.Create(this);
+            Browser.TestRows(_pane, _self);
+        }
+    }
+
+    public void Dispose() => _self?.Dispose();
+}

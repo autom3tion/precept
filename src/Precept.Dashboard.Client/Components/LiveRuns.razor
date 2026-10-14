@@ -105,21 +105,6 @@
                 }
             }
         </section>
-        <section class="pane" aria-label="Tests">
-            <h2>Tests</h2>
-            @if (run is not null)
-            {
-                <TestList Run="run" />
-            }
-            else if (Router.Current.RunId is { } picked)
-            {
-                @* A past run is sent only when it is picked, so there is a moment with nothing to draw. *@
-                <p class="faint small">@(History.IsGone(picked) ? "This run is no longer kept." : "Loading the run…")</p>
-            }
-        </section>
-        <section class="pane detail" aria-label="Test detail">
-            <TestDetail Run="run" Test="run?.Test(Selection.TestIn(run?.Id))" />
-        </section>
     </div>
     }
 </section>
