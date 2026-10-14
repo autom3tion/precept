@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Components;
 using Precept.Dashboard.Client.State;
 
-namespace Precept.Dashboard.Client.Components;
+namespace Precept.Dashboard.Client.Shared;
 
 /// <summary>
 /// A component that shows live state: it redraws on every <see cref="RenderSchedule.Tick"/>. Blazor

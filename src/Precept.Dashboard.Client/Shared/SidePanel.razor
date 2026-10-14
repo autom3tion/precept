@@ -1,0 +1,63 @@
+@implements IDisposable
+@inject Preferences Preferences
+@inject BrowserPage Browser
+
+@*
+    A panel at the page's right edge: beside the list on a wide screen, over it on a narrow one. It is
+    hidden rather than removed while closed, so its resize handle is wired once and the width the
+    reader dragged it to is there when it opens again.
+*@
+<div class="dp-wrap" hidden="@(!Open)">
+    <div class="dp-backdrop" @onclick="OnClose"></div>
+    <aside class="detail-panel" role="complementary" aria-label="@Label">
+        <div @ref="_handle" class="dp-handle" role="separator" aria-orientation="vertical" aria-label="Resize the panel" tabindex="0"></div>
+        @ChildContent
+    </aside>
+</div>
+
+@code {
+    private ElementReference _handle;
+    private DotNetObjectReference<SidePanel>? _self;
+    private ScriptHandle? _escape;
+
+    [Parameter]
+    public bool Open { get; set; }
+
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = "";
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    [JSInvokable]
+    public void Resized(int width) => Preferences.DetailWidth = width;
+
+    /// <summary>Esc closes the panel; a dialog or a field on the page takes it first.</summary>
+    [JSInvokable]
+    public void Escaped()
+    {
+        if (Open)
+        {
+            _ = OnClose.InvokeAsync();
+        }
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _self = DotNetObjectReference.Create(this);
+            Browser.ResizePanel(_handle, Preferences.DetailWidth ?? 480, _self);
+            _escape = Browser.OnEscape(_self);
+        }
+    }
+
+    public void Dispose()
+    {
+        _escape?.Dispose();
+        _self?.Dispose();
+    }
+}

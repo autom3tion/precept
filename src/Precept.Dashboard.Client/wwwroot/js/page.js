@@ -314,8 +314,10 @@ export function resizeSide(handle, width, owner) {
 
 // The detail panel: its left edge follows the pointer, and it leaves the list and the tests room.
 export function resizePanel(handle, width, owner) {
-  const body = handle.closest(".pv-body");
-  const room = () => body.clientWidth - (parseFloat(body.style.getPropertyValue("--side-w")) || 300) - 360;
+  // The run page lays its panel out in .rv-body, which has no suite column to leave room for.
+  const body = handle.closest(".pv-body, .rv-body");
+  const side = body.classList.contains("pv-body") ? parseFloat(body.style.getPropertyValue("--side-w")) || 300 : 0;
+  const room = () => body.clientWidth - side - 360;
   resizer(handle, body, "--panel-w", width, 320, room, ev => body.getBoundingClientRect().right - ev.clientX, -1, owner);
 }
 
@@ -382,7 +384,8 @@ export function openDetails(details, log) {
 // first, and not while the reader types in a field, where Esc belongs to the field.
 export function onEscape(owner) {
   const listener = e => {
-    if (e.key !== "Escape" || e.defaultPrevented || dialogs.length > 0) return;
+    // Our own dialogs, and MudBlazor's: one press of Esc closes the dialog on top and nothing under it.
+    if (e.key !== "Escape" || e.defaultPrevented || dialogs.length > 0 || document.querySelector(".mud-dialog")) return;
     if (e.target instanceof Element && e.target.closest("input, select, textarea")) return;
     e.preventDefault();
     owner.invokeMethod("Escaped");
