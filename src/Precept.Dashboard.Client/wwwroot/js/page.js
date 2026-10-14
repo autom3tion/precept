@@ -316,8 +316,8 @@ export function resizeSide(handle, width, owner) {
 export function resizePanel(handle, width, owner) {
   // The run page lays its panel out in .rv-body, which has no suite column to leave room for.
   const body = handle.closest(".pv-body, .rv-body");
-  const side = body.classList.contains("pv-body") ? parseFloat(body.style.getPropertyValue("--side-w")) || 300 : 0;
-  const room = () => body.clientWidth - side - 360;
+  // Read on every drag: the reader can widen the suite column after the panel is wired.
+  const room = () => body.clientWidth - (body.classList.contains("pv-body") ? parseFloat(body.style.getPropertyValue("--side-w")) || 300 : 0) - 360;
   resizer(handle, body, "--panel-w", width, 320, room, ev => body.getBoundingClientRect().right - ev.clientX, -1, owner);
 }
 
