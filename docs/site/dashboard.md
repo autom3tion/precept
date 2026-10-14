@@ -136,24 +136,13 @@ live, and appears in history when it ends.
 The **Runs** tab shows every run of the projects on your list, whether you started it from a
 terminal, an IDE or the Projects tab.
 
-- **Now.** The runs that are going, one card each, with the environment, the start time and live
-  counts.
-- **History.** Every run the dashboard keeps, newest first, with its environment, start time and
-  counts. See [History](#history).
-- **Tests.** Running tests at the top, with their latest log line. Finished tests grouped by class,
-  each with a status dot and its duration. A retried test shows which attempt it is on.
-- **Detail.** The selected test's log, live while it runs. Its failure and stack trace. Its
-  artifacts, which open from the page. See [Artifacts](#artifacts).
-- **Browsers.** A running test that drives Chromium shows a small live picture of its page. Open the
-  test to watch it at full size. A test with several browser sessions gets a tab for each. Firefox
-  and WebKit are not shown yet.
+- **Now.** The runs that are going, one card each. A card shows the project, the environment, when
+  the run started and how long it has been going, how many tests are done, and the counts so far.
+- **History.** Every run the dashboard keeps, in a table. See [History](#history).
 
 A run you started from the **Projects** tab says so on its card, for example "from Projects ·
-Checkout". Click that line to go back to the project. Runs started from a terminal or an IDE have
-no such line.
-
-Click any run, going or past, to see its tests. Click a test to see its log, failure and artifacts.
-A past run opens the same way as one that is running.
+Checkout". Click that line to go to the project. Runs started from a terminal or an IDE have no
+such line.
 
 Before the first run the tab says "No runs yet". Start one from **Projects**, or run your tests as
 usual.
@@ -161,17 +150,39 @@ usual.
 If you ran tests and nothing appeared, the project is not on the list yet. See
 [When a run does not appear](#when-a-run-does-not-appear).
 
+### Opening a run
+
+Click a card, or a row of the table, to open the run. A past run opens the same way as one that is
+running. Each run has its own address, so you can reload the page, use the browser's Back button, or
+send the link to yourself. The back arrow at the top takes you back to **Runs**.
+
+- **Header.** The project, the environment, how the run stands, and when it started. While the run
+  is going, a bar shows how far it has got.
+- **Tests.** Running tests at the top, with their latest log line. Finished tests grouped by class,
+  each with its status and duration. A retried test shows which attempt it is on.
+- **Detail.** Click a test to open its panel: the log, live while the test runs, its failure and
+  stack trace, and its artifacts, which open from the page. See [Artifacts](#artifacts). `↑` and `↓`
+  move between tests, and `Esc` closes the panel.
+- **Browsers.** A running test that drives Chromium shows a small live picture of its page. Open the
+  test to watch it at full size. A test with several browser sessions gets a tab for each. Firefox
+  and WebKit are not shown yet.
+
+A past run is loaded when you open it. Until it arrives the page says "Loading the run…". If the
+dashboard no longer keeps the run, for example after you shortened how long runs are kept, it says
+"This run is no longer kept."
+
 ### History
 
 Under **History** the tab lists the runs the dashboard keeps.
 
-- The box beside the heading shows one project's runs, or every project's.
-- **Show older runs** loads more.
+- Click a column's heading to sort by it, and again to reverse the order. The table sorts the runs
+  it has loaded. **Show older runs** loads more.
+- **Project** shows one project's runs, or every project's.
 - A run that stopped before it finished says "The run ended without finishing", and shows the tests
   it got to.
 
-Runs are kept in `~/.precept/dashboard.db`, which only you can read, for 90 days. **⚙ → Keep runs
-for** changes that to 30, 90 or 180 days, or a year. This is the dashboard's setting, not the
+Runs are kept in `~/.precept/dashboard.db`, which only you can read, for 90 days. **Keep runs for**,
+above the table, changes that to 30, 90 or 180 days, or a year. This is the dashboard's setting, not the
 browser's: every page open on the dashboard shares it. Choosing a shorter time deletes the older
 runs at once, and they cannot be brought back from the page.
 
@@ -189,7 +200,7 @@ with no results. Update the tool.
 
 ### Filtering tests
 
-The toolbar at the top of **Runs** narrows the tests you see.
+The toolbar of an open run narrows the tests you see.
 
 | Control | What it does |
 | --- | --- |
@@ -197,16 +208,16 @@ The toolbar at the top of **Runs** narrows the tests you see.
 | Search | Shows only tests whose name or class contains the text. Press `/` to jump to it. |
 
 Running tests always stay visible whatever outcome you pick, so a run in progress never looks empty.
-When nothing matches, **Clear filter** resets both. The search also applies in the [Grid](#grid).
+When nothing matches, **Clear the filters** resets both. The search also applies in the [Grid](#grid).
 
 ## Grid
 
 The Grid shows every Chromium browser that a running test has open, across all runs. Use it to
 watch a parallel run at a glance.
 
-While any test has a browser open, **Runs** shows a **Watch browsers** button with the number
-of live browsers. Click it to open the Grid, and **← Results** to go back. The Grid stays on screen
-when the last browser closes. It then says "No browsers open", and **← Results** takes you back.
+While any test has a browser open, **Runs** and an open run show a **Watch browsers** button with the number
+of live browsers. Click it to open the Grid, and the back arrow to go back. The Grid stays on screen
+when the last browser closes. It then says "No browsers open", and the back arrow takes you back.
 
 Only Chromium browsers appear for now. Firefox and WebKit get no tile yet, as in **Runs**.
 
@@ -225,7 +236,7 @@ There is one tile per browser. A test with two browser sessions has two tiles.
 Hover over a tile, or move the focus to it, to see the test's latest log line.
 
 **Focus a tile.** Click it to open it large, with the page at full size and the test's log beside
-it. **Open in results →** takes you to the test in **Runs**. Press `Esc` or ✕ to
+it. **Open in results** takes you to the test in its run. Press `Esc` or **Close** to
 close it.
 
 The Grid keeps the search box and hides the outcome buttons, because a finished tile fades within

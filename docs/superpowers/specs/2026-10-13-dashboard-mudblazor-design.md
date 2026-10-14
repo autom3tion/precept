@@ -451,3 +451,27 @@ file's path, and `HistoryHub` answers the asking page with a `RecentRunsMessage`
 
 **Not included:** analytics per test (flaky tests, slowest tests, a test's duration over time). The
 store keeps only each test's latest result, so that needs its own design.
+
+### 14.2 A run has its own page, and where this step departs from sections 5 and 9 (2026-10-13)
+
+Decided while planning step 5.
+
+- **A run opens on its own page, at `#/live/run/{id}`.** Section 9 lists "an open run" without
+  saying where; section 4.5 already has "opening a project or a run" move inward. The Runs tab is
+  the overview (live cards and the history table) and nothing is selected on it. The page no longer
+  opens the newest run by itself: a run going now is a card at the top, one click away.
+- **The retention setting is in the history table's toolbar and nowhere else.** It left the ⚙ menu,
+  so the setting sits beside the runs it deletes.
+- **The history table sorts the runs it has loaded.** The dashboard hands history out fifty runs at
+  a time, newest first. Sorting on the server is not added.
+- **An open run's test rows are not virtualised in this step.** A row is skipped when its test has
+  not changed, as before. Virtualising rows is one piece of work for the explorer and for a run, and
+  has its own plan (3b).
+- **The grid's focused tile and the artifact viewer are inline `MudDialog`s**, shown while the state
+  that owns them says so.
+- **An open run's status chips are All, Failed, Passed and Skipped.** Section 5's "Not run" chip is
+  not offered there (`LiveSelection.RunFilters`): a run has no test it has not run, so the chip
+  would always count nothing.
+- **A live run's card leads with the run's name, with the environment chip beside it and the
+  progress bar along its top edge**, rather than section 9's "EnvironmentChip, then a progress bar".
+  The card wears the project card's shell so the two tabs look alike.
