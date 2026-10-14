@@ -472,6 +472,6 @@ Decided while planning step 5.
 - **An open run's status chips are All, Failed, Passed and Skipped.** Section 5's "Not run" chip is
   not offered there (`LiveSelection.RunFilters`): a run has no test it has not run, so the chip
   would always count nothing.
-- **A live run's card leads with the run's name, with the environment chip beside it and the
-  progress bar along its top edge**, rather than section 9's "EnvironmentChip, then a progress bar".
-  The card wears the project card's shell so the two tabs look alike.
+- **A live run's card leads with the run's name, with the environment chip in the state row under
+  it and the progress bar along its top edge**, rather than section 9's "EnvironmentChip, then a
+  progress bar". The card wears the project card's shell so the two tabs look alike.
