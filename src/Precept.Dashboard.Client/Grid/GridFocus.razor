@@ -4,7 +4,7 @@
 @inject HashRouter Router
 
 @* One tile large, streamed in full, with its log beside it. MudBlazor keeps Tab inside it and closes it on Esc. *@
-<MudDialog Visible="true" VisibleChanged="@(shown => { if (!shown) { _ = OnClose.InvokeAsync(); } })" Options="Options" ContentClass="gf-content">
+<MudDialog @ref="_dialog" Visible="true" VisibleChanged="@(shown => { if (!shown) { _ = OnClose.InvokeAsync(); } })" Options="Options" ContentClass="gf-content">
     <TitleContent>
         <span class="gf-title">@Title</span>
     </TitleContent>
@@ -12,12 +12,14 @@
         <GridFocusBody Key="Key" />
     </DialogContent>
     <DialogActions>
-        <MudButton Variant="Variant.Text" EndIcon="@Icons.Material.Filled.ArrowForward" OnClick="OpenInResults">Open in results</MudButton>
-        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="@(() => OnClose.InvokeAsync())">Close</MudButton>
+        <MudButton Variant="Variant.Text" EndIcon="@Icons.Material.Filled.ArrowForward" OnClick="OpenInResultsAsync">Open in results</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="CloseAsync">Close</MudButton>
     </DialogActions>
 </MudDialog>
 
 @code {
+    private MudDialog _dialog = null!;
+
     private static readonly DialogOptions Options = new() { FullWidth = true, MaxWidth = MaxWidth.ExtraLarge, CloseButton = true, CloseOnEscapeKey = true };
 
     [Parameter, EditorRequired]
@@ -29,10 +31,13 @@
     private string Title =>
         Runs.Run(Key.Run)?.Test(Key.TestId) is { } test ? (Key.Name.Length == 0 ? test.Name : $"{test.Name} · {Key.Name}") : "Focused browser";
 
-    private void OpenInResults()
+    // An inline MudDialog taken off the page while it is still shown is left behind in the provider, so every way out hides it first.
+    private Task CloseAsync() => _dialog.CloseAsync();
+
+    private async Task OpenInResultsAsync()
     {
         Selection.Show(Key.Run, Key.TestId, Key.Name);
-        Grid.Unfocus();
+        await _dialog.CloseAsync();
         Router.Go(Route.Run(Key.Run));
     }
 }

@@ -91,6 +91,9 @@ internal sealed class BrowserPage(IJSRuntime js) : IPageStorage, IAsyncDisposabl
     /// <summary>Hands focus back to whatever opened the dialog.</summary>
     public void CloseDialog(ElementReference box) => Module.InvokeVoid("closeDialog", box);
 
+    /// <summary>Puts focus on a tile's button, for when the dialog that opened from it closes.</summary>
+    public void FocusTile(string id) => Module.InvokeVoid("focusTile", id);
+
     /// <summary>The input "/" moves the cursor to.</summary>
     public void SetSearch(ElementReference input) => Module.InvokeVoid("setSearch", input);
 

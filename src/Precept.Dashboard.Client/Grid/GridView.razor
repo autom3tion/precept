@@ -105,6 +105,11 @@
 
     private void CloseFocus()
     {
+        if (Grid.Focused is { } key)
+        {
+            Browser.FocusTile(key.Id);
+        }
+
         Grid.Unfocus();
         Schedule.Request();
     }

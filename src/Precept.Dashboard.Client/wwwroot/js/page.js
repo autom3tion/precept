@@ -224,6 +224,11 @@ document.addEventListener("keydown", e => {
 // slash, and a dialog on top keeps it.
 let search = null;
 
+export function focusTile(id) {
+  // After the frame: the dialog's own teardown moves focus to the body, and would undo an earlier call.
+  requestAnimationFrame(() => document.querySelector(`[data-tile="${CSS.escape(id)}"]`)?.focus());
+}
+
 export function setSearch(input) {
   search = input;
 }
