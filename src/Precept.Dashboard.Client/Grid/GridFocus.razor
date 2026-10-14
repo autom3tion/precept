@@ -94,7 +94,7 @@
     {
         Selection.Show(run.Id, test.Id, Key.Name);
         Grid.Unfocus();
-        Router.Go(Route.LiveList);
+        Router.Go(Route.Run(run.Id));
     }
 
     private static string Where(RunView run, TestView test) =>

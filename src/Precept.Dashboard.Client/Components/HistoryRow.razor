@@ -1,4 +1,4 @@
-@inject LiveSelection Selection
+@inject HashRouter Router
 
 @*
     A past run in the Runs list. Drawn from the store's summary alone: the run itself is asked for
@@ -6,7 +6,7 @@
 *@
 <li class="card run-card history-row @(Selected ? "selected" : "")">
     <button type="button" class="run-select" aria-pressed="@(Selected ? "true" : "false")"
-            @onclick="() => Selection.SelectRun(Run.Id)">
+            @onclick="() => Router.Go(Route.Run(Run.Id))">
         <span class="run-name"><span class="dot @Status"></span>@Name</span>
         <span class="run-meta">
             <span class="chip env">@Run.Environment</span>

@@ -7,6 +7,7 @@ using GridWall = client::Precept.Dashboard.Client.State.GridWall;
 using LiveSelection = client::Precept.Dashboard.Client.State.LiveSelection;
 using RunText = client::Precept.Dashboard.Client.Runs.RunText;
 using RunsState = client::Precept.Dashboard.Client.State.RunsState;
+using TestFilter = client::Precept.Dashboard.Client.Catalog.TestFilter;
 using TestStatus = client::Precept.Dashboard.Client.Catalog.TestStatus;
 using WatchPlanner = client::Precept.Dashboard.Client.State.WatchPlanner;
 using PageMessages = client::Precept.Dashboard.Client.Wire.PageMessages;
@@ -150,16 +151,15 @@ public class DashboardClientStateTests
             RunMessage(new TestStartingMessage { TestId = "b" }),
             RunMessage(new LiveSessionAttachedMessage { TestId = "a", Session = "", Kind = "chromium" }));
         var selection = new LiveSelection();
-        selection.Offer(RunId, catchingUp: false);
         var planner = new WatchPlanner(runs, selection);
 
-        var first = planner.Plan(planner.ListWatches());
+        var first = planner.Plan(planner.ListWatches(RunId));
         Check.Equal("watch|a|thumb", Describe(first.Single()), "a thumbnail for the one test with a browser");
-        Check.Equal(0, planner.Plan(planner.ListWatches()).Count, "and nothing again while nothing changed");
+        Check.Equal(0, planner.Plan(planner.ListWatches(RunId)).Count, "and nothing again while nothing changed");
 
         Apply(runs, RunMessage(new LiveSessionAttachedMessage { TestId = "b", Session = "", Kind = "chromium" }));
-        selection.SelectTest("a");
-        var second = planner.Plan(planner.ListWatches()).Select(Describe).ToArray();
+        selection.SelectTest(RunId, "a");
+        var second = planner.Plan(planner.ListWatches(RunId)).Select(Describe).ToArray();
         Check.Equal(new[] { "watch|a|full", "watch|b|thumb" }, second.Order().ToArray(), "the selected test in full, the other as a thumbnail");
 
         var hidden = planner.Plan(new Dictionary<ClientFrameKey, string>()).Select(Describe).ToArray();
@@ -175,9 +175,8 @@ public class DashboardClientStateTests
             RunMessage(new TestStartingMessage { TestId = "a" }),
             RunMessage(new LiveSessionAttachedMessage { TestId = "a", Session = "", Kind = "chromium" }));
         var selection = new LiveSelection();
-        selection.Offer(RunId, catchingUp: false);
         var planner = new WatchPlanner(runs, selection);
-        planner.Plan(planner.ListWatches());
+        planner.Plan(planner.ListWatches(RunId));
 
         var forgotten = planner.Forget(RunId, "a");
 
@@ -265,34 +264,86 @@ public class DashboardClientStateTests
         Check.Equal(1, grid.Tiles(Start).Count, "and a run that is gone takes its filter with it");
     }
 
-    [Test("A page that opens on stored runs selects the newest, which the dashboard replays last")]
-    public void NewestRunSelected()
+    [Test("A test is selected only in its own run")]
+    public void ATestIsSelectedOnlyInItsOwnRun()
     {
         var selection = new LiveSelection();
 
-        // The dashboard replays its runs oldest first.
-        selection.Offer("oldest", catchingUp: true);
-        selection.Offer("middle", catchingUp: true);
-        selection.Offer("newest", catchingUp: true);
-        Check.Equal("newest", selection.RunId, "the run at the top of the list is the one shown");
+        selection.SelectTest("run-1", "a");
+        Check.Equal("a", selection.TestIn("run-1"), "selected in the run it was picked in");
+        Check.True(selection.TestIn("run-2") is null, "and in no other: two runs of one project have the same test ids");
+        Check.True(selection.TestIn(null) is null, "nor when no run is open");
 
-        selection.Offer("started-later", catchingUp: false);
-        Check.Equal("newest", selection.RunId, "a run that starts once the page is open does not take the view away");
+        selection.Show("run-2", "b", "admin");
+        Check.Equal("b", selection.TestIn("run-2"), "the Grid's 'Open in results' picks a test and its browser");
+        Check.Equal("admin", selection.Browser, "the browser it was showing");
+        Check.True(selection.TestIn("run-1") is null, "and the other run's test is no longer picked");
 
-        selection.SelectRun("oldest");
-        selection.Offer("middle", catchingUp: true);
-        selection.Offer("newest", catchingUp: true);
-        Check.Equal("oldest", selection.RunId, "a run the reader picked survives the replay after a reconnect");
+        selection.Forget("run-1");
+        Check.Equal("b", selection.TestIn("run-2"), "forgetting another run changes nothing");
+        selection.Forget("run-2");
+        Check.True(selection.TestIn("run-2") is null, "a forgotten run takes its selection with it");
+
+        selection.SelectTest("run-1", "a");
+        selection.CloseTest();
+        Check.True(selection.TestIn("run-1") is null, "closing the panel unselects");
     }
 
-    [Test("A page with nothing selected selects a run that starts later")]
-    public void FirstLiveRunSelected()
+    [Test("An open run's tests are counted and grouped under the search and the status filter")]
+    public void RunTestsUnderFilters()
     {
+        var runs = Feed(
+            UiMessages.Session(Session),
+            RunMessage(new TestStartingMessage { TestId = "a", DisplayName = "Pay by card", ClassName = "Checkout" }),
+            RunMessage(new TestFinishedMessage { TestId = "a", DisplayName = "Pay by card", ClassName = "Checkout", Outcome = PreceptOutcome.Failed }),
+            RunMessage(new TestStartingMessage { TestId = "b", DisplayName = "Pay by invoice", ClassName = "Checkout" }),
+            RunMessage(new TestFinishedMessage { TestId = "b", DisplayName = "Pay by invoice", ClassName = "Checkout", Outcome = PreceptOutcome.Passed }),
+            RunMessage(new TestStartingMessage { TestId = "c", DisplayName = "Sign in", ClassName = "Account" }));
+        var run = runs.Run(RunId)!;
         var selection = new LiveSelection();
 
-        selection.Offer("first", catchingUp: false);
+        var counts = selection.Counts(run);
+        Check.Equal(3, counts[TestFilter.All], "all of them");
+        Check.Equal(1, counts[TestFilter.Failed], "one failed");
+        Check.Equal(1, counts[TestFilter.Passed], "one passed");
+        Check.Equal(0, counts[TestFilter.Skipped], "none skipped");
+        Check.False(counts.ContainsKey(TestFilter.NotRun), "a run has no tests it has not run: only the four are offered");
 
-        Check.Equal("first", selection.RunId, "a reader who opened an empty page sees the run as soon as it starts");
+        var all = selection.View(run);
+        Check.Equal(new[] { "c" }, all.Running.Select(t => t.Id).ToArray(), "running tests first");
+        Check.Equal(new[] { "Checkout" }, all.Finished.Select(g => g.ClassName).ToArray(), "finished ones by class");
+
+        selection.Filter(TestFilter.Failed);
+        var failed = selection.View(run);
+        Check.Equal(new[] { "a" }, failed.Finished.Single().Tests.Select(t => t.Id).ToArray(), "only the failed one");
+        Check.Equal(1, failed.Running.Count, "a running test stays whatever the status: a run under way must not look empty");
+
+        selection.SearchFor("invoice");
+        Check.True(selection.View(run).IsEmpty, "search and status together match nothing");
+        Check.Equal(1, selection.Counts(run)[TestFilter.Passed], "the counts are of what the search leaves");
+
+        Check.Equal(0, selection.Counts(null)[TestFilter.All], "no run, no tests");
+    }
+
+    [Test("Only the open run is watched")]
+    public void OnlyTheOpenRunIsWatched()
+    {
+        var runs = Feed(
+            UiMessages.Session(Session),
+            RunMessage(new TestStartingMessage { TestId = "a" }),
+            RunMessage(new LiveSessionAttachedMessage { TestId = "a", Session = "", Kind = "chromium" }));
+        var selection = new LiveSelection();
+        var planner = new WatchPlanner(runs, selection);
+
+        Check.Equal(0, planner.ListWatches(null).Count, "no run open, nothing watched");
+        Check.Equal(0, planner.ListWatches("another-run").Count, "nor for a run the page does not hold");
+
+        selection.SelectTest("another-run", "a");
+        var watches = planner.ListWatches(RunId);
+        Check.Equal(DashboardStreamMode.Thumb, watches.Single().Value, "a test of the same id picked in another run is not shown in full here");
+
+        selection.SelectTest(RunId, "a");
+        Check.Equal(DashboardStreamMode.Full, planner.ListWatches(RunId).Single().Value, "picked in this run, it is");
     }
 
     private static readonly DateTimeOffset Start = new(2026, 9, 24, 12, 0, 0, TimeSpan.Zero);

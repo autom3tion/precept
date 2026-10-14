@@ -438,19 +438,14 @@ internal sealed class ProjectPage
     /// <summary>Takes a project off the list; the caller has asked the reader first.</summary>
     public bool Remove(string projectId) => _connection.Send(Command("removeProject", projectId));
 
-    /// <summary>Opens a run on Runs, with nothing in it selected yet.</summary>
-    public void OpenLiveRun(string runId)
-    {
-        _live.SelectRun(runId);
-        _router.Go(Route.LiveList);
-    }
+    /// <summary>Opens a run on its own page, with nothing in it selected yet.</summary>
+    public void OpenLiveRun(string runId) => _router.Go(Route.Run(runId));
 
-    /// <summary>Opens a test's latest run on Runs, with the test selected.</summary>
+    /// <summary>Opens a test's latest run, with the test selected.</summary>
     public void OpenLog(string runId, string testId)
     {
-        _live.SelectRun(runId);
-        _live.SelectTest(testId);
-        _router.Go(Route.LiveList);
+        _live.SelectTest(runId, testId);
+        _router.Go(Route.Run(runId));
     }
 
     /// <summary>The connection dropped: whatever was in flight on it is lost, and the replay brings the data back.</summary>

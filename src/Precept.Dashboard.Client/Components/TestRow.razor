@@ -2,7 +2,7 @@
 
 <li>
     <button type="button" class="lr-row @(Selected ? "selected" : "")" aria-pressed="@(Selected ? "true" : "false")"
-            @onclick="() => Selection.SelectTest(Test.Id)">
+            @onclick="() => Selection.SelectTest(RunId, Test.Id)">
         <span class="dot @Test.Status" title="@Test.Status"></span>
         <span class="lr-main">
             <span class="lr-name">

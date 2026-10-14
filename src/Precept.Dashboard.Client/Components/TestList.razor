@@ -34,7 +34,7 @@ else
         <ol class="list">
             @foreach (var test in running)
             {
-                <TestRow @key="test.Id" RunId="@Run.Id" Test="test" Selected="test.Id == Selection.TestId" ShowLive="true" />
+                <TestRow @key="test.Id" RunId="@Run.Id" Test="test" Selected="test.Id == Selection.TestIn(Run.Id)" ShowLive="true" />
             }
         </ol>
     }
@@ -44,7 +44,7 @@ else
         <ol class="list">
             @foreach (var test in group)
             {
-                <TestRow @key="test.Id" RunId="@Run.Id" Test="test" Selected="test.Id == Selection.TestId" ShowLive="false" />
+                <TestRow @key="test.Id" RunId="@Run.Id" Test="test" Selected="test.Id == Selection.TestIn(Run.Id)" ShowLive="false" />
             }
         </ol>
     }

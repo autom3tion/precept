@@ -1,4 +1,4 @@
-@inject LiveSelection Selection
+@inject HashRouter Router
 @inject ProjectsState Projects
 
 @{
@@ -9,7 +9,7 @@
 
 <li class="card run-card @(Selected ? "selected" : "")">
     <button type="button" class="run-select" aria-pressed="@(Selected ? "true" : "false")"
-            @onclick="() => Selection.SelectRun(Run.Id)">
+            @onclick="() => Router.Go(Route.Run(Run.Id))">
         <span class="run-name"><span class="dot @Run.Status"></span>@session.Assembly</span>
         <span class="run-meta">
             <span class="chip env">@session.Environment</span>

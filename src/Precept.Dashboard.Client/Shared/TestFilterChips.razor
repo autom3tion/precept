@@ -3,7 +3,7 @@
     buttons with aria-pressed: one of them is always on, which is what a toggle group is.
 *@
 <div class="status-filter" role="group" aria-label="Show tests">
-    @foreach (var (filter, label, tone) in Filters)
+    @foreach (var (filter, label, tone) in Filters.Where(f => Offered is null || Offered.Contains(f.Filter)))
     {
         <button type="button" class="status-chip @tone" aria-pressed="@(Value == filter ? "true" : "false")" @onclick="() => ValueChanged.InvokeAsync(filter)">
             @label<span class="status-chip-count">@Counts.GetValueOrDefault(filter)</span>
@@ -27,6 +27,10 @@
 
     [Parameter]
     public EventCallback<TestFilter> ValueChanged { get; set; }
+
+    /// <summary>The filters to offer; all five when null. A run offers four: it has no test it has not run.</summary>
+    [Parameter]
+    public IReadOnlyList<TestFilter>? Offered { get; set; }
 
     [Parameter, EditorRequired]
     public IReadOnlyDictionary<TestFilter, int> Counts { get; set; } = new Dictionary<TestFilter, int>();

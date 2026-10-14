@@ -38,7 +38,7 @@
         }
         @if (latest is not null)
         {
-            <a href="#/live" class="pv-log-link" @onclick="() => Page.OpenLog(latest.Run.Id, Test.Id)" @onclick:preventDefault="true" @onclick:stopPropagation="true">Log →</a>
+            <a href="@Route.Run(latest.Run.Id).ToFragment()" class="pv-log-link" @onclick="() => Page.OpenLog(latest.Run.Id, Test.Id)" @onclick:preventDefault="true" @onclick:stopPropagation="true">Log →</a>
         }
     </span>
     <RunButton Project="Project" Compact="true" Label="@($"Run {Test.Name}")" Key="@($"run-test:{Test.Id}")" OnRun="@(() => Page.RunTest(Project, Test, $"run-test:{Test.Id}"))" />

@@ -1,50 +1,65 @@
+using Precept.Dashboard.Client.Catalog;
+
 namespace Precept.Dashboard.Client.State;
 
-/// <summary>What the reader picked on Runs: a run, a test in it, one of its browsers, and a filter.</summary>
+/// <summary>An open run's tests as its page lists them: the running ones, then the finished ones by class.</summary>
+internal sealed record RunTestsView(IReadOnlyList<TestView> Running, IReadOnlyList<RunTestGroup> Finished)
+{
+    public bool IsEmpty => Running.Count == 0 && Finished.Count == 0;
+}
+
+internal sealed record RunTestGroup(string ClassName, IReadOnlyList<TestView> Tests);
+
+/// <summary>
+/// What the reader picked inside a run: a test, one of its browsers, and a filter. Which run is open
+/// is not here: the address says that, so a reload and a shared link open the same run.
+/// </summary>
 internal sealed class LiveSelection
 {
+    /// <summary>The statuses a run's tests can be filtered by. A run has no test it has not run.</summary>
+    public static readonly IReadOnlyList<TestFilter> RunFilters = [TestFilter.All, TestFilter.Failed, TestFilter.Passed, TestFilter.Skipped];
+
+    // The run the selected test is in. Two runs of one project have the same test ids, so a test
+    // picked in one must not be selected in the other.
+    private string? _runId;
+    private string? _testId;
+
     public event Action? Changed;
 
-    // True once the reader picked a run or something in it; false while the page picked for them.
-    private bool _chosen;
-
-    public string? RunId { get; private set; }
-
-    public string? TestId { get; private set; }
-
-    /// <summary>The browser session the detail pane shows, or null for the test's default one.</summary>
+    /// <summary>The browser session the detail panel shows, or null for the test's default one.</summary>
     public string? Browser { get; private set; }
 
-    public StatusFilter Status { get; private set; } = StatusFilter.All;
+    public TestFilter Status { get; private set; } = TestFilter.All;
 
     public string Search { get; private set; } = "";
 
-    public bool FilterActive => Status != StatusFilter.All || !string.IsNullOrWhiteSpace(Search);
+    public bool FilterActive => Status != TestFilter.All || !string.IsNullOrWhiteSpace(Search);
 
-    public void SelectRun(string runId)
+    /// <summary>The selected test, if it is in this run.</summary>
+    public string? TestIn(string? runId) => runId is not null && runId == _runId ? _testId : null;
+
+    public void SelectTest(string runId, string testId)
     {
-        RunId = runId;
-        _chosen = true;
-        TestId = null;
+        _runId = runId;
+        _testId = testId;
         Browser = null;
         Changed?.Invoke();
     }
 
-    public void SelectTest(string testId)
-    {
-        TestId = testId;
-        _chosen = true;
-        Browser = null;
-        Changed?.Invoke();
-    }
-
-    /// <summary>Opens one browser of one test in the list, as the Grid's "Open in results" does.</summary>
+    /// <summary>One browser of one test, as the Grid's "Open in results" asks for.</summary>
     public void Show(string runId, string testId, string browser)
     {
-        RunId = runId;
-        _chosen = true;
-        TestId = testId;
+        _runId = runId;
+        _testId = testId;
         Browser = browser;
+        Changed?.Invoke();
+    }
+
+    public void CloseTest()
+    {
+        _runId = null;
+        _testId = null;
+        Browser = null;
         Changed?.Invoke();
     }
 
@@ -54,7 +69,7 @@ internal sealed class LiveSelection
         Changed?.Invoke();
     }
 
-    public void Filter(StatusFilter status)
+    public void Filter(TestFilter status)
     {
         Status = status;
         Changed?.Invoke();
@@ -68,41 +83,23 @@ internal sealed class LiveSelection
 
     public void ClearFilter()
     {
-        Status = StatusFilter.All;
+        Status = TestFilter.All;
         Search = "";
         Changed?.Invoke();
-    }
-
-    /// <summary>
-    /// A run the page heard of. Picks one for a reader who has not, so a page opened mid-run shows it
-    /// at once.
-    /// </summary>
-    /// <remarks>
-    /// While the page catches up, the dashboard replays its runs oldest first, so the page's own pick
-    /// moves to each in turn and ends on the newest, the run at the top of the list. Once caught up, a
-    /// new run is picked only when nothing is. A run the reader picked is never replaced.
-    /// </remarks>
-    public void Offer(string runId, bool catchingUp)
-    {
-        if (RunId is null || (catchingUp && !_chosen))
-        {
-            RunId = runId;
-        }
     }
 
     /// <summary>A forgotten run takes its selection with it.</summary>
     public void Forget(string runId)
     {
-        if (RunId == runId)
+        if (_runId == runId)
         {
-            RunId = null;
-            _chosen = false;
-            TestId = null;
+            _runId = null;
+            _testId = null;
             Browser = null;
         }
     }
 
-    /// <summary>The browser the detail pane shows: the one picked, if the test still has it, else its default.</summary>
+    /// <summary>The browser the detail panel shows: the one picked, if the test still has it, else its default.</summary>
     public string? BrowserOf(TestView test) =>
         Browser is not null && test.Browsers.ContainsKey(Browser) ? Browser : test.ThumbSession;
 
@@ -116,21 +113,30 @@ internal sealed class LiveSelection
 
     /// <summary>A running test passes any status: a run under way would otherwise look empty until its first verdict.</summary>
     public bool Matches(TestView test) =>
-        MatchesSearch(test) && (test.IsRunning || Status == StatusFilter.All || Status == BucketOf(test));
+        MatchesSearch(test) && (test.IsRunning || Status == TestFilter.All || Status == BucketOf(test));
+
+    /// <summary>How many tests each filter would show, of what the search leaves.</summary>
+    public IReadOnlyDictionary<TestFilter, int> Counts(RunView? run)
+    {
+        var tests = run?.Tests.Where(MatchesSearch).ToList() ?? [];
+        return RunFilters.ToDictionary(
+            filter => filter,
+            filter => filter == TestFilter.All ? tests.Count : tests.Count(test => !test.IsRunning && BucketOf(test) == filter));
+    }
+
+    public RunTestsView View(RunView run)
+    {
+        var shown = run.Tests.Where(Matches).ToList();
+        return new RunTestsView(
+            [.. shown.Where(test => test.IsRunning)],
+            [.. shown.Where(test => !test.IsRunning).GroupBy(test => test.ClassName).Select(group => new RunTestGroup(group.Key, [.. group]))]);
+    }
 
     /// <summary>The same three buckets as <see cref="RunView.Counts"/>.</summary>
-    public static StatusFilter BucketOf(TestView test) => test.Outcome switch
+    public static TestFilter BucketOf(TestView test) => test.Outcome switch
     {
-        PreceptOutcome.Passed => StatusFilter.Passed,
-        PreceptOutcome.Failed => StatusFilter.Failed,
-        _ => StatusFilter.Skipped,
+        PreceptOutcome.Passed => TestFilter.Passed,
+        PreceptOutcome.Failed => TestFilter.Failed,
+        _ => TestFilter.Skipped,
     };
-}
-
-internal enum StatusFilter
-{
-    All,
-    Failed,
-    Passed,
-    Skipped,
 }

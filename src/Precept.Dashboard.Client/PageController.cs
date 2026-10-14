@@ -75,9 +75,6 @@ internal sealed class PageController(
             case FoldersMessage:
                 folders.OnFolders();
                 break;
-            case SessionMessage m:
-                selection.Offer(m.Session.Id, catchingUp: !runs.Replayed);
-                break;
             case RemovedMessage m:
                 selection.Forget(m.Id);
                 grid.ForgetRun(m.Id);
@@ -153,10 +150,11 @@ internal sealed class PageController(
         // when its answer died with a connection.
         projectPage.Sync();
 
-        // What the page shows of the past is asked for, never pushed: the Runs list while it is on
-        // screen, the run picked there, and the open project's latest results.
+        // What the page shows of the past is asked for, never pushed: the list while the overview is
+        // on screen, the run whose page is open, and the open project's latest results.
         var onRuns = router.Current is { Tab: PageTab.Live, Layout: LiveLayout.List };
-        history.Sync(onRuns, onRuns ? selection.RunId : null, router.Current is { Tab: PageTab.Projects } ? router.Current.ProjectId : null);
+        var openRun = onRuns ? router.Current.RunId : null;
+        history.Sync(onRuns && openRun is null, openRun, router.Current is { Tab: PageTab.Projects } ? router.Current.ProjectId : null);
 
         // The panel belongs to one project's page: another project's, or the grid, closes it. Runs
         // does not, so going to a test's log and back finds the panel as it was left.
@@ -168,7 +166,7 @@ internal sealed class PageController(
         // A hidden tab watches nothing, and neither does a view without browsers: every stream stops.
         var want = !browser.IsVisible ? []
             : router.Current is { Tab: PageTab.Live, Layout: LiveLayout.Grid } ? grid.Watches(DateTimeOffset.UtcNow)
-            : router.Current is { Tab: PageTab.Live } ? watches.ListWatches()
+            : openRun is not null ? watches.ListWatches(openRun)
             : [];
         foreach (var command in watches.Plan(want))
         {

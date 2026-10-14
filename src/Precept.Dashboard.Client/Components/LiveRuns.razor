@@ -12,7 +12,7 @@
     // is in the store within moments, and is history's from then on.
     var runs = Runs.Runs.Where(History.IsNow).ToList();
     var nothing = runs.Count == 0 && History.Loaded && History.Runs.Count == 0 && History.ProjectFilter is null;
-    var run = Runs.Run(Selection.RunId);
+    var run = Runs.Run(Router.Current.RunId);
     var grid = Layout == LiveLayout.Grid;
     var liveBrowsers = Grid.LiveCount;
 }
@@ -32,7 +32,7 @@
         <div class="live-filters">
             @if (!grid)
             {
-                <StatusFilterBar Run="run" />
+                <TestFilterChips Value="Selection.Status" ValueChanged="Selection.Filter" Counts="Selection.Counts(run)" Offered="LiveSelection.RunFilters" />
             }
             <input @ref="_search" id="test-search" type="search" placeholder="Search tests" aria-label="Search tests" autocomplete="off"
                    value="@Selection.Search" @oninput="e => Selection.SearchFor(e.Value as string ?? string.Empty)">
@@ -68,7 +68,7 @@
                 <ol id="sessions" class="list">
                     @foreach (var r in runs)
                     {
-                        <RunCard @key="r.Id" Run="r" Selected="r.Id == Selection.RunId" />
+                        <RunCard @key="r.Id" Run="r" Selected="r.Id == Router.Current.RunId" />
                     }
                 </ol>
             }
@@ -92,7 +92,7 @@
                 <ol id="history" class="list">
                     @foreach (var past in History.Runs)
                     {
-                        <HistoryRow @key="past.Id" Run="past" Selected="past.Id == Selection.RunId" />
+                        <HistoryRow @key="past.Id" Run="past" Selected="past.Id == Router.Current.RunId" />
                     }
                 </ol>
                 @if (History.Loaded && History.Runs.Count == 0)
@@ -111,14 +111,14 @@
             {
                 <TestList Run="run" />
             }
-            else if (Selection.RunId is { } picked)
+            else if (Router.Current.RunId is { } picked)
             {
                 @* A past run is sent only when it is picked, so there is a moment with nothing to draw. *@
                 <p class="faint small">@(History.IsGone(picked) ? "This run is no longer kept." : "Loading the run…")</p>
             }
         </section>
         <section class="pane detail" aria-label="Test detail">
-            <TestDetail Run="run" Test="run?.Test(Selection.TestId)" />
+            <TestDetail Run="run" Test="run?.Test(Selection.TestIn(run?.Id))" />
         </section>
     </div>
     }

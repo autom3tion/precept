@@ -176,6 +176,18 @@ public class DashboardClientHistoryTests
         Check.Equal(2, page.Channel.Sent.Count(c => c.Kind == "openRun"), "so it is asked for again");
     }
 
+    [Test("A run opened by its address is asked for, though the list was never on screen")]
+    public void ARunOpenedByItsAddressIsAskedFor()
+    {
+        var page = new Page();
+
+        page.History.Sync(showingRuns: false, selectedRun: "cold", openProject: null);
+        page.History.Sync(showingRuns: false, selectedRun: "cold", openProject: null);
+
+        Check.Equal("openRun", page.Channel.Kinds, "the run alone, once, and no list");
+        Check.Equal("cold", page.Channel.Sent.Single().Run, "by its id");
+    }
+
     [Test("A run that is no longer kept is said to be gone, and not asked for again")]
     public void AGoneRunIsSaidToBeGone()
     {
