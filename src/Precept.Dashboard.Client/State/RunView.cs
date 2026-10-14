@@ -41,10 +41,7 @@ public sealed class RunView(string id)
     {
         get
         {
-            var path = Session?.ProjectPath;
-            var name = string.IsNullOrEmpty(path)
-                ? Session?.Assembly ?? "Run"
-                : System.IO.Path.GetFileNameWithoutExtension(path.Replace('\\', '/').Split('/')[^1]);
+            var name = Runs.RunText.NameOf(this);
             return Session is null ? name : $"{name} · {Session.StartTime.ToLocalTime():HH:mm:ss}";
         }
     }

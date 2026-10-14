@@ -92,6 +92,17 @@ public class DashboardClientHistoryTests
         id, Csproj, ProjectSource.Folder, ProjectState.Ready, null,
         new ProjectFacts("Acme.Tests", "1.2.3", "local", "default", ["local"], "/out/Acme.Tests.dll", ["net10.0"]), null, null));
 
+    [Test("A run's environments are its project's, so its chip takes the project's colour")]
+    public void EnvironmentsOfARunsProject()
+    {
+        var page = new Page();
+        page.Receive(Project());
+
+        Check.Equal(new[] { "local" }, page.Projects.EnvironmentsOf(Csproj)!.ToArray(), "the project with that file");
+        Check.True(page.Projects.EnvironmentsOf("/elsewhere/Other.csproj") is null, "a run of a project not on the list has none");
+        Check.True(page.Projects.EnvironmentsOf(null) is null, "and neither has a run that could not tell its project");
+    }
+
     [Test("The list is asked for once when Runs is shown, and again only when it changes")]
     public void TheListIsAskedForOnce()
     {

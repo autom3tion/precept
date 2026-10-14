@@ -8,10 +8,13 @@ internal static class RecentRuns
     /// counted: the tests it never reached might have failed.
     /// </summary>
     public static TestStatus Verdict(RunSummaryView run) =>
-        !run.Finished ? TestStatus.Stopped
-        : run.Failed > 0 ? TestStatus.Failed
-        : run.Passed > 0 ? TestStatus.Passed
-        : run.Skipped > 0 ? TestStatus.Skipped
+        !run.Finished ? TestStatus.Stopped : OfCounts(run.Failed, run.Passed, run.Skipped);
+
+    /// <summary>The verdict of counted results, for a run that is over: failed beats passed beats skipped.</summary>
+    public static TestStatus OfCounts(int failed, int passed, int skipped) =>
+        failed > 0 ? TestStatus.Failed
+        : passed > 0 ? TestStatus.Passed
+        : skipped > 0 ? TestStatus.Skipped
         : TestStatus.Idle;
 
     /// <summary>The strip in words, for a reader who cannot see its colours: "Last 3 runs: 2 passed, 1 failed".</summary>

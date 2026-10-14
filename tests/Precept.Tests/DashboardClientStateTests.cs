@@ -5,7 +5,9 @@ using ClientFrameKey = client::Precept.Dashboard.Client.State.FrameKey;
 using GridEmpty = client::Precept.Dashboard.Client.State.GridEmpty;
 using GridWall = client::Precept.Dashboard.Client.State.GridWall;
 using LiveSelection = client::Precept.Dashboard.Client.State.LiveSelection;
+using RunText = client::Precept.Dashboard.Client.Runs.RunText;
 using RunsState = client::Precept.Dashboard.Client.State.RunsState;
+using TestStatus = client::Precept.Dashboard.Client.Catalog.TestStatus;
 using WatchPlanner = client::Precept.Dashboard.Client.State.WatchPlanner;
 using PageMessages = client::Precept.Dashboard.Client.Wire.PageMessages;
 
@@ -25,6 +27,60 @@ public class DashboardClientStateTests
     private static readonly SessionView Session = new(
         RunId, "Shop.Tests", "local", "0.12.0", DashboardProtocol.Version, TestCount: 3, MaxParallelism: 1,
         DateTimeOffset.Now, SessionStatus.Running, Detail: null, Truncated: false, ProjectPath: null);
+
+    [Test("A run is named after its project file, and after its assembly when it could not tell")]
+    public void RunNames()
+    {
+        var withProject = Feed(UiMessages.Session(Session with { ProjectPath = @"C:\shop\Checkout.Tests.csproj" }));
+        Check.Equal("Checkout.Tests", RunText.NameOf(withProject.Run(RunId)!), "the file name without its extension, whichever separator");
+
+        var without = Feed(UiMessages.Session(Session));
+        Check.Equal("Shop.Tests", RunText.NameOf(without.Run(RunId)!), "the assembly");
+    }
+
+    [Test("A test's status and a run's verdict come from one place")]
+    public void RunVerdicts()
+    {
+        var runs = Feed(
+            UiMessages.Session(Session),
+            RunMessage(new TestStartingMessage { TestId = "a" }),
+            RunMessage(new TestStartingMessage { TestId = "b" }));
+        var run = runs.Run(RunId)!;
+        Check.Equal(TestStatus.Running, RunText.StatusOf(run.Test("a")!), "a test without a verdict is running");
+        Check.Equal(TestStatus.Running, RunText.Verdict(run), "and so is its run");
+
+        Apply(runs, RunMessage(new TestFinishedMessage { TestId = "a", Outcome = PreceptOutcome.Failed }));
+        Apply(runs, RunMessage(new TestFinishedMessage { TestId = "b", Outcome = PreceptOutcome.Inconclusive }));
+        Check.Equal(TestStatus.Failed, RunText.StatusOf(run.Test("a")!), "failed");
+        Check.Equal(TestStatus.Skipped, RunText.StatusOf(run.Test("b")!), "anything that neither passed nor failed is skipped");
+
+        Apply(runs, UiMessages.Session(Session with { Status = SessionStatus.Finished }));
+        Check.Equal(TestStatus.Failed, RunText.Verdict(run), "one failure fails the run");
+
+        Apply(runs, UiMessages.Session(Session with { Status = SessionStatus.Disconnected }));
+        Check.Equal(TestStatus.Stopped, RunText.Verdict(run), "a run that ended without finishing is stopped, whatever it had counted");
+
+        Apply(runs, UiMessages.Session(Session with { Status = SessionStatus.Rejected }));
+        Check.Equal(TestStatus.Failed, RunText.Verdict(run), "a run the dashboard refused is failed");
+    }
+
+    [Test("A run's progress is its finished tests out of the tests it said it has")]
+    public void RunProgress()
+    {
+        var runs = Feed(
+            UiMessages.Session(Session),
+            RunMessage(new TestStartingMessage { TestId = "a" }),
+            RunMessage(new TestFinishedMessage { TestId = "a", Outcome = PreceptOutcome.Passed }),
+            RunMessage(new TestStartingMessage { TestId = "b" }));
+        var run = runs.Run(RunId)!;
+
+        Check.Equal(1.0 / 3, RunText.Fraction(run)!.Value, "one of three");
+        Check.Equal("1 of 3 · 1 running", RunText.Progress(run), "in words, with what is running now");
+
+        var unknown = Feed(UiMessages.Session(Session with { TestCount = 0 }), RunMessage(new TestStartingMessage { TestId = "a" }));
+        Check.True(RunText.Fraction(unknown.Run(RunId)!) is null, "a run that did not say how many tests it has has no fraction");
+        Check.Equal("0 done · 1 running", RunText.Progress(unknown.Run(RunId)!), "and says only what it has done");
+    }
 
     [Test("A test is built up from the run's messages, and the verdict's log replaces the live one")]
     public void TestLifecycle()

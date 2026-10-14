@@ -88,6 +88,10 @@ internal sealed class ProjectsState(Func<DateTimeOffset>? clock = null)
     public RunOrigin? OriginOf(string runId) =>
         _launchedFrom.TryGetValue(runId, out var origin) && _projects.ContainsKey(origin.ProjectId) ? origin : null;
 
+    /// <summary>The environments of the project with this file, so a run's chip takes the colour its project gives it.</summary>
+    public IReadOnlyList<string>? EnvironmentsOf(string? projectPath) =>
+        projectPath is null ? null : Projects.FirstOrDefault(project => project.Path == projectPath)?.Facts?.Environments;
+
     /// <summary>When a project that arrived after the replay did: new to the reader, its card fades in.</summary>
     public DateTimeOffset? ArrivedAt(string id) => _arrived.TryGetValue(id, out var at) ? at : null;
 
