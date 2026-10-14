@@ -2,6 +2,7 @@ extern alias client;
 
 using Precept.Dashboard;
 using Precept.Dashboard.Projects;
+using ArtifactIcons = client::Precept.Dashboard.Client.Attachments.ArtifactIcons;
 using ArtifactInfo = client::Precept.Dashboard.Client.Attachments.ArtifactInfo;
 using ArtifactKind = client::Precept.Dashboard.Client.Attachments.ArtifactKind;
 using ClientArtifact = client::Precept.Dashboard.DashboardArtifact;
@@ -185,6 +186,17 @@ public class DashboardClientPageTests
 
         Check.Equal(0, toasts.Items.Count, "then it is gone");
         Check.Equal(1, closed, "and the caller heard once");
+    }
+
+    [Test("Every picture an artifact asks for exists, and each kind has its own")]
+    public void ArtifactIconsExist()
+    {
+        var names = new[] { "trace", "video", "image", "network", "text", "file", "copy", "check", "external" };
+        var icons = names.Select(ArtifactIcons.Of).ToList();
+
+        Check.True(icons.All(icon => icon.Length > 0), "none is blank");
+        Check.Equal(names.Length, icons.Distinct().Count(), "no two share a picture");
+        Check.Equal(ArtifactIcons.Of("file"), ArtifactIcons.Of("something-new"), "a name the page does not know is drawn as a plain file, not as nothing");
     }
 
     [Test("An artifact is shown by what it is: a trace, an image, a video, text, or a path")]

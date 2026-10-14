@@ -323,18 +323,23 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
 .at-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .at-sub { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); }
 .at-icon { width: 16px; height: 16px; flex: none; }
-.at-icon.big { width: 28px; height: 28px; }
-.at-icon.tiny { width: 11px; height: 11px; }
+.at-icon.big { width: 28px; height: 28px; font-size: 28px; }
+.at-icon.tiny { width: 14px; height: 14px; font-size: 14px; vertical-align: text-bottom; }
 .at-copy { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 26px; min-width: 26px; padding: 0 5px; font-size: 12px; color: var(--muted); background: var(--bg-1); border: 1px solid var(--line-2); border-radius: var(--r-control); cursor: pointer; }
 .at-copy:hover { color: var(--text); }
 .at-copy.done { color: var(--pass); }
 .at-copy.labelled { padding: 0 8px; }
 .at-tile .at-copy { position: absolute; top: 6px; right: 6px; }
+.at-busy { position: absolute; top: 6px; left: 6px; }
 .at-rows { display: flex; flex-direction: column; gap: 6px; }
 .attachments .at-grid + .at-rows { margin-top: 8px; }
 .at-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: var(--bg-1); border: 1px solid var(--line-2); border-radius: var(--r-card); color: var(--muted); }
 .at-row .at-meta { flex: 1; padding: 0; color: var(--text); }
 .dialog-wide { width: min(1100px, 100%); }
+/* The artifact viewer inside MudBlazor's dialog. */
+.av-content { display: flex; flex-direction: column; min-height: 40vh; }
+.av-title { font-weight: 600; overflow-wrap: anywhere; }
+.av-subtitle { display: block; font-size: 12px; }
 .av-frame { display: grid; place-items: center; overflow: auto; }
 /* Fitted to the window until clicked; a checkerboard shows where a transparent screenshot ends. */
 .av-image { max-width: 100%; max-height: calc(100dvh - 220px); cursor: zoom-in; border-radius: var(--r-control); background: repeating-conic-gradient(var(--bg-2) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
@@ -811,6 +816,7 @@ pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 3
 }
 @media (max-width: 600px) {
   .row-btn-label { display: none; }
+  .at-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* Blazor. */

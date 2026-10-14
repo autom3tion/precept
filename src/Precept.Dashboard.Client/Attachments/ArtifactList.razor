@@ -20,7 +20,7 @@
             @foreach (var artifact in rows)
             {
                 <li @key="artifact.Path" class="at-row">
-                    <Icon Name="file" />
+                    <MudIcon Icon="@ArtifactIcons.Of("file")" Size="Size.Small" aria-hidden="true" />
                     <span class="at-meta">
                         <span class="at-name">@artifact.Name</span>
                         <span class="at-sub">@RowFacts(artifact)</span>

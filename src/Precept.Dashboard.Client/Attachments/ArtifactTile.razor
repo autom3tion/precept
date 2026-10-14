@@ -6,7 +6,7 @@
             disabled="@(_busy || Missing)" @onclick="OpenAsync">
         @if (_busy)
         {
-            <span class="spinner" aria-hidden="true"></span>
+            <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="at-busy" aria-hidden="true" />
         }
         <span class="at-thumb">
             @if (_thumbnail is not null)
@@ -15,7 +15,7 @@
             }
             else
             {
-                <Icon Name="@Artifact.Icon" Class="at-icon big" />
+                <MudIcon Icon="@ArtifactIcons.Of(Artifact.Icon)" Size="Size.Large" Class="at-icon big" aria-hidden="true" />
             }
         </span>
         <span class="at-meta">
@@ -30,7 +30,7 @@
                     @Facts
                     @if (Artifact.Kind == ArtifactKind.Trace)
                     {
-                        <Icon Name="external" Class="at-icon tiny" />
+                        <MudIcon Icon="@ArtifactIcons.Of("external")" Class="at-icon tiny" aria-hidden="true" />
                     }
                 }
             </span>
@@ -39,7 +39,7 @@
     <CopyPathButton Path="@Artifact.Path" Name="@Artifact.Name" />
     @if (_viewer is { } viewer)
     {
-        <ArtifactViewer Artifact="Artifact" Content="viewer" OnClose="CloseViewer" />
+        <ArtifactViewer Artifact="Artifact" Content="viewer" OnClose="ClosedAsync" />
     }
 </li>
 
@@ -99,11 +99,19 @@
             _busy = false;
         }
 
-        // Disabling the button while it was busy took focus off it, and the viewer hands focus back to
-        // whatever had it when it opened: so the button gets it back first.
+        // Disabling the button while it was busy took focus off it, and MudBlazor hands focus back to
+        // whatever had it when the dialog opened: so the button gets it back first. Closing then returns
+        // it here by itself; ClosedAsync only makes sure of it.
         StateHasChanged();
         await _open.FocusAsync();
         _viewer = content;
+    }
+
+    private async Task ClosedAsync()
+    {
+        CloseViewer();
+        StateHasChanged();
+        await _open.FocusAsync();
     }
 
     // A thumbnail stays cached for other tiles; a viewer's own URL goes with the viewer.

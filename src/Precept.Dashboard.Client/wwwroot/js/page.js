@@ -395,6 +395,8 @@ export function onEscape(owner) {
     e.preventDefault();
     owner.invokeMethod("Escaped");
   };
-  document.addEventListener("keydown", listener);
-  return { stop() { document.removeEventListener("keydown", listener); } };
+  // In the capture phase: MudBlazor closes its dialog from the same keydown, and in WebAssembly that can
+  // take the dialog out of the page before a bubbling listener runs, which then saw no dialog to defer to.
+  document.addEventListener("keydown", listener, true);
+  return { stop() { document.removeEventListener("keydown", listener, true); } };
 }

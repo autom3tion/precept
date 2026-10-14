@@ -5,7 +5,7 @@
 @* Copies a file's path, and says so on the button itself for a moment rather than in a toast. *@
 <button type="button" class="@CssClass"
         title="@(_copied ? "Copied" : "Copy path")" aria-label="Copy the path of @Name" @onclick="CopyAsync">
-    <Icon Name="@(_copied ? "check" : "copy")" />
+    <MudIcon Icon="@ArtifactIcons.Of(_copied ? "check" : "copy")" Size="Size.Small" aria-hidden="true" />
     @if (WithLabel)
     {
         @(_copied ? "Copied" : "Copy path")
