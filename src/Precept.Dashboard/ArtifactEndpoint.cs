@@ -70,6 +70,8 @@ internal static class ArtifactEndpoint
         // One answer for an unknown run, an unreported path and a deleted file, so the route never
         // tells anyone which files exist. The path is matched as sent and never normalized, so a
         // detour through ".." cannot turn into a match.
-        return reported && File.Exists(path);
+        // A file that has become a link since its run reported it is not served: the path was judged
+        // where it led then, not where a link put in its place leads now.
+        return reported && File.Exists(path) && new FileInfo(path).LinkTarget is null;
     }
 }

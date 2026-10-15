@@ -413,7 +413,7 @@ internal sealed class RunWatcher(
                     hub,
                     projects,
                     stopping,
-                    () => [.. RunRecord.ReadResults(folder).Select(result => RecordSessions.Finished(result, header))],
+                    () => [.. RunRecord.ReadResults(folder).Select(result => RecordSessions.Finished(result, header, folder))],
                     expectedRunId: header.RunId).ConfigureAwait(false);
             }
         }
@@ -618,7 +618,7 @@ internal sealed class RunWatcher(
         };
 
     private static List<TestFinishedMessage> ReadResults(string folder, RunRecordHeader header) =>
-        [.. RunRecord.ReadResults(folder).Select(result => RecordSessions.Finished(result, header))];
+        [.. RunRecord.ReadResults(folder).Select(result => RecordSessions.Finished(result, header, folder))];
 
     private void Settle(string runId)
     {

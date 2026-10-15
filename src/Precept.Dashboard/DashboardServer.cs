@@ -55,6 +55,10 @@ internal sealed class DashboardServer : IAsyncDisposable
 
     internal ProjectsHub Projects => _projects;
 
+    /// <summary>Every address the server is listening on: the dashboard's and the trace viewer's, and nothing else.</summary>
+    internal IReadOnlyCollection<string> ListeningOn =>
+        [.. _app.Services.GetRequiredService<IServer>().Features.GetRequiredFeature<IServerAddressesFeature>().Addresses];
+
     /// <summary>The run store, or null when it could not be opened.</summary>
     internal RunStore? History => _history;
 
@@ -67,12 +71,22 @@ internal sealed class DashboardServer : IAsyncDisposable
     /// <summary>Starts on <paramref name="port"/> (0 for any free one) and announces itself in <paramref name="addressFile"/>.</summary>
     public static async Task<DashboardServer> StartAsync(int port, string addressFile, CancellationToken cancellationToken)
     {
-        var builder = WebApplication.CreateSlimBuilder();
+        // The content root is the tool's own folder, and every configuration source is dropped: the
+        // builder otherwise reads appsettings.json from wherever the tool was started and Kestrel
+        // variables from the environment, and a "Kestrel:Endpoints" entry in either adds a listener
+        // of its own — one a cloned repository's file could put on 0.0.0.0. Nothing here is configured.
+        var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
+        {
+            Args = [],
+            ContentRootPath = AppContext.BaseDirectory,
+        });
+        builder.Configuration.Sources.Clear();
         builder.Logging.ClearProviders();
+        ListenOptions? dashboardListen = null;
         ListenOptions? viewerListen = null;
         builder.WebHost.UseKestrel(options =>
         {
-            options.Listen(IPAddress.Loopback, port);
+            options.Listen(IPAddress.Loopback, port, listen => dashboardListen = listen);
             options.Listen(IPAddress.Loopback, 0, listen => viewerListen = listen);
         });
 
@@ -242,9 +256,7 @@ internal sealed class DashboardServer : IAsyncDisposable
         // Kestrel writes the port it bound back onto the listen options; the addresses feature lists
         // both ports with nothing to say which is which.
         viewerPort = viewerListen!.IPEndPoint!.Port;
-        boundPort = app.Services.GetRequiredService<IServer>().Features
-            .GetRequiredFeature<IServerAddressesFeature>().Addresses
-            .Select(a => new Uri(a).Port).First(p => p != viewerPort);
+        boundPort = dashboardListen!.IPEndPoint!.Port;
 
         var address = new DashboardAddress(boundPort, DashboardProtocol.Version, Environment.ProcessId, Version, key);
 

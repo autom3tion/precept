@@ -539,8 +539,9 @@ No pictures are recorded. For a lasting record use the Web module's
 
 ## Security
 
-The dashboard listens on `127.0.0.1` only. When it starts it writes its port and the page key to
-`~/.precept/dashboard.json`, which only you can read.
+The dashboard listens on `127.0.0.1` only. An `appsettings.json` in the folder you start it from,
+or a `Kestrel__` environment variable, cannot add another address. When it starts it writes its
+port and the page key to `~/.precept/dashboard.json`, which only you can read.
 
 - **Runs** are not reached over the network at all. The dashboard connects to a run through a pipe
   that only your account can open, and it finds the pipe's name in the run's record.
@@ -558,6 +559,12 @@ The dashboard listens on `127.0.0.1` only. When it starts it writes its port and
 
 The page can open a file only if a run reported it as a test's artifact. It cannot ask the
 dashboard for any other file on the machine.
+
+- **A run that is not being followed** is read from its record. Its artifacts open only if they
+  are inside the test app's own folder, such as `bin/Debug/net10.0/PreceptArtifacts`. Links are
+  followed before that is checked, so a link that leads out of the folder does not open.
+- **A run you follow live** shows its artifacts wherever `ArtifactDirectory` puts them.
+- **A file that has been replaced by a link** since the run does not open.
 
 The trace viewer runs on a second port that the dashboard picks at startup. A trace shows pages
 of the application under test, and on its own port nothing in them can reach the page key. The
@@ -584,6 +591,7 @@ the dashboard. A run does not read it.
 | A running test has no picture | The test is not using Chromium, the session was opened outside a test, or the dashboard tab is hidden. |
 | **History** shows a notice that it could not be opened | The dashboard could not open `~/.precept/dashboard.db`. The message says why. Runs are shown while the dashboard is open and not kept. |
 | A past run's screenshot says "No longer on disk" | The file was deleted after the run, often by a clean build. History keeps the path, not the file. |
+| A past run has no artifacts, but showed them while it ran | Its `ArtifactDirectory` is outside the test app's folder. Artifacts of a past run are shown only from inside that folder. See [Security](#security). |
 | A run with `IsContinuousIntegration` set is not shown | Such a run opens no pipe and writes no record, as on a build agent. Set `Dashboard` to `Always` to follow it. |
 | No run is shown at all | Check that `Dashboard` is not `Never` in `precept.json` or `PRECEPT_DASHBOARD`. |
 

@@ -141,6 +141,21 @@ public class DashboardArtifactTests
         Check.Equal(HttpStatusCode.NotFound, (await http.GetAsync(Url(server, run, file))).StatusCode, "a deleted file");
     }
 
+    [Test("A reported file that has since become a link is refused")]
+    public async Task FileSwappedForALinkIsNotServed()
+    {
+        var file = WriteFile("failure.png", [1]);
+        var secret = WriteFile("secret.txt", [2]);
+        await using var server = await DashboardServer.StartAsync(0, AddressFile(), CancellationToken.None);
+        var run = await RunAsync(server, file);
+        using var http = DashboardTestPage.Http(server);
+
+        File.Delete(file);
+        File.CreateSymbolicLink(file, secret);
+
+        Check.Equal(HttpStatusCode.NotFound, (await http.GetAsync(Url(server, run, file))).StatusCode, "the link is not followed to what it now names");
+    }
+
     [Test("Without the key in its header the route is refused, and a key in the query does not count")]
     public async Task KeyIsRequired()
     {

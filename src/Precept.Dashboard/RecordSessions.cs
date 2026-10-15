@@ -20,7 +20,10 @@ internal static class RecordSessions
         ProjectPath = header.ProjectPath,
     };
 
-    public static TestFinishedMessage Finished(RunRecordResult result, RunRecordHeader header) => new()
+    /// <param name="result">One line of the record's results.</param>
+    /// <param name="header">The record's header, which names the folder its artifacts are in.</param>
+    /// <param name="recordFolder">Where the record was found: <c>PreceptRuns/&lt;run id&gt;</c> beside the app.</param>
+    public static TestFinishedMessage Finished(RunRecordResult result, RunRecordHeader header, string recordFolder) => new()
     {
         TestId = result.TestId,
         DisplayName = result.DisplayName,
@@ -36,13 +39,30 @@ internal static class RecordSessions
         // A record written by hand, or by something else, may say null where a run says an empty list.
         Messages = result.Messages ?? [],
 
-        // Only what lies in the folder the run's header gives for its artifacts is passed on. That
-        // keeps a results file honest against its own header and stops a stray path from a broken
-        // run; it is not a wall, because the header is in the same folder and whoever can write one
-        // can write the other. Whoever can write that folder can already have the dashboard build
-        // and run its code, which is why only folders the user trusts are ever added.
-        Artifacts = [.. (result.Artifacts ?? []).Where(artifact => artifact is not null && IsUnder(artifact.Path, header.ArtifactDirectory))],
+        Artifacts = [.. (result.Artifacts ?? []).Where(artifact => artifact is not null && IsServable(artifact.Path, header.ArtifactDirectory, recordFolder))],
     };
+
+    /// <summary>
+    /// Whether a record may have the dashboard serve <paramref name="path"/>. The header is in the
+    /// same folder as the results and whoever writes one writes the other, so the header's
+    /// <c>ArtifactDirectory</c> is not taken on its word: it must lie in the app folder the record
+    /// was found in, and the artifact in it, both with every link followed. Without that a record
+    /// naming <c>/Users</c> as its artifact folder, or a link planted beside a screenshot, had the
+    /// dashboard serve any file the user can read. A run whose artifacts are somewhere else entirely
+    /// still shows them while it is followed live, where the pipe only lets the user's own processes in.
+    /// </summary>
+    internal static bool IsServable(string path, string artifactDirectory, string recordFolder)
+    {
+        // PreceptRuns/<run id> under the app's folder, so the app's folder is two up.
+        if (Path.GetDirectoryName(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(recordFolder))) is not { } appFolder)
+        {
+            return false;
+        }
+
+        return IsUnder(path, artifactDirectory)
+            && RealPaths.IsReallyInside(artifactDirectory, appFolder)
+            && RealPaths.IsReallyInside(path, artifactDirectory);
+    }
 
     public static RunFinishedMessage Summary(RunRecordHeader header) => new()
     {

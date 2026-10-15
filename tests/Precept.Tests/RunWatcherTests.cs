@@ -392,6 +392,30 @@ public class RunWatcherTests
         Check.False(RecordSessions.IsUnder(Path.Combine(folder, "shot.png"), "PreceptArtifacts"), "or a relative folder");
     }
 
+    [Test("A record's artifacts are served only from inside the app folder it was found in, links followed")]
+    public void RecordArtifactsStayInTheAppFolder()
+    {
+        var home = Directory.CreateTempSubdirectory("precept-record-artifacts").FullName;
+        var app = Directory.CreateDirectory(Path.Combine(home, "bin", "Debug", "net10.0")).FullName;
+        var record = Directory.CreateDirectory(Path.Combine(app, RunRecord.FolderName, "abc")).FullName;
+        var artifacts = Directory.CreateDirectory(Path.Combine(app, "PreceptArtifacts")).FullName;
+        var shot = Path.Combine(artifacts, "shot.png");
+        File.WriteAllBytes(shot, [1]);
+        var secret = Path.Combine(home, "id_rsa");
+        File.WriteAllBytes(secret, [2]);
+
+        Check.True(RecordSessions.IsServable(shot, artifacts, record), "a screenshot in the app's own artifact folder");
+        Check.False(RecordSessions.IsServable(secret, home, record), "not a header naming a folder above the app, such as the user's home");
+
+        var planted = Path.Combine(artifacts, "planted.png");
+        File.CreateSymbolicLink(planted, secret);
+        Check.False(RecordSessions.IsServable(planted, artifacts, record), "not a link in the artifact folder that leads out of it");
+
+        var linkedFolder = Path.Combine(app, "Linked");
+        Directory.CreateSymbolicLink(linkedFolder, home);
+        Check.False(RecordSessions.IsServable(Path.Combine(linkedFolder, "id_rsa"), linkedFolder, record), "and not an artifact folder that is itself a link out of the app");
+    }
+
     [Test("A project's run folders are the one MSBuild names and any under its bin")]
     public void RootsOfAProject()
     {

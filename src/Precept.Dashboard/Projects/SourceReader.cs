@@ -18,12 +18,6 @@ internal static class SourceReader
     private const string NotInProject = "The source isn't in this project.";
     private const string TooBig = "The file is too big to show.";
 
-    // A link chain longer than this is treated as a loop; the OS gives up at a similar depth.
-    private const int MaxLinkHops = 40;
-
-    private static readonly StringComparison PathComparison =
-        OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-
     public static SourceResult Read(string projectFolder, ListedTestView? test)
     {
         if (test is not { File: { } file, Line: { } line })
@@ -33,7 +27,7 @@ internal static class SourceReader
 
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(projectFolder));
         var full = Path.GetFullPath(Path.Combine(root, file));
-        if (!IsInside(full, root))
+        if (!RealPaths.IsInside(full, root))
         {
             return new(null, NotInProject);
         }
@@ -57,7 +51,7 @@ internal static class SourceReader
             // Resolving only the file's own link misses a linked folder on the way to it, and GetFullPath
             // resolves no links at all, so both ends are walked a component at a time. The root is resolved
             // too: on macOS the temp folder itself sits behind /var -> /private/var.
-            if (RealPath(full) is not { } resolvedFile || RealPath(root) is not { } resolvedRoot)
+            if (RealPaths.Resolve(full) is not { } resolvedFile || RealPaths.Resolve(root) is not { } resolvedRoot)
             {
                 return new(null, NotInProject);
             }
@@ -69,7 +63,7 @@ internal static class SourceReader
             return new(null, missing);
         }
 
-        if (!IsInside(realFile, realRoot))
+        if (!RealPaths.IsInside(realFile, realRoot))
         {
             return new(null, NotInProject);
         }
@@ -135,49 +129,6 @@ internal static class SourceReader
 
         using var reader = new StreamReader(new MemoryStream(buffer, 0, total), System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
         return reader.ReadToEnd();
-    }
-
-    private static bool IsInside(string path, string root) =>
-        path.StartsWith(root + Path.DirectorySeparatorChar, PathComparison);
-
-    /// <summary>The path with every link along it followed, or null for a loop or an unreadable link.</summary>
-    private static string? RealPath(string path)
-    {
-        var hops = 0;
-        return Resolve(path, ref hops);
-    }
-
-    private static string? Resolve(string path, ref int hops)
-    {
-        var full = Path.GetFullPath(path);
-        var current = Path.GetPathRoot(full)!;
-        var parts = full[current.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
-        foreach (var part in parts)
-        {
-            current = Path.Combine(current, part);
-            FileSystemInfo entry = new FileInfo(current);
-            if (entry.LinkTarget is not { } target)
-            {
-                continue;
-            }
-
-            if (++hops > MaxLinkHops)
-            {
-                return null;
-            }
-
-            // A relative target is relative to the link's folder, which is already real at this point;
-            // the target may itself run through links, so it is walked again.
-            var next = Resolve(Path.Combine(Path.GetDirectoryName(current)!, target), ref hops);
-            if (next is null)
-            {
-                return null;
-            }
-
-            current = next;
-        }
-
-        return Path.TrimEndingDirectorySeparator(current);
     }
 
     private static TestSource Gherkin(string file, string full, int line, string[] lines)
