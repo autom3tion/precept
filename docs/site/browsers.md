@@ -189,7 +189,11 @@ out, with every failure worded as though the application had rejected the creden
 
 A saved state is never attached to the test as an artifact, whatever else the module attaches. It
 holds a session cookie or a bearer token, which is the credential itself, and an artifact goes
-wherever the report goes.
+wherever the report goes. It is also kept out of the test's trace and HAR: a session starts from it
+before anything is recorded.
+
+What the test does after that is recorded as usual, and a signed-in test sends its cookies with
+every request. See [Traces and HARs hold credentials](#traces-and-hars-hold-credentials).
 
 ## What the page says about itself
 
@@ -289,6 +293,34 @@ upload time wherever a [reporter](reporting.md) attaches artifacts.
 The files land in the test's artifact directory and are listed with its result; see
 [Artifacts and logging](artifacts-and-logging.md). A [named session](#more-than-one-user-in-a-scenario)
 puts its name in the file name, so `alice` and `bob` do not overwrite each other.
+
+### Traces and HARs hold credentials
+
+A trace and a HAR record everything the test did, and that includes what a password manager would
+keep:
+
+- **Typed text.** A value passed to `FillAsync` is in the trace as it was typed, a password
+  included, and in the request that sent the form.
+- **Cookies and headers.** Every request is recorded with its `Cookie` and `Authorization`
+  headers, and every response with its `Set-Cookie`. A signed-in test's session cookie is in both
+  files.
+- **Request and response bodies.** A token the application receives, or sends, is in them.
+
+Anyone who can open the file can sign in as the test's user until the session expires, and can read
+any password it typed. Precept does not edit these files. Removing every secret from them would
+need a change at each place Playwright writes one, and a file that has been partly cleaned still
+looks safe when it is not.
+
+Treat them like a password:
+
+- Run browser tests against test accounts in a test environment, never against a real user or a
+  production account.
+- Set `Trace` and `Har` to `Never` where the report is read by more people than should have those
+  accounts. A trace is copied into the TRX and the pipeline's attachments, and a reporter uploads
+  it, so on a build agent the setting itself is what keeps it in. Set it in the agent's overlay, or
+  as `PRECEPT_WEB__TRACE=Never`.
+- To keep traces on disk but out of a reporter, set that reporter's `AttachArtifacts` to `false`.
+  See [What gets attached](reporting.md#what-gets-attached-and-what-does-not).
 
 ## Files the page produced
 

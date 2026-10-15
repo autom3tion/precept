@@ -50,11 +50,14 @@ credentials come from, is on [Running a suite on CI](azure-devops.md).
 ## What gets attached, and what does not
 
 ReportPortal and Azure DevOps upload the files a test captured (screenshots, Playwright traces,
-request logs) as attachments of its item or result. Two settings in the reporter's own section
-decide which files go:
+request logs) as attachments of its item or result. A trace or a request log holds the test user's
+cookies and anything the test typed, passwords included; see
+[Traces and HARs hold credentials](browsers.md#traces-and-hars-hold-credentials). Three settings in
+the reporter's own section decide which files go:
 
 | Setting | Default | What it does |
 | --- | --- | --- |
+| `AttachArtifacts` | `true` | Upload a test's files at all. `false` uploads none. |
 | `AttachOnSuccess` | `false` | Attach a passing test's files too. By default only a failure's files are uploaded. |
 | `MaxAttachmentBytes` | `8388608` (8 MB) | Largest single file uploaded. Anything larger is **skipped, silently**: no error, no log line, and the other files still go. |
 
