@@ -123,6 +123,48 @@ public class WebKeptStorageStateTests
         Check.True(File.Exists(foreign), "a file Precept did not write is left alone");
     }
 
+    [Test("Parallel saves of one session, from two runs at once, leave one whole state and no temporary file")]
+    public async Task ParallelSavesStayWhole()
+    {
+        var app = AppFolder();
+        var thisRun = Factory(app, PreceptStorageStateKeeping.Auto);
+        var otherRun = Factory(app, PreceptStorageStateKeeping.Auto);
+        var states = Enumerable.Range(0, 64)
+            .Select(i => $$"""{"cookies":[{"name":"session","value":"{{i}}{{new string('x', 20_000)}}"}],"origins":[]}""")
+            .ToArray();
+
+        // Readers alongside the writers, the way another run seeding itself would read the folder.
+        using var stop = new CancellationTokenSource();
+        var reads = 0;
+        var reader = Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                var next = Factory(app, PreceptStorageStateKeeping.Auto);
+                next.SeedStorageState();
+                if (next.StorageStateFor("alice") is { } seen)
+                {
+                    Check.True(states.Contains(seen), "a reader never sees half of a state");
+                    Interlocked.Increment(ref reads);
+                }
+            }
+        });
+
+        await Parallel.ForEachAsync(states.Select((state, i) => (state, i)), (item, _) =>
+        {
+            (item.i % 2 == 0 ? thisRun : otherRun).SaveStorageState("alice", item.state);
+            return ValueTask.CompletedTask;
+        });
+
+        await stop.CancelAsync();
+        await reader;
+
+        var files = Directory.GetFiles(StateFolder(app));
+        Check.Equal(1, files.Length, "one file, and no temporary file left behind");
+        Check.True(states.Contains(File.ReadAllText(files[0])), "holding one of the states whole");
+        Check.True(reads > 0, "and the reader did read while the saves went on");
+    }
+
     [Test("Session names map to file names and back, and the default cannot collide with a session called default")]
     public void FileNames()
     {
