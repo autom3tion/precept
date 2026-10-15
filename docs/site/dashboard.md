@@ -128,8 +128,29 @@ not a dashboard is running, and never looks for one.
 The dashboard looks in the output folders of the projects on its list. A run of a project that is
 not on the list is not shown. Add its folder under [Projects](#adding-projects).
 
-A run on a build agent, or with `IsContinuousIntegration` set, opens no pipe. It is not followed
-live, and appears in history when it ends.
+A run on a build agent, or with `IsContinuousIntegration` set, opens no pipe and writes no record,
+so the dashboard never sees it. To change that, or to turn both off on your own machine, see
+[Turning it off](#turning-it-off).
+
+### Turning it off
+
+The `Dashboard` setting in `precept.json` says whether a run opens its pipe and writes its record.
+
+| Value | What it does |
+| --- | --- |
+| `Auto` | The default. On for a local run, off on a build agent. |
+| `Never` | Off everywhere: no pipe and no record. |
+| `Always` | On everywhere, a build agent too. |
+
+```json
+{
+  "Dashboard": "Never"
+}
+```
+
+`Never` suits a machine whose policy does not allow programs to open local pipes, or a suite that
+does not want its test logs written down a second time. Like any setting, it can be set for one
+run with an environment variable instead: `PRECEPT_DASHBOARD=Never`.
 
 ## Runs
 
@@ -505,7 +526,7 @@ going.
 - **Every local run:** one small record file, written as tests finish, and one idle pipe that only
   your account can open. See [the run record](artifacts-and-logging.md#the-run-record).
 - **Dashboard following the run:** the run's events, and a batch of new log lines twice a second.
-- **On a build agent:** the record, and no pipe.
+- **On a build agent:** nothing. No record and no pipe, unless `Dashboard` is `Always`.
 
 A run never looks for the dashboard and never waits for it. If the dashboard falls behind, the run
 drops events rather than slowing down, and the page says how many it missed.
@@ -563,7 +584,8 @@ the dashboard. A run does not read it.
 | A running test has no picture | The test is not using Chromium, the session was opened outside a test, or the dashboard tab is hidden. |
 | **History** shows a notice that it could not be opened | The dashboard could not open `~/.precept/dashboard.db`. The message says why. Runs are shown while the dashboard is open and not kept. |
 | A past run's screenshot says "No longer on disk" | The file was deleted after the run, often by a clean build. History keeps the path, not the file. |
-| A run with `IsContinuousIntegration` set is not shown live | Such a run opens no pipe, as on a build agent. It appears when it has finished. |
+| A run with `IsContinuousIntegration` set is not shown | Such a run opens no pipe and writes no record, as on a build agent. Set `Dashboard` to `Always` to follow it. |
+| No run is shown at all | Check that `Dashboard` is not `Never` in `precept.json` or `PRECEPT_DASHBOARD`. |
 
 On the page itself:
 

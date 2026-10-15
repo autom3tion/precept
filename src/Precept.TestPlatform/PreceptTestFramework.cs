@@ -599,12 +599,13 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
     }
 
     /// <summary>
-    /// Opens what a tool on this machine connects to in order to follow the run. None on a build
-    /// agent, and none when the system refuses: a run that cannot be followed is still a run.
+    /// Opens what a tool on this machine connects to in order to follow the run. None when the
+    /// <c>Dashboard</c> setting says so — by default on a build agent — and none when the system
+    /// refuses: a run that cannot be followed is still a run.
     /// </summary>
     private async Task<RunPipe?> OpenPipeAsync()
     {
-        if (_settings.IsContinuousIntegration)
+        if (!_settings.DashboardEnabled)
         {
             return null;
         }
@@ -677,11 +678,17 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
 
     /// <summary>
     /// Starts the run's record, for a run and never for a discovery request: this is called from
-    /// <see cref="RunAsync"/> only. A build agent writes one too. It is a file beside the app, and
-    /// whatever collects a pipeline's results can pick it up.
+    /// <see cref="RunAsync"/> only, and only where the <c>Dashboard</c> setting allows it. The
+    /// record is the dashboard's, so a build agent writes none unless that says <c>Always</c>: it
+    /// holds every test's log a second time, beside the TRX, where nothing on the agent reads it.
     /// </summary>
     private async Task<RunRecordWriter?> StartRecordAsync(string runId, int testCount, string? pipeName)
     {
+        if (!_settings.DashboardEnabled)
+        {
+            return null;
+        }
+
         try
         {
             var header = RunRecordWriter.HeaderFor(_settings, runId, _testAssembly.GetName().Name ?? "tests", testCount, DateTimeOffset.UtcNow) with { Pipe = pipeName };

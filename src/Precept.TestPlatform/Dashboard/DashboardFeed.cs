@@ -102,7 +102,7 @@ internal sealed class DashboardFeed : ITestAttemptObserver
         LiveViewRegistry? registry,
         IRunListener? listener)
     {
-        if (settings.IsContinuousIntegration || listener is null)
+        if (!settings.DashboardEnabled || listener is null)
         {
             return null;
         }

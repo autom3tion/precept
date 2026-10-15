@@ -141,4 +141,25 @@ public class ConfigurationTests
             SettingsWith(("IsContinuousIntegration", "false")).IsContinuousIntegration,
             "and in the other direction, for an agent that should not report");
     }
+
+    [Test("Dashboard is on locally and off on a build agent, unless it says Never or Always")]
+    public void DashboardFollowsWhereTheRunIs()
+    {
+        static bool Enabled(PreceptDashboardMode mode, bool ci) =>
+            new PreceptSettings { Dashboard = mode, IsContinuousIntegration = ci }.DashboardEnabled;
+
+        Check.True(Enabled(PreceptDashboardMode.Auto, ci: false), "Auto follows a developer's run");
+        Check.False(Enabled(PreceptDashboardMode.Auto, ci: true), "and leaves nothing behind on an agent");
+        Check.False(Enabled(PreceptDashboardMode.Never, ci: false), "Never is off on a laptop");
+        Check.False(Enabled(PreceptDashboardMode.Never, ci: true), "and on an agent");
+        Check.True(Enabled(PreceptDashboardMode.Always, ci: true), "Always is on even on an agent");
+        Check.True(Enabled(PreceptDashboardMode.Always, ci: false), "and locally");
+    }
+
+    [Test("Dashboard binds from its key, and defaults to Auto")]
+    public void DashboardBinds()
+    {
+        Check.Equal(PreceptDashboardMode.Auto, SettingsWith().Dashboard, "nothing written is Auto");
+        Check.Equal(PreceptDashboardMode.Never, SettingsWith(("Dashboard", "Never")).Dashboard, "a key turns it off");
+    }
 }

@@ -35,6 +35,11 @@ skips them, so the annotations below can stay in anything you copy.
   // Named database connection strings for the data module.
   "ConnectionStrings": {},
 
+  // Whether the run can be followed by the dashboard: a pipe it connects to, and a record in
+  // PreceptRuns. On locally and off on a build agent unless this says otherwise. One of: Auto,
+  // Never, Always.
+  "Dashboard": "Auto",
+
   // How many times a failing test is rerun when it has no explicit RetryAttribute. 0 — the default
   // — reruns nothing; 2 means a test may run three times in all.
   "DefaultRetries": 0,

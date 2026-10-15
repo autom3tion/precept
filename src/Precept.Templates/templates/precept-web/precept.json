@@ -2,6 +2,7 @@
   "$schema": "https://autom3tion.github.io/precept-docs/precept.schema.json",
 
   "Environment": "local",
+  "Dashboard": "Auto",
   "RunTimeoutMinutes": 720,
   "DefaultTimeoutMilliseconds": 0,
 

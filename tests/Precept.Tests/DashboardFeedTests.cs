@@ -70,7 +70,7 @@ public class DashboardFeedTests
         }
     }
 
-    [Test("A run on a build agent, or with no pipe to be reached on, has no feed")]
+    [Test("A run on a build agent, one whose Dashboard setting is Never, or with no pipe to be reached on, has no feed")]
     public void GatedOnTheAgentAndThePipe()
     {
         static DashboardFeed? Create(PreceptSettings settings, IRunListener? listener) =>
@@ -79,6 +79,8 @@ public class DashboardFeedTests
         Check.True(Create(new PreceptSettings { IsContinuousIntegration = true }, new FakeListener()) is null, "a build agent is followed by nobody");
         Check.True(Create(new PreceptSettings { IsContinuousIntegration = false }, null) is null, "and a run whose pipe could not be opened has nothing to serve");
         Check.True(Create(new PreceptSettings { IsContinuousIntegration = false }, new FakeListener()) is not null, "a local run with a pipe does");
+        Check.True(Create(new PreceptSettings { IsContinuousIntegration = false, Dashboard = PreceptDashboardMode.Never }, new FakeListener()) is null, "Dashboard: Never turns it off locally");
+        Check.True(Create(new PreceptSettings { IsContinuousIntegration = true, Dashboard = PreceptDashboardMode.Always }, new FakeListener()) is not null, "and Always turns it on for an agent");
     }
 
     [Test("With no dashboard running, nothing is connected and nothing is said")]

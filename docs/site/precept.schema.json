@@ -78,6 +78,16 @@
         "type": "string"
       }
     },
+    "Dashboard": {
+      "description": "Whether the run can be followed by the dashboard: a pipe it connects to, and a record in PreceptRuns. On locally and off on a build agent unless this says otherwise.",
+      "type": "string",
+      "enum": [
+        "Auto",
+        "Never",
+        "Always"
+      ],
+      "default": "Auto"
+    },
     "DefaultRetries": {
       "description": "How many times a failing test is rerun when it has no explicit RetryAttribute. 0 — the default — reruns nothing; 2 means a test may run three times in all.",
       "type": "integer"
