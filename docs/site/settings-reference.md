@@ -512,6 +512,11 @@ skips them, so the annotations below can stay in anything you copy.
     // Auto by default. One of: Auto, Never, Always.
     "InstallBrowsers": "Auto",
 
+    // Keep each state SaveStorageStateAsync() saves in a file, so the next run's sessions start
+    // signed in too. Off by default: the file is a signed-in user's cookies and tokens. One of:
+    // Never, Auto, Always.
+    "KeepStorageStates": "Never",
+
     // The locale the browser reports, as a BCP 47 tag — en-GB, de-DE. Decides the Accept-Language
     // header and the formatting of dates and numbers the page renders.
     "Locale": null,

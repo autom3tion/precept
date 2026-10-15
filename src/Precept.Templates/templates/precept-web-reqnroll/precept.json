@@ -20,6 +20,7 @@
     "ColorScheme": "",
     "IgnoreHttpsErrors": false,
     "StorageState": "",
+    "KeepStorageStates": "Never",
     "SaveDownloads": true,
     "ConsoleLogging": "Errors",
     "FailOnConsoleErrors": false,

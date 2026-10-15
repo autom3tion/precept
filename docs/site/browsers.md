@@ -187,6 +187,40 @@ The path is resolved against the working directory, which is normally the test p
 file that is not there fails the run. Seeding silently from nothing would leave every test signed
 out, with every failure worded as though the application had rejected the credentials.
 
+### Keeping a sign-in between runs
+
+A saved state lasts for the run. To have the next run start signed in too, keep it on disk:
+
+```json
+{
+  "Web": { "KeepStorageStates": "Auto" }
+}
+```
+
+| Value | What it does |
+| --- | --- |
+| `Never` | The default. The state is kept in memory, for this run only. |
+| `Auto` | Kept on disk on your own machine. On a build agent, in memory only. |
+| `Always` | Kept on disk everywhere, a build agent too. |
+
+- **Where:** `PreceptStorageStates` next to the built test app, for example
+  `bin/Debug/net10.0/PreceptStorageStates`. Each session has its own file: `default.json` for the
+  default session, `session-<name>.json` for a named one.
+- **Not published:** the folder is outside `ArtifactDirectory`, so it is not attached to a test,
+  copied into the TRX or uploaded by a reporter. Only your account can read the files.
+- **Loaded once**, when the run opens its first browser. Every session then starts from the file
+  saved under its name. If `StorageState` is set too, it wins for the default session.
+- **Parallel tests** share one copy in memory and need no locking. Two runs at the same time each
+  read whole files, and the last save wins.
+- **A file that cannot be read** is deleted, and that session starts signed out.
+
+A kept state can outlive the session on the server, for example when it expires overnight. The test
+then starts signed out. Use this when your suite signs in again whenever the application shows its
+sign-in page. To start over, delete the folder.
+
+`Auto` stays off on a build agent on purpose. A self-hosted agent keeps its folders between builds,
+and the next pipeline to use it would start signed in as your test user.
+
 A saved state is never attached to the test as an artifact, whatever else the module attaches. It
 holds a session cookie or a bearer token, which is the credential itself, and an artifact goes
 wherever the report goes. It is also kept out of the test's trace and HAR: a session starts from it

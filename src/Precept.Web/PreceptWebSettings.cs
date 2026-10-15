@@ -272,6 +272,23 @@ public sealed class PreceptWebSettings
     public string? StorageState { get; set; }
 
     /// <summary>
+    /// Keep each state <c>SaveStorageStateAsync()</c> saves in a file, so the next run's sessions
+    /// start signed in too. Off by default: the file is a signed-in user's cookies and tokens.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The files go in <c>PreceptStorageStates</c> beside the test app, never in the artifact
+    /// directory, which a pipeline publishes. A session starts from the file saved under its own
+    /// name; <see cref="StorageState"/>, when set, still wins for the default session.
+    /// </para>
+    /// <para>
+    /// A kept state can outlive the session on the server. The test then starts signed out, so this
+    /// suits a suite that signs in again when the application asks it to.
+    /// </para>
+    /// </remarks>
+    public PreceptStorageStateKeeping KeepStorageStates { get; set; } = PreceptStorageStateKeeping.Never;
+
+    /// <summary>
     /// Save a file the page downloads into the test's artifacts. On by default, and free for a test
     /// that never downloads anything.
     /// </summary>
@@ -864,6 +881,29 @@ public enum PreceptCapture
     /// regulated release, a demo of what was exercised, a network capture an API team reads — where
     /// a passing test's files are the point rather than clutter. Every test then carries the file,
     /// so a large suite is a large amount of disk and, where a reporter uploads artifacts, upload.
+    /// </summary>
+    Always,
+}
+
+/// <summary>
+/// Where a saved storage state is kept between runs. Set as <c>Web:KeepStorageStates</c>.
+/// </summary>
+public enum PreceptStorageStateKeeping
+{
+    /// <summary>
+    /// In memory, for this run only. The default: nothing a signed-in user owns is written to disk
+    /// unless the suite asks for it.
+    /// </summary>
+    Never,
+
+    /// <summary>
+    /// In a file on a developer's machine, and in memory only on a build agent — where a file left
+    /// behind would be read by the next pipeline to use the agent.
+    /// </summary>
+    Auto,
+
+    /// <summary>
+    /// In a file everywhere, a build agent included.
     /// </summary>
     Always,
 }

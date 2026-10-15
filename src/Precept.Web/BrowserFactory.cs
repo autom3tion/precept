@@ -10,14 +10,45 @@ namespace Precept.Web;
 /// </summary>
 public sealed class BrowserFactory : IAsyncDisposable
 {
+    /// <summary>The folder beside the test app that kept storage states are written to.</summary>
+    public const string StorageStateFolderName = "PreceptStorageStates";
+
+    private const string DefaultStateFile = "default.json";
+    private const string NamedStatePrefix = "session-";
+
     private readonly PreceptWebSettings _settings;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly ConcurrentDictionary<string, string> _storageStates = new(StringComparer.Ordinal);
+    private readonly string? _stateFolder;
 
     private IPlaywright? _playwright;
     private IBrowser? _browser;
 
-    public BrowserFactory(PreceptWebSettings settings) => _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+    /// <summary>
+    /// A factory with nothing known about where it runs, so <see cref="PreceptStorageStateKeeping.Auto"/>
+    /// keeps nothing on disk. <c>AddPreceptWeb</c> builds the factory with that answer.
+    /// </summary>
+    public BrowserFactory(PreceptWebSettings settings)
+        : this(settings, isContinuousIntegration: null, AppContext.BaseDirectory)
+    {
+    }
+
+    /// <param name="settings">The web settings.</param>
+    /// <param name="isContinuousIntegration">Whether the run is on a build agent; null when nobody said.</param>
+    /// <param name="appFolder">The folder the kept states' own folder goes in: the test app's.</param>
+    internal BrowserFactory(PreceptWebSettings settings, bool? isContinuousIntegration, string appFolder)
+    {
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+
+        var keep = settings.KeepStorageStates switch
+        {
+            PreceptStorageStateKeeping.Always => true,
+            PreceptStorageStateKeeping.Auto => isContinuousIntegration == false,
+            _ => false,
+        };
+
+        _stateFolder = keep ? Path.Combine(appFolder, StorageStateFolderName) : null;
+    }
 
     /// <summary>The settings this factory was built with.</summary>
     public PreceptWebSettings Settings => _settings;
@@ -187,11 +218,174 @@ public sealed class BrowserFactory : IAsyncDisposable
     internal string? StorageStateFor(string name) =>
         _storageStates.TryGetValue(name, out var state) ? state : null;
 
-    /// <summary>Files a signed-in state under an identity, for every later session of that name.</summary>
-    internal void SaveStorageState(string name, string state) => _storageStates[name] = state;
+    /// <summary>
+    /// Files a signed-in state under an identity, for every later session of that name — and, where
+    /// <see cref="PreceptWebSettings.KeepStorageStates"/> says so, for the next run's too.
+    /// </summary>
+    internal void SaveStorageState(string name, string state)
+    {
+        _storageStates[name] = state;
+
+        if (_stateFolder is not null)
+        {
+            Keep(name, state);
+        }
+    }
 
     /// <summary>
-    /// Loads the configured storage state file into the default identity, before the first context
+    /// Writes the state to its file. Through a temporary file and a rename, so a second run reading
+    /// the folder at the same moment sees the old state or the new one and never half of either;
+    /// owner-only, because it is the user's credential. A disk that refuses costs the next run a
+    /// sign-in, not this test its result.
+    /// </summary>
+    private void Keep(string name, string state)
+    {
+        var folder = _stateFolder!;
+        var temporary = Path.Combine(folder, $".{Guid.NewGuid():N}.tmp");
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                Directory.CreateDirectory(folder);
+            }
+            else
+            {
+                Directory.CreateDirectory(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+            if (!OperatingSystem.IsWindows())
+            {
+                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            }
+
+            using (var stream = new FileStream(temporary, options))
+            using (var writer = new StreamWriter(stream))
+            {
+                writer.Write(state);
+            }
+
+            File.Move(temporary, Path.Combine(folder, StateFileName(name)), overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            TryDelete(temporary);
+            PreceptTestContext.Current?.Log($"The storage state could not be kept in {folder}: {ex.Message} The next run signs in again.");
+        }
+    }
+
+    /// <summary>
+    /// The file a session's state is kept in. Named sessions carry a prefix the default session's
+    /// file cannot have, so a session called "default" has a file of its own; anything a file name
+    /// cannot hold is escaped, because a name may come out of a Gherkin table.
+    /// </summary>
+    internal static string StateFileName(string name)
+    {
+        if (name.Length == 0)
+        {
+            return DefaultStateFile;
+        }
+
+        var escaped = new System.Text.StringBuilder(NamedStatePrefix);
+        foreach (var b in System.Text.Encoding.UTF8.GetBytes(name))
+        {
+            if (b is (>= (byte)'a' and <= (byte)'z') or (>= (byte)'A' and <= (byte)'Z') or (>= (byte)'0' and <= (byte)'9') or (byte)'-')
+            {
+                escaped.Append((char)b);
+            }
+            else
+            {
+                escaped.Append('_').Append(b.ToString("X2", System.Globalization.CultureInfo.InvariantCulture));
+            }
+        }
+
+        return escaped.Append(".json").ToString();
+    }
+
+    /// <summary>The session a kept file belongs to, or null for a file this factory did not write.</summary>
+    internal static string? SessionNameOf(string fileName)
+    {
+        if (fileName == DefaultStateFile)
+        {
+            return string.Empty;
+        }
+
+        if (!fileName.StartsWith(NamedStatePrefix, StringComparison.Ordinal) || !fileName.EndsWith(".json", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var body = fileName[NamedStatePrefix.Length..^".json".Length];
+        var bytes = new List<byte>(body.Length);
+        for (var i = 0; i < body.Length; i++)
+        {
+            if (body[i] != '_')
+            {
+                bytes.Add((byte)body[i]);
+            }
+            else if (i + 2 < body.Length && byte.TryParse(body.AsSpan(i + 1, 2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var b))
+            {
+                bytes.Add(b);
+                i += 2;
+            }
+            else
+            {
+                return null;
+            }
+        }
+
+        return bytes.Count == 0 ? null : System.Text.Encoding.UTF8.GetString([.. bytes]);
+    }
+
+    /// <summary>
+    /// Every state an earlier run kept, filed under the session it was saved for. A file that is not
+    /// a state is deleted, so the session starts signed out once rather than failing on it each run.
+    /// </summary>
+    private void LoadKeptStates()
+    {
+        if (_stateFolder is null || !Directory.Exists(_stateFolder))
+        {
+            return;
+        }
+
+        foreach (var path in Directory.EnumerateFiles(_stateFolder, "*.json"))
+        {
+            if (SessionNameOf(Path.GetFileName(path)) is not { } name)
+            {
+                continue;
+            }
+
+            try
+            {
+                var state = File.ReadAllText(path);
+                using (System.Text.Json.JsonDocument.Parse(state))
+                {
+                }
+
+                _storageStates[name] = state;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+            {
+                TryDelete(path);
+                PreceptTestContext.Current?.Log($"A kept storage state could not be read and was deleted: {path} ({ex.Message})");
+            }
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Loads the states an earlier run kept (see <see cref="PreceptWebSettings.KeepStorageStates"/>),
+    /// then the configured storage state file into the default identity, before the first context
     /// is opened.
     /// </summary>
     /// <remarks>
@@ -205,6 +399,9 @@ public sealed class BrowserFactory : IAsyncDisposable
     /// </exception>
     internal void SeedStorageState()
     {
+        // The kept states first, so a file the settings name explicitly wins for the default session.
+        LoadKeptStates();
+
         if (string.IsNullOrWhiteSpace(_settings.StorageState))
         {
             return;
