@@ -227,9 +227,8 @@ skips them, so the annotations below can stay in anything you copy.
       // Test plan the run is filed under, when the results belong to one.
       "TestPlanId": null,
 
-      // Suite within TestPlanId whose points the results are filed against. Optional: left unset,
-      // every point the plan has for a test case is filed, which is what a plan with one suite per
-      // feature means.
+      // Suite within TestPlanId whose points the results are filed against, together with every
+      // suite below it. Optional: left unset, the whole plan is.
       "TestSuiteId": null,
 
       // How long any single call may take, in seconds.

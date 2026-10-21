@@ -28,20 +28,17 @@ namespace Precept.Reporting.AzureDevOps;
 /// <para>
 /// Under a <see cref="PreceptAzureDevOpsSettings.TestPlanId"/> the run is a <em>planned</em> one and
 /// the rules are stricter: Azure DevOps rejects the whole batch unless every result names the test
-/// point it fills. Points are resolved from the work items the scenarios name and cached for the
-/// run, so a suite pays one query per hundred-odd new test cases and nothing per result.
+/// point it fills. The suite's points — every suite below it included — are read once, on the
+/// first batch that needs them, so a run pays a request per page of the suite and nothing per result.
 /// </para>
 /// </remarks>
 public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
 {
     /// <summary>
-    /// The points query has no released api-version — 7.1 does not answer it — so this call asks for
-    /// the preview by name rather than following <see cref="PreceptAzureDevOpsSettings.ApiVersion"/>.
+    /// The Test Plan API, pinned rather than following <see cref="PreceptAzureDevOpsSettings.ApiVersion"/>:
+    /// <c>isRecursive</c>, which is what brings a suite's children along, is documented from 7.1.
     /// </summary>
-    private const string PointsApiVersion = "7.1-preview.2";
-
-    /// <summary>Test cases per points query; the query answers with at most a thousand points.</summary>
-    private const int PointQueryBatch = 200;
+    private const string TestPlanApiVersion = "7.1";
 
     /// <summary>Work items per revision lookup, the documented cap of the batch read.</summary>
     private const int WorkItemQueryBatch = 200;
@@ -57,11 +54,12 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
     private readonly bool _ownsClient;
     private readonly List<Pending> _pending = [];
 
-    // Test case → the points it occupies in the plan, and its work item revision. Both are resolved
-    // once and kept: a suite reruns the same test cases every night, and a plan does not move under
-    // a run. An empty array is an answer — that test case is not in this plan.
-    private readonly Dictionary<int, int[]> _points = [];
+    // Test case → the points it occupies under the suite, and its work item revision. Both are read
+    // once and kept: a plan does not move under a run. A test case missing from _points is not under
+    // the suite; one in _revisionsAsked has been asked about, whatever the answer was.
     private readonly Dictionary<int, int> _revisions = [];
+    private readonly HashSet<int> _revisionsAsked = [];
+    private Dictionary<int, int[]>? _points;
 
     private int? _runId;
     private string? _runUrl;
@@ -463,8 +461,11 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
     /// </remarks>
     private async Task<Pending[]> PlanAsync(Pending[] batch, CancellationToken cancellationToken)
     {
-        await ResolvePointsAsync(batch.Select(pending => pending.TestCaseId!.Value), cancellationToken)
-            .ConfigureAwait(false);
+        var plan = _points ??= await ReadPointsAsync(cancellationToken).ConfigureAwait(false);
+
+        await ResolveRevisionsAsync(
+            batch.Select(pending => pending.TestCaseId!.Value).Where(plan.ContainsKey),
+            cancellationToken).ConfigureAwait(false);
 
         var planned = new List<Pending>(batch.Length);
 
@@ -472,14 +473,14 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
         {
             var testCase = pending.TestCaseId!.Value;
 
-            if (_points.GetValueOrDefault(testCase) is not { Length: > 0 } points)
+            if (plan.GetValueOrDefault(testCase) is not { Length: > 0 } points)
             {
                 _withoutPoint++;
                 continue;
             }
 
-            // The same test case can sit in two suites of a plan, or under two configurations, and
-            // each of those is its own planned slot: the scenario covered all of them.
+            // The same test case can sit in two suites under the one being filed, or under two
+            // configurations, and each of those is its own planned slot: the scenario covered all of them.
             planned.AddRange(points.Select(point => pending with
             {
                 TestPointId = point,
@@ -495,47 +496,75 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
     }
 
     /// <summary>
-    /// Learns which points cover the given test cases, for the test cases not already known.
+    /// Reads every point under the suite being filed — the one named, or the plan's root suite when
+    /// none is — and every suite below it.
     /// </summary>
-    private async Task ResolvePointsAsync(IEnumerable<int> testCaseIds, CancellationToken cancellationToken)
+    /// <remarks>
+    /// <para>
+    /// The plan-scoped Test Plan API rather than the project-wide points query. That query filters by
+    /// test case and nothing else, so it answers with the test case's points in every plan of the
+    /// project, cut off at a thousand: a test case cloned into a plan per sprint filled the page with
+    /// other plans' points, the ones in this plan fell off the end, and the results were dropped as
+    /// "no test point in plan". This read names the plan and the suite, so nothing else competes for
+    /// the page, and it follows the continuation token to the end.
+    /// </para>
+    /// <para>
+    /// <c>isRecursive</c> is what makes a parent suite mean its children. A point belongs to the suite
+    /// its test case was added to, never to the suites above it, so a static suite that groups its
+    /// test cases into child suites holds no points of its own.
+    /// </para>
+    /// </remarks>
+    private async Task<Dictionary<int, int[]>> ReadPointsAsync(CancellationToken cancellationToken)
     {
-        var unknown = testCaseIds.Distinct().Where(id => !_points.ContainsKey(id)).ToArray();
+        var plan = _settings.TestPlanId!.Value;
+        var suite = _settings.TestSuiteId ?? await RootSuiteAsync(plan, cancellationToken).ConfigureAwait(false);
+        var points = new Dictionary<int, List<int>>();
+        string? continuation = null;
 
-        if (unknown.Length == 0)
+        do
         {
-            return;
-        }
+            var url = Url($"testplan/Plans/{plan}/Suites/{suite}/TestPoint", TestPlanApiVersion) + "&isRecursive=true" +
+                (continuation is null ? string.Empty : $"&continuationToken={Uri.EscapeDataString(continuation)}");
 
-        foreach (var chunk in unknown.Chunk(PointQueryBatch))
-        {
-            // The query filters by test case rather than by plan — it has no plan filter — so the
-            // plan and suite are applied here, to points that may belong to any plan in the project.
-            var query = await PostAsync<TestPointQuery>(
-                Url("test/points", PointsApiVersion),
-                new { pointsFilter = new { testcaseIds = chunk } },
-                cancellationToken).ConfigureAwait(false);
+            using var response = await _client.GetAsync(url, cancellationToken).ConfigureAwait(false);
+            await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
 
-            // An empty array is an answer: those test cases are in no plan. A missing one is not, and
-            // reading it as "no points" would quietly file the whole run as unplanned.
-            var points = query?.Points ?? throw new InvalidOperationException(
-                "Azure DevOps returned no 'points' when asked which test points cover test cases " +
-                $"{string.Join(", ", chunk)}. The response was not a test point query.");
+            // An empty list is an answer: the suite holds no test cases. A missing one is not, and
+            // reading it as "no points" would quietly leave the whole run out.
+            var page = (await response.Content.ReadFromJsonAsync<TestPointList>(Json, cancellationToken)
+                .ConfigureAwait(false))?.Value ?? throw new InvalidOperationException(
+                    $"Azure DevOps returned no test points for suite {suite} of plan {plan}. The response was not a test point list.");
 
-            var covered = points
-                .Where(InPlan)
-                .Select(point => (TestCase: Number(point.TestCase?.Id), point.Id))
-                .Where(point => point.TestCase is not null)
-                .GroupBy(point => point.TestCase!.Value)
-                .ToDictionary(group => group.Key, group => group.Select(point => point.Id).Distinct().ToArray());
-
-            foreach (var id in chunk)
+            foreach (var point in page)
             {
-                _points[id] = covered.GetValueOrDefault(id, []);
+                if (point.TestCaseReference?.Id is { } testCase)
+                {
+                    (points.TryGetValue(testCase, out var ids) ? ids : points[testCase] = []).Add(point.Id);
+                }
             }
-        }
 
-        await ResolveRevisionsAsync(unknown.Where(id => _points[id].Length > 0), cancellationToken)
+            var next = response.Headers.TryGetValues("x-ms-continuationtoken", out var tokens) ? tokens.FirstOrDefault() : null;
+
+            // A token handed back unchanged would be the same page forever.
+            continuation = string.IsNullOrEmpty(next) || next == continuation ? null : next;
+        }
+        while (continuation is not null);
+
+        return points.ToDictionary(entry => entry.Key, entry => entry.Value.Distinct().ToArray());
+    }
+
+    /// <summary>The suite every other suite of a plan sits under, which is what "the whole plan" is.</summary>
+    private async Task<int> RootSuiteAsync(int plan, CancellationToken cancellationToken)
+    {
+        using var response = await _client
+            .GetAsync(Url($"testplan/plans/{plan}", TestPlanApiVersion), cancellationToken)
             .ConfigureAwait(false);
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+
+        var details = await response.Content.ReadFromJsonAsync<TestPlanDetails>(Json, cancellationToken).ConfigureAwait(false);
+
+        return details?.RootSuite?.Id ?? throw new InvalidOperationException(
+            $"Azure DevOps returned no root suite for test plan {plan}.");
     }
 
     /// <summary>
@@ -557,7 +586,7 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
             return;
         }
 
-        foreach (var chunk in testCaseIds.ToArray().Chunk(WorkItemQueryBatch))
+        foreach (var chunk in testCaseIds.Where(_revisionsAsked.Add).ToArray().Chunk(WorkItemQueryBatch))
         {
             using var response = await _client.GetAsync(
                 Url("wit/workitems") + $"&ids={string.Join(',', chunk)}&fields=System.Rev",
@@ -585,11 +614,6 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
         }
     }
 
-    /// <summary>Whether a point belongs to the plan — and the suite, when one was named — being reported.</summary>
-    private bool InPlan(TestPointRef point) =>
-        Number(point.TestPlan?.Id) == _settings.TestPlanId &&
-        (_settings.TestSuiteId is not { } suite || Number(point.Suite?.Id) == suite);
-
     /// <summary>
     /// What the run says when it completes about the results it could not file, and the one field it
     /// could not read. There is nowhere else to say it: a reporter has no console of its own, and a
@@ -611,7 +635,7 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
 
         if (_withoutPoint > 0)
         {
-            var suite = _settings.TestSuiteId is { } id ? $", suite {id}" : string.Empty;
+            var suite = _settings.TestSuiteId is { } id ? $", suite {id} or a suite below it" : string.Empty;
 
             comment.Append(CultureInfo.InvariantCulture, $" {_withoutPoint} result(s) named a Test Case with no test point in plan {_settings.TestPlanId}{suite}.");
         }
@@ -739,10 +763,6 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
         return await response.Content.ReadFromJsonAsync<T>(Json, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Azure DevOps writes the ids of its references as strings; these are numbers.</summary>
-    private static int? Number(string? value) =>
-        int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id : null;
-
     /// <summary>
     /// Fails with what Azure DevOps said. Its 401 for a token missing test-management scope arrives
     /// as an HTML sign-in page rather than as JSON, so the body is worth having even when it is not
@@ -805,11 +825,14 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
 
     private sealed record Identity(string? Id, string? ProviderDisplayName);
 
-    private sealed record TestPointQuery(TestPointRef[]? Points);
+    private sealed record TestPointList(TestPoint[]? Value);
 
-    private sealed record TestPointRef(int Id, Reference? TestCase, Reference? TestPlan, Reference? Suite);
+    private sealed record TestPoint(int Id, Reference? TestCaseReference);
 
-    private sealed record Reference(string? Id);
+    private sealed record TestPlanDetails(Reference? RootSuite);
+
+    /// <summary>The Test Plan API writes its ids as numbers, unlike the older test API.</summary>
+    private sealed record Reference(int? Id);
 
     private sealed record WorkItemList(WorkItem[]? Value);
 

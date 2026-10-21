@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -909,6 +910,93 @@ public class ReporterIntegrationTests
         Check.Contains("\"testPoint\":{\"id\":\"9002\"}", results.Body, "and it is that suite's point");
     }
 
+    [Test("A suite is filed with the suites below it, where a static plan keeps its test cases")]
+    public async Task AzureDevOpsFilesTheSuitesBelowTheNamedOne()
+    {
+        var http = new FakeHttp { Respond = PlannedProject() };
+        var settings = AzureDevOpsSettings();
+        settings.TestPlanId = 412;
+        settings.TestSuiteId = 413;
+
+        var reporter = new AzureDevOpsReporter(settings, http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(
+            Report("a", PreceptOutcome.Passed) with { Categories = ["tc:41210"] },
+            CancellationToken.None);
+        await reporter.OnRunFinishedAsync(Summary(passed: 1), CancellationToken.None);
+
+        // 41210 is in suite 415, a child of 413: suite 413 itself holds no point for it, and that
+        // is the whole run lost as "no test point in plan" when the children are not asked for.
+        var results = http.Calls.Single(c => c.Path.EndsWith("/results", StringComparison.Ordinal));
+        Check.Contains("\"testPoint\":{\"id\":\"9005\"}", results.Body, "the point in the child suite is filed");
+        Check.Contains("\"testCaseRevision\":3", results.Body, "with its own revision");
+    }
+
+    [Test("A plan's points are read from the plan, not from every plan holding the test case")]
+    public async Task AzureDevOpsReadsPointsFromThePlan()
+    {
+        var http = new FakeHttp { Respond = PlannedProject() };
+        var settings = AzureDevOpsSettings();
+        settings.TestPlanId = 412;
+
+        var reporter = new AzureDevOpsReporter(settings, http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(
+            Report("a", PreceptOutcome.Passed) with { Categories = ["tc:41210"] },
+            CancellationToken.None);
+        await reporter.OnRunFinishedAsync(Summary(passed: 1), CancellationToken.None);
+
+        // The project-wide points query answered with a test case's points in every plan, cut off at
+        // a thousand, so a test case reused across plans lost this plan's points off the end of it.
+        var read = http.Calls.Single(c => c.Path.EndsWith("/TestPoint", StringComparison.Ordinal));
+        Check.Contains("/_apis/testplan/Plans/412/Suites/400/TestPoint", read.Path, "no suite named means the plan's root suite");
+        Check.Contains("isRecursive=true", read.Query, "read with everything below it");
+
+        var results = http.Calls.Single(c => c.Path.EndsWith("/results", StringComparison.Ordinal));
+        Check.Contains("\"testPoint\":{\"id\":\"9005\"}", results.Body, "so a point however deep in the plan is filed");
+    }
+
+    [Test("A suite longer than one page is read to its last page")]
+    public async Task AzureDevOpsFollowsTheContinuationToken()
+    {
+        const string FirstPage = """{"count":1,"value":[{"id":9002,"testCaseReference":{"id":41207}}]}""";
+        const string LastPage = """{"count":1,"value":[{"id":9006,"testCaseReference":{"id":41211}}]}""";
+
+        bool IsSecondPage(Call call) => call.Query.Contains("continuationToken=page-2", StringComparison.Ordinal);
+
+        var http = new FakeHttp
+        {
+            Respond = call => call.Path.EndsWith("/TestPoint", StringComparison.Ordinal)
+                ? (IsSecondPage(call) ? LastPage : FirstPage)
+                : null,
+            Continuation = call => call.Path.EndsWith("/TestPoint", StringComparison.Ordinal) && !IsSecondPage(call)
+                ? "page-2"
+                : null,
+        };
+
+        var settings = AzureDevOpsSettings();
+        settings.TestPlanId = 412;
+        settings.TestSuiteId = 414;
+
+        var reporter = new AzureDevOpsReporter(settings, http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(
+            Report("a", PreceptOutcome.Passed) with { Categories = ["tc:41211"] },
+            CancellationToken.None);
+        await reporter.OnRunFinishedAsync(Summary(passed: 1), CancellationToken.None);
+
+        Check.Equal(
+            2,
+            http.Calls.Count(c => c.Path.EndsWith("/TestPoint", StringComparison.Ordinal)),
+            "the second page is asked for, and nothing after it");
+
+        var results = http.Calls.Single(c => c.Path.EndsWith("/results", StringComparison.Ordinal));
+        Check.Contains("\"testPoint\":{\"id\":\"9006\"}", results.Body, "a point on the last page is filed");
+    }
+
     [Test("A planned run leaves out what it cannot file, and the run says how much")]
     public async Task AzureDevOpsSaysWhatAPlannedRunLeftOut()
     {
@@ -975,7 +1063,7 @@ public class ReporterIntegrationTests
         Check.Contains("Work Items (read)", completion.Body, "the run says what the token was missing");
     }
 
-    [Test("The plan is asked about a test case once, however many scenarios cover it")]
+    [Test("The suite's points are read once, however many batches need them")]
     public async Task AzureDevOpsResolvesEachTestCaseOnce()
     {
         var http = new FakeHttp { Respond = PlannedProject() };
@@ -997,8 +1085,8 @@ public class ReporterIntegrationTests
 
         Check.Equal(
             1,
-            http.Calls.Count(c => c.Path.EndsWith("/points", StringComparison.Ordinal)),
-            "the second batch reads the map the first one built");
+            http.Calls.Count(c => c.Path.EndsWith("/TestPoint", StringComparison.Ordinal)),
+            "the second batch reads the points the first one read");
     }
 
     [Test("A test suite without a test plan is a setting that cannot mean anything")]
@@ -1130,22 +1218,55 @@ public class ReporterIntegrationTests
     };
 
     /// <summary>
-    /// An Azure DevOps project holding one plan worth reporting: test cases 41207 and 41209 sit in
-    /// plan 412 — 41207 in both of its suites — while 41208 belongs to a plan this run is not filing
-    /// against.
+    /// An Azure DevOps plan, 412, built the way a static plan is: root suite 400 holds suites 413 and
+    /// 414, and 413 holds 415. Test case 41207 sits in 413 and in 414, 41209 in 413, and 41210 only
+    /// in 415 — so it is under 413 without being in it. 41208 is in no suite of this plan.
     /// </summary>
+    /// <remarks>
+    /// A suite answers with its children's points only when it is asked recursively, as Azure DevOps
+    /// does, so a reporter that forgot to ask would lose 41210.
+    /// </remarks>
     private static Func<Call, string?> PlannedProject() => call =>
-        call.Path.EndsWith("/points", StringComparison.Ordinal)
-            ? """
-              {"points":[
-                {"id":9001,"testCase":{"id":"41207"},"testPlan":{"id":"412"},"suite":{"id":"413"}},
-                {"id":9002,"testCase":{"id":"41207"},"testPlan":{"id":"412"},"suite":{"id":"414"}},
-                {"id":9003,"testCase":{"id":"41208"},"testPlan":{"id":"999"},"suite":{"id":"998"}},
-                {"id":9004,"testCase":{"id":"41209"},"testPlan":{"id":"412"},"suite":{"id":"413"}}]}
-              """
-            : call.Path.EndsWith("/workitems", StringComparison.Ordinal)
-                ? """{"count":2,"value":[{"id":41207,"rev":5},{"id":41209,"rev":2}]}"""
-                : null;
+    {
+        if (call.Path.EndsWith("/_apis/testplan/plans/412", StringComparison.Ordinal))
+        {
+            return """{"id":412,"rootSuite":{"id":400}}""";
+        }
+
+        if (call.Path.EndsWith("/workitems", StringComparison.Ordinal))
+        {
+            return """{"count":3,"value":[{"id":41207,"rev":5},{"id":41209,"rev":2},{"id":41210,"rev":3}]}""";
+        }
+
+        if (!call.Path.EndsWith("/TestPoint", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var recursive = call.Query.Contains("isRecursive=true", StringComparison.Ordinal);
+        var suite = int.Parse(call.Path.Split('/')[^2], CultureInfo.InvariantCulture);
+
+        int[] suites = suite switch
+        {
+            400 => recursive ? [413, 414, 415] : [],
+            413 => recursive ? [413, 415] : [413],
+            _ => [suite],
+        };
+
+        (int Point, int TestCase, int Suite)[] all =
+        [
+            (9001, 41207, 413),
+            (9002, 41207, 414),
+            (9004, 41209, 413),
+            (9005, 41210, 415),
+        ];
+
+        var points = all
+            .Where(p => suites.Contains(p.Suite))
+            .Select(p => $$$"""{"id":{{{p.Point}}},"testCaseReference":{"id":{{{p.TestCase}}}},"testPlan":{"id":412},"testSuite":{"id":{{{p.Suite}}}}}""");
+
+        return $$"""{"count":{{points.Count()}},"value":[{{string.Join(",", points)}}]}""";
+    };
 
     private static PreceptRunStarting RunStarting() => new()
     {
@@ -1244,6 +1365,9 @@ public class ReporterIntegrationTests
         /// </summary>
         public Func<Call, string?>? Respond { get; init; }
 
+        /// <summary>The continuation token a paged answer carries in its headers, as Azure DevOps sends one.</summary>
+        public Func<Call, string?>? Continuation { get; init; }
+
         /// <summary>The calls as one line, for asserting on a whole sequence at once.</summary>
         public string Trace => string.Join(",", Calls.Select(c => $"{c.Method} {c.Path}"));
 
@@ -1258,7 +1382,8 @@ public class ReporterIntegrationTests
                 request.RequestUri!.AbsolutePath,
                 request.RequestUri.GetLeftPart(UriPartial.Path),
                 body,
-                request.Content?.Headers.ContentType?.ToString() ?? string.Empty);
+                request.Content?.Headers.ContentType?.ToString() ?? string.Empty,
+                request.RequestUri.Query);
 
             Calls.Add(call);
 
@@ -1278,10 +1403,17 @@ public class ReporterIntegrationTests
                 ? $$"""{"id":{{AzureRunId}},"webAccessUrl":"https://dev.azure.com/acme/Web/_TestManagement/Runs","value":[{"id":{{id + 100}}}]}"""
                 : $$"""{"id":"id-{{id}}"}""");
 
-            return new HttpResponseMessage(HttpStatusCode.OK)
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(json, Encoding.UTF8, "application/json"),
             };
+
+            if (Continuation?.Invoke(call) is { } token)
+            {
+                response.Headers.Add("x-ms-continuationtoken", token);
+            }
+
+            return response;
         }
 
         protected override void Dispose(bool disposing)
@@ -1295,5 +1427,5 @@ public class ReporterIntegrationTests
         }
     }
 
-    private sealed record Call(string Method, string Path, string Url, string Body, string ContentType);
+    private sealed record Call(string Method, string Path, string Url, string Body, string ContentType, string Query = "");
 }
