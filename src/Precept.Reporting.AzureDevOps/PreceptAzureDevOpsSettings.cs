@@ -104,14 +104,19 @@ public sealed class PreceptAzureDevOpsSettings
     public int? TestPlanId { get; set; }
 
     /// <summary>
-    /// Suite within <see cref="TestPlanId"/> whose points the results are filed against. Optional:
-    /// left unset, every point the plan has for a test case is filed, which is what a plan with one
-    /// suite per feature means.
+    /// Suite within <see cref="TestPlanId"/> whose points the results are filed against, together
+    /// with every suite below it. Optional: left unset, the whole plan is.
     /// </summary>
     /// <remarks>
-    /// It matters when a plan holds the same test case more than once — in two suites, or under two
-    /// configurations. Each of those is a separate planned slot, so a scenario covering that test
-    /// case is reported into each of them; naming a suite narrows it to the one that run is for.
+    /// <para>
+    /// This is how one static plan serves several automated runs: each run names the suite it is
+    /// for, and only that branch of the plan is filed. A point belongs to the suite its test case was
+    /// added to, so a suite that groups its test cases into child suites is read with all of them.
+    /// </para>
+    /// <para>
+    /// A test case held more than once in that branch — in two suites, or under two configurations —
+    /// is a separate planned slot each time, and the scenario covering it is reported into each.
+    /// </para>
     /// </remarks>
     public int? TestSuiteId { get; set; }
 

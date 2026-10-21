@@ -67,7 +67,7 @@ the server to a project, run it per invocation:
 ```json
 {
   "mcpServers": {
-    "precept": { "command": "dnx", "args": ["Precept.Mcp@0.12.0", "--yes"] }
+    "precept": { "command": "dnx", "args": ["Precept.Mcp@0.12.1", "--yes"] }
   }
 }
 ```

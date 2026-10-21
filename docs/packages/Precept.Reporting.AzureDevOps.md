@@ -41,7 +41,8 @@ The title is read with `TestCaseTitlePattern`, a regular expression with a group
 a pattern away. See
 [linking scenarios to test cases](https://autom3tion.github.io/precept-docs/reporting.html#linking-scenarios-to-azure-devops-test-cases).
 
-Add `"TestPlanId": 412`, and optionally `"TestSuiteId"`, to file the run under a test plan.
+Add `"TestPlanId": 412` to file the run under a test plan, and `"TestSuiteId"` to file only that
+suite and the suites below it.
 Precept then resolves the test point each scenario's work item occupies in that plan, which Azure
 DevOps requires of a planned result. A test that fills no point in the plan is left out of the run
 and counted in its comment. The token needs no scope beyond `Test Management`, though

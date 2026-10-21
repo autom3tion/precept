@@ -37,15 +37,15 @@ entry files over one job template.
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Precept.TestPlatform" Version="0.12.0" />
-    <PackageReference Include="Precept.Reqnroll" Version="0.12.0" />
-    <PackageReference Include="Precept.Web" Version="0.12.0" />
-    <PackageReference Include="Precept.Api" Version="0.12.0" />
+    <PackageReference Include="Precept.TestPlatform" Version="0.12.1" />
+    <PackageReference Include="Precept.Reqnroll" Version="0.12.1" />
+    <PackageReference Include="Precept.Web" Version="0.12.1" />
+    <PackageReference Include="Precept.Api" Version="0.12.1" />
 
     <!-- Only for the reporters the suite actually uses. -->
-    <PackageReference Include="Precept.Reporting.ReportPortal" Version="0.12.0" />
-    <PackageReference Include="Precept.Reporting.Teams" Version="0.12.0" />
-    <PackageReference Include="Precept.Reporting.AzureDevOps" Version="0.12.0" />
+    <PackageReference Include="Precept.Reporting.ReportPortal" Version="0.12.1" />
+    <PackageReference Include="Precept.Reporting.Teams" Version="0.12.1" />
+    <PackageReference Include="Precept.Reporting.AzureDevOps" Version="0.12.1" />
   </ItemGroup>
 
 </Project>
@@ -377,7 +377,8 @@ Precept run 3f2a…, 240 tests against 'stage'. 12 test(s) named no Test Case wo
 left out of this planned run. 3 result(s) named a Test Case with no test point in plan 412.
 ```
 
-**Test suite id** narrows it. Without one, a test case the plan holds in two suites, or under two
+**Test suite id** names the branch of the plan the run is for: that suite and every suite below it.
+Without one, the run covers the whole plan. A test case the branch holds in two suites, or under two
 configurations, is two planned slots, and the scenario is reported into each.
 
 Leave the plan at `0` if that is not what you want. An unplanned run still updates each Test Case's
@@ -500,7 +501,7 @@ queue permission can select from a dropdown.
 | `[Precept] … reporting is CI-only and this run is not on a build agent` | Expected on a laptop. On an agent it means no CI variable was set, for example a container job without `TF_BUILD`. Set `PRECEPT_ISCONTINUOUSINTEGRATION=true`. |
 | ReportPortal rejects the key | The variable group name or the variable name does not match, so the literal `$(reportPortalApiKey)` was sent. |
 | Azure DevOps creates the run but refuses the results | The build service identity has no test management rights on the project. |
-| A planned run is missing most of its tests | Those scenarios name no Test Case work item, or the plan holds no point for them. The run's comment says which. |
+| A planned run is missing most of its tests | Those scenarios name no Test Case work item, or the plan holds no point for them under the suite the run names. The run's comment says which. |
 | `MaxParallelism` looks ignored | One class per `.feature` file, so the suite has fewer units than the limit. Set `ParallelScope` to `Test`. |
 | A test explorer or IDE ignores the environment | It has nowhere to type a runner argument. Use a build configuration bound to `PreceptEnvironment`, or `testconfig.json`. `.runsettings` is VSTest-only and does nothing here. |
 | Attachments missing from the TRX, artifact present on disk | The path went past 260 characters on a Windows agent. Keep `ArtifactDirectory` short; the template puts it under the agent temp directory. |

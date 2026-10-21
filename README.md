@@ -38,9 +38,9 @@ C# classes with [TestSuite] / [Test]      .feature files  ── optional, via P
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Precept.TestPlatform" Version="0.12.0" />
-    <PackageReference Include="Precept.Reqnroll" Version="0.12.0" />
-    <PackageReference Include="Precept.Api" Version="0.12.0" />
+    <PackageReference Include="Precept.TestPlatform" Version="0.12.1" />
+    <PackageReference Include="Precept.Reqnroll" Version="0.12.1" />
+    <PackageReference Include="Precept.Api" Version="0.12.1" />
   </ItemGroup>
 
 </Project>

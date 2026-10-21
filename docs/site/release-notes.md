@@ -17,6 +17,14 @@ went into each release rather than prose written afterwards.
 
 <!-- generated: releases -->
 
+## 0.12.1 {#v0-12-1}
+
+Released 2026-10-21.
+
+### Fixes
+
+- a planned Azure DevOps run files the suites below the one it names
+
 ## 0.12.0 {#v0-12-0}
 
 Released 2026-09-19.

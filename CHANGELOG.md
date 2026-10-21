@@ -9,6 +9,12 @@ This file is also the source of the documentation site's
 `docs/site/release-notes.md` by [`eng/release-notes.sh`](eng/release-notes.sh) — that page drops the
 commit and pull request links, which point at a repository its readers cannot see.
 
+## [0.12.1](https://github.com/autom3tion/precept/compare/v0.12.0...v0.12.1) — 2026-10-21
+
+### Fixes
+
+- a planned Azure DevOps run files the suites below the one it names (#34) ([`33435ee`](https://github.com/autom3tion/precept/commit/33435ee))
+
 ## [0.12.0](https://github.com/autom3tion/precept/compare/v0.11.1...v0.12.0) — 2026-09-19
 
 ### Features
