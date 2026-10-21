@@ -308,10 +308,15 @@ carry, so the mapping stays in the feature files:
 }
 ```
 
-`TestSuiteId` is optional and narrows the run. Without it, a test case the plan holds in two suites,
-or under two configurations, is two planned slots, and the scenario covering it is reported into
-each. Naming a suite files only that suite's point. Reading the plan's points is a test API, so
-`Test Management (read & write)` is still the whole requirement.
+`TestSuiteId` is optional. It names the branch of the plan this run is for: that suite and every
+suite below it. Without it, the run covers the whole plan. This is how one static plan serves several
+automated runs, each naming its own suite. A test case sits in the suite it was added to, not in the
+suites above it, so a suite that groups its test cases into child suites still gets every result.
+
+A test case held twice in that branch, in two suites or under two configurations, is two planned
+slots, and the scenario covering it is reported into each. Precept reads the points once per run, from
+the plan itself, so test cases shared with other plans make no difference. Reading them is a test
+API, so `Test Management (read & write)` is still the whole requirement.
 
 A planned result also has to carry the test case's revision, and *that* is a work item read, a
 scope a token filing test results does not otherwise need. Precept asks for it, takes a refusal as
