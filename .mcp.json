@@ -2,7 +2,7 @@
   "mcpServers": {
     "precept": {
       "command": "dotnet",
-      "args": ["run", "--project", "src/Precept.Mcp", "--"]
+      "args": ["run", "--project", "src/Precept.Mcp", "-c", "Mcp", "--"]
     }
   }
 }

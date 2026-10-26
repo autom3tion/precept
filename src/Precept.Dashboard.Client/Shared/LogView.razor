@@ -1,0 +1,47 @@
+@inject BrowserPage Browser
+
+@* One element per line: a new line is appended, and a reader's selection in the earlier ones stays. *@
+<pre class="@Class" @ref="_element">@if (Lines.Count == 0)
+{
+    <span class="faint">@Empty</span>
+}
+else
+{
+    @foreach (var line in Lines)
+    {
+        <span class="ln">@line</span>
+    }
+}</pre>
+
+@code {
+    private ElementReference _element;
+    private long _drawnVersion = -1;
+
+    /// <summary>The log's own element, for the page script.</summary>
+    public ElementReference Element => _element;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<string> Lines { get; set; } = [];
+
+    [Parameter]
+    public string Class { get; set; } = "log";
+
+    /// <summary>What an empty log says.</summary>
+    [Parameter]
+    public string Empty { get; set; } = "Nothing logged yet.";
+
+    /// <summary>The test's version: the lines are drawn again only when it moved.</summary>
+    [Parameter]
+    public long Version { get; set; }
+
+    protected override bool ShouldRender() => Version != _drawnVersion;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        _drawnVersion = Version;
+        if (firstRender)
+        {
+            Browser.Follow(_element);
+        }
+    }
+}

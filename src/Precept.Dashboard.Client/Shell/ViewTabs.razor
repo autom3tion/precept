@@ -1,0 +1,34 @@
+@* The two views, as links: the hash is the page's navigation, so a tab is an address, not a click handler. *@
+<nav class="@Class" aria-label="Views">
+    <MudButton Href="@Route.LiveList.ToFragment()" StartIcon="@Icons.Material.Outlined.PlayCircle"
+               Color="@Tone(PageTab.Live)" Variant="@Fill(PageTab.Live)" DropShadow="false" aria-current="@Current(PageTab.Live)">
+        Runs
+        @if (RunningCount > 0)
+        {
+            <MudChip T="string" Size="Size.Small" Color="Color.Primary" Class="ml-2">@RunningCount</MudChip>
+        }
+    </MudButton>
+    <MudButton Href="@Route.Projects.ToFragment()" StartIcon="@Icons.Material.Outlined.Folder"
+               Color="@Tone(PageTab.Projects)" Variant="@Fill(PageTab.Projects)" DropShadow="false" aria-current="@Current(PageTab.Projects)">
+        Projects
+    </MudButton>
+</nav>
+
+@code {
+    [Parameter, EditorRequired]
+    public PageTab Tab { get; set; }
+
+    /// <summary>Runs going now, shown on the Runs tab so a run is noticed from Projects.</summary>
+    [Parameter]
+    public int RunningCount { get; set; }
+
+    [Parameter]
+    public string? Class { get; set; }
+
+    private Color Tone(PageTab tab) => tab == Tab ? Color.Primary : Color.Default;
+
+    private Variant Fill(PageTab tab) => tab == Tab ? Variant.Outlined : Variant.Text;
+
+    // Blazor leaves out an attribute whose value is null, which is what aria-current needs off the page.
+    private string? Current(PageTab tab) => tab == Tab ? "page" : null;
+}

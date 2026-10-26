@@ -47,6 +47,20 @@ public sealed class PreceptSettings
     public bool IsContinuousIntegration { get; set; } = DetectedContinuousIntegration;
 
     /// <summary>
+    /// Whether the run can be followed by the dashboard: a pipe it connects to, and a record in
+    /// <c>PreceptRuns</c>. On locally and off on a build agent unless this says otherwise.
+    /// </summary>
+    public PreceptDashboardMode Dashboard { get; set; } = PreceptDashboardMode.Auto;
+
+    /// <summary>What <see cref="Dashboard"/> comes to for this run, now that it is known where it runs.</summary>
+    internal bool DashboardEnabled => Dashboard switch
+    {
+        PreceptDashboardMode.Never => false,
+        PreceptDashboardMode.Always => true,
+        _ => !IsContinuousIntegration,
+    };
+
+    /// <summary>
     /// How many units of work may be in flight at once, where a unit is whatever
     /// <see cref="ParallelScope"/> says it is. Defaults to the processor count. A run cannot exceed
     /// the number of units it actually has, so this is a ceiling and not a target.

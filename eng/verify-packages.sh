@@ -196,13 +196,12 @@ rm -rf "$template_root" "$template_hive"
 tool_path="$repo_root/artifacts/tool-install"
 rm -rf "$tool_path"
 
-tool_args=()
-if [[ -n "$version" ]]; then
-	tool_args+=(--version "$version")
-else
-	# eng/pack.sh --suffix produces a prerelease, which tool install will not take without this.
-	tool_args+=(--prerelease)
-fi
+# The exact version that was just packed, read off the package's own file name. Without one, tool
+# install takes the highest version on any source, and once a release candidate is on nuget.org
+# that is the published tool: this check then passes or fails on a package it did not build.
+packed_mcp="$(ls "$repo_root/artifacts/packages"/Precept.Mcp.*.nupkg | head -n 1)"
+tool_version="${version:-$(basename "$packed_mcp" .nupkg | sed 's/^Precept\.Mcp\.//')}"
+tool_args=(--version "$tool_version")
 
 echo
 echo "==> Installing Precept.Mcp as a tool"
@@ -244,6 +243,79 @@ while IFS= read -r line; do
 		exit 1
 	fi
 done <<<"$handshake"
+
+# Precept.Dashboard is the second tool. Starting it and asking it for its sessions is the cheapest
+# proof that the ASP.NET Core runtime, the embedded page and the command name survived packing.
+echo
+echo "==> Installing Precept.Dashboard as a tool"
+dotnet tool install Precept.Dashboard \
+	--tool-path "$tool_path" \
+	--add-source "$repo_root/artifacts/packages" \
+	${tool_args[@]+"${tool_args[@]}"}
+
+echo
+echo "==> Checking that the dashboard starts and answers"
+dashboard_file="$tool_path/dashboard.json"
+PRECEPT_DASHBOARD_FILE="$dashboard_file" "$tool_path/precept-dashboard" --no-browser >/dev/null &
+dashboard_pid=$!
+
+for _ in $(seq 1 50); do
+	[[ -f "$dashboard_file" ]] && break
+	sleep 0.2
+done
+
+if [[ ! -f "$dashboard_file" ]]; then
+	echo "FAILED: precept-dashboard did not announce itself in $dashboard_file." >&2
+	kill "$dashboard_pid" 2>/dev/null || true
+	exit 1
+fi
+
+dashboard_port="$(sed -E 's/.*"port":([0-9]+).*/\1/' "$dashboard_file")"
+dashboard_key="$(sed -E 's/.*"key":"([^"]+)".*/\1/' "$dashboard_file")"
+
+# The shell is public: it reads its key from its own address, so / must answer without one and
+# carry the locked message for when it has none. Asserted positively - a failed or empty curl must
+# not read as "locked".
+if ! page="$(curl -fsS "http://127.0.0.1:$dashboard_port/")"; then
+	echo "FAILED: precept-dashboard did not answer / ." >&2
+	kill "$dashboard_pid" 2>/dev/null || true
+	exit 1
+fi
+
+# Without the key the page socket and the api must refuse, proving the key check made it into the
+# packed tool too; with it, as the page presents it, the api answers.
+ui_without_key="$(curl -sS -o /dev/null -w '%{http_code}' \
+	-H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
+	-H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H "Origin: http://127.0.0.1:$dashboard_port" \
+	"http://127.0.0.1:$dashboard_port/ui" || true)"
+api_without_key="$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:$dashboard_port/api/sessions" || true)"
+loader="$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:$dashboard_port/_framework/blazor.webassembly.js" || true)"
+sessions="$(curl -fsS -H "X-Precept-Key: $dashboard_key" "http://127.0.0.1:$dashboard_port/api/sessions" || true)"
+kill "$dashboard_pid" 2>/dev/null || true
+wait "$dashboard_pid" 2>/dev/null || true
+
+if ! grep -q "_framework/blazor.webassembly.js" <<<"$page" || [[ "$loader" != "200" ]]; then
+	echo "FAILED: precept-dashboard did not serve its page (runtime loader: $loader); the embedded files are missing from the package." >&2
+	exit 1
+fi
+
+if [[ "$ui_without_key" != "401" || "$api_without_key" != "401" ]]; then
+	echo "FAILED: precept-dashboard let a request without the key in (/ui: $ui_without_key, /api/sessions: $api_without_key)." >&2
+	exit 1
+fi
+
+# The run store is SQLite, whose native library the tool package has to carry for this machine. A
+# dashboard without it still starts and says so on stderr, so the store itself is the check. Not empty,
+# rather than there: the dashboard makes the file before SQLite is asked to open it.
+if [[ ! -s "$tool_path/dashboard.db" ]]; then
+	echo "FAILED: precept-dashboard did not open its run store; the package is missing SQLite's native library for this platform." >&2
+	exit 1
+fi
+
+if [[ "$sessions" != "[]" ]]; then
+	echo "FAILED: precept-dashboard did not answer /api/sessions with the key (got: $sessions)." >&2
+	exit 1
+fi
 
 rm -rf "$tool_path"
 

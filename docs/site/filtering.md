@@ -17,6 +17,18 @@ dotnet run --project Checkout.Tests -- --precept-filter "name:*checkout*"
 > response-file reference and looks for a file by that name. Write `"smoke and not @slow"`, or wrap
 > the whole expression in parentheses.
 
+Two more options select tests by ID. The dashboard uses both, and scripts can too.
+
+| Option | What it does |
+| --- | --- |
+| `--precept-tests-file <file>` | Runs only the tests whose IDs are in the file, one ID per line. Blank lines are ignored. With `--precept-filter`, a test must match both. |
+| `--precept-list-tests-json <file>` | With `--list-tests`, also writes the listed tests to the file as JSON: each test's `id`, `name`, `suite`, `className`, `tags`, `file`, `line` and `maxAttempts`. The `id` values are what `--precept-tests-file` takes. Without `--list-tests` the option is refused. On Linux and macOS only you can read the file. |
+
+```bash
+dotnet run --project Checkout.Tests -- --list-tests --precept-list-tests-json tests.json
+dotnet run --project Checkout.Tests -- --precept-tests-file ids.txt
+```
+
 ## Removing tests from an environment
 
 Some tests have no business running in some environments: a suite that creates and deletes

@@ -1,0 +1,57 @@
+@inject ProjectPage Page
+@inject ProjectRuns Runs
+@inject TestDetail Detail
+
+@{
+    var status = Status;
+    var latest = Runs.Latest(Project.Id, Test.Id);
+    var selected = Detail.SelectedFor(Project.Id) == Test.Id;
+}
+
+@* aria-current, not aria-selected: a plain list item has no selection state to report. *@
+<li class="@(selected ? "pv-row selected" : "pv-row")" tabindex="0" data-row="@Test.Id" aria-current="@(selected ? "true" : null)"
+    @onclick="() => Detail.Open(Project.Id, Test.Id)">
+    <StatusIcon Status="status" />
+    <span class="pv-main">
+        <span class="pv-name">@Test.Name</span>
+        @foreach (var tag in Test.Tags)
+        {
+            <span class="tag">@tag</span>
+        }
+        @if (Test.MaxAttempts > 1)
+        {
+            <span class="tag">retries @(Test.MaxAttempts - 1)</span>
+        }
+        @if (Test.File is { } file)
+        {
+            <span class="pv-where" title="@file">@(Test.Line is { } line ? $"{CatalogText.FileName(file)}:{line}" : CatalogText.FileName(file))</span>
+        }
+    </span>
+    <span class="pv-ran">
+        @if (status == TestStatus.Stopped)
+        {
+            <span class="faint">stopped</span>
+        }
+        else if (latest?.Test is { IsRunning: false } ran)
+        {
+            <span class="faint">@ran.DurationMs ms</span>
+        }
+        @if (latest is not null)
+        {
+            <a href="@Route.Run(latest.Run.Id).ToFragment()" class="pv-log-link" @onclick="() => Page.OpenLog(latest.Run.Id, Test.Id)" @onclick:preventDefault="true" @onclick:stopPropagation="true">Log →</a>
+        }
+    </span>
+    <RunButton Project="Project" Compact="true" Label="@($"Run {Test.Name}")" Key="@($"run-test:{Test.Id}")" OnRun="@(() => Page.RunTest(Project, Test, $"run-test:{Test.Id}"))" />
+</li>
+
+@code {
+    [Parameter, EditorRequired]
+    public ProjectView Project { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public ListedTestView Test { get; set; } = null!;
+
+    /// <summary>The test's status, which the page has already looked up for every test it lists.</summary>
+    [Parameter, EditorRequired]
+    public TestStatus Status { get; set; }
+}

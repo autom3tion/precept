@@ -30,6 +30,7 @@ public sealed class BrowserSession : IAsyncDisposable
     private readonly IBrowserContext _context;
     private readonly string? _tracePath;
     private readonly string? _harPath;
+    private readonly IDisposable? _liveView;
 
     private readonly ConcurrentQueue<string> _consoleErrors = new();
     private readonly ConcurrentQueue<string> _pageErrors = new();
@@ -44,7 +45,8 @@ public sealed class BrowserSession : IAsyncDisposable
         IBrowserContext context,
         IPage page,
         string? tracePath,
-        string? harPath)
+        string? harPath,
+        IDisposable? liveView)
     {
         _factory = factory;
         _settings = factory.Settings;
@@ -52,6 +54,7 @@ public sealed class BrowserSession : IAsyncDisposable
         _context = context;
         _tracePath = tracePath;
         _harPath = harPath;
+        _liveView = liveView;
         Name = name;
         Page = page;
     }
@@ -93,14 +96,6 @@ public sealed class BrowserSession : IAsyncDisposable
         var options = factory.NewContextOptions();
         settings.ApplyTo(options);
 
-        // Whatever this identity was last signed in as. Seeded before the context exists, because
-        // cookies and local storage are part of a context's description rather than something that
-        // can be handed to it afterwards.
-        if (factory.StorageStateFor(name) is { } storageState)
-        {
-            options.StorageState = storageState;
-        }
-
         string? harPath = null;
 
         // Recordings need somewhere to be written, which a session outside a test has not got. One
@@ -124,6 +119,15 @@ public sealed class BrowserSession : IAsyncDisposable
 
         var context = await browser.NewContextAsync(options).ConfigureAwait(false);
 
+        // Whatever this identity was last signed in as — applied to the context, never put in its
+        // options, and before tracing starts. Playwright writes a context's options into the trace,
+        // so a state given as NewContextOptions.StorageState put every cookie and token of the
+        // signed-in user into each trace.zip, which goes wherever the report goes.
+        if (factory.StorageStateFor(name) is { } storageState)
+        {
+            await ApplyStorageStateAsync(context, storageState).ConfigureAwait(false);
+        }
+
         context.SetDefaultTimeout(settings.TimeoutMilliseconds);
         context.SetDefaultNavigationTimeout(settings.TimeoutMilliseconds);
 
@@ -142,9 +146,62 @@ public sealed class BrowserSession : IAsyncDisposable
 
         var page = await context.NewPageAsync().ConfigureAwait(false);
 
-        var session = new BrowserSession(factory, test, name, context, page, tracePath, harPath);
+        var session = new BrowserSession(factory, test, name, context, page, tracePath, harPath, Offer(test, name, browser, context, page));
         session.Watch();
         return session;
+    }
+
+    /// <summary>
+    /// Offers the page to the dashboard, if the runner has a live view. Free while nobody watches: the
+    /// runner records the source and starts nothing. Only Chromium for now — the other engines need a
+    /// screenshot loop, which arrives in a later release.
+    /// </summary>
+    private static IDisposable? Offer(PreceptTestContext? test, string name, IBrowser browser, IBrowserContext context, IPage page)
+    {
+        if (test is null || browser.BrowserType.Name != "chromium" || test.Services.GetService(typeof(IPreceptLiveView)) is not IPreceptLiveView liveView)
+        {
+            return null;
+        }
+
+        try
+        {
+            return liveView.Attach(test, name, "chromium", new ChromiumFrameSource(context, page));
+        }
+        catch (Exception)
+        {
+            // Watching is a convenience; it must never cost a test its browser.
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Hands a state to the context. Playwright takes it only from a file, so it is written to one
+    /// only this account can read, under a name nothing else will guess, and deleted as soon as it
+    /// has been read.
+    /// </summary>
+    private static async Task ApplyStorageStateAsync(IBrowserContext context, string state)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"precept-state-{Guid.NewGuid():N}.json");
+        try
+        {
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+            if (!OperatingSystem.IsWindows())
+            {
+                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            }
+
+            await using (var stream = new FileStream(path, options))
+            await using (var writer = new StreamWriter(stream))
+            {
+                await writer.WriteAsync(state).ConfigureAwait(false);
+            }
+
+            await context.SetStorageStateAsync(path).ConfigureAwait(false);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     /// <summary>
@@ -381,6 +438,16 @@ public sealed class BrowserSession : IAsyncDisposable
 
         _disposed = true;
         var failed = _test?.Outcome is PreceptOutcome.Failed;
+
+        // First, before diagnostics: the stream stops in the background, so capturing the failure screenshot
+        // and closing the context never wait on the dashboard.
+        try
+        {
+            _liveView?.Dispose();
+        }
+        catch (Exception)
+        {
+        }
 
         try
         {

@@ -61,3 +61,24 @@ Recorded files are reported to the platform as file artifacts of the test that p
 ```
 
 Precept implements the platform's `ITrxReportCapability`, so a TRX also carries the declaring class name, the test's categories as `<TestCategory>` entries, the lines it logged as `<StdOut>`, and its failure split into `<ErrorInfo><Message>` and `<StackTrace>`.
+
+## The run record
+
+Every local run also writes a small record of itself, in `PreceptRuns` next to the built test app, for
+example `bin/Debug/net10.0/PreceptRuns`. Each run gets a folder there named after its run ID.
+
+| File | What it holds |
+| --- | --- |
+| `run.json` | The run: its environment, start and end time, and how many tests passed, failed and were skipped. |
+| `results.jsonl` | One line per finished test: its name, outcome, duration, attempts, failure, log and the paths of its files. |
+
+The record is for tools that show runs. You do not need to read it or configure it. The
+[dashboard](dashboard.md#history) copies a finished run's results into its own history, so a record
+that a clean build removes is not the end of the run.
+
+- It is not written on a build agent, or when the `Dashboard` setting is `Never`. See
+  [Turning it off](dashboard.md#turning-it-off).
+- Listing tests with `--list-tests` writes none.
+- A run keeps the newest 20 records in the folder and deletes older ones when it starts.
+- A test's log is trimmed to its last 5,000 lines in the record. The TRX has the whole log.
+- If the record cannot be written, the run prints one warning and carries on.

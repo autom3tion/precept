@@ -312,6 +312,34 @@ public class ExecutionTests
         Check.Equal(2, result.Attempts, "it stops at the configured limit");
     }
 
+    [Test("An observer is told about every attempt, in order")]
+    public async Task ObserverSeesEveryAttempt()
+    {
+        RetryFixture.Attempts = 0;
+        var observer = new RecordingAttemptObserver();
+
+        await new PreceptTestExecutor(Services, observer: observer)
+            .RunAsync(Case<RetryFixture>(nameof(RetryFixture.EventuallyPasses)), CancellationToken.None);
+
+        Check.Equal("start 1,end 1,start 2,end 2,start 3,end 3", string.Join(",", observer.Events), "each attempt is bracketed, with its own number");
+        Check.True(observer.MessageCounts.All(count => count >= 1), "each attempt's own log is readable while it is live");
+    }
+
+    private sealed class RecordingAttemptObserver : ITestAttemptObserver
+    {
+        public List<string> Events { get; } = [];
+
+        public List<int> MessageCounts { get; } = [];
+
+        public void AttemptStarted(PreceptTestContext context) => Events.Add($"start {context.Attempt}");
+
+        public void AttemptEnded(PreceptTestContext context)
+        {
+            Events.Add($"end {context.Attempt}");
+            MessageCounts.Add(context.MessageCount);
+        }
+    }
+
     [Test("A skipped test is not retried")]
     public async Task SkipIsNotRetried()
     {

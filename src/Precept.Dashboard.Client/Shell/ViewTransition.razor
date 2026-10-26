@@ -1,0 +1,35 @@
+@*
+    Replays a short animation when the route changes. The view inside is not recreated: a @key would
+    restart the animation too, and would also throw away the view's components and everything they hold.
+    Instead the class alternates between two animations that are the same but for their name, and a
+    browser restarts an animation whose name changed.
+*@
+<div class="@Class">@ChildContent</div>
+
+@code {
+    private Route? _shown;
+    private ViewMove _move;
+    private bool _second;
+
+    [Parameter, EditorRequired]
+    public Route Route { get; set; } = null!;
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    private string Class => ViewMoves.CssClass(_move) is { } move ? $"view {move} {(_second ? "b" : "a")}" : "view";
+
+    protected override void OnParametersSet()
+    {
+        if (_shown is { } was && was != Route)
+        {
+            _move = ViewMoves.Between(was, Route);
+            if (_move != ViewMove.None)
+            {
+                _second = !_second;
+            }
+        }
+
+        _shown = Route;
+    }
+}

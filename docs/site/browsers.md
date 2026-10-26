@@ -91,6 +91,9 @@ await alice.Page.GetByRole(AriaRole.Button, new() { Name = "Share" }).ClickAsync
 await Assert.That(bob.Page.GetByText("Alice shared a document")).ToBeVisibleAsync();
 ```
 
+While [the dashboard](dashboard.md#runs) is open, you can watch any running Chromium session
+live, headless ones included.
+
 Every member of `Browser` takes the name, so `Browser.PageAsync("bob")` and
 `Browser.GoToAsync("/inbox", "bob")` reach the same session. Asking for a name twice in one test
 returns the session that name already has. Each session is disposed with the test, and each files
@@ -184,9 +187,47 @@ The path is resolved against the working directory, which is normally the test p
 file that is not there fails the run. Seeding silently from nothing would leave every test signed
 out, with every failure worded as though the application had rejected the credentials.
 
+### Keeping a sign-in between runs
+
+A saved state lasts for the run. To have the next run start signed in too, keep it on disk:
+
+```json
+{
+  "Web": { "KeepStorageStates": "Auto" }
+}
+```
+
+| Value | What it does |
+| --- | --- |
+| `Never` | The default. The state is kept in memory, for this run only. |
+| `Auto` | Kept on disk on your own machine. On a build agent, in memory only. |
+| `Always` | Kept on disk everywhere, a build agent too. |
+
+- **Where:** `PreceptStorageStates` next to the built test app, for example
+  `bin/Debug/net10.0/PreceptStorageStates`. Each session has its own file: `default.json` for the
+  default session, `session-<name>.json` for a named one.
+- **Not published:** the folder is outside `ArtifactDirectory`, so it is not attached to a test,
+  copied into the TRX or uploaded by a reporter. Only your account can read the files.
+- **Loaded once**, when the run opens its first browser. Every session then starts from the file
+  saved under its name. If `StorageState` is set too, it wins for the default session.
+- **Parallel tests** share one copy in memory and need no locking. Two runs at the same time each
+  read whole files, and the last save wins.
+- **A file that cannot be read** is deleted, and that session starts signed out.
+
+A kept state can outlive the session on the server, for example when it expires overnight. The test
+then starts signed out. Use this when your suite signs in again whenever the application shows its
+sign-in page. To start over, delete the folder.
+
+`Auto` stays off on a build agent on purpose. A self-hosted agent keeps its folders between builds,
+and the next pipeline to use it would start signed in as your test user.
+
 A saved state is never attached to the test as an artifact, whatever else the module attaches. It
 holds a session cookie or a bearer token, which is the credential itself, and an artifact goes
-wherever the report goes.
+wherever the report goes. It is also kept out of the test's trace and HAR: a session starts from it
+before anything is recorded.
+
+What the test does after that is recorded as usual, and a signed-in test sends its cookies with
+every request. See [Traces and HARs hold credentials](#traces-and-hars-hold-credentials).
 
 ## What the page says about itself
 
@@ -286,6 +327,34 @@ upload time wherever a [reporter](reporting.md) attaches artifacts.
 The files land in the test's artifact directory and are listed with its result; see
 [Artifacts and logging](artifacts-and-logging.md). A [named session](#more-than-one-user-in-a-scenario)
 puts its name in the file name, so `alice` and `bob` do not overwrite each other.
+
+### Traces and HARs hold credentials
+
+A trace and a HAR record everything the test did, and that includes what a password manager would
+keep:
+
+- **Typed text.** A value passed to `FillAsync` is in the trace as it was typed, a password
+  included, and in the request that sent the form.
+- **Cookies and headers.** Every request is recorded with its `Cookie` and `Authorization`
+  headers, and every response with its `Set-Cookie`. A signed-in test's session cookie is in both
+  files.
+- **Request and response bodies.** A token the application receives, or sends, is in them.
+
+Anyone who can open the file can sign in as the test's user until the session expires, and can read
+any password it typed. Precept does not edit these files. Removing every secret from them would
+need a change at each place Playwright writes one, and a file that has been partly cleaned still
+looks safe when it is not.
+
+Treat them like a password:
+
+- Run browser tests against test accounts in a test environment, never against a real user or a
+  production account.
+- Set `Trace` and `Har` to `Never` where the report is read by more people than should have those
+  accounts. A trace is copied into the TRX and the pipeline's attachments, and a reporter uploads
+  it, so on a build agent the setting itself is what keeps it in. Set it in the agent's overlay, or
+  as `PRECEPT_WEB__TRACE=Never`.
+- To keep traces on disk but out of a reporter, set that reporter's `AttachArtifacts` to `false`.
+  See [What gets attached](reporting.md#what-gets-attached-and-what-does-not).
 
 ## Files the page produced
 

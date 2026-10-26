@@ -1,0 +1,109 @@
+@inherits LiveComponent
+@using System.Globalization
+@inject RunsState Runs
+@inject RunHistory History
+@inject ProjectsState Projects
+@inject LiveSelection Selection
+@inject GridWall Grid
+@inject BrowserPage Browser
+
+@{
+    var run = Runs.Run(RunId);
+}
+
+@if (run?.Session is not { } session)
+{
+    @* A past run is sent only when its page is opened, so there is a moment with nothing to draw. *@
+    <div class="run-view">
+        <MudButton Href="@Route.LiveList.ToFragment()" StartIcon="@Icons.Material.Filled.ArrowBack" Variant="Variant.Text">Runs</MudButton>
+        <p class="faint">@(History.IsGone(RunId) ? "This run is no longer kept." : "Loading the run…")</p>
+    </div>
+}
+else
+{
+    var counts = run.Counts();
+    var verdict = RunText.Verdict(run);
+    var look = StatusStyle.Of(verdict);
+    var origin = Projects.OriginOf(run.Id);
+    var test = run.Test(Selection.TestIn(run.Id));
+    var liveBrowsers = Grid.LiveCount;
+
+    <div class="run-view">
+        <header class="pv-head">
+            <MudIconButton Href="@Route.LiveList.ToFragment()" Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" aria-label="Back to Runs" />
+            <span class="pv-title">
+                <h2 class="project-title" title="@session.ProjectPath">@RunText.NameOf(run)</h2>
+                <EnvironmentChip Name="@session.Environment" Among="Projects.EnvironmentsOf(session.ProjectPath)" />
+                <span class="dp-status @look.Tone"><StatusIcon Status="verdict" Decorative="true" />@look.Label</span>
+                <span class="faint rv-when">started @session.StartTime.ToLocalTime().ToString("MMM d, HH:mm:ss", CultureInfo.InvariantCulture)</span>
+            </span>
+            <div class="pv-actions">
+                @if (origin is not null)
+                {
+                    <MudButton Href="@Route.Project(origin.ProjectId).ToFragment()" Variant="Variant.Text" Size="Size.Small" title="@Projects.Project(origin.ProjectId)?.Path">from Projects · @origin.Scope</MudButton>
+                }
+                @if (liveBrowsers > 0)
+                {
+                    <MudButton Href="@(new Route(PageTab.Live, LiveLayout.Grid).ToFragment())" Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Outlined.GridView">Watch browsers · @liveBrowsers</MudButton>
+                }
+            </div>
+        </header>
+
+        <div class="rv-summary">
+            @if (verdict == TestStatus.Running)
+            {
+                <MudProgressLinear Color="Color.Primary" Indeterminate="@(RunText.Fraction(run) is null)" Value="@((RunText.Fraction(run) ?? 0) * 100)" aria-label="@RunText.Progress(run)" />
+                <span class="rv-progress">@RunText.Progress(run)</span>
+            }
+            <OutcomeBar Passed="counts.Passed" Failed="counts.Failed" Skipped="counts.Skipped" NotRun="counts.Pending + counts.Running" />
+        </div>
+
+        <div class="pv-status">
+            @if (session.Status is SessionStatus.Rejected or SessionStatus.Disconnected)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true">@session.Detail</MudAlert>
+            }
+            @if (session.Truncated)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">This run was long, so earlier live log lines were trimmed. Finished tests still show their whole log.</MudAlert>
+            }
+            @if (run.Dropped > 0)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true">@run.Dropped events were missed because the dashboard fell behind.</MudAlert>
+            }
+        </div>
+
+        <div class="pv-tools">
+            <input @ref="_search" type="search" class="pv-filter" placeholder="Search tests  ( / )" aria-label="Search tests" autocomplete="off"
+                   value="@Selection.Search" @oninput="e => Selection.SearchFor(e.Value as string ?? string.Empty)">
+            <TestFilterChips Value="Selection.Status" ValueChanged="Selection.Filter" Counts="Selection.Counts(run)" Offered="LiveSelection.RunFilters" />
+        </div>
+
+        <div class="@(test is null ? "rv-body" : "rv-body has-panel")">
+            <RunTests Run="run" />
+            <SidePanel Open="@(test is not null)" Label="Test detail" OnClose="Selection.CloseTest">
+                <RunTestPanel Run="run" Test="test" />
+            </SidePanel>
+        </div>
+    </div>
+}
+
+@code {
+    private ElementReference _search;
+    private bool _wired;
+
+    [Parameter, EditorRequired]
+    public string RunId { get; set; } = "";
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        // The search exists only once the run has arrived, which for a past run is after the first draw.
+        if (!_wired && Runs.Run(RunId)?.Session is not null)
+        {
+            _wired = true;
+
+            // "/" moves the cursor to the search while this page is on screen.
+            Browser.SetSearch(_search);
+        }
+    }
+}

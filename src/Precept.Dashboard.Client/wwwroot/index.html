@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Precept dashboard</title>
+  <base href="/">
+  <!-- The icons are the repository's logo, which the tool embeds beside this page's own files. -->
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="/icon.png" type="image/png" sizes="128x128">
+  <!-- Before app.css, so the page's own rules win a tie with the library's. Order does not win against
+       a more specific rule: app.css undoes the library's element reset by name, under "Until every view". -->
+  <link rel="stylesheet" href="_content/MudBlazor/MudBlazor.min.css">
+  <link rel="stylesheet" href="css/app.css">
+  <!-- No defer: this must run before the body paints, so a dark-mode reader never sees a light flash. -->
+  <script src="js/theme.js"></script>
+</head>
+<body>
+  <!-- Replaced by the page once .NET has loaded; until then, the bar says what is happening. -->
+  <div id="root">
+    <div class="boot">
+      <span class="brand"><img src="/icon.svg" alt="" width="26" height="26" class="brand-icon">Precept</span>
+      <span class="boot-state">loading…</span>
+    </div>
+  </div>
+  <div id="blazor-error-ui" role="alert">
+    Something went wrong on this page. <a href="">Reload</a>
+  </div>
+  <script src="_content/MudBlazor/MudBlazor.min.js"></script>
+  <script src="_framework/blazor.webassembly.js"></script>
+</body>
+</html>

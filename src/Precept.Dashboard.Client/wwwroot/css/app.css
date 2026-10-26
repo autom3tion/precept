@@ -1,0 +1,847 @@
+/* Graphite. Dark is the default look; the light mode mirrors it. A visitor's own choice, stored by
+   theme.js under data-theme, overrides whatever the OS prefers in either direction. */
+:root {
+  color-scheme: dark;
+  --bg: #101115; --bg-1: #14151a; --bg-2: #1b1d24;
+  --line: #22242c; --line-2: #2a2d36;
+  --text: #e7e8ee; --muted: #8b8e9c;
+  --accent: #7c8cff; --accent-soft: #7c8cff26; --accent-ink: #0b0c10;
+  --pass: #4ade80; --fail: #f87171; --skip: #f0c878; --idle: #3a3d48;
+  --r-control: 7px; --r-card: 10px; --r-dialog: 12px;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --shadow: 0 8px 24px #0008; --fast: 140ms;
+  --tok-kw: #9aa6ff; --tok-str: #86efac; --tok-cm: #6b6f7e; --tok-attr: #f0c878; --tok-num: #f9a8d4; --code-bg: #0c0d10;
+}
+/* The light tokens are needed under two different selectors - the OS preference and the explicit
+   choice - so they are listed twice rather than shared: a custom property set outside a media query
+   cannot be read back inside one to build the query's own condition. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --bg: #f7f7f9; --bg-1: #ffffff; --bg-2: #eef0f4;
+    --line: #e2e3e8; --line-2: #d4d6de;
+    --text: #1c1d22; --muted: #5d6070;
+    --accent: #4f5bd5; --accent-soft: #4f5bd522; --accent-ink: #ffffff;
+    --pass: #15803d; --fail: #b91c1c; --skip: #a16207; --idle: #c9cbd3;
+    --shadow: 0 8px 24px #0002;
+    --tok-kw: #4f5bd5; --tok-str: #15803d; --tok-cm: #7a7d8c; --tok-attr: #a16207; --tok-num: #be185d; --code-bg: #f7f7f9;
+  }
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f7f7f9; --bg-1: #ffffff; --bg-2: #eef0f4;
+  --line: #e2e3e8; --line-2: #d4d6de;
+  --text: #1c1d22; --muted: #5d6070;
+  --accent: #4f5bd5; --accent-soft: #4f5bd522; --accent-ink: #ffffff;
+  --pass: #15803d; --fail: #b91c1c; --skip: #a16207; --idle: #c9cbd3;
+  --shadow: 0 8px 24px #0002;
+  --tok-kw: #4f5bd5; --tok-str: #15803d; --tok-cm: #7a7d8c; --tok-attr: #a16207; --tok-num: #be185d; --code-bg: #f7f7f9;
+}
+@media (prefers-reduced-motion: reduce) { :root { --fast: 0ms; } }
+
+/* Base */
+* { box-sizing: border-box; }
+/* An author display rule beats the user agent's [hidden] one, and .panes sets display: grid. */
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 13px/1.5 var(--font); letter-spacing: normal; height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+a { color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Windows draws a wide grey bar with arrows in every pane; this is a thin one in the theme's colours.
+   Chromium and Firefox read the standard properties and then ignore the ::-webkit ones, which are
+   there for Safari. */
+* { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--line-2); border: 2px solid transparent; border-radius: 999px; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--muted); }
+::-webkit-scrollbar-corner { background: transparent; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+button:disabled { cursor: default; }
+
+/* Until every view has moved to MudBlazor. Its stylesheet resets bare elements - * { margin: 0;
+   padding: 0 }, button { display: inline-flex; position: relative; ... }, a { text-decoration: none },
+   button:focus { outline: none } - and the views not yet moved were written against the browser's
+   defaults. Linking this file second is not enough: button:focus outranks :focus-visible whatever
+   the order. The library's own elements carry a mud- class and keep its reset, and :where() adds
+   no specificity, so every classed rule below still decides for its own element. */
+:where(p, h1, h2, h3, h4, h5, h6, ul, ol, dl, dd, input):not([class*="mud-"]) { margin: revert; }
+:where(ul, ol, dd):not([class*="mud-"]) { padding: revert; }
+button:where(:not([class*="mud-"])) { display: inline-block; position: static; align-items: normal; justify-content: normal; vertical-align: baseline; user-select: auto; }
+a:where(:not([class*="mud-"])) { text-decoration: underline; }
+:where(button, a):not([class*="mud-"]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input, select { font: inherit; font-size: 13px; color: var(--text); background: var(--bg-1); border: 1px solid var(--line-2); border-radius: var(--r-control); height: 30px; padding: 0 10px; min-width: 0; }
+input::placeholder { color: var(--muted); }
+input:focus-visible, select:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+code { font: 12px var(--mono); }
+pre { background: var(--bg); border: 1px solid var(--line); padding: 10px 12px; border-radius: var(--r-control); overflow: auto; font: 12px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 12px; }
+.faint, .muted { color: var(--muted); }
+.small { font-size: 12px; }
+
+/* Buttons */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: var(--r-control); font-size: 13px; font-weight: 500; white-space: nowrap; background: var(--bg-2); color: var(--text); border: 1px solid var(--line-2); transition: background var(--fast), border-color var(--fast), opacity var(--fast); }
+.btn:not(:disabled):hover { border-color: var(--muted); }
+.btn.ghost { background: transparent; }
+.btn.ghost:not(:disabled):hover { background: var(--bg-2); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn.primary:not(:disabled):hover { filter: brightness(1.08); border-color: var(--accent); }
+.btn.danger { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 45%, transparent); background: transparent; }
+.btn.danger:not(:disabled):hover { background: color-mix(in srgb, var(--fail) 12%, transparent); border-color: var(--fail); }
+.btn:disabled { opacity: .5; }
+.btn[aria-busy=true] { opacity: .75; cursor: progress; }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: var(--r-control); color: var(--muted); font-size: 15px; line-height: 1; transition: background var(--fast), color var(--fast); }
+.icon-btn:not(:disabled):hover { background: var(--bg-2); color: var(--text); }
+/* While the dashboard is unreachable nothing an action sends would arrive. */
+body.offline .btn:not(.keep-online), body.offline .icon-btn:not(.keep-online), body.offline .chip-x, body.offline .needs-connection { pointer-events: none; opacity: .5; }
+
+/* Chips, dots, counts */
+.chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 18px; padding: 0 8px; border-radius: 999px; background: var(--bg-2); color: var(--muted); border: 1px solid var(--line-2); max-width: 100%; white-space: nowrap; }
+.chip.env { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+.chip.pass { color: var(--pass); background: color-mix(in srgb, var(--pass) 12%, transparent); border-color: transparent; }
+.chip.fail { color: var(--fail); background: color-mix(in srgb, var(--fail) 12%, transparent); border-color: transparent; }
+.chip.skip { color: var(--skip); background: color-mix(in srgb, var(--skip) 14%, transparent); border-color: transparent; }
+.dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--idle); vertical-align: 1px; }
+.dot.pass, .dot.passed { background: var(--pass); }
+.dot.fail, .dot.failed { background: var(--fail); }
+.dot.skip, .dot.skipped, .dot.inconclusive { background: var(--skip); }
+.dot.idle { background: var(--idle); }
+.dot.running { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); animation: pulse 1.2s ease-in-out infinite; }
+/* A test that was running when its run was stopped: it has no verdict, so no colour, and the slash
+   keeps it apart from a test that never ran. */
+.dot.stopped { background: linear-gradient(135deg, transparent 42%, var(--muted) 42%, var(--muted) 58%, transparent 58%); box-shadow: inset 0 0 0 1px var(--muted); }
+@keyframes pulse { 50% { box-shadow: 0 0 0 1px var(--accent-soft); } }
+.passed-text { color: var(--pass); }
+.failed-text { color: var(--fail); }
+.skipped-text { color: var(--skip); }
+.count { display: inline-block; min-width: 18px; font-size: 11px; font-weight: 600; line-height: 16px; padding: 0 5px; margin-left: 4px; border-radius: 999px; text-align: center; background: var(--accent-soft); color: var(--accent); }
+
+/* Surfaces */
+.card, .panel { background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--r-card); }
+.panel { padding: 16px; }
+.notice { padding: 8px 12px; border-radius: var(--r-control); background: var(--bg-2); color: var(--muted); margin: 8px 0; font-size: 13px; }
+.notice.bad { color: var(--fail); background: color-mix(in srgb, var(--fail) 10%, transparent); }
+.notice.warn { color: var(--skip); background: color-mix(in srgb, var(--skip) 10%, transparent); }
+.empty { max-width: 46em; margin: 48px auto; padding: 0 16px; text-align: center; color: var(--muted); font-size: 13px; }
+
+/* Feedback: spinner, progress, banner */
+.spinner { display: inline-block; flex: none; width: 12px; height: 12px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; opacity: .8; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.progress { position: relative; height: 3px; border-radius: 3px; overflow: hidden; background: var(--line-2); }
+.progress > i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--accent); border-radius: inherit; transition: width var(--fast); }
+.progress.indeterminate > i { width: 30%; animation: sweep 1.4s ease-in-out infinite; }
+@keyframes sweep { from { left: -30%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) {
+  .spinner { width: auto; height: auto; border: 0; border-radius: 0; animation: none; opacity: 1; }
+  .spinner::after { content: "…"; }
+  .progress.indeterminate > i { animation: none; left: 0; width: 100%; opacity: .5; }
+  .dot.running { animation: none; }
+}
+
+/* Dialog */
+.dialog-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: #0009; animation: fade-in var(--fast) ease-out; }
+.dialog { display: flex; flex-direction: column; width: min(560px, 100%); max-height: calc(100dvh - 32px); background: var(--bg-1); color: var(--text); border: 1px solid var(--line-2); border-radius: var(--r-dialog); box-shadow: var(--shadow); animation: rise-in var(--fast) ease-out; }
+.dialog:focus-visible { outline: none; }
+.dialog-head { padding: 16px 20px 8px; }
+.dialog-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.dialog-head p { margin: 4px 0 0; font-size: 13px; }
+.dialog-body { padding: 8px 20px 16px; overflow: auto; min-height: 0; }
+.dialog-foot { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(6px); } }
+
+/* Toasts */
+.toasts { position: fixed; right: 16px; bottom: 16px; z-index: 60; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
+.toasts { gap: 0; }
+.toast-stack { display: flex; flex-direction: column; align-items: inherit; gap: 8px; }
+.toast-stack:not(:empty) + .toast-stack:not(:empty) { margin-top: 8px; }
+/* The alert draws the box and the colour; these place it in the stack and move it in and out. An
+   outlined alert is see-through, and a toast sits over the page, so it takes the surface colour. */
+.toast { pointer-events: auto; max-width: 420px; background: var(--bg-1); animation: rise-in var(--fast) ease-out; transition: opacity var(--fast), transform var(--fast); }
+.toast-row { display: flex; align-items: center; gap: 8px; }
+.toast-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.toast.leaving { opacity: 0; transform: translateY(4px); }
+
+/* Shell. MudBlazor draws the bar and its controls; these rules place them in the page's column. */
+.shell { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow-x: clip; }
+/* The library gives its bar a z-index above everything. The views not yet moved onto it still open
+   their dialogs and the detail sheet as fixed layers numbered in the forties, which that would cover. */
+.app-bar { z-index: auto; border-bottom: 1px solid var(--line); }
+.app-bar .mud-toolbar { gap: 12px; }
+.brand { display: inline-flex; align-items: center; gap: 9px; font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
+.brand-icon { display: block; width: 26px; height: 26px; border-radius: 6px; }
+.view-tabs { gap: 4px; }
+.bottom-nav { justify-content: space-around; padding: 4px 8px calc(4px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--bg); }
+/* The spinner and its sentence on one line, centred on each other. */
+.connection-banner .mud-alert-message { display: flex; align-items: center; }
+/* What index.html shows until .NET has loaded: the brand where the bar will put it. */
+.boot { display: flex; align-items: center; gap: 16px; min-height: 48px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+.boot-state { margin-left: auto; font-size: 12px; color: var(--muted); }
+/* The routed view. It takes the column's remaining height, as <main> did when it was the body's child. */
+.view { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.view.from-right { --view-x: 24px; }
+.view.from-left { --view-x: -24px; }
+.view.in { --view-s: .985; }
+.view.out { --view-s: 1.015; }
+/* Two names for one animation: ViewTransition alternates them, and a changed name is what restarts it.
+   No fill mode, so no transform is left behind: a transformed ancestor would become the containing
+   block of every fixed layer inside the view, and the old dialogs are fixed. */
+.view.a { animation: view-a 150ms ease-out; }
+.view.b { animation: view-b 150ms ease-out; }
+@keyframes view-a { from { opacity: 0; transform: translateX(var(--view-x, 0)) scale(var(--view-s, 1)); } }
+@keyframes view-b { from { opacity: 0; transform: translateX(var(--view-x, 0)) scale(var(--view-s, 1)); } }
+@media (prefers-reduced-motion: reduce) { .view.a, .view.b { animation: none; } }
+/* Environments. Eight colours with no meaning: EnvironmentColor picks one from the name, so the same
+   environment looks the same wherever it is named. Chosen to read on both themes' backgrounds. */
+.env-0 { --env: #7c8cff; } .env-1 { --env: #f472b6; } .env-2 { --env: #fb923c; } .env-3 { --env: #a78bfa; }
+.env-4 { --env: #22d3ee; } .env-5 { --env: #facc15; } .env-6 { --env: #34d399; } .env-7 { --env: #f87171; }
+.env-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; padding: 0 8px; line-height: 20px; font-size: 12px; font-weight: 600; border-radius: 999px; color: var(--text); background: color-mix(in srgb, var(--env) 16%, transparent); border: 1px solid color-mix(in srgb, var(--env) 45%, transparent); vertical-align: middle; }
+.env-chip.dot-only { padding: 0; border: 0; background: none; }
+.env-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--env); }
+.env-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* OutcomeBar: one bar for a run's verdict. The tones are the page's own status colours. */
+.outcome { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.outcome-bar { display: block; width: 100%; height: 6px; border-radius: 3px; background: var(--line-2); overflow: hidden; }
+.outcome-fail { fill: var(--fail); } .outcome-pass { fill: var(--pass); } .outcome-skip { fill: var(--skip); } .outcome-idle { fill: var(--idle); }
+.outcome-counts { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; font-variant-numeric: tabular-nums; }
+/* EmptyState */
+.empty-state { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 46em; margin: 48px auto; padding: 0 16px; text-align: center; color: var(--muted); }
+.empty-state p { margin: 0; }
+.empty-state-icon { opacity: .6; }
+/* RunButton, and the one place its target is chosen */
+.run-button { white-space: nowrap; }
+/* The environment's dropdown. The name is plain text; the field carries the colour, as a bar on its
+   left edge and a tint on its outline, so a change of target changes how the field itself looks.
+   --env comes from the env-N class on the wrapper. */
+.env-picker { display: inline-flex; align-items: center; }
+.env-picker .mud-select { min-width: 150px; max-width: 240px; }
+/* MudBlazor's own border rule is three classes deep and so are its hover and focus rules, so these
+   match its depth: the tint is only the resting colour, and hover and focus still replace it. The bar
+   is a pseudo-element, not a border-left, because those same rules reset every border side. */
+.env-picker .mud-input.mud-input-outlined .mud-input-outlined-border { border-color: color-mix(in srgb, var(--env) 55%, var(--line-2)); }
+.env-picker .mud-input.mud-input-outlined .mud-input-outlined-border::before { content: ""; position: absolute; top: -1px; bottom: -1px; left: -1px; width: 4px; background: var(--env); border-radius: var(--r-control) 0 0 var(--r-control); }
+.env-picker .mud-input-slot.mud-select-input { font-weight: 600; }
+/* In the field: the name alone. The dot and where the default comes from are for the open list. */
+.env-picker .mud-input-slot .env-dot, .env-picker .mud-input-slot .env-note { display: none; }
+/* In the list: one line each, as wide as its longest entry. */
+.env-option { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.env-option .env-dot { flex: none; }
+/* One environment: nothing to choose, so only told, with the same bar. */
+.env-static { display: inline-flex; align-items: baseline; gap: 8px; padding-left: 8px; border-left: 4px solid var(--env); font-size: 12px; }
+.env-static-name { font-size: 13px; font-weight: 600; }
+.run-compact { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 3px; height: 26px; min-width: 26px; padding: 0 5px; border-radius: var(--r-control); color: var(--accent); transition: background var(--fast); }
+.run-compact:not(:disabled):hover { background: var(--accent-soft); }
+.run-compact:disabled { opacity: .5; }
+.run-glyph { width: 14px; height: 14px; fill: currentColor; }
+/* StatusFilter */
+.status-filter { display: flex; flex-wrap: wrap; gap: 6px; }
+.status-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; font-size: 12px; font-weight: 500; border-radius: 999px; color: var(--muted); border: 1px solid var(--line-2); transition: background var(--fast), color var(--fast), border-color var(--fast); }
+.status-chip:hover { color: var(--text); }
+.status-chip[aria-pressed=true] { color: var(--text); background: var(--bg-2); border-color: var(--tone, var(--accent)); box-shadow: inset 0 0 0 1px var(--tone, var(--accent)); }
+.status-chip.failed { --tone: var(--fail); } .status-chip.passed { --tone: var(--pass); } .status-chip.skipped { --tone: var(--skip); }
+.status-chip-count { font-variant-numeric: tabular-nums; color: var(--muted); }
+
+main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.locked { align-items: center; justify-content: center; padding: 16px; }
+.locked-card { max-width: 440px; padding: 24px; }
+.locked-card h2 { margin: 0 0 8px; font-size: 18px; }
+.locked-card p { margin: 0; color: var(--muted); }
+.locked-icon { display: block; width: 40px; height: 40px; border-radius: 10px; margin: 0 0 12px; }
+
+/* Live runs */
+.live-view { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.live-toolbar { padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.live-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#test-search { width: 220px; }
+.seg-count { margin-left: 5px; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+.seg-btn[aria-pressed=true] .seg-count { color: var(--text); }
+.watch-browsers { margin-left: auto; }
+.grid-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-left: auto; }
+.grid-controls select { max-width: 280px; }
+.no-match { margin: 32px auto; }
+.no-match p { margin: 0 0 8px; }
+.panes { flex: 1; display: grid; grid-template-columns: 280px minmax(280px, 1fr) minmax(320px, 1.4fr); min-height: 0; }
+.pane { border-right: 1px solid var(--line); overflow: auto; padding: 12px 16px; min-height: 0; }
+.pane:last-child { border-right: 0; }
+.pane h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 8px; }
+.pane.detail { background: var(--bg-1); }
+.detail h3 { margin: 0 0 2px; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.detail h4 { margin: 16px 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.list { list-style: none; margin: 0; padding: 0; }
+.list > li { margin-bottom: 2px; }
+.chip.run { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+/* A run: a card whose button selects it, with the link back to its project below, outside the button. */
+#sessions > li { margin-bottom: 8px; }
+.run-card { display: flex; flex-direction: column; overflow: hidden; transition: border-color var(--fast), background var(--fast); }
+.run-card:hover { border-color: var(--line-2); }
+.run-card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.run-select { display: flex; flex-direction: column; gap: 6px; width: 100%; text-align: left; padding: 10px 12px; }
+.run-select:focus-visible { outline-offset: -2px; }
+.run-card:hover .run-select, .run-card.selected .run-select { background: var(--bg-2); }
+.run-name { display: flex; align-items: center; font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+.run-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; }
+.run-from { display: block; padding: 6px 12px; font-size: 12px; text-decoration: none; border-top: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-from:hover { text-decoration: underline; }
+.run-from:focus-visible { outline-offset: -2px; }
+.history-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; }
+.history-head select { height: 28px; max-width: 60%; }
+.history-more { margin-top: 8px; width: 100%; }
+.history-none { padding: 4px 2px; }
+.live-empty { grid-column: 1 / -1; align-self: start; }
+.live-view.no-runs .pane, .live-view.no-runs .live-filters, .live-view.no-runs .grid-controls, .live-view.no-runs .watch-browsers { display: none; }
+/* A test row, laid out like the project view's: status dot, name with its facts, duration. */
+.lr-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; gap: 8px; width: 100%; text-align: left; padding: 5px 8px; border-radius: var(--r-control); transition: background var(--fast); }
+.lr-row:hover { background: var(--bg-2); }
+.lr-row.selected { background: var(--bg-2); box-shadow: inset 2px 0 0 var(--accent); }
+.lr-row:focus-visible { outline-offset: -2px; }
+.lr-row .dot { margin-right: 0; }
+.lr-main { display: flex; flex-direction: column; min-width: 0; }
+.lr-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; overflow-wrap: anywhere; }
+.lr-last { font: 11px/1.5 var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lr-time { font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.lr-class { font: 12px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.lr-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+.lr-facts .chip .dot { margin-right: 2px; }
+.lr-screen { padding: 8px; }
+.lr-screen .full { border: 0; }
+.lr-screen p { margin: 6px 0 0; }
+pre.log { font: 12px/1.55 var(--mono); background: var(--code-bg); }
+pre.log.bad { color: var(--fail); border-color: color-mix(in srgb, var(--fail) 35%, var(--line)); background: color-mix(in srgb, var(--fail) 6%, var(--code-bg)); }
+.group { margin: 12px 0 4px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+/* Artifacts: a tile for each file that opens, a row for each that cannot. The whole tile is the open
+   button; the copy button sits over its corner as a sibling, since a button cannot hold another. */
+.attachments ul { list-style: none; padding: 0; margin: 0; }
+.at-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.at-tile { position: relative; min-width: 0; }
+.at-open { display: flex; flex-direction: column; width: 100%; padding: 0; text-align: left; color: var(--text); background: var(--bg-1); border: 1px solid var(--line-2); border-radius: var(--r-card); overflow: hidden; cursor: pointer; }
+.at-open:hover { border-color: var(--muted); }
+.at-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.at-open[aria-busy="true"] { cursor: progress; opacity: .7; }
+.at-thumb { display: grid; place-items: center; height: 92px; background: var(--bg-2); border-bottom: 1px solid var(--line); color: var(--muted); overflow: hidden; }
+.at-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top left; }
+.at-meta { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; min-width: 0; }
+.at-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.at-sub { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); }
+.at-icon { width: 16px; height: 16px; flex: none; }
+.at-icon.big { width: 28px; height: 28px; font-size: 28px; }
+.at-icon.tiny { width: 14px; height: 14px; font-size: 14px; vertical-align: text-bottom; }
+.at-copy { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 26px; min-width: 26px; padding: 0 5px; font-size: 12px; color: var(--muted); background: var(--bg-1); border: 1px solid var(--line-2); border-radius: var(--r-control); cursor: pointer; }
+.at-copy:hover { color: var(--text); }
+.at-copy.done { color: var(--pass); }
+.at-copy.labelled { padding: 0 8px; }
+.at-tile .at-copy { position: absolute; top: 6px; right: 6px; }
+.at-busy { position: absolute; top: 6px; left: 6px; }
+.at-rows { display: flex; flex-direction: column; gap: 6px; }
+.attachments .at-grid + .at-rows { margin-top: 8px; }
+.at-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: var(--bg-1); border: 1px solid var(--line-2); border-radius: var(--r-card); color: var(--muted); }
+.at-row .at-meta { flex: 1; padding: 0; color: var(--text); }
+.dialog-wide { width: min(1100px, 100%); }
+/* The artifact viewer inside MudBlazor's dialog. */
+.av-content { display: flex; flex-direction: column; min-height: 40vh; }
+.av-title { font-weight: 600; overflow-wrap: anywhere; }
+.av-subtitle { display: block; font-size: 12px; }
+.av-frame { display: grid; place-items: center; overflow: auto; }
+/* Fitted to the window until clicked; a checkerboard shows where a transparent screenshot ends. */
+.av-image { max-width: 100%; max-height: calc(100dvh - 220px); cursor: zoom-in; border-radius: var(--r-control); background: repeating-conic-gradient(var(--bg-2) 0 25%, transparent 0 50%) 0 0 / 16px 16px; }
+.av-image.actual { max-width: none; max-height: none; cursor: zoom-out; }
+.av-video { max-width: 100%; max-height: calc(100dvh - 220px); border-radius: var(--r-control); background: #000; }
+.av-text { margin: 0; font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.thumb { display: block; width: 176px; aspect-ratio: 16 / 10; object-fit: contain; margin-top: 6px; border-radius: var(--r-control); background: var(--bg); border: 1px solid var(--line); }
+.full { display: block; width: 100%; max-height: 70vh; object-fit: contain; border-radius: var(--r-card); background: var(--bg); border: 1px solid var(--line); }
+/* The browser tabs in the detail pane. */
+.detail .tabs { display: flex; gap: 4px; margin: 4px 0 8px; flex-wrap: wrap; }
+.detail .tabs button { height: 26px; padding: 0 10px; font-size: 12px; border-radius: var(--r-control); color: var(--muted); border: 1px solid var(--line-2); }
+.detail .tabs button.selected { color: var(--text); background: var(--bg-2); border-color: var(--accent); }
+
+/* Grid */
+.grid-view { flex: 1; overflow: auto; padding: 16px; min-height: 0; }
+.grid-live { margin-left: auto; font-size: 12px; font-variant-numeric: tabular-nums; }
+.grid-keep { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.grid-keep input { height: auto; accent-color: var(--accent); }
+.seg { display: inline-flex; padding: 2px; gap: 2px; border: 1px solid var(--line-2); border-radius: var(--r-control); background: var(--bg-1); }
+.seg-btn { min-width: 28px; height: 24px; padding: 0 8px; border-radius: 5px; font-size: 12px; font-weight: 500; color: var(--muted); transition: background var(--fast), color var(--fast); }
+.seg-btn:hover { color: var(--text); }
+.seg-btn[aria-pressed=true] { background: var(--bg-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-2); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--tile-min, 280px), 100%), 1fr)); gap: 12px; }
+/* The state edge is an inset shadow, so it follows the rounded corner and takes no layout width. */
+.tile { position: relative; display: flex; flex-direction: column; min-width: 0; text-align: left; overflow: hidden; background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: inset 3px 0 0 var(--accent); transition: border-color var(--fast), background var(--fast); }
+.tile:hover { border-color: var(--line-2); background: var(--bg-2); }
+.tile.passed { box-shadow: inset 3px 0 0 var(--pass); }
+.tile.failed { box-shadow: inset 3px 0 0 var(--fail); }
+.tile.skipped { box-shadow: inset 3px 0 0 var(--skip); }
+.tile.finished:not(.kept) { animation: tile-fade 10s linear both; }
+@keyframes tile-fade { 0%, 88% { opacity: 1; } 100% { opacity: 0; } }
+.tile-frame { position: relative; display: block; aspect-ratio: 16 / 10; margin-left: 3px; background: var(--bg); border-bottom: 1px solid var(--line); overflow: hidden; }
+.tile-img, .gf-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--bg); }
+/* An <img> with no frame yet stays out of the way of the text behind it. */
+.tile-img:not([src]), .gf-img:not([src]) { visibility: hidden; }
+.tile-wait, .tile-empty, .tile-cap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 12px; text-align: center; font-size: 12px; color: var(--muted); }
+.tile-cap { display: none; background: var(--bg-2); z-index: 1; }
+.tile.capped .tile-cap { display: flex; }
+.tile-last { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; padding: 4px 8px; font: 11px/1.5 var(--mono); color: var(--text); background: color-mix(in srgb, var(--bg-1) 88%, transparent); border-top: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0; transition: opacity var(--fast); }
+.tile-last:empty { display: none; }
+.tile:hover .tile-last, .tile:focus-visible .tile-last, .tile.no-preview .tile-last { opacity: 1; }
+.tile:focus-visible { outline-offset: 2px; }
+.tile-meta { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 8px 13px; min-width: 0; }
+.tile-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile-where { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile-facts { display: flex; gap: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.tile-attempt:empty { display: none; }
+.tile-browser { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile.running .tile-clock { color: var(--accent); }
+/* The focused tile: large, in full mode, with its log beside it. */
+.grid-focus { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 32px; }
+.gf-backdrop { position: absolute; inset: 0; background: #0009; animation: fade-in var(--fast) ease-out; }
+.gf-panel { position: relative; display: flex; flex-direction: column; width: min(1400px, 100%); height: min(900px, 100%); min-height: 0; background: var(--bg-1); border: 1px solid var(--line-2); border-radius: var(--r-dialog); box-shadow: var(--shadow); animation: rise-in var(--fast) ease-out; }
+.gf-head { display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.gf-heading { flex: 1; min-width: 0; }
+.gf-title { font-weight: 600; overflow-wrap: anywhere; }
+.gf-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; font-size: 12px; }
+.gf-actions { display: flex; align-items: center; gap: 4px; }
+.gf-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 380px; }
+.gf-frame { position: relative; min-height: 0; background: var(--bg); border-right: 1px solid var(--line); }
+.gf-frame .gf-img { inset: 0 0 28px; height: calc(100% - 28px); }
+.gf-note { position: absolute; left: 12px; right: 12px; bottom: 0; margin: 0; line-height: 28px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gf-gone { display: flex; align-items: center; justify-content: center; height: 100%; margin: 0; padding: 16px; text-align: center; }
+.gf-side { display: flex; flex-direction: column; min-height: 0; padding: 12px 16px; }
+.gf-side h4 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.gf-log { flex: 1; min-height: 0; margin: 0; }
+@media (prefers-reduced-motion: reduce) { .tile.finished:not(.kept) { animation: none; } }
+
+/* Projects */
+.projects { flex: 1; overflow: auto; padding: 16px; min-height: 0; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.page-title { margin: 0 8px 0 0; font-size: 18px; font-weight: 600; }
+#projects > .notice:first-child, #projects > .cards:first-child { margin-top: 12px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+/* The headline: how many tests the project has, and the latest run's pass rate beside it. */
+/* The latest run, or whatever is happening to the project instead. */
+/* A card new since the page opened fades in and keeps an accent ring for a moment. The page rebuilds
+   cards as messages arrive, and a rebuilt one resumes the animation through a negative delay. */
+/* The Projects list */
+.projects-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.projects-search { flex: 1 1 220px; min-width: 0; }
+/* One column on a phone, as many as fit after that, and never more than four. */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(300px, (100% - 48px) / 4), 1fr)); gap: 16px; }
+.project-card { position: relative; display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 0 16px 14px; background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--r-card); overflow: hidden; transition: border-color var(--fast), background var(--fast), box-shadow var(--fast); }
+.project-card:hover, .project-card:focus-within { border-color: var(--line-2); background: var(--bg-2); box-shadow: var(--shadow); }
+/* Four pixels kept whether or not the bar is in it, so a card that starts working does not grow. */
+.project-card-edge { height: 4px; margin: 0 -16px; }
+.card-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-right: 28px; }
+.card-name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.card-path, .card-meta { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-path { font-family: var(--mono); }
+/* The headline: how many tests the project has, and the latest run's pass rate beside it. */
+.card-hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; }
+.card-count { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.count-number { font-size: 40px; font-weight: 600; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.count-label { font-size: 13px; color: var(--muted); }
+.card-count.unknown .count-number { color: var(--muted); }
+.card-ring { position: relative; flex: none; width: 56px; height: 56px; color: var(--pass); }
+.card-ring.fail { color: var(--fail); }
+.card-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.card-ring circle { fill: none; stroke-width: 5; }
+.ring-track { stroke: var(--line-2); }
+.ring-fill { stroke: currentColor; stroke-linecap: round; }
+.ring-text { position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* The latest run, or whatever is happening to the project instead. */
+.card-latest, .card-running, .card-reading, .card-error { border-top: 1px solid var(--line); padding-top: 14px; font-size: 12px; }
+.card-latest { display: flex; flex-direction: column; gap: 10px; }
+.card-latest-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--muted); }
+.card-rows { display: flex; flex-direction: column; gap: 6px; }
+.card-row { display: grid; grid-template-columns: 76px minmax(0, 1fr) 4ch 4ch; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
+.card-row.pass { --tone: var(--pass); } .card-row.fail { --tone: var(--fail); } .card-row.skip { --tone: var(--skip); }
+.row-label { display: flex; align-items: center; gap: 6px; }
+.row-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--tone); }
+.row-bar { height: 5px; border-radius: 5px; background: var(--line-2); overflow: hidden; }
+.row-fill { display: block; height: 100%; border-radius: inherit; background: var(--tone); }
+.row-count { text-align: right; }
+.row-pct { text-align: right; color: var(--muted); }
+.card-reading { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.card-running { display: flex; flex-direction: column; gap: 6px; color: var(--accent); }
+.card-error { display: block; color: var(--fail); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-bar .bar-fill { fill: var(--tone); }
+/* Above the stretched link, so the pointer reaches the full error and each past run. Only what has
+   a tooltip is lifted: the rest of the card, the strip's own row included, still opens the project. */
+.card-error, .recent-run, .card-recent-avg { position: relative; z-index: 1; }
+/* How the project has been doing: one bar per kept run, oldest on the left, in its verdict's colour. */
+.card-recent { display: flex; align-items: center; gap: 10px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.card-recent-label { flex: none; }
+.recent-strip { flex: 1; display: flex; align-items: flex-end; gap: 3px; height: 18px; min-width: 0; }
+.recent-run { flex: 0 1 8px; min-width: 3px; height: 100%; border-radius: 2px; background: var(--idle); }
+.recent-run.passed { background: var(--pass); } .recent-run.failed { background: var(--fail); } .recent-run.skipped { background: var(--skip); }
+/* A run that ended without finishing is drawn short: it is not a verdict, and should not read as one. */
+.recent-run.stopped { height: 45%; }
+.card-recent-avg { flex: none; font-variant-numeric: tabular-nums; }
+.project-card-name { font-size: 15px; font-weight: 600; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+/* The link covers the card, so the whole card opens the project. */
+.project-card-name::after { content: ""; position: absolute; inset: 0; }
+.project-card-name:focus-visible { outline: none; }
+.project-card:has(.project-card-name:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.project-card-remove { position: absolute; top: 10px; right: 8px; z-index: 1; }
+/* The frames are the @keyframes card-new below. */
+.project-card.new { animation: card-new 2000ms ease-out both; }
+@media (prefers-reduced-motion: reduce) { .project-card.new { animation: none; box-shadow: 0 0 0 2px var(--accent); } }
+
+/* The Runs overview: live runs as cards in the projects' grid, then the kept runs as a table. */
+.runs-view { padding: 12px 16px 24px; overflow: auto; }
+.run-card-state { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.run-card-progress { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.run-card-from { position: relative; z-index: 1; align-self: flex-start; font-size: 12px; color: var(--muted); }
+.run-card-from:hover { color: var(--accent); }
+.history-table { margin-top: 20px; background: transparent; }
+.history-title { margin: 0; font-size: 14px; font-weight: 600; }
+/* MudSelect puts its Class on an inner element; the toolbar's flex item is the wrapper around it. */
+.mud-select:has(> .history-select) { flex: 0 1 200px; margin-left: 8px; }
+.history-row { cursor: pointer; }
+.history-link { color: inherit; font-weight: 600; text-decoration: none; }
+.history-link:hover, .history-link:focus-visible { color: var(--accent); text-decoration: underline; }
+.history-results { min-width: 180px; }
+.history-number { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.history-older { margin-top: 8px; }
+@keyframes card-new {
+  0% { opacity: 0; transform: translateY(4px); box-shadow: 0 0 0 2px var(--accent); }
+  8% { opacity: 1; transform: none; box-shadow: 0 0 0 2px var(--accent); }
+  70% { box-shadow: 0 0 0 2px var(--accent); }
+  100% { box-shadow: 0 0 0 2px transparent; }
+}
+.more { position: absolute; top: 12px; right: 12px; }
+.more .icon { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.more:not(:disabled):hover { color: var(--fail); }
+.inspecting { display: block; position: relative; height: 3px; border-radius: 3px; overflow: hidden; background: var(--line-2); }
+.inspecting::after { content: ""; position: absolute; inset: 0 auto 0 0; width: 30%; background: var(--accent); animation: sweep 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .inspecting::after { animation: none; left: 0; width: 100%; opacity: .5; } }
+.back { color: var(--muted); font-size: 13px; }
+.back:hover { color: var(--text); }
+.project-title { font-size: 18px; font-weight: 600; margin: 12px 0 2px; }
+
+/* The Add folder and Manage folders dialogs */
+/* Add folder never changes size: a dialog that grew and shrank with each keystroke moved the field
+   being typed in, since the dialog is centred. The body has a fixed height, the suggestions float
+   over it, the status keeps one line, and the results scroll in whatever is left. */
+/* Add folder: places on the left, the folder being looked at on the right. Wide enough for both, and
+   a fixed height so the list scrolls inside it and the dialog does not jump as folders differ. */
+.dialog-add-folder { width: min(760px, 100%); }
+.dialog-add-folder .dialog-body { display: flex; flex-direction: column; height: min(520px, 70dvh); }
+.add-folder { flex: 1; min-height: 0; display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 12px; }
+.fb-places { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow: auto; padding-right: 8px; border-right: 1px solid var(--line); }
+.fb-places-head { margin: 10px 8px 2px; font-size: 11px; font-weight: 600; color: var(--muted); }
+.fb-place, .fb-folder { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 8px; text-align: left; border-radius: var(--r-control); font-size: 13px; }
+.fb-place > span, .fb-folder > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fb-place:hover, .fb-folder:hover { background: var(--bg-2); }
+.fb-main { display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
+.fb-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-height: 26px; }
+.fb-crumb { padding: 2px 6px; border-radius: var(--r-control); font-size: 13px; color: var(--muted); }
+.fb-crumb:hover { background: var(--bg-2); color: var(--text); }
+.fb-crumb + .fb-crumb::before { content: "›"; margin-right: 6px; color: var(--muted); }
+.fb-crumb:last-child { color: var(--text); font-weight: 600; }
+.fb-folders { flex: 1; min-height: 0; overflow: auto; padding: 4px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-control); }
+.fb-folders p { margin: 8px; }
+/* Focused by the page after a click into a folder; the ring is for a reader who got there by keyboard. */
+.fb-folders:focus { outline: none; }
+.fb-folders:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.fb-main .preview-list { flex: none; max-height: 96px; overflow: auto; }
+.add-folder .combo { position: relative; }
+.add-folder .suggestions { position: absolute; top: 100%; left: 0; right: 0; z-index: 2; box-shadow: var(--shadow); }
+.folder-status { flex: none; height: 18px; font-size: 13px; }
+.folder-status p { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.folder-status .searching { display: inline-flex; align-items: center; gap: 6px; }
+.folder-input { width: 100%; font-family: var(--mono); font-size: 12px; }
+.suggestions { list-style: none; margin: 4px 0 0; padding: 4px; max-height: 176px; overflow: auto; background: var(--bg-1); border: 1px solid var(--line-2); border-radius: var(--r-control); }
+.suggestions li { padding: 4px 8px; border-radius: 5px; font: 12px var(--mono); cursor: pointer; overflow-wrap: anywhere; }
+.suggestions li:hover { background: var(--bg-2); }
+.suggestions li.active { background: var(--accent-soft); color: var(--text); }
+.field-problem { margin: 0; font-size: 12px; color: var(--fail); }
+.found-count { font-weight: 500; }
+.warn-text { color: var(--skip); }
+.preview-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 240px; overflow: auto; }
+.preview-list:empty { display: none; }
+.preview-list li { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; min-width: 0; }
+.preview-name { overflow-wrap: anywhere; min-width: 0; }
+.preview-folder { font: 12px var(--mono); overflow-wrap: anywhere; min-width: 0; }
+.ok { flex: none; color: var(--pass); }
+.manage-note { margin: 0 0 8px; }
+.folder-rows { list-style: none; margin: 0; padding: 0; }
+.folder-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.folder-row:last-child { border-bottom: 0; }
+.folder-row > .spinner { color: var(--accent); }
+.folder-main { flex: 1; min-width: 0; }
+.folder-path { font: 12px var(--mono); overflow-wrap: anywhere; }
+.folder-empty { padding: 8px 0; }
+.btn.row-btn { height: 28px; padding: 0 8px; }
+/* A busy button's spinner stands in for its icon. */
+.btn.row-btn[aria-busy=true] > .row-btn-icon { display: none; }
+.confirm-text { margin: 0; overflow-wrap: anywhere; }
+.confirm-path { margin: 6px 0 0; font: 12px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+
+/* Project view. Full height, with the suites, the tests and the output log each scrolling on their own. */
+.projects.project-mode { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
+.project-mode #projects { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.project-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.pv-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.pv-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pv-title .project-title { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
+.pv-actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+/* The filters sit between the page's head and its panes, and wrap under each other on a narrow screen. */
+.pv-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.pv-filter { flex: 0 1 240px; min-width: 140px; }
+.pv-status { display: flex; flex-direction: column; gap: 6px; }
+.pv-status > :first-child { margin-top: 10px; }
+.pv-body { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--side-w, 300px) minmax(0, 1fr); }
+.pv-side { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--line); }
+.pv-side-bar { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 8px 4px 0; }
+.pv-summary { margin: 10px 12px 2px 0; }
+.pv-suites { flex: 1; overflow: auto; padding: 4px 8px 8px 0; min-height: 0; }
+.pv-side-note { margin: 8px; }
+.pv-side-handle { position: absolute; right: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 2; touch-action: none; }
+.pv-side-handle:hover, .pv-side-handle:focus-visible { background: var(--accent-soft); outline: none; }
+.pv-check { flex: none; width: 14px; height: 14px; margin: 0 2px 0 4px; accent-color: var(--accent); cursor: pointer; }
+.pv-selection { position: sticky; bottom: 8px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 12px 8px 0; padding: 8px 10px; background: var(--bg-2); border: 1px solid var(--line-2); border-radius: var(--r-card); box-shadow: var(--shadow); }
+.pv-selection-text { font-weight: 500; }
+.pv-selection .run-button { margin-left: auto; }
+.list + .pv-suite-head { margin-top: 16px; }
+.pv-children { margin: 0 0 6px 22px; padding-left: 8px; border-left: 1px solid var(--line-2); }
+.pv-child .pv-suite { padding: 3px 8px; font-size: 12px; }
+.pv-sub-head { display: flex; align-items: baseline; gap: 8px; margin: 4px 8px 2px; font-size: 12px; font-weight: 600; color: var(--muted); overflow-wrap: anywhere; }
+.pv-sub-head .n { font-weight: 400; }
+.pv-sub { margin: 6px 0; padding: 2px 0 4px; border-radius: var(--r-control); scroll-margin-top: 52px; transition: background var(--fast), box-shadow var(--fast); }
+.pv-sub.focused { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.pv-sub.focused > .pv-sub-head { color: var(--accent); }
+.pv-sub.flash { animation: sub-flash 900ms ease-out; }
+@keyframes sub-flash { 0%, 30% { box-shadow: inset 2px 0 0 var(--accent), 0 0 0 2px var(--accent); } }
+@media (prefers-reduced-motion: reduce) { .pv-sub.flash { animation: none; } }
+.pv-suite { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; color: var(--muted); border-radius: var(--r-control); padding: 6px 8px; transition: background var(--fast), color var(--fast); }
+.pv-suite:hover { background: var(--bg-2); color: var(--text); }
+.pv-suite.selected { background: var(--bg-2); color: var(--text); box-shadow: inset 2px 0 0 var(--accent); }
+.pv-suite-name { overflow-wrap: anywhere; }
+.pv-suite-row { display: flex; align-items: center; gap: 2px; margin-bottom: 2px; }
+.pv-suite-row .pv-suite { flex: 1; min-width: 0; }
+.pv-suite .mud-icon-root { flex: none; align-self: center; }
+.pv-suite .n { margin-left: auto; font-size: 11px; color: var(--muted); }
+.pv-tests { overflow: auto; padding: 8px 0 8px 12px; min-width: 0; }
+.pv-suite-select { display: none; width: 100%; margin-bottom: 8px; }
+/* A group's head stays at the top of the pane while its tests scroll under it. */
+.pv-suite-head { position: sticky; top: -8px; z-index: 1; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; margin: 0 0 4px; padding: 10px 8px 6px; background: var(--bg); }
+.pv-shown { font-size: 12px; }
+.pv-suite-head h3 { margin: 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.pv-class { font: 12px var(--mono); overflow-wrap: anywhere; }
+.pv-suite-head .run-compact { margin-left: auto; }
+.pv-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 4px 8px; border-radius: var(--r-control); transition: background var(--fast); }
+.pv-row:hover { background: var(--bg-2); }
+.pv-row { cursor: pointer; }
+.pv-row.selected { background: var(--bg-2); box-shadow: inset 2px 0 0 var(--accent); }
+.pv-row:focus-visible { outline-offset: -2px; }
+/* A row's run button shows where the pointer or the focus is; a touch screen has no hover to reveal it with. */
+.pv-row .run-compact { opacity: 0; }
+.pv-row:hover .run-compact, .pv-row:focus-within .run-compact { opacity: 1; }
+.pv-row:hover .run-compact:disabled, .pv-row:focus-within .run-compact:disabled { opacity: .5; }
+@media (hover: none) { .pv-row .run-compact { opacity: 1; } .pv-row .run-compact:disabled { opacity: .5; } }
+.pv-row .mud-icon-root { flex: none; }
+.pv-ran { display: flex; gap: 8px; align-items: baseline; font-size: 12px; white-space: nowrap; }
+.pv-log-link { text-decoration: none; }
+.pv-log-link:hover { text-decoration: underline; }
+.pv-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.pv-name { overflow-wrap: anywhere; min-width: 0; }
+.tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line-2); border-radius: 4px; padding: 0 5px; }
+.pv-where { font: 11px var(--mono); color: var(--muted); }
+.pv-output { border-top: 1px solid var(--line); margin: 0 -16px; padding: 8px 16px; background: var(--bg-1); }
+/* Sticky rather than fixed: on a wide screen the view does not scroll and it already sits at the
+   bottom; on a narrow one the page scrolls as a whole and the drawer has to stay in reach. */
+.drawer { position: sticky; bottom: 0; z-index: 5; }
+.pv-output summary { display: flex; gap: 8px; cursor: pointer; font-size: 12px; color: var(--muted); list-style: none; }
+.pv-output summary::-webkit-details-marker { display: none; }
+.pv-output summary::before { content: "▸"; }
+.pv-output[open] summary::before { content: "▾"; }
+.pv-output-label { flex: none; color: var(--text); font-weight: 500; }
+.pv-last { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-family: var(--mono); }
+.pv-log { max-height: 35vh; margin: 8px 0 4px; }
+
+/* The detail panel: a third column beside the tests, resized by the handle on its left edge. */
+.pv-body.has-panel { grid-template-columns: var(--side-w, 300px) minmax(0, 1fr) var(--panel-w, 480px); }
+.dp-wrap { display: flex; min-height: 0; min-width: 0; }
+.dp-backdrop { display: none; }
+.detail-panel { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--bg-1); border-left: 1px solid var(--line); animation: fade-in var(--fast) ease-out; }
+.dp-handle { position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 2; touch-action: none; }
+.dp-handle:hover, .dp-handle:focus-visible { background: var(--accent-soft); outline: none; }
+.dp-head { padding: 12px 16px 8px; display: flex; flex-direction: column; gap: 6px; }
+.dp-title-row { display: flex; align-items: flex-start; gap: 8px; }
+.dp-title { flex: 1; min-width: 0; margin: 2px 0 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.dp-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dp-class { font: 12px var(--mono); color: var(--muted); overflow-wrap: anywhere; min-width: 0; }
+.dp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.dp-tabs { flex: none; border-bottom: 1px solid var(--line); }
+/* The tabs choose and the body below draws: the library's empty panels take no room. */
+.dp-tabs .mud-tabs-panels { display: none; }
+/* Two short words in a panel that can be 320px wide. The library sets a tab's least width itself, as
+   a style, so that is its MinimumTabWidth parameter; the rest is here. */
+.dp-tabs .mud-tab { min-height: 36px; padding: 0 14px; text-transform: none; letter-spacing: normal; font-size: 13px; }
+.dp-status { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; }
+.dp-status.passed { color: var(--pass); } .dp-status.failed { color: var(--fail); } .dp-status.skipped { color: var(--skip); } .dp-status.running { color: var(--accent); }
+.dp-status.idle, .dp-status.stopped { color: var(--muted); }
+.dp-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px 16px; }
+.dp-body h4 { margin: 16px 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.dp-body .empty { margin: 32px auto; }
+.dp-loading { display: flex; align-items: center; gap: 8px; color: var(--muted); padding: 8px 0; }
+.dp-caption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 8px; }
+.dp-caption code { color: var(--muted); overflow-wrap: anywhere; min-width: 0; }
+.dp-caption .link-btn, .dp-whole { font-size: 12px; }
+.dp-whole { display: block; margin: 0 0 8px; }
+.dp-background { margin-bottom: 8px; }
+.dp-background summary { cursor: pointer; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.dp-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12px; color: var(--muted); }
+.dp-log { max-height: none; }
+/* Source: a line-number gutter and the code, one grid row per line. Lines scroll sideways rather than
+   wrap, because a wrapped line loses its indentation; the gutter stays put while they do. */
+.code { display: grid; grid-template-columns: auto minmax(max-content, 1fr); font: 12px/1.6 var(--mono); background: var(--code-bg); border: 1px solid var(--line); border-radius: var(--r-control); padding: 8px 0; overflow-x: auto; }
+.code.muted { opacity: .75; }
+.code .gn { position: sticky; left: 0; padding: 0 10px 0 12px; text-align: right; color: color-mix(in srgb, var(--muted) 70%, transparent); background: var(--code-bg); user-select: none; font-variant-numeric: tabular-nums; }
+.code .ln { padding: 0 12px 0 4px; white-space: pre; min-height: 1.6em; tab-size: 4; }
+.code .hl { background: var(--accent-soft); }
+.code .gn.hl { color: var(--accent); background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--code-bg); box-shadow: inset 2px 0 0 var(--accent); }
+.tok-kw { color: var(--tok-kw); font-weight: 600; }
+.tok-str, .tok-table { color: var(--tok-str); }
+.tok-cm, .tok-tag { color: var(--tok-cm); }
+.tok-cm { font-style: italic; }
+.tok-attr { color: var(--tok-attr); }
+.tok-num { color: var(--tok-num); }
+
+/* The run bar: the latest launch, from "Building…" to its summary. */
+.pv-runbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; padding: 8px 8px 8px 12px; border-radius: var(--r-card); font-size: 13px;
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg-1)); border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line)); animation: rise-in var(--fast) ease-out; }
+.pv-runbar.passed { background: color-mix(in srgb, var(--pass) 7%, var(--bg-1)); border-color: color-mix(in srgb, var(--pass) 30%, var(--line)); }
+.pv-runbar.failed { background: color-mix(in srgb, var(--fail) 7%, var(--bg-1)); border-color: color-mix(in srgb, var(--fail) 32%, var(--line)); }
+.pv-runbar.skipped { background: color-mix(in srgb, var(--skip) 7%, var(--bg-1)); border-color: color-mix(in srgb, var(--skip) 30%, var(--line)); }
+.pv-runbar.idle, .pv-runbar.stopped { background: var(--bg-1); border-color: var(--line-2); }
+/* It follows the page down: on a narrow screen the page scrolls as a whole, and the run's state has to stay in sight. */
+.pv-runbar { position: sticky; top: 0; z-index: 4; }
+.rb-scope { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.rb-phase { color: var(--muted); white-space: nowrap; }
+.pv-runbar .rb-progress { flex: 1 1 120px; min-width: 80px; }
+.rb-counts { display: flex; gap: 10px; font-size: 12px; white-space: nowrap; }
+.rb-counts:empty { display: none; }
+.rb-clock, .rb-time { font-variant-numeric: tabular-nums; }
+.rb-clock { font-size: 12px; color: var(--muted); }
+.rb-summary { min-width: 0; }
+.rb-verdict { font-weight: 500; }
+.pv-runbar.passed .rb-verdict { color: var(--pass); }
+.pv-runbar.failed .rb-verdict { color: var(--fail); }
+.pv-runbar.skipped .rb-verdict { color: var(--skip); }
+.rb-reason { color: var(--fail); min-width: 0; overflow-wrap: anywhere; }
+.rb-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+
+/* First open: nothing listed yet, so the whole body waits on the first build. */
+.pv-first { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 32px 16px; }
+.pv-first-box { width: min(440px, 100%); min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 20px; text-align: center; background: var(--bg-1); border: 1px solid var(--line); border-radius: var(--r-card); }
+.pv-first-title { font-size: 15px; font-weight: 600; }
+.pv-first-meta { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pv-first-line { font: 12px var(--mono); color: var(--muted); min-height: 1.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.link-btn { color: var(--accent); font-size: inherit; }
+.link-btn:hover { text-decoration: underline; }
+
+/* A run's own page. It wears the explorer's header, tools, rows and panel; only its body differs:
+   one list and a panel, with no suites beside them. */
+.run-view { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 12px 16px 0; }
+.rv-when { font-size: 12px; }
+.rv-summary { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.rv-progress { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rv-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.rv-body.has-panel { grid-template-columns: minmax(0, 1fr) var(--panel-w, 480px); }
+.rv-tests { padding-left: 0; }
+.rv-last { display: block; font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rv-thumb { width: 96px; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 4px; border: 1px solid var(--line); background: var(--bg-2); }
+.rv-thumb:not([src]) { visibility: hidden; }
+.rv-detail { padding: 0 16px 16px; overflow: auto; }
+.rv-detail h4 { margin: 14px 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.rv-screen { border: 1px solid var(--line); border-radius: var(--r-control); padding: 8px; background: var(--bg-2); }
+.rv-frame { display: block; width: 100%; border-radius: 4px; }
+
+/* Between a phone and a wide screen there is no room for a third column: the detail is a drawer over
+   the right edge, with the view dimmed behind it, and the two panes keep their width. */
+@media (max-width: 1280px) {
+  .pv-body.has-panel { grid-template-columns: var(--side-w, 300px) minmax(0, 1fr); }
+  .rv-body.has-panel { grid-template-columns: minmax(0, 1fr); }
+  .dp-wrap { position: fixed; inset: 0; z-index: 45; justify-content: flex-end; }
+  .dp-backdrop { display: block; position: absolute; inset: 0; background: #0009; animation: fade-in var(--fast) ease-out; }
+  .detail-panel { flex: none; width: min(560px, 100%); height: 100%; border-left: 1px solid var(--line-2); box-shadow: var(--shadow); animation: slide-in var(--fast) ease-out; }
+  .dp-handle { display: none; }
+}
+@media (max-width: 900px) {
+  /* On a phone the places are a row above the folder, and the dialog is the screen. */
+  .add-folder { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .fb-places { flex-direction: row; flex-wrap: wrap; padding: 0 0 8px; border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
+  .fb-place { width: auto; }
+  .fb-places-head { display: none; }
+  /* A column that scrolls as a whole: grid rows in a container of fixed height would only share it. */
+  .panes { display: flex; flex-direction: column; overflow: auto; }
+  .pane { flex: none; min-height: 200px; border-right: 0; border-bottom: 1px solid var(--line); overflow: visible; }
+  .dialog { width: 100%; }
+  .toasts { left: 16px; align-items: stretch; }
+  .toast { max-width: none; }
+  .page-title { flex: 1; }
+  .projects.project-mode { overflow: auto; }
+  /* The page scrolls as a whole, and the output still sits at the bottom of a short list. */
+  .project-mode #projects { flex: none; min-height: 100%; }
+  /* One column, and its rows keep their own height: stretched, a short list left a gap above itself. */
+  .pv-body { flex: 1 0 auto; grid-template-columns: minmax(0, 1fr); align-content: start; }
+  .rv-body { flex: 1 0 auto; }
+  .run-view { padding: 8px 8px 0; }
+  .rv-thumb { display: none; }
+  .pv-actions { margin-left: 0; width: 100%; }
+  .pv-filter { flex: 1 1 140px; }
+  .pv-side { border-right: 0; }
+  .pv-suites, .pv-side-handle { display: none; }
+  .pv-suite-select { display: block; }
+  .pv-tests { overflow: visible; padding-left: 0; }
+  /* The page scrolls as a whole here, so a group's head would stick in the same place as the run
+     bar, and under it. It goes with its tests instead. */
+  .pv-suite-head { position: static; }
+  /* The page scrolls as a whole here and the output drawer is stuck to its bottom: the bar sits above it. */
+  .pv-selection { bottom: 48px; }
+  /* On a phone the drawer is the whole screen. */
+  .pv-body.has-panel { grid-template-columns: minmax(0, 1fr); }
+  .detail-panel { width: 100%; }
+}
+@keyframes slide-in { from { transform: translateX(16px); opacity: 0; } }
+@media (max-width: 900px) {
+  /* One or two columns on a narrow screen, whatever the size: S takes two, M and L fall to one below 600 px. */
+  #grid[data-size=S] .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid-live { margin-left: 0; flex-basis: 100%; }
+  .grid-controls, .watch-browsers { margin-left: 0; }
+  .live-filters { flex-basis: 100%; }
+  #test-search { flex: 1 1 140px; width: auto; }
+  .grid-focus { padding: 0; }
+  .gf-panel { width: 100%; height: 100%; border-radius: 0; border: 0; }
+  .gf-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(200px, 45%) minmax(0, 1fr); }
+  .gf-frame { border-right: 0; border-bottom: 1px solid var(--line); }
+}
+@media (max-width: 600px) {
+  .row-btn-label { display: none; }
+  .at-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Blazor. */
+
+/* The root is a wrapper Blazor needs and the layout does not: its children lay out as the body's. */
+#root { display: contents; }
+
+/* Blazor shows this by setting display itself when an unhandled exception reaches it. */
+#blazor-error-ui { display: none; position: fixed; bottom: 0; left: 0; right: 0; padding: 8px 16px; background: var(--fail); color: #fff; z-index: 100; }
+#blazor-error-ui a { color: inherit; }
+
+/* One element per log line, so a new line is an append and a selection in the old ones survives. */
+pre .ln { display: block; }
+
+/* The Grid's tile sizes, by attribute: the page's components carry no style attribute. */
+#grid[data-size="S"] { --tile-min: 200px; }
+#grid[data-size="M"] { --tile-min: 280px; }
+#grid[data-size="L"] { --tile-min: 400px; }
+
+/* Bar.razor: an SVG rect sized by attribute, since the page's components carry no style attribute. */
+.bar-svg { display: block; width: 100%; height: 100%; }
+.progress .bar-fill { fill: var(--accent); }
+.at-tile.missing .at-open { opacity: 0.6; cursor: default; }
+
+/* The grid's toolbar and its focused tile, now that both are MudBlazor's. */
+.grid-bar { flex-wrap: wrap; gap: 8px 12px; }
+.grid-run { flex: 0 1 220px; min-width: 160px; }
+.gf-content { display: flex; flex-direction: column; gap: 8px; min-height: 60vh; }

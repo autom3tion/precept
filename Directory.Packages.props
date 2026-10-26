@@ -35,18 +35,24 @@
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.12" />
   </ItemGroup>
 
+  <ItemGroup Label="Dashboard">
+    <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.12" />
+    <PackageVersion Include="MudBlazor" Version="9.11.0" />
+  </ItemGroup>
+
   <ItemGroup Label="MCP">
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.12" />
     <PackageVersion Include="ModelContextProtocol" Version="2.2.0" />
   </ItemGroup>
 
   <!--
-    Test-only. Precept.Data is provider-agnostic, so its tests need *a* real ADO.NET provider to
+    For Precept.Data's tests, and for the dashboard's run store. Precept.Data is provider-agnostic, so its tests need *a* real ADO.NET provider to
     prove the behaviour that only a provider has: a rolled-back transaction actually rolling back,
     DBNull arriving as null, a provider's own integer type converting to the one the test asked for.
-    SQLite in-memory is the one provider that needs no service, no file and no cleanup.
+    SQLite in-memory is the one provider that needs no service, no file and no cleanup. The
+    dashboard keeps its run history in one SQLite file for the same reason: nothing to set up.
   -->
-  <ItemGroup Label="Tests">
+  <ItemGroup Label="Sqlite">
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.12" />
   </ItemGroup>
 

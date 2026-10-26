@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Precept.Dashboard.Client</RootNamespace>
+    <!--
+      The dashboard's page, in C#. It is never a package: Precept.Dashboard embeds what this project
+      builds, so the tool stays one assembly that cannot serve a stale page from disk.
+    -->
+    <IsPackable>false</IsPackable>
+
+    <!-- Times are formatted with explicit patterns; the ICU data would be a megabyte for nothing. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+
+    <!--
+      The template fills an inline import map into index.html. The page's Content-Security-Policy
+      allows no inline script at all, and the runtime finds its modules without one.
+    -->
+    <OverrideHtmlAssetPlaceholders>false</OverrideHtmlAssetPlaceholders>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" />
+    <PackageReference Include="MudBlazor" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Precept.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Precept.Dashboard.Shared/Precept.Dashboard.Shared.csproj" />
+  </ItemGroup>
+
+  <!--
+    The run's own messages, compiled into the page from Core's source rather than referenced: a run
+    references Core and nothing else, so the records have to live there, and Core itself would bring
+    configuration, dependency injection and file-system code into the browser. One source file, two
+    compilations, so a field renamed in Core fails this build too.
+  -->
+  <ItemGroup>
+    <Compile Include="../Precept.Core/Dashboard/DashboardMessages.cs" Link="Wire/Core/DashboardMessages.cs" />
+    <Compile Include="../Precept.Core/Dashboard/DashboardFrameHeader.cs" Link="Wire/Core/DashboardFrameHeader.cs" />
+    <Compile Include="../Precept.Core/Dashboard/DashboardStreamMode.cs" Link="Wire/Core/DashboardStreamMode.cs" />
+    <Compile Include="../Precept.Core/Execution/Outcomes.cs" Link="Wire/Core/Outcomes.cs" />
+  </ItemGroup>
+
+</Project>

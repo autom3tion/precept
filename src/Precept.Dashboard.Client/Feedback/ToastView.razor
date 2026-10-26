@@ -1,0 +1,37 @@
+@inject Toasts Toasts
+
+@*
+    One toast. The service decides how long it lives and what its button does; this only draws it.
+    Closing and the action are this page's own buttons rather than the alert's, so a busy action can
+    show its spinner and stay where it is.
+*@
+<MudAlert Severity="@Look" Variant="Variant.Outlined" Dense="true" Elevation="4" Class="@($"toast {(Toast.Leaving ? "leaving" : null)}")">
+    <span class="toast-row">
+        <span class="toast-text">@Toast.Text</span>
+        @if (Toast.Action is { } action)
+        {
+            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Inherit" Class="needs-connection" Disabled="Toast.Busy"
+                       aria-busy="@(Toast.Busy ? "true" : "false")" OnClick="@(() => Toasts.Click(Toast))">
+                @if (Toast.Busy)
+                {
+                    <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" aria-hidden="true" />
+                }
+                @action.Label
+            </MudButton>
+        }
+        <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" Color="Color.Inherit" aria-label="Dismiss"
+                       OnClick="@(() => Toasts.CloseAsync(Toast))" />
+    </span>
+</MudAlert>
+
+@code {
+    [Parameter, EditorRequired]
+    public Toast Toast { get; set; } = null!;
+
+    private Severity Look => Toast.Kind switch
+    {
+        ToastKind.Success => Severity.Success,
+        ToastKind.Error => Severity.Error,
+        _ => Severity.Info,
+    };
+}

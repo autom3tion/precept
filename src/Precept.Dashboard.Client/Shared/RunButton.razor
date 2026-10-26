@@ -1,0 +1,67 @@
+@inject ProjectPage Page
+
+@*
+    The one way to start a run. It says what it runs and nothing else: the environment is chosen in
+    one place on the page, beside the project's name, and a target drawn on every button was noise.
+    The pointer and a screen reader are still told the target, from the same answer the command is
+    built from.
+*@
+@{
+    var busy = Page.IsPending(Project.Id, Key);
+    var off = Disabled || busy || !Page.CanRun(Project);
+    var says = Page.RunLabel(Project, Label);
+}
+
+@if (Compact)
+{
+    @* Plain markup: a project lists thousands of tests and each row has one of these. The click stops
+       here, because the row it sits in opens something when clicked. *@
+    <button type="button" class="run-compact needs-connection" disabled="@off" aria-busy="@Busy(busy)" aria-label="@says" title="@says"
+            @onclick="OnRun" @onclick:stopPropagation="true">
+        @if (busy)
+        {
+            <span class="spinner" aria-hidden="true"></span>
+        }
+        else
+        {
+            <svg class="run-glyph" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4l10 6-10 6z" /></svg>
+        }
+    </button>
+}
+else
+{
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Class="run-button needs-connection"
+               StartIcon="@(busy ? null : Icons.Material.Filled.PlayArrow)" Disabled="off" title="@says" aria-busy="@Busy(busy)" OnClick="OnRun">
+        @if (busy)
+        {
+            <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" aria-hidden="true" />
+        }
+        @Label
+    </MudButton>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public ProjectView Project { get; set; } = null!;
+
+    /// <summary>What it runs: "Run all 128", "Run suite".</summary>
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = "";
+
+    /// <summary>The key the click's pending run is filed under, so this button and no other shows busy.</summary>
+    [Parameter, EditorRequired]
+    public string Key { get; set; } = "";
+
+    [Parameter]
+    public EventCallback OnRun { get; set; }
+
+    /// <summary>An icon alone, for a row or a header; the label is its tooltip.</summary>
+    [Parameter]
+    public bool Compact { get; set; }
+
+    /// <summary>A reason of the caller's own for the button to be off, beside the page's.</summary>
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    private static string Busy(bool busy) => busy ? "true" : "false";
+}

@@ -1,0 +1,137 @@
+@implements IAsyncDisposable
+@inject GridWall Grid
+@inject LiveSelection Selection
+@inject Preferences Preferences
+@inject BrowserPage Browser
+@inject RenderSchedule Schedule
+
+@{
+    var now = DateTimeOffset.UtcNow;
+    var tiles = Grid.Tiles(now);
+    var focused = Grid.FocusedTile();
+}
+
+<div @ref="_root" class="grid-view" aria-label="Grid">
+    <div class="projects-bar grid-bar">
+        <MudIconButton Href="@Route.LiveList.ToFragment()" Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" aria-label="Back to Runs" />
+        <h1 class="page-title">Browsers</h1>
+        <input @ref="_search" type="search" class="pv-filter" placeholder="Search tests  ( / )" aria-label="Search tests" autocomplete="off"
+               value="@Selection.Search" @oninput="e => Selection.SearchFor(e.Value as string ?? string.Empty)">
+        <GridControls />
+    </div>
+    <div id="grid" data-size="@Preferences.GridSize">
+        @if (tiles.Count > 0)
+        {
+            <div class="tiles">
+                @foreach (var tile in tiles)
+                {
+                    <GridTileView @key="tile.Key" Tile="tile" Now="now" CappedCount="@(Grid.Capped.Contains(tile.Key) ? Grid.Capped.Count : 0)"
+                                  OnOpen="() => Open(tile.Key)" />
+                }
+            </div>
+        }
+        else if (Grid.EmptyReason(now) == GridEmpty.Filtered)
+        {
+            <EmptyState Icon="@Icons.Material.Outlined.FilterAltOff" Text="No test matches this search.">
+                <MudButton Variant="Variant.Text" OnClick="Selection.ClearFilter">Clear the search</MudButton>
+            </EmptyState>
+        }
+        else
+        {
+            <EmptyState Icon="@Icons.Material.Outlined.GridView" Text="No browsers open. Tiles appear here while tests have a browser open.">
+                <MudButton Href="@Route.LiveList.ToFragment()" Variant="Variant.Outlined">Back to Runs</MudButton>
+            </EmptyState>
+        }
+    </div>
+</div>
+
+@if (Grid.Focused is { } key && focused is not null)
+{
+    <GridFocus @key="key" Key="key" OnClose="CloseFocus" />
+}
+
+@code {
+    // The clock on a running tile, and a finished tile's 10 s on the wall, move with time, not messages.
+    private static readonly TimeSpan TickEvery = TimeSpan.FromSeconds(1);
+
+    private ElementReference _root;
+    private ElementReference _search;
+    private DotNetObjectReference<GridView>? _self;
+    private ScriptHandle? _observer;
+    private readonly CancellationTokenSource _stop = new();
+
+    /// <summary>The page script's IntersectionObserver: tiles that came within reach of the screen, and ones that left.</summary>
+    [JSInvokable]
+    public void OnNear(string[] came, string[] left)
+    {
+        Grid.SetNear(Keys(came), Keys(left));
+        Schedule.Request();
+    }
+
+    // Not a LiveComponent: it redraws on the same tick, but needs an asynchronous disposal of its own.
+    protected override void OnInitialized() => Schedule.Tick += Redraw;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            Browser.SetSearch(_search);
+            _self = DotNetObjectReference.Create(this);
+            _observer = Browser.ObserveTiles(_root, _self);
+            _ = TickAsync();
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Schedule.Tick -= Redraw;
+        await _stop.CancelAsync();
+        _observer?.Dispose();
+        _self?.Dispose();
+
+        // Leaving the Grid drops every tile, what was near the screen, and the focused tile with it.
+        Grid.Hide();
+        Schedule.Request();
+    }
+
+    private void Redraw() => _ = InvokeAsync(StateHasChanged);
+
+    // Focusing a tile changes what is watched, which the next tick sends.
+    private void Open(FrameKey key)
+    {
+        Grid.Focus(key);
+        Schedule.Request();
+    }
+
+    private void CloseFocus()
+    {
+        if (Grid.Focused is { } key)
+        {
+            Browser.FocusTile(key.Id);
+        }
+
+        Grid.Unfocus();
+        Schedule.Request();
+    }
+
+    private async Task TickAsync()
+    {
+        using var timer = new PeriodicTimer(TickEvery);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_stop.Token))
+            {
+                if (Browser.IsVisible)
+                {
+                    Schedule.Request();
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private static IEnumerable<FrameKey> Keys(string[] ids) =>
+        ids.Select(FrameKey.Parse).OfType<FrameKey>();
+}

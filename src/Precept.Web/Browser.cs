@@ -132,7 +132,12 @@ public static class PreceptWebServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
 
         services.AddPreceptSettings<PreceptWebSettings>(configure: configure);
-        services.AddSingleton<BrowserFactory>();
+        // Built here rather than by its public constructor so it knows whether the run is on a build
+        // agent, which decides whether KeepStorageStates' Auto writes anything to disk.
+        services.AddSingleton(provider => new BrowserFactory(
+            provider.GetRequiredService<PreceptWebSettings>(),
+            provider.GetService<PreceptSettings>()?.IsContinuousIntegration,
+            AppContext.BaseDirectory));
 
         // Scoped, so a page object injected with it follows the test it was built for and is
         // rebuilt for the next one — and for the next retry attempt. The interface forwards to the

@@ -1,0 +1,96 @@
+@inject BrowserPage Browser
+
+<button @ref="_node" type="button" class="@CssClass" data-tile="@Tile.Key.Id" aria-label="@Label" @onclick="OnOpen">
+    <span class="tile-frame">
+        @if (Tile.HasPreview)
+        {
+            @* Behind the frame, so it shows only when there is none: a short test can finish before its first. *@
+            <span class="tile-wait">@(Tile.Running ? "Waiting for a frame…" : "Finished. No frame to show")</span>
+            <img class="tile-img" data-frame="@Tile.Key.Id" alt="">
+        }
+        else
+        {
+            <span class="tile-empty">No live preview for @KindLabel yet</span>
+        }
+        <span class="tile-cap">@(CappedCount > 0 ? $"+{CappedCount} more below. Scroll to see them" : "")</span>
+        <span class="tile-last">@LastLine</span>
+    </span>
+    <span class="tile-meta">
+        <span class="tile-name">@Tile.Test.Name</span>
+        <span class="tile-where muted">@Tile.Run.Label</span>
+        <span class="tile-facts muted">
+            <span class="tile-clock">@Clock</span>
+            <span class="tile-attempt">@(Tile.Test.MaxAttempts > 1 ? $"attempt {Tile.Test.Attempt} of {Tile.Test.MaxAttempts}" : "")</span>
+            @* Apart from the name, which is cut short first: two tiles of one test differ only by this. *@
+            @if (Tile.Key.Name.Length > 0)
+            {
+                <span class="tile-browser">@Tile.Key.Name</span>
+            }
+        </span>
+    </span>
+</button>
+
+@code {
+    private ElementReference _node;
+
+    [Parameter, EditorRequired]
+    public GridTile Tile { get; set; } = null!;
+
+    [Parameter]
+    public DateTimeOffset Now { get; set; }
+
+    /// <summary>How many tiles, this one included, the page is not streaming because it streams as many as it may; 0 when this one is streamed.</summary>
+    [Parameter]
+    public int CappedCount { get; set; }
+
+    [Parameter]
+    public EventCallback OnOpen { get; set; }
+
+    private string CssClass => string.Join(' ', new[]
+    {
+        "tile",
+        Tile.Test.Status,
+        Tile.Running ? null : "finished",
+        Tile.Kept ? "kept" : null,
+        Tile.HasPreview ? null : "no-preview",
+        CappedCount > 0 ? "capped" : null,
+    }.OfType<string>());
+
+    private string KindLabel => Tile.Kind switch
+    {
+        "firefox" => "Firefox",
+        "webkit" => "WebKit",
+        "" => "this browser",
+        var kind => char.ToUpperInvariant(kind[0]) + kind[1..],
+    };
+
+    private string Label =>
+        $"{Tile.Test.Name}{(Tile.Key.Name.Length > 0 ? " · " + Tile.Key.Name : "")}, {(Tile.Running ? "running" : Tile.Test.Status)}, {Tile.Run.Label}";
+
+    private string LastLine =>
+        Tile.Test.Live.Count > 0 ? Tile.Test.Live[^1].Text
+        : Tile.Test.Final?.Messages is { Count: > 0 } messages ? messages[^1]
+        : "";
+
+    private string Clock
+    {
+        get
+        {
+            var elapsed = Tile.Running ? Now - Tile.Test.StartedAt : TimeSpan.FromMilliseconds(Tile.Test.DurationMs);
+            var seconds = Math.Max(0, (long)elapsed.TotalSeconds);
+            return seconds < 60 ? $"{seconds} s"
+                : seconds < 3600 ? $"{seconds / 60}:{seconds % 60:00}"
+                : $"{seconds / 3600}:{seconds / 60 % 60:00}:{seconds % 60:00}";
+        }
+    }
+
+    // A finished tile fades over its 10 s on the wall. One drawn part-way through carries on from where
+    // it would be; one that finished on screen starts fading as its class changes.
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender && !Tile.Running && !Tile.Kept && Tile.Test.EndedAt is { } ended)
+        {
+            Browser.StartAnimationAt(_node, Now - ended);
+        }
+    }
+}

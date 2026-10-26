@@ -1,0 +1,189 @@
+@inject ProjectsState Projects
+@inject ProjectPage Page
+@inject RunHistory History
+@inject Toasts Toasts
+@inject BrowserPage Browser
+@inject IDialogService Dialogs
+
+@{
+    var name = CatalogText.NameOf(Project);
+    var launch = Projects.Launch(Project.Id);
+    var active = ProjectsState.IsActive(launch);
+    var busy = active || Project.State == ProjectState.Inspecting;
+    var recent = History.Recent(Project.Path);
+}
+
+@* A summary of the project and nothing to run it with: runs are started on its own page, where the
+   environment is chosen. *@
+<div @ref="_card" class="@(IsNew ? "project-card new" : "project-card")">
+    @* The top edge says the card is working, so the card's height never changes when it starts or stops. *@
+    <div class="project-card-edge">
+        @if (busy)
+        {
+            <MudProgressLinear Color="Color.Primary" Indeterminate="@(Fraction(launch) is null)" Value="@((Fraction(launch) ?? 0) * 100)" aria-label="@Working(launch)" />
+        }
+    </div>
+    <div class="card-head">
+        @* The name is the card's link, stretched over the whole card by the stylesheet: one thing to
+           focus and one thing to click, with what has a tooltip of its own lifted above it. *@
+        <a class="project-card-name" href="@Route.Project(Project.Id).ToFragment()" title="@Project.Path">@name</a>
+        <span class="card-path">@CatalogText.ShortPath(Project.Path)</span>
+        @if (Project.Facts?.PreceptVersion is { } version)
+        {
+            <span class="card-meta">Precept @version</span>
+        }
+    </div>
+    @* The headline: how many tests the project has, and the latest run's pass rate beside it. *@
+    <div class="card-hero">
+        @if (Project.TestCount is { } count)
+        {
+            <span class="card-count"><span class="count-number">@count.ToString("N0")</span><span class="count-label">@(count == 1 ? "test" : "tests")</span></span>
+        }
+        else
+        {
+            <span class="card-count unknown"><span class="count-number">—</span><span class="count-label">tests · open to count</span></span>
+        }
+        @if (Project.LastRun is { } ring && ring.Passed + ring.Failed + ring.Skipped > 0)
+        {
+            var pct = CatalogText.Percent(ring.Passed, ring.Passed + ring.Failed + ring.Skipped);
+            <span class="card-ring @(ring.Failed > 0 ? "fail" : "pass")" role="img" aria-label="@pct% passed in the latest run">
+                <svg viewBox="0 0 56 56" aria-hidden="true">
+                    <circle class="ring-track" cx="28" cy="28" r="24" pathLength="100" />
+                    <circle class="ring-fill" cx="28" cy="28" r="24" pathLength="100" stroke-dasharray="@pct 100" />
+                </svg>
+                <span class="ring-text" aria-hidden="true">@pct%</span>
+            </span>
+        }
+    </div>
+    @* Building, running, reading and errors take the latest run's place, so the card keeps its height. *@
+    @if (active)
+    {
+        <div class="card-running">@Working(launch)</div>
+    }
+    else if (Project.State == ProjectState.Inspecting)
+    {
+        <div class="card-reading">Reading project…</div>
+    }
+    else if (Project.State == ProjectState.Error)
+    {
+        <div class="card-error" title="@Project.Error">Error: @CatalogText.FirstLine(Project.Error)</div>
+    }
+    else if (Project.LastRun is not { } last)
+    {
+        <div class="card-latest"><span class="card-latest-title">Not run yet</span></div>
+    }
+    else
+    {
+        var total = last.Passed + last.Failed + last.Skipped;
+        <div class="card-latest">
+            <span class="card-latest-title"><EnvironmentChip Name="@last.Environment" Among="Project.Facts?.Environments" />@CatalogText.LatestFacts(last, Project.TestCount, Now)</span>
+            <span class="card-rows">
+                @foreach (var (label, value, tone) in new[] { ("Passed", last.Passed, "pass"), ("Failed", last.Failed, "fail"), ("Skipped", last.Skipped, "skip") })
+                {
+                    <span class="card-row @tone">
+                        <span class="row-label"><span class="row-dot" aria-hidden="true"></span>@label</span>
+                        <span class="row-bar" aria-hidden="true"><Bar Fraction="@(total > 0 ? (double)value / total : 0)" /></span>
+                        <span class="row-count">@value</span>
+                        <span class="row-pct">@CatalogText.Percent(value, total)%</span>
+                    </span>
+                }
+            </span>
+        </div>
+    }
+    @* How the project has been doing: one bar per kept run, oldest on the left. *@
+    @if (recent.Count > 0)
+    {
+        <div class="card-recent">
+            <span class="card-recent-label">@(recent.Count == 1 ? "Last run" : $"Last {recent.Count} runs")</span>
+            <span class="recent-strip" role="img" aria-label="@RecentRuns.Describe(recent)">
+                @foreach (var run in recent.Reverse())
+                {
+                    <span class="recent-run @StatusStyle.Of(RecentRuns.Verdict(run)).Tone" title="@Told(run)"></span>
+                }
+            </span>
+            @if (RecentRuns.Average(recent) is { } average)
+            {
+                <span class="card-recent-avg" title="Average duration of the runs that finished">avg @CatalogText.Duration(average)</span>
+            }
+        </div>
+    }
+    @* In the corner, away from everything else: the one button on a card that takes something away. *@
+    <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" Class="project-card-remove needs-connection" aria-label="@($"Remove {name} from the list")"
+                   aria-haspopup="dialog" OnClick="@(() => ConfirmRemoveAsync(name))" />
+</div>
+
+@code {
+    // How long a project that arrived while the page was open is marked new.
+    private static readonly TimeSpan NewFor = TimeSpan.FromSeconds(2);
+
+    private ElementReference _card;
+    private bool _startedAnimation;
+
+    [Parameter, EditorRequired]
+    public ProjectView Project { get; set; } = null!;
+
+    [Parameter]
+    public DateTimeOffset Now { get; set; }
+
+    private bool IsNew
+    {
+        get
+        {
+            if (Projects.ArrivedAt(Project.Id) is not { } at)
+            {
+                return false;
+            }
+
+            if (Now - at < NewFor)
+            {
+                return true;
+            }
+
+            Projects.Settle(Project.Id);
+            return false;
+        }
+    }
+
+    // The fade-in carries on from where it would be when the card is drawn again part-way through.
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!_startedAnimation && Projects.ArrivedAt(Project.Id) is { } at && Now - at < NewFor)
+        {
+            _startedAnimation = true;
+            Browser.StartAnimationAt(_card, Now - at);
+        }
+    }
+
+    // One past run, for the pointer: where, when, and what it came to.
+    private string Told(RunSummaryView run)
+    {
+        var counts = string.Join(", ", new[]
+        {
+            run.Passed > 0 ? $"{run.Passed} passed" : null,
+            run.Failed > 0 ? $"{run.Failed} failed" : null,
+            run.Skipped > 0 ? $"{run.Skipped} skipped" : null,
+        }.OfType<string>());
+        var came = !run.Finished ? "ended without finishing" : counts.Length > 0 ? counts : "no tests ran";
+        return $"{run.Environment} · {CatalogText.Ago(run.EndTime, Now)} · {came}";
+    }
+
+    private string Working(LaunchView? launch) =>
+        launch is null || !ProjectsState.IsActive(launch) ? "Reading project…"
+        : launch.State == LaunchState.Building ? "Building…"
+        : Page.Progress(launch).Text;
+
+    // Null sweeps the bar: a build, a read, or a run that has not said how many tests it has.
+    private double? Fraction(LaunchView? launch) =>
+        launch is { State: LaunchState.Running } ? Page.Progress(launch).Fraction : null;
+
+    // Taking a project off the list loses its last run and its place on the page, so it asks first.
+    private async Task ConfirmRemoveAsync(string name)
+    {
+        var parameters = new DialogParameters<ConfirmRemoveDialog> { { d => d.Name, name }, { d => d.Path, Project.Path } };
+        var dialog = await Dialogs.ShowAsync<ConfirmRemoveDialog>("Remove this project?", parameters, new DialogOptions { CloseOnEscapeKey = true });
+        if (await dialog.Result is { Canceled: false } && Page.Remove(Project.Id))
+        {
+            Toasts.Show($"{name} removed from the list", ToastKind.Success);
+        }
+    }
+}

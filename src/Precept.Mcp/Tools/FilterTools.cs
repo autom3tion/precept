@@ -1,6 +1,6 @@
 using System.ComponentModel;
 using ModelContextProtocol.Server;
-using Precept.Mcp.Projects;
+using Precept.Tooling.Projects;
 
 namespace Precept.Mcp.Tools;
 

@@ -17,3 +17,8 @@ root, not beside the project. See [Installing](installing.md#installing).
 For a build agent, [Running a suite on CI](azure-devops.md) is a complete Azure Pipelines example.
 It covers the environment, filters, parallelism, retries and each reporter, chosen from the
 **Run pipeline** dialog, with the two YAML files to copy into your repository.
+
+## Watching a run
+
+To see tests start and finish, and read their logs while they run, start
+[`precept-dashboard`](dashboard.md) before running the suite.

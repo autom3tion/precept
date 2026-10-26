@@ -35,6 +35,11 @@ skips them, so the annotations below can stay in anything you copy.
   // Named database connection strings for the data module.
   "ConnectionStrings": {},
 
+  // Whether the run can be followed by the dashboard: a pipe it connects to, and a record in
+  // PreceptRuns. On locally and off on a build agent unless this says otherwise. One of: Auto,
+  // Never, Always.
+  "Dashboard": "Auto",
+
   // How many times a failing test is rerun when it has no explicit RetryAttribute. 0 — the default
   // — reruns nothing; 2 means a test may run three times in all.
   "DefaultRetries": 0,
@@ -505,6 +510,11 @@ skips them, so the annotations below can stay in anything you copy.
     // Whether a browser Playwright has not downloaded is installed rather than failing the run.
     // Auto by default. One of: Auto, Never, Always.
     "InstallBrowsers": "Auto",
+
+    // Keep each state SaveStorageStateAsync() saves in a file, so the next run's sessions start
+    // signed in too. Off by default: the file is a signed-in user's cookies and tokens. One of:
+    // Never, Auto, Always.
+    "KeepStorageStates": "Never",
 
     // The locale the browser reports, as a BCP 47 tag — en-GB, de-DE. Decides the Accept-Language
     // header and the formatting of dates and numbers the page renders.

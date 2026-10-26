@@ -9,6 +9,9 @@
     <Project Path="src/Precept.Api/Precept.Api.csproj" />
     <Project Path="src/Precept.Containers/Precept.Containers.csproj" />
     <Project Path="src/Precept.Core/Precept.Core.csproj" />
+    <Project Path="src/Precept.Dashboard/Precept.Dashboard.csproj" />
+    <Project Path="src/Precept.Dashboard.Client/Precept.Dashboard.Client.csproj" />
+    <Project Path="src/Precept.Dashboard.Shared/Precept.Dashboard.Shared.csproj" />
     <Project Path="src/Precept.Data/Precept.Data.csproj" />
     <Project Path="src/Precept.Files/Precept.Files.csproj" />
     <Project Path="src/Precept.Grpc/Precept.Grpc.csproj" />
@@ -22,6 +25,7 @@
     <Project Path="src/Precept.Templates/Precept.Templates.csproj" />
     <Project Path="src/Precept.TestData/Precept.TestData.csproj" />
     <Project Path="src/Precept.TestPlatform/Precept.TestPlatform.csproj" />
+    <Project Path="src/Precept.Tooling/Precept.Tooling.csproj" />
     <Project Path="src/Precept.Web/Precept.Web.csproj" />
   </Folder>
   <Folder Name="/tests/">

@@ -96,3 +96,5 @@ runs:
         name: packages-${{ inputs.version }}
         path: artifacts/packages/*
         if-no-files-found: error
+        # NuGet.org holds the published copy; this one only needs to outlive a failed push.
+        retention-days: 14

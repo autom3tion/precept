@@ -1,0 +1,48 @@
+@inherits LiveComponent
+@inject DashboardConnection Connection
+@inject HashRouter Router
+@inject RunsState Runs
+@inject ThemeMode Theme
+
+@{
+    var route = Router.Current;
+    var locked = Connection.State == ConnectionState.Locked;
+    var running = Runs.Runs.Count(r => r.Session?.Status == SessionStatus.Running);
+}
+
+<MudThemeProvider Theme="DashboardTheme.Value" IsDarkMode="Theme.IsDark" />
+<MudPopoverProvider />
+<MudDialogProvider />
+
+<MudLayout Class="shell">
+    <AppBar State="Connection.State" Tab="route.Tab" RunningCount="running" IsDark="Theme.IsDark" />
+    <ConnectionBanner State="Connection.State" />
+    @if (locked)
+    {
+        <LockedNotice />
+    }
+    else
+    {
+        <ViewTransition Route="route">
+            <main>
+                @switch (route)
+                {
+                    case { Tab: PageTab.Projects }:
+                        <ProjectsView />
+                        break;
+                    case { Tab: PageTab.Live, Layout: LiveLayout.List, RunId: { } runId }:
+                        <RunPageView @key="runId" RunId="@runId" />
+                        break;
+                    case { Tab: PageTab.Live, Layout: LiveLayout.Grid }:
+                        <GridView />
+                        break;
+                    default:
+                        <RunsView />
+                        break;
+                }
+            </main>
+        </ViewTransition>
+        <ViewTabs Tab="route.Tab" RunningCount="running" Class="bottom-nav d-flex d-sm-none" />
+    }
+</MudLayout>
+<ToastHost />

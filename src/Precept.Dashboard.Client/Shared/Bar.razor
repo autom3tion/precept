@@ -1,0 +1,14 @@
+@*
+    A bar filled to a fraction: a card's breakdown row, or a determinate progress bar. Drawn in SVG
+    because its width is an attribute there. A width set as a style would be a style attribute, and
+    the page's components set none: DashboardClientSecurityTests fails on one.
+*@
+<svg class="bar-svg" viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true">
+    <rect class="bar-fill" width="@Math.Clamp(Fraction * 100, 0, 100).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)" height="1" />
+</svg>
+
+@code {
+    /// <summary>From 0 to 1.</summary>
+    [Parameter]
+    public double Fraction { get; set; }
+}

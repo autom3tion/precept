@@ -1,0 +1,28 @@
+@inject Preferences Preferences
+
+@*
+    A menu of menus, not a panel of selects: a menu may hold only menu items, and its arrow keys walk
+    only those, so a select inside one cannot be reached from the keyboard. Each choice is a submenu
+    whose label says the current value, so nothing has to be opened to read it.
+*@
+<MudMenu Icon="@Icons.Material.Outlined.Settings" AriaLabel="Settings" Dense="true"
+         AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight">
+    @* Per browser, like the choice itself: the machine that clicks the link is the one whose editor opens. *@
+    <MudMenu Label="@($"Open tests in: {EditorLabel}")" Dense="true">
+        @foreach (var (id, label) in Preferences.Editors)
+        {
+            <MudMenuItem Icon="@Mark(id == Preferences.Editor)" OnClick="@(() => Preferences.Editor = id)">@label</MudMenuItem>
+        }
+    </MudMenu>
+    <MudDivider />
+    <MudMenuItem Href="@DocsUrl" Target="_blank" Icon="@Icons.Material.Outlined.OpenInNew">Dashboard documentation</MudMenuItem>
+</MudMenu>
+
+@code {
+    private const string DocsUrl = "https://autom3tion.github.io/precept-docs/dashboard.html";
+
+    private string EditorLabel => Preferences.Editors.First(e => e.Id == Preferences.Editor).Label;
+
+    // One of several, so a radio mark: it also keeps every label at the same indent.
+    private static string Mark(bool chosen) => chosen ? Icons.Material.Filled.RadioButtonChecked : Icons.Material.Filled.RadioButtonUnchecked;
+}

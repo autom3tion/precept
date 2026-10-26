@@ -1,0 +1,62 @@
+@implements IDisposable
+
+@* An image, a video or a text file, opened in a dialog. Everything is shown from a blob: or as text. *@
+<MudDialog @ref="_dialog" Visible="true" VisibleChanged="@(shown => { if (!shown) { _ = OnClose.InvokeAsync(); } })" Options="Options" ContentClass="av-content">
+    <TitleContent>
+        <span class="av-title">@Artifact.Name</span>
+        <span class="av-subtitle muted">@Subtitle</span>
+    </TitleContent>
+    <DialogContent>
+        @switch (Artifact.Kind)
+        {
+            case ArtifactKind.Image:
+                <div class="av-frame">
+                    @* A click shows the image at its own size, and another fits it again. *@
+                    <img src="@Content.Url" alt="@Artifact.Name" class="@(_actualSize ? "av-image actual" : "av-image")" @onclick="() => _actualSize = !_actualSize">
+                </div>
+                break;
+            case ArtifactKind.Video:
+                <div class="av-frame"><video src="@Content.Url" controls class="av-video"></video></div>
+                break;
+            default:
+                @if (Content.Text is { } text)
+                {
+                    @if (text.Size > ArtifactFiles.TextLimit)
+                    {
+                        <p class="faint small">Showing the first 1 MB of @Megabytes(text.Size). The whole file is at its path.</p>
+                    }
+                    <pre class="av-text">@text.Text</pre>
+                }
+                break;
+        }
+    </DialogContent>
+    <DialogActions>
+        <CopyPathButton Path="@Artifact.Path" Name="@Artifact.Name" WithLabel="true" />
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" OnClick="CloseAsync">Close</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private MudDialog? _dialog;
+    private bool _actualSize;
+
+    private static readonly DialogOptions Options = new() { FullWidth = true, MaxWidth = MaxWidth.Large, CloseButton = true, CloseOnEscapeKey = true };
+
+    [Parameter, EditorRequired]
+    public ArtifactInfo Artifact { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public ViewerContent Content { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    private string Subtitle => string.Join(" · ", new[] { Artifact.Attempt, Artifact.FileName }.OfType<string>());
+
+    // An inline MudDialog taken off the page while it is still shown is left behind in the provider, so every way out hides it first.
+    private Task CloseAsync() => _dialog?.CloseAsync() ?? Task.CompletedTask;
+
+    public void Dispose() => _ = CloseAsync();
+
+    private static string Megabytes(long bytes) => $"{bytes / (1024.0 * 1024.0):0.0} MB";
+}

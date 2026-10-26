@@ -18,6 +18,31 @@ internal static class Check
 
     public static void Equal<T>(T expected, T actual, string because)
     {
+        // Arrays compare by reference by default; these tests mean their contents.
+        if (typeof(T).IsArray)
+        {
+            if (expected is null || actual is null)
+            {
+                if (expected is not null || actual is not null)
+                {
+                    throw new PreceptAssertionException($"Expected {Format(expected)} but got {Format(actual)}: {because}");
+                }
+
+                return;
+            }
+
+            var expectedArray = (Array)(object)expected;
+            var actualArray = (Array)(object)actual;
+
+            if (expectedArray.Length != actualArray.Length ||
+                !expectedArray.Cast<object?>().SequenceEqual(actualArray.Cast<object?>()))
+            {
+                throw new PreceptAssertionException($"Expected {Format(expected)} but got {Format(actual)}: {because}");
+            }
+
+            return;
+        }
+
         if (!EqualityComparer<T>.Default.Equals(expected, actual))
         {
             throw new PreceptAssertionException($"Expected {Format(expected)} but got {Format(actual)}: {because}");
@@ -76,6 +101,7 @@ internal static class Check
     {
         null => "null",
         string s => $"\"{s}\"",
+        Array array => $"[{string.Join(", ", array.Cast<object?>().Select(item => item?.ToString() ?? "null"))}]",
         _ => value.ToString() ?? "?",
     };
 }

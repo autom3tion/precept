@@ -1,0 +1,69 @@
+@inherits LiveComponent
+@inject ProjectsState Projects
+@inject ProjectPage Page
+@inject FolderCatalog Folders
+@inject RunHistory History
+@inject RenderSchedule Schedule
+
+@{
+    var all = Projects.Projects.OrderBy(CatalogText.NameOf, StringComparer.OrdinalIgnoreCase).ToList();
+    var search = Page.Search.Trim();
+    var shown = search.Length == 0 ? all : all.Where(p => ProjectPage.Matches(p, search)).ToList();
+    var now = DateTimeOffset.UtcNow;
+}
+
+<div class="projects-bar">
+    <h1 class="page-title">Projects</h1>
+    <MudTextField T="string" Value="@Page.Search" ValueChanged="Searched" Immediate="true" Clearable="true"
+                  Placeholder="Search by name or path" Variant="Variant.Outlined" Margin="Margin.Dense"
+                  Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Class="projects-search"
+                  aria-label="Search projects" autocomplete="off" />
+    <MudButton Variant="Variant.Outlined" Class="needs-connection" OnClick="Folders.OpenManage">Manage folders · @Folders.Folders.Count</MudButton>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Class="needs-connection" StartIcon="@Icons.Material.Filled.Add" OnClick="Folders.OpenAdd">Add folder</MudButton>
+</div>
+<div id="projects">
+    @if (Projects.Note is { } note)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">@note</MudAlert>
+    }
+    @foreach (var problem in Projects.Problems)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">@problem</MudAlert>
+    }
+
+    @if (all.Count == 0)
+    {
+        <EmptyState Icon="@Icons.Material.Outlined.FolderOpen"
+                    Text="No projects yet. Add a folder that holds your test projects. Projects you run while the dashboard is open also appear here.">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Class="needs-connection" StartIcon="@Icons.Material.Filled.Add" OnClick="Folders.OpenAdd">Add a folder</MudButton>
+        </EmptyState>
+    }
+    else if (shown.Count == 0)
+    {
+        <EmptyState Icon="@Icons.Material.Outlined.SearchOff" Text="@($"No project matches \"{search}\".")">
+            <MudButton Variant="Variant.Text" OnClick="@(() => Searched(string.Empty))">Clear the search</MudButton>
+        </EmptyState>
+    }
+    else
+    {
+        <div class="group">@(search.Length > 0 ? $"{shown.Count} of {all.Count} projects" : CatalogText.Overview(all))</div>
+        <div class="cards">
+            @foreach (var project in shown)
+            {
+                <ProjectCard @key="project.Id" Project="project" Now="now" />
+            }
+        </div>
+    }
+</div>
+
+@code {
+    // After the draw, not during it: asking is a command, and a draw must not send one.
+    protected override void OnAfterRender(bool firstRender) =>
+        History.WantRecent(Projects.Projects.Select(project => project.Path));
+
+    private void Searched(string? text)
+    {
+        Page.Search = text ?? string.Empty;
+        Schedule.Request();
+    }
+}

@@ -1,0 +1,60 @@
+@inherits LiveComponent
+@implements IAsyncDisposable
+@inject HashRouter Router
+@inject FolderCatalog Folders
+@inject RenderSchedule Schedule
+
+@* The Projects tab: the grid of cards, or one project's page, and the folder dialogs over either. *@
+<section class="projects @(Router.Current.ProjectId is null ? "" : "project-mode")" aria-label="Projects">
+    @if (Router.Current.ProjectId is { } id)
+    {
+        <ProjectPageView @key="id" ProjectId="@id" />
+    }
+    else
+    {
+        <ProjectsGrid />
+    }
+</section>
+
+@* Manage folders opens Add folder over itself, and dialogs share one z-index, so the later in the
+   markup paints on top: Add has to come second. *@
+@if (Folders.ManageOpen)
+{
+    <ManageFoldersDialog />
+}
+@if (Folders.AddOpen)
+{
+    <AddFolderDialog />
+}
+
+@code {
+    // "2 h ago" has to move on while the page sits open, and a run bar's clock every second.
+    private readonly CancellationTokenSource _stop = new();
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        _ = TickAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _stop.CancelAsync();
+        Dispose();
+    }
+
+    private async Task TickAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+        try
+        {
+            while (await timer.WaitForNextTickAsync(_stop.Token))
+            {
+                Schedule.Request();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+}

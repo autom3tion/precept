@@ -1,0 +1,26 @@
+@*
+    Asks before a project is taken off the list. Focus starts on Cancel and Escape closes it: Enter
+    pressed twice on the bin must not be enough to lose a project's place and its last run.
+*@
+<MudDialog DefaultFocus="DefaultFocus.FirstChild">
+    <DialogContent>
+        <p class="confirm-text">Remove @Name from the list? Add its folder again to bring it back.</p>
+        @* Two projects can share a name; the path says which one this is. *@
+        <p class="confirm-path">@Path</p>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => Dialog.Cancel())">Cancel</MudButton>
+        <MudButton Color="Color.Error" Variant="Variant.Filled" DropShadow="false" Class="needs-connection" OnClick="@(() => Dialog.Close(DialogResult.Ok(true)))">Remove</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public string Name { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public string Path { get; set; } = "";
+}

@@ -1,0 +1,164 @@
+@implements IDisposable
+@inject ProjectsState Projects
+@inject ProjectPage Page
+@inject ProjectRuns Runs
+@inject TestDetail Detail
+@inject HashRouter Router
+@inject BrowserPage Browser
+@inject Preferences Preferences
+@inject RenderSchedule Schedule
+
+@if (Projects.Project(ProjectId) is not { } project)
+{
+    <div id="projects">
+        <MudButton Href="@Route.Projects.ToFragment()" StartIcon="@Icons.Material.Filled.ArrowBack" Variant="Variant.Text">Projects</MudButton>
+        <p class="faint">@(Projects.Replayed ? "This project is not in the list." : "Loading…")</p>
+    </div>
+}
+else
+{
+    var listing = Projects.Listing(ProjectId);
+    var launch = Projects.Launch(ProjectId);
+    var active = ProjectsState.IsActive(launch);
+    var count = listing?.Tests.Count ?? project.TestCount;
+    var output = Projects.Output(ProjectId);
+    var first = listing is null && (Projects.IsListing(ProjectId) || Page.AwaitingFirstListing(ProjectId));
+    var view = Page.Explorer(ProjectId, listing, Preferences.SortAlphabetically);
+
+    <div id="projects">
+        <div class="project-view">
+            <header class="pv-head">
+                <MudIconButton Href="@Route.Projects.ToFragment()" Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" aria-label="Back to Projects" />
+                <span class="pv-title">
+                    <h2 class="project-title" title="@project.Path">@CatalogText.NameOf(project)</h2>
+                    <span class="chip">Precept @(project.Facts?.PreceptVersion ?? listing?.PreceptVersion ?? "?")</span>
+                </span>
+                <div class="pv-actions">
+                    <EnvironmentPicker Project="project" />
+                    @* The dashboard skips a listing while the project's tests run, and cannot build a project it could not inspect. *@
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Class="needs-connection" StartIcon="@Icons.Material.Filled.Refresh"
+                               Disabled="@(project.Facts is null || active || Page.IsRefreshing(ProjectId))" aria-busy="@(Page.IsRefreshing(ProjectId) ? "true" : "false")"
+                               OnClick="@(() => Page.Refresh(ProjectId))">@(Page.IsRefreshing(ProjectId) ? "Refreshing…" : "Refresh")</MudButton>
+                    @* Stop lives in the run bar while a launch is active, so this button only ever starts one. *@
+                    <RunButton Project="project" Label="@(count is { } n ? $"Run all {n}" : "Run all")" Key="run-all" OnRun="@(() => Page.RunAll(project))" />
+                </div>
+            </header>
+
+            @if (launch is not null)
+            {
+                <RunBar Project="project" Launch="launch" OnShowOutput="ShowOutput" />
+            }
+
+            <div class="pv-status">
+                @if (project.State == ProjectState.Error)
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true" title="@project.Error">Error: @CatalogText.FirstLine(project.Error)</MudAlert>
+                }
+                else if (project.State == ProjectState.Inspecting)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true" NoIcon="true">Inspecting the project…<MudProgressLinear Indeterminate="true" Class="mt-1" aria-label="Inspecting the project" /></MudAlert>
+                }
+                @* The first listing has the first-open screen to itself; a later one runs over the list it replaces. *@
+                @if (Projects.IsListing(ProjectId) && listing is not null)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true" NoIcon="true">Building and listing…<MudProgressLinear Indeterminate="true" Class="mt-1" aria-label="Building and listing" /></MudAlert>
+                }
+                @if (listing?.Note is { } note)
+                {
+                    <MudAlert Severity="@(listing.FromLastGoodBuild ? Severity.Warning : Severity.Info)" Dense="true">@note</MudAlert>
+                }
+                @if (Projects.RefusedReason(ProjectId) is { } refused)
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true">The run was not started. @refused</MudAlert>
+                }
+                @if (launch is { RunId: null } && Page.IsUnlinked(launch))
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true">Live status is unavailable. The run may use a Precept from before runs kept a record. Output shows everything.</MudAlert>
+                }
+            </div>
+
+            @* One step, not a build step and a listing step: the SDK localizes its output, so the page cannot tell from it where one ends. *@
+            <div class="pv-first" hidden="@(!first)">
+                <div class="pv-first-box">
+                    <div class="pv-first-title">Building and listing tests…</div>
+                    <MudProgressLinear Indeterminate="true" aria-label="Building and listing tests" />
+                    <div class="pv-first-meta">
+                        <span class="pv-clock">@CatalogText.Clock(DateTimeOffset.UtcNow - (Projects.ListingSince(ProjectId) ?? DateTimeOffset.UtcNow))</span> ·
+                        <button type="button" class="link-btn" @onclick="ShowOutput">Show output</button>
+                    </div>
+                    <div class="pv-first-line">@(output.Count > 0 ? output[^1] : "")</div>
+                </div>
+            </div>
+
+            <div class="pv-tools" hidden="@first">
+                <input @ref="_filter" type="search" class="pv-filter" placeholder="Filter tests  ( / )" aria-label="Filter tests" autocomplete="off"
+                       value="@Page.Filter" @oninput="e => { Page.Filter = e.Value as string ?? string.Empty; Schedule.Request(); }">
+                <TestFilterChips Value="Page.StatusFilterOf(ProjectId)" ValueChanged="@(f => Page.SetStatusFilter(ProjectId, f))" Counts="view.Counts" />
+            </div>
+
+            <div class="@(Detail.SelectedFor(ProjectId) is null ? "pv-body" : "pv-body has-panel")" hidden="@first">
+                <SuiteList Project="project" Listing="listing" View="view" OnSubShown="ShowSub" />
+                <TestsPane @ref="_tests" Project="project" Listing="listing" View="view" />
+                <DetailPanel Project="project" />
+            </div>
+
+            <details @ref="_output" class="pv-output drawer">
+                <summary><span class="pv-output-label">Output</span><span class="pv-last">@(output.Count > 0 ? output[^1] : "No output yet")</span></summary>
+                <LogView @ref="_log" Class="pv-log" Lines="output" Version="@OutputVersion(output)" Empty="No output yet." />
+            </details>
+        </div>
+    </div>
+}
+
+@code {
+    private ElementReference _filter;
+    private ElementReference _output;
+    private LogView? _log;
+    private TestsPane? _tests;
+    private bool _wired;
+
+    [Parameter, EditorRequired]
+    public string ProjectId { get; set; } = "";
+
+    protected override void OnInitialized() => Schedule.Tick += Redraw;
+
+    public void Dispose() => Schedule.Tick -= Redraw;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!_wired && _log is not null)
+        {
+            _wired = true;
+
+            // "/" moves the cursor to the filter while this page is on screen.
+            Browser.SetSearch(_filter);
+            Browser.OpenAtEnd(_output, _log.Element);
+
+            // A listing that says its build failed, when this page opened, shows why at once.
+            if (Projects.Listing(ProjectId) is { } listing && ProjectPage.NeedsOutput(listing))
+            {
+                ShowOutput();
+            }
+        }
+
+        if (_wired && Page.TakeOpenOutput(ProjectId))
+        {
+            ShowOutput();
+        }
+    }
+
+    private void Redraw() => _ = InvokeAsync(StateHasChanged);
+
+    private void ShowOutput()
+    {
+        if (_log is not null)
+        {
+            Browser.OpenDetails(_output, _log.Element);
+        }
+    }
+
+    private void ShowSub(string sub) => _tests?.ShowSection(sub);
+
+    // The output is drawn again when it was replaced or trimmed, or when it grew.
+    private long OutputVersion(IReadOnlyList<string> output) => ((long)Projects.OutputGeneration(ProjectId) << 32) | (uint)output.Count;
+}

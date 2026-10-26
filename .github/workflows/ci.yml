@@ -75,3 +75,6 @@ jobs:
           name: packages
           path: artifacts/packages/*
           if-no-files-found: error
+          # Only a recent build's packages are ever looked at, and the Free plan's 500 MB of
+          # Actions storage is billed as a monthly average: 90 days of these filled it.
+          retention-days: 5

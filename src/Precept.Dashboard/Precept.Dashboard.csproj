@@ -1,0 +1,106 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Precept.Dashboard</RootNamespace>
+
+    <IsPackable>true</IsPackable>
+    <PackageId>Precept.Dashboard</PackageId>
+    <Description>A local dashboard for Precept: watch runs as they happen, with every test as it starts and finishes and its log as it is written, and run a test, a suite or a whole project from it. Start it with `precept-dashboard`; it finds the runs of the projects you list and keeps them.</Description>
+
+    <!--
+      A tool package, like Precept.Mcp: nothing in a test project references it. It runs on the
+      machine next to the suite and it finds the suite's runs, so installing it globally is the whole setup.
+    -->
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>precept-dashboard</ToolCommandName>
+
+    <PackageTags>$(PackageTags);dashboard;live;monitoring</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Kestrel and WebSockets come with the shared framework every .NET SDK installs; no package needed. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      Build time only, for the trace viewer's static files: the tool serves Playwright's own viewer so a
+      trace opens offline and on an origin of the dashboard's choosing. Nothing of the package is
+      referenced or shipped, above all not its driver.
+    -->
+    <PackageReference Include="Microsoft.Playwright" ExcludeAssets="all" PrivateAssets="all" GeneratePathProperty="true" />
+
+    <!-- The run store: one file under ~/.precept, so history needs no service and no setup. -->
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Precept.Core/Precept.Core.csproj" />
+    <ProjectReference Include="../Precept.Tooling/Precept.Tooling.csproj" />
+    <ProjectReference Include="../Precept.Dashboard.Shared/Precept.Dashboard.Shared.csproj" />
+    <!--
+      Built first, never referenced: the tool serves what the client publishes (below), and a
+      browser app's assembly has no business in a server's references.
+    -->
+    <ProjectReference Include="../Precept.Dashboard.Client/Precept.Dashboard.Client.csproj" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+
+  <!--
+    The page (Precept.Dashboard.Client), published and embedded, so the tool is one assembly and cannot
+    serve a stale page from disk. Publish, not build: publishing is what trims the app and
+    lays out _framework the way a browser fetches it. NoBuild, because the ProjectReference above has
+    already built the client in this same build; a second, concurrent build of it into the same obj
+    folder is what that avoids. The .gz and .br copies stay out: on loopback, transfer size is
+    nothing, and they would triple what the tool package carries.
+  -->
+  <PropertyGroup>
+    <_PreceptClientDir>$(MSBuildThisFileDirectory)../Precept.Dashboard.Client/</_PreceptClientDir>
+    <_PreceptClientPublishDir>$(BaseIntermediateOutputPath)client/$(Configuration)/</_PreceptClientPublishDir>
+  </PropertyGroup>
+
+  <!--
+    Collected inside a target, not at evaluation: on a clean checkout the client's output does not
+    exist yet when this project is evaluated, and a target whose Inputs evaluate to nothing is skipped.
+  -->
+  <Target Name="_PreceptCollectClientInputs">
+    <ItemGroup>
+      <_PreceptClientInput Include="$(_PreceptClientDir)bin/$(Configuration)/net10.0/**;$(_PreceptClientDir)wwwroot/**" />
+    </ItemGroup>
+  </Target>
+
+  <!--
+    Incremental on the client's build output: a build that changed nothing in the page skips the
+    publish. The output is a stamp rather than a published file, because publishing copies files
+    with their source timestamps, which can be older than the inputs.
+  -->
+  <Target Name="_PreceptPublishClient"
+          DependsOnTargets="_PreceptCollectClientInputs"
+          Inputs="@(_PreceptClientInput)"
+          Outputs="$(_PreceptClientPublishDir)published.stamp">
+    <!-- Publishing never deletes: without this, every old fingerprinted file would be embedded too. -->
+    <RemoveDir Directories="$(_PreceptClientPublishDir)" />
+    <MSBuild Projects="$(_PreceptClientDir)Precept.Dashboard.Client.csproj"
+             Targets="Publish"
+             Properties="Configuration=$(Configuration);NoBuild=true;PublishDir=$([System.IO.Path]::GetFullPath('$(_PreceptClientPublishDir)'))" />
+    <Touch Files="$(_PreceptClientPublishDir)published.stamp" AlwaysCreate="true" />
+  </Target>
+
+  <!-- Always runs: the item group has to be filled even on a build that skipped the publish. -->
+  <Target Name="_PreceptEmbedClient" DependsOnTargets="_PreceptPublishClient" BeforeTargets="PrepareResources">
+    <ItemGroup>
+      <_PreceptClientFile Include="$(_PreceptClientPublishDir)wwwroot/**" Exclude="$(_PreceptClientPublishDir)wwwroot/**/*.gz;$(_PreceptClientPublishDir)wwwroot/**/*.br" />
+      <EmbeddedResource Include="@(_PreceptClientFile)" LogicalName="wwwroot/%(RecursiveDir)%(Filename)%(Extension)" WithCulture="false" Type="Non-Resx" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(_PreceptClientPublishDir)wwwroot/index.html')" Text="The dashboard's page was not published into $(_PreceptClientPublishDir)." />
+  </Target>
+
+  <ItemGroup>
+    <!-- Linked at the repository's assets, not copied into wwwroot, so the logo has one source. -->
+    <EmbeddedResource Include="../../assets/precept-icon.svg" LogicalName="wwwroot/icon.svg" />
+    <EmbeddedResource Include="../../assets/precept-icon.png" LogicalName="wwwroot/icon.png" />
+    <EmbeddedResource Include="$(PkgMicrosoft_Playwright)/.playwright/package/lib/vite/traceViewer/**" LogicalName="traceviewer/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

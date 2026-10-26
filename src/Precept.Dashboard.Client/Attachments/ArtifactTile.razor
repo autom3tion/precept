@@ -1,0 +1,127 @@
+@implements IDisposable
+@inject ArtifactFiles Files
+
+<li class="at-tile @(Missing ? "missing" : "")">
+    <button @ref="_open" type="button" class="at-open" aria-label="@Artifact.Name, @Artifact.Hint" aria-busy="@(_busy ? "true" : "false")"
+            disabled="@(_busy || Missing)" @onclick="OpenAsync">
+        @if (_busy)
+        {
+            <MudProgressCircular Size="Size.Small" Indeterminate="true" Class="at-busy" aria-hidden="true" />
+        }
+        <span class="at-thumb">
+            @if (_thumbnail is not null)
+            {
+                <img src="@_thumbnail" alt="">
+            }
+            else
+            {
+                <MudIcon Icon="@ArtifactIcons.Of(Artifact.Icon)" Size="Size.Large" Class="at-icon big" aria-hidden="true" />
+            }
+        </span>
+        <span class="at-meta">
+            <span class="at-name">@Artifact.Name</span>
+            <span class="at-sub">
+                @if (Missing)
+                {
+                    <span>No longer on disk</span>
+                }
+                else
+                {
+                    @Facts
+                    @if (Artifact.Kind == ArtifactKind.Trace)
+                    {
+                        <MudIcon Icon="@ArtifactIcons.Of("external")" Class="at-icon tiny" aria-hidden="true" />
+                    }
+                }
+            </span>
+        </span>
+    </button>
+    <CopyPathButton Path="@Artifact.Path" Name="@Artifact.Name" />
+    @if (_viewer is { } viewer)
+    {
+        <ArtifactViewer Artifact="Artifact" Content="viewer" OnClose="ClosedAsync" />
+    }
+</li>
+
+@code {
+    private ElementReference _open;
+    private string? _thumbnail;
+    private bool _busy;
+    private ViewerContent? _viewer;
+
+    [Parameter, EditorRequired]
+    public string RunId { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public ArtifactInfo Artifact { get; set; } = null!;
+
+    // The path stays copyable beside the tile: the file may only have moved.
+    private bool Missing => Files.IsMissing(RunId, Artifact.Path);
+
+    private string Facts => string.Join(" · ", new[]
+    {
+        Artifact.Attempt,
+        Artifact.Kind == ArtifactKind.Trace ? null : Artifact.Extension,
+        Artifact.Hint,
+    }.Where(s => !string.IsNullOrEmpty(s)));
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Artifact.Kind == ArtifactKind.Image)
+        {
+            _thumbnail = await Files.ThumbnailAsync(RunId, Artifact.Path);
+        }
+    }
+
+    public void Dispose() => CloseViewer();
+
+    private async Task OpenAsync()
+    {
+        // No await before this: the trace's tab has to open while the click still counts as the reader's.
+        if (Artifact.Kind == ArtifactKind.Trace)
+        {
+            _busy = true;
+            await Files.OpenTraceAsync(RunId, Artifact.Path);
+            _busy = false;
+            return;
+        }
+
+        _busy = true;
+        ViewerContent? content;
+        try
+        {
+            content = Artifact.Kind == ArtifactKind.Text
+                ? await Files.FetchTextAsync(RunId, Artifact.Path) is { } text ? new ViewerContent(null, text) : null
+                : await Files.FetchUrlAsync(RunId, Artifact.Path) is { } url ? new ViewerContent(url, null) : null;
+        }
+        finally
+        {
+            _busy = false;
+        }
+
+        // Disabling the button while it was busy took focus off it, and MudBlazor hands focus back to
+        // whatever had it when the dialog opened: so the button gets it back first. Closing then returns
+        // it here by itself; ClosedAsync only makes sure of it.
+        StateHasChanged();
+        await _open.FocusAsync();
+        _viewer = content;
+    }
+
+    private async Task ClosedAsync()
+    {
+        CloseViewer();
+        StateHasChanged();
+        await _open.FocusAsync();
+    }
+
+    // A thumbnail stays cached for other tiles; a viewer's own URL goes with the viewer.
+    private void CloseViewer()
+    {
+        if (_viewer?.Url is { } url)
+        {
+            Files.Revoke(url);
+        }
+
+        _viewer = null;
+    }
+}

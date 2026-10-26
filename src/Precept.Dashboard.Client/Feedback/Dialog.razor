@@ -1,0 +1,80 @@
+@implements IDisposable
+@inject BrowserPage Browser
+
+@*
+    A modal dialog. Esc, a click outside it and the Close button all close it through OnClose, and
+    focus goes back to whatever opened it. The owner decides whether it is on the page: rendering the
+    component opens it, and removing it closes it.
+*@
+<div class="dialog-backdrop" @onmousedown="CloseAsync">
+    <div @ref="_box" class="@(Size is null ? "dialog" : "dialog dialog-" + Size)" role="dialog" aria-modal="true" aria-label="@Title" tabindex="-1"
+         @onmousedown:stopPropagation="true">
+        <div class="dialog-head">
+            <h2>@Title</h2>
+            @if (Subtitle is not null)
+            {
+                <p class="muted">@Subtitle</p>
+            }
+        </div>
+        <div class="dialog-body">@ChildContent</div>
+        <div class="dialog-foot">
+            @if (Footer is not null)
+            {
+                @Footer
+            }
+            else
+            {
+                <button class="btn primary keep-online" type="button" @onclick="CloseAsync">Close</button>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private ElementReference _box;
+    private DotNetObjectReference<Dialog>? _self;
+
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = "";
+
+    [Parameter]
+    public string? Subtitle { get; set; }
+
+    /// <summary>"wide" for a viewer; null for the standard width.</summary>
+    [Parameter]
+    public string? Size { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>The dialog's buttons; a single Close when none are given.</summary>
+    [Parameter]
+    public RenderFragment? Footer { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    /// <summary>Called by the page script on Esc, for the dialog on top.</summary>
+    [JSInvokable]
+    public Task Close() => CloseAsync();
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _self = DotNetObjectReference.Create(this);
+            Browser.OpenDialog(_box, _self);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_self is not null)
+        {
+            Browser.CloseDialog(_box);
+            _self.Dispose();
+        }
+    }
+
+    private Task CloseAsync() => OnClose.InvokeAsync();
+}

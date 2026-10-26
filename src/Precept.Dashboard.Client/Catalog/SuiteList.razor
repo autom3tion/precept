@@ -1,0 +1,132 @@
+@implements IDisposable
+@inject ProjectPage Page
+@inject Preferences Preferences
+@inject BrowserPage Browser
+@inject RenderSchedule Schedule
+
+@{
+    var by = View.By;
+    var summary = View.Summary;
+}
+
+<div class="pv-side">
+    @* How the whole project stands, whatever is filtered or selected below. *@
+    @if (summary.Passed + summary.Failed + summary.Skipped + summary.NotRun > 0)
+    {
+        <div class="pv-summary">
+            <OutcomeBar Passed="summary.Passed" Failed="summary.Failed" Skipped="summary.Skipped" NotRun="summary.NotRun" />
+        </div>
+    }
+    <div class="pv-side-bar">
+        <div class="seg" role="group" aria-label="Group tests by">
+            <button type="button" class="seg-btn" aria-pressed="@Pressed(by == GroupBy.Suite)" @onclick="() => Page.SetGroupBy(Project.Id, GroupBy.Suite)">Suites</button>
+            <button type="button" class="seg-btn" aria-pressed="@Pressed(by == GroupBy.Tag)" @onclick="() => Page.SetGroupBy(Project.Id, GroupBy.Tag)">Tags</button>
+        </div>
+        <div class="seg">
+            <button type="button" class="seg-btn" title="Sort suites and tests by name" aria-pressed="@Pressed(Preferences.SortAlphabetically)" @onclick="ToggleSort">A–Z</button>
+        </div>
+    </div>
+    <nav class="pv-suites" aria-label="@(by == GroupBy.Tag ? "Tags" : "Suites")">
+        @if (by == GroupBy.Tag && Listing?.NamesOnly == true)
+        {
+            <p class="faint small pv-side-note">Update Precept to see tags.</p>
+        }
+        else
+        {
+            @foreach (var group in View.Groups)
+            {
+                var on = View.Selected.Contains(group);
+                // A row's status and its run are its whole group's, whatever the filters hide.
+                var whole = View.Complete[group.Key];
+                <div class="pv-suite-row" @key="group.Key">
+                    <input type="checkbox" class="pv-check" aria-label="Select @group.Name" checked="@on"
+                           @onchange="() => Page.Toggle(Project.Id, View.Selected, group.Key)">
+                    <button type="button" class="@(on ? "pv-suite selected" : "pv-suite")" aria-pressed="@Pressed(on)"
+                            title="@(group.ClassName is { } cls && cls != group.Name ? cls : null)" @onclick="() => Page.Pick(Project.Id, group.Key)">
+                        <StatusIcon Status="View.StatusOf(whole)" />
+                        <span class="pv-suite-name">@group.Name</span>
+                        <span class="n">@group.Tests.Count</span>
+                    </button>
+                    <RunButton Project="Project" Compact="true" Label="@($"Run {group.Name}")" Key="@RunKey(by, group)"
+                               Disabled="@(by == GroupBy.Suite && whole.ClassNames.Count == 0)" OnRun="@(() => Page.RunGroups(Project, by, [whole], RunKey(by, group)))" />
+                </div>
+                @* A selected tag lists its suites beneath it: a click finds that suite among the tests on the right. *@
+                @if (by == GroupBy.Tag && on)
+                {
+                    <div class="pv-children" role="group" aria-label="Suites with @group.Name">
+                        @foreach (var suite in TestGroups.Of(group.Tests, GroupBy.Suite, Preferences.SortAlphabetically))
+                        {
+                            var sub = SubKey(group, suite);
+                            var focused = Page.FocusedSub == sub;
+                            var runKey = $"run-sub:{group.Key}:{suite.Name}";
+                            <div class="pv-suite-row pv-child" @key="sub">
+                                <button type="button" class="@(focused ? "pv-suite selected" : "pv-suite")" aria-current="@(focused ? "true" : null)"
+                                        title="@(suite.ClassName is { } suiteClass && suiteClass != suite.Name ? suiteClass : null)" @onclick="() => ShowSub(sub)">
+                                    <StatusIcon Status="View.StatusOf(suite)" />
+                                    <span class="pv-suite-name">@suite.Name</span>
+                                    <span class="n">@suite.Tests.Count</span>
+                                </button>
+                                <RunButton Project="Project" Compact="true" Label="@($"Run {group.Name} in {suite.Name}")" Key="@runKey"
+                                           Disabled="@(suite.ClassNames.Count == 0)" OnRun="@(() => Page.RunTagInSuite(Project, whole, suite, runKey))" />
+                            </div>
+                        }
+                    </div>
+                }
+            }
+        }
+    </nav>
+    <div @ref="_handle" class="pv-side-handle" role="separator" aria-orientation="vertical" aria-label="Resize the list" tabindex="0"></div>
+</div>
+
+@code {
+    private ElementReference _handle;
+    private DotNetObjectReference<SuiteList>? _self;
+
+    [Parameter, EditorRequired]
+    public ProjectView Project { get; set; } = null!;
+
+    [Parameter]
+    public TestListing? Listing { get; set; }
+
+    /// <summary>What the page shows, worked out once by the page.</summary>
+    [Parameter, EditorRequired]
+    public ExplorerView View { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback<string> OnSubShown { get; set; }
+
+    /// <summary>The page script's resizer: the list's new width, remembered in this browser.</summary>
+    [JSInvokable]
+    public void Resized(int width) => Preferences.ListWidth = width;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _self = DotNetObjectReference.Create(this);
+            Browser.ResizeSide(_handle, Preferences.ListWidth ?? 300, _self);
+        }
+    }
+
+    public void Dispose() => _self?.Dispose();
+
+    /// <summary>The key of a tag's suite: the same on the left and on the right.</summary>
+    public static string SubKey(TestGroup tag, TestGroup suite) => System.Text.Json.JsonSerializer.Serialize(new[] { tag.Key, suite.Name });
+
+    public static string RunKey(GroupBy by, TestGroup group) => $"run-group:{by}:{group.Key}";
+
+    private void ToggleSort()
+    {
+        Preferences.SortAlphabetically = !Preferences.SortAlphabetically;
+        Schedule.Request();
+    }
+
+    private async Task ShowSub(string sub)
+    {
+        Page.FocusedSub = sub;
+        Schedule.Request();
+        await OnSubShown.InvokeAsync(sub);
+    }
+
+    private static string Pressed(bool on) => on ? "true" : "false";
+}

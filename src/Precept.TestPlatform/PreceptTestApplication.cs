@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Testing.Platform.Builder;
 using Microsoft.Testing.Platform.Capabilities.TestFramework;
 using Microsoft.Testing.Platform.Services;
+using Precept.TestPlatform.Dashboard;
 using Precept.TestPlatform.Discovery;
 
 namespace Precept.TestPlatform;
@@ -52,7 +53,15 @@ public static class PreceptTestApplicationBuilderExtensions
                 services.AddSingleton(settings);
                 services.AddSingleton(new PreceptRunPaths(settings.ArtifactDirectory));
                 services.AddSingleton(new PreceptRunLinks());
-                
+
+                // Registered before the project's own services so a module can resolve it from its
+                // AddPrecept* call; the feed that uses it is created per run request.
+                services.AddSingleton<LiveViewRegistry>();
+                // The extension is ambiguous here between Microsoft.Extensions.DependencyInjection and
+                // Microsoft.Testing.Platform.Services, both in scope; the qualified call picks the DI one.
+                services.AddSingleton<IPreceptLiveView>(provider =>
+                    ServiceProviderServiceExtensions.GetRequiredService<LiveViewRegistry>(provider));
+
                 startup?.ConfigureServices(services, settings);
                 configure?.Invoke(services, settings);
 
@@ -62,6 +71,8 @@ public static class PreceptTestApplicationBuilderExtensions
                     services.BuildServiceProvider(),
                     startup,
                     PreceptCommandLineProvider.ReadFilter(options),
+                    PreceptCommandLineProvider.ReadListTestsJson(options),
+                    PreceptCommandLineProvider.ReadTestsFile(options),
                     capabilities.Capabilities.OfType<PreceptTrxReportCapability>().SingleOrDefault(),
                     platformServices.GetOutputDevice());
             });

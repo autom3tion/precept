@@ -1,0 +1,66 @@
+@inject BrowserPage Browser
+
+@* One grid row per source line: the number in a column of its own, so a selection of the code does not pick the numbers up. *@
+<div class="@(Class is null ? "code" : "code " + Class)">
+    @{
+        var lines = SourceHighlighter.Highlight(Language, Block.Lines);
+    }
+    @for (var i = 0; i < lines.Count; i++)
+    {
+        var number = Block.StartLine + i;
+        var marked = Marked(number);
+        var first = marked && !_firstMarked;
+        _firstMarked |= marked;
+        @if (first && ShowMarked)
+        {
+            <span @ref="_mark" class="gn hl" aria-hidden="true">@number</span>
+        }
+        else
+        {
+            <span class="@(marked ? "gn hl" : "gn")" aria-hidden="true">@number</span>
+        }
+        <span class="@(marked ? "ln hl" : "ln")">@foreach (var token in lines[i])
+            {
+                @if (token.Class is null)
+                {
+                    @token.Text
+                }
+                else
+                {
+                    <span class="@token.Class">@token.Text</span>
+                }
+            }</span>
+    }
+</div>
+
+@code {
+    private bool _firstMarked;
+    private ElementReference _mark;
+
+    [Parameter, EditorRequired]
+    public SourceBlock Block { get; set; } = null!;
+
+    /// <summary>"gherkin" or anything else for C#.</summary>
+    [Parameter, EditorRequired]
+    public string Language { get; set; } = "";
+
+    [Parameter, EditorRequired]
+    public Func<int, bool> Marked { get; set; } = _ => false;
+
+    /// <summary>Scrolls the first marked line into view: the scenario inside a whole feature.</summary>
+    [Parameter]
+    public bool ShowMarked { get; set; }
+
+    [Parameter]
+    public string? Class { get; set; }
+
+    protected override void OnParametersSet() => _firstMarked = false;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender && ShowMarked)
+        {
+            Browser.ShowElement(_mark);
+        }
+    }
+}

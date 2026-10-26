@@ -1,0 +1,35 @@
+@*
+    A button whose command is on its way: busy, it shows a spinner and takes no more clicks, and gives
+    back its own disabled state when the answer arrives.
+*@
+<button type="button" class="@Class" disabled="@(Disabled || Busy)" aria-busy="@(Busy ? "true" : "false")"
+        aria-label="@AriaLabel" title="@Title" @onclick="OnClick" @onclick:stopPropagation="true">
+    @if (Busy)
+    {
+        <span class="spinner" aria-hidden="true"></span>
+    }
+    @ChildContent
+</button>
+
+@code {
+    [Parameter]
+    public string Class { get; set; } = "btn";
+
+    [Parameter]
+    public bool Busy { get; set; }
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    [Parameter]
+    public string? AriaLabel { get; set; }
+
+    [Parameter]
+    public string? Title { get; set; }
+
+    [Parameter]
+    public EventCallback OnClick { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+}

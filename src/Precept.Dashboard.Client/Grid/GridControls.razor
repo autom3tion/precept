@@ -1,0 +1,53 @@
+@inherits LiveComponent
+@inject GridWall Grid
+@inject RunsState Runs
+@inject Preferences Preferences
+@inject RenderSchedule Schedule
+
+<div class="grid-controls">
+    <MudSelect T="string" Value="@(Grid.RunFilter ?? "")" ValueChanged="PickRun" Label="Run" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true"
+               Class="grid-run" RelativeWidth="DropdownWidth.Adaptive">
+        <MudSelectItem Value="@("")">All runs</MudSelectItem>
+        @foreach (var run in Runs.Runs)
+        {
+            <MudSelectItem @key="run.Id" Value="@run.Id">@run.Label</MudSelectItem>
+        }
+    </MudSelect>
+    <MudToggleGroup T="TileSize" Value="Preferences.GridSize" ValueChanged="PickSize" SelectionMode="SelectionMode.SingleSelection" Size="Size.Small" Outlined="true" Class="grid-size" aria-label="Tile size">
+        @foreach (var size in Enum.GetValues<TileSize>())
+        {
+            <MudToggleItem @key="size" Value="size" aria-label="@($"Tile size {size}")">@size</MudToggleItem>
+        }
+    </MudToggleGroup>
+    <MudSwitch T="bool" Value="Grid.KeepFinished" ValueChanged="KeepFinished" Color="Color.Primary" Size="Size.Small" Label="Keep finished" />
+    <span class="grid-live muted" role="status">@LiveText</span>
+</div>
+
+@code {
+    private string LiveText
+    {
+        get
+        {
+            var live = Grid.Tiles(DateTimeOffset.UtcNow).Count(t => t.Running);
+            return $"{live} live browser{(live == 1 ? "" : "s")}";
+        }
+    }
+
+    private void PickRun(string id)
+    {
+        Grid.RunFilter = id.Length > 0 ? id : null;
+        Schedule.Request();
+    }
+
+    private void PickSize(TileSize size)
+    {
+        Preferences.GridSize = size;
+        Schedule.Request();
+    }
+
+    private void KeepFinished(bool keep)
+    {
+        Grid.KeepFinished = keep;
+        Schedule.Request();
+    }
+}

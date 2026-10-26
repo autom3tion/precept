@@ -2,7 +2,7 @@ using System.ComponentModel;
 using System.Text;
 using System.Text.Json;
 using ModelContextProtocol.Server;
-using Precept.Mcp.Projects;
+using Precept.Tooling.Projects;
 
 namespace Precept.Mcp.Tools;
 

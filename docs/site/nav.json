@@ -53,6 +53,7 @@
         "execution-model.md",
         "filtering.md",
         "artifacts-and-logging.md",
+        "dashboard.md",
         "reporting.md",
         "azure-devops.md"
       ]
@@ -75,7 +76,8 @@
         "../packages/Precept.Reporting.Teams.md",
         "../packages/Precept.Reporting.AzureDevOps.md",
         "../packages/Precept.Templates.md",
-        "../packages/Precept.Mcp.md"
+        "../packages/Precept.Mcp.md",
+        "../packages/Precept.Dashboard.md"
       ]
     },
     {

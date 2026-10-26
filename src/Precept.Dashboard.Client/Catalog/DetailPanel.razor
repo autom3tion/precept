@@ -1,0 +1,127 @@
+@inject TestDetail Detail
+@inject ProjectPage Page
+@inject ProjectRuns Runs
+@inject ProjectsState Projects
+@inject Preferences Preferences
+@inject BrowserPage Browser
+@inject Toasts Toasts
+
+@*
+    One test of the project page: its scenario or method beside its last run. The source is the
+    project's own text and the log the test's own: both are written as text only.
+*@
+<SidePanel Open="@(Detail.SelectedFor(Project.Id) is not null)" Label="Test detail" OnClose="Detail.Close">
+    @if (Detail.SelectedFor(Project.Id) is { } testId)
+    {
+        var test = Projects.Listing(Project.Id)?.Tests.FirstOrDefault(t => t.Id == testId);
+        var status = Runs.StatusOf(Project.Id, testId);
+        var source = Detail.Source;
+        var line = source is null ? 0 : source.Block.MarkLine ?? source.Line;
+        var link = source is null ? null : EditorLinks.For(Preferences.Editor, source.AbsolutePath, line);
+        var runKey = $"detail-run:{testId}";
+        var where = source is null ? "" : $"{source.AbsolutePath}:{line}";
+        <div class="dp-head">
+            <div class="dp-title-row">
+                <h3 class="dp-title">@(test?.Name ?? testId)</h3>
+                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="Close the detail panel" OnClick="Detail.Close" />
+            </div>
+            <div class="dp-meta">
+                <span class="dp-status @StatusStyle.Of(status).Tone"><StatusIcon Status="status" Decorative="true" />@StatusStyle.Of(status).Label</span>
+                @if (test?.ClassName is { Length: > 0 } cls)
+                {
+                    <span class="dp-class">@cls</span>
+                }
+            </div>
+            <div class="dp-actions">
+                @if (test is not null)
+                {
+                    <RunButton Project="Project" Label="Run this test" Key="@runKey" OnRun="@(() => Page.RunTest(Project, test, runKey))" />
+                }
+                @if (link is not null)
+                {
+                    <MudButton Href="@link" Variant="Variant.Text" Size="Size.Small" EndIcon="@Icons.Material.Filled.OpenInNew">Open in @Preferences.Editors.First(e => e.Id == Preferences.Editor).Label</MudButton>
+                }
+            </div>
+        </div>
+        @* The tabs only choose; the body below draws, so it keeps its own scrolling. *@
+        <MudTabs ActivePanelIndex="@((int)Detail.Tab)" ActivePanelIndexChanged="@(i => Detail.ShowTab((DetailTab)i))" Elevation="0" MinimumTabWidth="72px" Class="dp-tabs" aria-label="Test detail">
+            <MudTabPanel Text="Source" />
+            <MudTabPanel Text="Last run" />
+        </MudTabs>
+        <div class="dp-body">
+            @if (Detail.Tab == DetailTab.Source)
+            {
+                @if (Detail.Loading)
+                {
+                    <div class="dp-loading"><MudProgressCircular Size="Size.Small" Indeterminate="true" aria-hidden="true" />Loading source…</div>
+                }
+                else if (source is null)
+                {
+                    <div class="empty">@Detail.Problem</div>
+                }
+                else
+                {
+                    <div class="dp-caption">
+                        <code title="@source.AbsolutePath">@source.File:@line</code>
+                        <button type="button" class="link-btn keep-online" @onclick="() => CopyAsync(where)">Copy path</button>
+                    </div>
+                    @if (source.Language == "gherkin")
+                    {
+                        var canWiden = source.Whole is { } whole && whole.Lines.Count != source.Block.Lines.Count;
+                        @if (canWiden)
+                        {
+                            <button type="button" class="link-btn keep-online dp-whole" @onclick="Detail.ToggleWhole">@(Detail.Whole ? "Show this scenario only" : "Show whole feature")</button>
+                        }
+                        @if (Detail.Whole && canWiden)
+                        {
+                            var first = source.Block.StartLine;
+                            var last = first + source.Block.Lines.Count - 1;
+                            <CodeView Block="source.Whole!" Language="gherkin" Marked="n => n >= first && n <= last" ShowMarked="true" />
+                        }
+                        else
+                        {
+                            @if (source.Background is { } background)
+                            {
+                                <details class="dp-background" open>
+                                    <summary>Background</summary>
+                                    <CodeView Block="background" Language="gherkin" Marked="_ => false" Class="muted" />
+                                </details>
+                            }
+                            @* The listed line: an outline's Examples row for this test, or the scenario's own header. *@
+                            <CodeView Block="source.Block" Language="gherkin" Marked="n => n == source.Block.MarkLine" />
+                        }
+                    }
+                    else
+                    {
+                        @if (source.Approximate)
+                        {
+                            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">Showing the lines around this test; the method's end could not be found.</MudAlert>
+                        }
+                        <CodeView Block="source.Block" Language="csharp" Marked="n => n == source.Block.MarkLine" />
+                    }
+                }
+            }
+            else
+            {
+                <LastRunView ProjectId="@Project.Id" TestId="@testId" />
+            }
+        </div>
+    }
+</SidePanel>
+
+@code {
+    [Parameter, EditorRequired]
+    public ProjectView Project { get; set; } = null!;
+
+    private async Task CopyAsync(string text)
+    {
+        if (await Browser.CopyAsync(text))
+        {
+            Toasts.Show("Copied", ToastKind.Success);
+        }
+        else
+        {
+            Toasts.Show("This browser does not allow copying from the page.", ToastKind.Error);
+        }
+    }
+}
