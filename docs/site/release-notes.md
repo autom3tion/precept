@@ -17,6 +17,14 @@ went into each release rather than prose written afterwards.
 
 <!-- generated: releases -->
 
+## 0.13.0 {#v0-13-0}
+
+Released 2026-10-26.
+
+### Features
+
+- precept-dashboard, a local page that finds, runs and keeps your test runs
+
 ## 0.12.1 {#v0-12-1}
 
 Released 2026-10-21.
