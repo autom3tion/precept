@@ -9,6 +9,12 @@ This file is also the source of the documentation site's
 `docs/site/release-notes.md` by [`eng/release-notes.sh`](eng/release-notes.sh) — that page drops the
 commit and pull request links, which point at a repository its readers cannot see.
 
+## [0.14.0](https://github.com/autom3tion/precept/compare/v0.13.0...v0.14.0) — 2026-11-11
+
+### Features
+
+- Playwright 1.64 and the settings it adds to Precept.Web (#35) ([`0441c9d`](https://github.com/autom3tion/precept/commit/0441c9d))
+
 ## [0.13.0](https://github.com/autom3tion/precept/compare/v0.12.1...v0.13.0) — 2026-10-26
 
 ### Features

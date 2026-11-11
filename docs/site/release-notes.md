@@ -17,6 +17,14 @@ went into each release rather than prose written afterwards.
 
 <!-- generated: releases -->
 
+## 0.14.0 {#v0-14-0}
+
+Released 2026-11-11.
+
+### Features
+
+- Playwright 1.64 and the settings it adds to Precept.Web
+
 ## 0.13.0 {#v0-13-0}
 
 Released 2026-10-26.
