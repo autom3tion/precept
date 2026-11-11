@@ -503,6 +503,10 @@ skips them, so the annotations below can stay in anything you copy.
     // Run without a visible browser window.
     "Headless": true,
 
+    // Credentials for HTTP basic authentication where more than one host asks for them, each with
+    // the origin it belongs to.
+    "HttpCredentialsList": [],
+
     // Continue to a site whose certificate does not validate. Off by default, and worth leaving off
     // where the certificate is real.
     "IgnoreHttpsErrors": false,
@@ -556,6 +560,13 @@ skips them, so the annotations below can stay in anything you copy.
     // Never, OnFailure, Always.
     "Trace": "OnFailure",
 
+    // Whether the Trace also holds an aria snapshot of the page for every action — the
+    // accessibility tree, which the trace viewer shows beside the DOM snapshot. Off by default.
+    "TraceAriaSnapshots": false,
+
+    // Whether the Trace also holds a screenshot of the page for every action. Off by default.
+    "TraceScreenSnapshots": false,
+
     // The user agent every page reports. Unset leaves the browser's own — and a Device's, which is
     // part of what makes the emulation convincing.
     "UserAgent": null,
@@ -563,6 +574,10 @@ skips them, so the annotations below can stay in anything you copy.
     // When a video of the test is recorded and attached to it. Never by default. One of: Never,
     // OnFailure, Always.
     "Video": "Never",
+
+    // How many frames a second a recorded Video holds. Unset by default, which leaves it to
+    // Playwright — 25.
+    "VideoFps": null,
 
     // Viewport height in pixels. Ignored when Resolution names one.
     "ViewportHeight": 800,

@@ -38,7 +38,7 @@ public static class Browser
     /// </summary>
     /// <param name="session">
     /// The session's name, and the identity it starts as — a session named <c>admin</c> begins from
-    /// whatever <see cref="BrowserSession.SaveStorageStateAsync"/> last saved under that name.
+    /// whatever <see cref="BrowserSession.SaveStorageStateAsync(string?)"/> last saved under that name.
     /// Omitted, it is the test's default session.
     /// </param>
     /// <example>

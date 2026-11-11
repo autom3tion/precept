@@ -187,6 +187,15 @@ The path is resolved against the working directory, which is normally the test p
 file that is not there fails the run. Seeding silently from nothing would leave every test signed
 out, with every failure worded as though the application had rejected the credentials.
 
+An application that keeps its sign-in outside cookies and local storage needs more saved. Pass
+Playwright's own options and they go to `StorageStateAsync` unchanged:
+
+```csharp
+await session.SaveStorageStateAsync(new BrowserContextStorageStateOptions { IndexedDB = true, Opfs = true });
+```
+
+`IndexedDB` adds the page's databases, and `Opfs` adds its origin private file system.
+
 ### Keeping a sign-in between runs
 
 A saved state lasts for the run. To have the next run start signed in too, keep it on disk:
@@ -319,6 +328,20 @@ value decides what becomes of the file at the end, not whether the browser was r
 Video and HAR are off because the trace already carries both the screen and the requests, and it is
 searchable. Turn the HAR on when the traffic is read somewhere else: by an API team, in a browser's
 own network panel, or by a tool that reads HARs.
+
+Three more settings shape what is recorded. None of them turns a recording on:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `TraceAriaSnapshots` | `false` | Adds the page's accessibility tree to the trace for every action. The trace viewer shows it beside the DOM snapshot, which answers what `GetByRole` saw. |
+| `TraceScreenSnapshots` | `false` | Adds a screenshot to the trace for every action. Use it for a canvas, a video or a WebGL scene, which a DOM snapshot cannot replay. It stores images for every action, so the trace becomes several times larger. |
+| `VideoFps` | not set | Frames a second in the video. Playwright records 25 when it is not set. A lower number makes smaller files. Firefox and WebKit record at most 25. |
+
+```json
+{
+  "Web": { "TraceAriaSnapshots": true, "Video": "OnFailure", "VideoFps": 10 }
+}
+```
 
 `Always` is for a run whose files are the point: a regulated release, or a record of what was
 exercised. Every test then keeps its files, so a large suite costs a large amount of disk, and
@@ -492,6 +515,25 @@ The password belongs in `PRECEPT_WEB__HTTPCREDENTIALS__PASSWORD` rather than in 
 carries. See [Environment variables](environment-variables.md#environment-variables) for how a
 setting maps onto a variable name.
 
+When more than one host asks for credentials, list them in `HttpCredentialsList`, each with its
+`Origin`:
+
+```json
+{
+  "Web": {
+    "HttpCredentialsList": [
+      { "Username": "qa", "Origin": "https://staging.example.com" },
+      { "Username": "reports", "Origin": "https://reports.example.com" }
+    ]
+  }
+}
+```
+
+The first entry whose origin matches a request is used, and an entry with no `Origin` matches every
+request. `HttpCredentials` can be set as well. It is tried after the list, so it answers for any
+host the list does not name. The first entry's password is `PRECEPT_WEB__HTTPCREDENTIALSLIST__0__PASSWORD`,
+the second's ends `__1__PASSWORD`.
+
 `Headers` is a JSON object rather than the one-string form `Args` uses, because configuration keys
 an object by name. An overlay adding a header keeps the ones underneath it and replaces only the
 header it names. That is the merge [an array cannot give](configuration.md#configuration).
@@ -531,3 +573,29 @@ Quoting groups a value carrying spaces, and either quote character works:
 double quote has to be escaped to survive JSON. A backslash is a path separator rather than an
 escape, so `--disk-cache-dir=C:\cache` means what it says. A quote that is never closed fails the run
 with a message about `Web:Args` rather than reaching a browser as a mangled flag list.
+
+## The Playwright version
+
+`Precept.Web` ships Playwright 1.64. A test works with Playwright's own `IPage` and `ILocator`, so
+what a Playwright release adds is there to use without waiting for Precept to wrap it. Since 1.62:
+
+| What | How to use it |
+| --- | --- |
+| A locator inside another | `row.Within(table)` searches for `row` inside `table`. |
+| Only the visible matches | `locator.Visible` replaces the `:visible` CSS pseudo-class. |
+| An element in any frame | `page.FrameLocator()` with no selector searches every frame under the page. It fails when the rest of the locator matches in more than one frame. |
+| An element by its aria ref | `page.GetByRef("e2")`, with a ref taken from an aria snapshot. |
+| A dialog closing | The `DialogClosed` event on a page and on a context. |
+| Shadow DOM in the page source | `page.ContentAsync(new() { IncludeShadow = true })`. |
+| Tools a page registers through WebMCP | `page.Webmcp`. Chromium needs `"Args": "--enable-features=WebMCP"`. |
+
+Moving to this version changes four things a suite may notice:
+
+- An element inside a hidden iframe now counts as hidden. `ToBeVisibleAsync` fails for it, and an
+  action waits for it, where both used to go through.
+- The browsers are newer: Chromium 156, Firefox 157 and WebKit 27.2. With `InstallBrowsers` set to
+  `Never`, install them again before the first run.
+- Videos are encoded as VP9 instead of VP8. They are still `.webm` files.
+- Ubuntu 20.04 is no longer supported, and on Linux arm64 Chromium is the Chrome for Testing build.
+
+Playwright's [release notes](https://playwright.dev/dotnet/docs/release-notes) have the full list.

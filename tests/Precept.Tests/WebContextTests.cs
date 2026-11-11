@@ -203,6 +203,39 @@ public class WebContextTests
         Check.True(empty.HttpCredentials is null, "a password with no user name is not a credential");
     }
 
+    [Test("Several credentials reach Playwright in order, the single one last")]
+    public void HttpCredentialsList()
+    {
+        var settings = new PreceptWebSettings
+        {
+            HttpCredentials = new PreceptWebHttpCredentials { Username = "fallback", Password = "f" },
+        };
+        settings.HttpCredentialsList.Add(new PreceptWebHttpCredentials { Username = "qa", Password = "secret", Origin = " https://staging.example.com " });
+        settings.HttpCredentialsList.Add(new PreceptWebHttpCredentials { Password = "orphan" });
+        settings.HttpCredentialsList.Add(new PreceptWebHttpCredentials { Username = "reports", Origin = "https://reports.example.com" });
+
+        var options = Apply(settings);
+        var list = options.HttpCredentialsList!.ToList();
+
+        Check.True(options.HttpCredentials is null, "one property or the other is set, never both");
+        Check.Equal(3, list.Count, "an entry with no user name is dropped");
+        Check.Equal("qa", list[0].Username, "the list keeps the order it was written in, because the first match wins");
+        Check.Equal("https://staging.example.com", list[0].Origin!, "with the origin trimmed");
+        Check.Equal("reports", list[1].Username, "the next");
+        Check.Equal(string.Empty, list[1].Password, "a missing password is an empty one");
+        Check.Equal("fallback", list[2].Username, "and the single credential last: it has no origin, so first it would answer for every host");
+
+        var single = Apply(new PreceptWebSettings { HttpCredentials = new PreceptWebHttpCredentials { Username = "qa" } });
+
+        Check.True(single.HttpCredentialsList is null, "a suite with one credential hands Playwright what it always did");
+
+        var unusable = new PreceptWebSettings();
+        unusable.HttpCredentialsList.Add(new PreceptWebHttpCredentials { Password = "orphan" });
+        var none = Apply(unusable);
+
+        Check.True(none.HttpCredentials is null && none.HttpCredentialsList is null, "a list of nothing usable offers nothing");
+    }
+
     [Test("Headers are added to the context's requests")]
     public void Headers()
     {
@@ -292,6 +325,11 @@ public class WebContextTests
             ("Web:HttpCredentials:Username", "qa"),
             ("Web:HttpCredentials:Password", "secret"),
             ("Web:Proxy:Server", "http://proxy.internal:8080"),
+            ("Web:HttpCredentialsList:0:Username", "qa"),
+            ("Web:HttpCredentialsList:1:Username", "reports"),
+            ("Web:HttpCredentialsList:1:Origin", "https://reports.example.com"),
+            ("Web:VideoFps", "10"),
+            ("Web:TraceAriaSnapshots", "true"),
             ("Web:IgnoreHttpsErrors", "true"));
 
         Check.Equal("edge", settings.Browser, "a plain string");
@@ -300,6 +338,10 @@ public class WebContextTests
         Check.Equal("qa", settings.HttpCredentials!.Username!, "a nested section, created because the file had one");
         Check.Equal("http://proxy.internal:8080", settings.Proxy!.Server!, "and the other");
         Check.True(settings.IgnoreHttpsErrors, "a flag");
+        Check.Equal(2, settings.HttpCredentialsList.Count, "an array, each element added to the list");
+        Check.Equal("https://reports.example.com", settings.HttpCredentialsList[1].Origin!, "each element a section of its own");
+        Check.Equal(10, settings.VideoFps!.Value, "a number that is absent unless written");
+        Check.True(settings.TraceAriaSnapshots, "and a trace option");
     }
 
     [Test("A section the file never mentioned stays absent rather than empty")]
@@ -310,6 +352,8 @@ public class WebContextTests
         Check.True(settings.HttpCredentials is null, "no credentials are offered where none were configured");
         Check.True(settings.Proxy is null, "and nothing is launched behind a proxy");
         Check.Equal(0, settings.Headers.Count, "nor are headers added");
+        Check.Equal(0, settings.HttpCredentialsList.Count, "nor a list of credentials");
+        Check.True(settings.VideoFps is null, "and the video keeps the frame rate Playwright chose");
     }
 
     private static PreceptWebSettings Bind(params (string Key, string Value)[] values) =>

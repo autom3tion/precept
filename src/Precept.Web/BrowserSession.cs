@@ -62,7 +62,7 @@ public sealed class BrowserSession : IAsyncDisposable
     /// <summary>
     /// What this session is called, and empty for the test's default session. It is also the
     /// identity a saved storage state is filed under, so a session named <c>admin</c> starts from
-    /// the state an earlier <see cref="SaveStorageStateAsync"/> saved under that name.
+    /// the state an earlier <see cref="SaveStorageStateAsync(string?)"/> saved under that name.
     /// </summary>
     public string Name { get; }
 
@@ -108,6 +108,7 @@ public sealed class BrowserSession : IAsyncDisposable
                 options.RecordVideoDir = name.Length == 0
                     ? Path.Combine(test.ArtifactDirectory, "video")
                     : Path.Combine(test.ArtifactDirectory, "video", name);
+                options.RecordVideoFps = settings.VideoFps;
             }
 
             if (settings.Har is not PreceptCapture.Never)
@@ -139,6 +140,8 @@ public sealed class BrowserSession : IAsyncDisposable
             {
                 Screenshots = true,
                 Snapshots = true,
+                AriaSnapshots = settings.TraceAriaSnapshots,
+                ScreenSnapshots = settings.TraceScreenSnapshots,
                 Sources = false,
                 Title = test.DisplayName,
             }).ConfigureAwait(false);
@@ -318,10 +321,24 @@ public sealed class BrowserSession : IAsyncDisposable
     /// }
     /// </code>
     /// </example>
-    public async Task<string> SaveStorageStateAsync(string? path = null)
+    public Task<string> SaveStorageStateAsync(string? path = null) =>
+        SaveStorageStateAsync(path is null ? null : new BrowserContextStorageStateOptions { Path = path });
+
+    /// <summary>
+    /// Saves this session's state as the identity behind <see cref="Name"/>, with anything
+    /// Playwright's own <c>StorageStateAsync</c> accepts — IndexedDB, or the origin private file
+    /// system an application keeps its signed-in state in.
+    /// </summary>
+    /// <param name="options">Passed to Playwright as they are, <c>Path</c> included.</param>
+    /// <returns>The state, as the JSON Playwright writes.</returns>
+    /// <example>
+    /// <code>
+    /// await session.SaveStorageStateAsync(new BrowserContextStorageStateOptions { IndexedDB = true, Opfs = true });
+    /// </code>
+    /// </example>
+    public async Task<string> SaveStorageStateAsync(BrowserContextStorageStateOptions? options)
     {
-        var state = await _context.StorageStateAsync(
-            path is null ? null : new BrowserContextStorageStateOptions { Path = path }).ConfigureAwait(false);
+        var state = await _context.StorageStateAsync(options).ConfigureAwait(false);
 
         _factory.SaveStorageState(Name, state);
         _test?.Log(Name.Length == 0
