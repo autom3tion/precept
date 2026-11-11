@@ -205,6 +205,27 @@ public sealed class PreceptWebSettings
     public PreceptCapture Trace { get; set; } = PreceptCapture.OnFailure;
 
     /// <summary>
+    /// Whether the <see cref="Trace"/> also holds an aria snapshot of the page for every action —
+    /// the accessibility tree, which the trace viewer shows beside the DOM snapshot. Off by default.
+    /// </summary>
+    /// <remarks>
+    /// It is what a test written against roles and accessible names is looking at, so it answers
+    /// "what did <c>GetByRole</c> see here" without reading the DOM.
+    /// </remarks>
+    public bool TraceAriaSnapshots { get; set; }
+
+    /// <summary>
+    /// Whether the <see cref="Trace"/> also holds a screenshot of the page for every action. Off by
+    /// default.
+    /// </summary>
+    /// <remarks>
+    /// The trace already carries a DOM snapshot per action and a film strip. This is the page as
+    /// the browser painted it — for a canvas, a video or a WebGL scene, which a DOM snapshot cannot
+    /// replay.
+    /// </remarks>
+    public bool TraceScreenSnapshots { get; set; }
+
+    /// <summary>
     /// When a video of the test is recorded and attached to it.
     /// <see cref="PreceptCapture.Never"/> by default.
     /// </summary>
@@ -213,6 +234,23 @@ public sealed class PreceptWebSettings
     /// the trace already shows each step with the page as it was.
     /// </remarks>
     public PreceptCapture Video { get; set; }
+
+    /// <summary>
+    /// How many frames a second a recorded <see cref="Video"/> holds. Unset by default, which leaves
+    /// it to Playwright — 25.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// {
+    ///   "Web": { "Video": "OnFailure", "VideoFps": 10 }
+    /// }
+    /// </code>
+    /// </example>
+    /// <remarks>
+    /// Lower it to make the files smaller where the video is kept for every test. Firefox and
+    /// WebKit capture at most 25 whatever is asked for.
+    /// </remarks>
+    public int? VideoFps { get; set; }
 
     /// <summary>
     /// When the session's network traffic is recorded as a HAR file and attached to the test.
@@ -370,6 +408,30 @@ public sealed class PreceptWebSettings
     /// is what keeps it from being offered to a third-party host the page happens to load from.
     /// </remarks>
     public PreceptWebHttpCredentials? HttpCredentials { get; set; }
+
+    /// <summary>
+    /// Credentials for HTTP basic authentication where more than one host asks for them, each with
+    /// the origin it belongs to.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// {
+    ///   "Web": {
+    ///     "HttpCredentialsList": [
+    ///       { "Username": "qa", "Origin": "https://staging.example.com" },
+    ///       { "Username": "reports", "Origin": "https://reports.example.com" }
+    ///     ]
+    ///   }
+    /// }
+    /// </code>
+    /// </example>
+    /// <remarks>
+    /// The first entry whose origin matches a request is used, and an entry with no origin matches
+    /// every request. <see cref="HttpCredentials"/>, when it is set as well, is offered after these
+    /// — so it is the answer for a host the list does not name. A password is an environment
+    /// variable here too: <c>PRECEPT_WEB__HTTPCREDENTIALSLIST__0__PASSWORD</c> for the first entry.
+    /// </remarks>
+    public IList<PreceptWebHttpCredentials> HttpCredentialsList { get; set; } = [];
 
     /// <summary>
     /// Headers added to every request the context makes — an API gateway key, a feature-flag
@@ -803,15 +865,30 @@ public sealed class PreceptWebSettings
             options.IgnoreHTTPSErrors = true;
         }
 
-        if (HttpCredentials is { Username: { } username } credentials && !string.IsNullOrWhiteSpace(username))
+        // The single entry goes last: Playwright uses the first match, an entry with no origin
+        // matches everything, and the single one is usually that — the answer for whatever the
+        // list did not name. One property or the other is set, never both, so a suite that
+        // configures one credential hands Playwright exactly what it did before the list existed.
+        var credentials = HttpCredentialsList.Append(HttpCredentials).Select(ToCredentials).OfType<HttpCredentials>().ToList();
+        if (HttpCredentialsList.Count == 0)
         {
-            options.HttpCredentials = new HttpCredentials
-            {
-                Username = username,
-                Password = credentials.Password ?? string.Empty,
-                Origin = string.IsNullOrWhiteSpace(credentials.Origin) ? null : credentials.Origin.Trim(),
-            };
+            options.HttpCredentials = credentials.FirstOrDefault();
         }
+        else if (credentials.Count > 0)
+        {
+            options.HttpCredentialsList = credentials;
+        }
+
+        // A password with no user name is not a credential, and neither is an empty array element.
+        static HttpCredentials? ToCredentials(PreceptWebHttpCredentials? entry) =>
+            entry is { Username: { } username } && !string.IsNullOrWhiteSpace(username)
+                ? new HttpCredentials
+                {
+                    Username = username,
+                    Password = entry.Password ?? string.Empty,
+                    Origin = string.IsNullOrWhiteSpace(entry.Origin) ? null : entry.Origin.Trim(),
+                }
+                : null;
 
         if (Headers.Count > 0)
         {

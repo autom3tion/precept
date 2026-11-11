@@ -27,6 +27,8 @@
     "FailOnPageErrors": false,
     "Screenshot": "OnFailure",
     "Trace": "OnFailure",
+    "TraceAriaSnapshots": false,
+    "TraceScreenSnapshots": false,
     "Video": "Never",
     "Har": "Never"
   },
