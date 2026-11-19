@@ -18,6 +18,8 @@
     "Locale": "en-GB",
     "TimezoneId": "Europe/London",
     "ColorScheme": "",
+    "TimeoutMilliseconds": 30000,
+    "NavigationTimeoutMilliseconds": 60000,
     "IgnoreHttpsErrors": false,
     "StorageState": "",
     "KeepStorageStates": "Never",

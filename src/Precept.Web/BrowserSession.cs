@@ -130,7 +130,7 @@ public sealed class BrowserSession : IAsyncDisposable
         }
 
         context.SetDefaultTimeout(settings.TimeoutMilliseconds);
-        context.SetDefaultNavigationTimeout(settings.TimeoutMilliseconds);
+        context.SetDefaultNavigationTimeout(settings.ResolveNavigationTimeout());
 
         string? tracePath = null;
         if (settings.Trace is not PreceptCapture.Never && test is not null)

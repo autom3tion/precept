@@ -148,8 +148,24 @@ public sealed class PreceptWebSettings
     /// <summary>Slow each Playwright operation down by this many milliseconds, for debugging.</summary>
     public int SlowMoMilliseconds { get; set; }
 
-    /// <summary>Default timeout for element and navigation waits, in milliseconds.</summary>
+    /// <summary>
+    /// How long an action waits for its element, in milliseconds — and a navigation too, unless
+    /// <see cref="NavigationTimeoutMilliseconds"/> says otherwise. <c>0</c> waits without a limit.
+    /// </summary>
     public int TimeoutMilliseconds { get; set; } = 30_000;
+
+    /// <summary>
+    /// How long a navigation — <c>GotoAsync</c>, <c>ReloadAsync</c>, <c>WaitForURLAsync</c> — waits
+    /// for the page, in milliseconds. Unset, it is <see cref="TimeoutMilliseconds"/>. <c>0</c> waits
+    /// without a limit.
+    /// </summary>
+    /// <remarks>
+    /// A setting of its own because the two waits are for different things: an element that has not
+    /// appeared in thirty seconds is usually missing, while the first page load on a cold test
+    /// environment can take longer than that and still arrive. Raising the one timeout to cover the
+    /// page load made every missing element cost the same minute.
+    /// </remarks>
+    public int? NavigationTimeoutMilliseconds { get; set; }
 
     /// <summary>
     /// The viewport as one value: a named resolution — <c>720p</c>, <c>900p</c>, <c>1080p</c>,
@@ -786,6 +802,13 @@ public sealed class PreceptWebSettings
             $"'Web:Geolocation' in {PreceptSettings.BaseFileName} is not a position: '{Geolocation}'. " +
             "Write it as 'LATITUDE,LONGITUDE' with a decimal point, such as '51.5074,-0.1278'.");
     }
+
+    /// <summary>
+    /// The timeout a context is given for navigations: <see cref="NavigationTimeoutMilliseconds"/>
+    /// where it is set, <see cref="TimeoutMilliseconds"/> where it is not.
+    /// </summary>
+    public int ResolveNavigationTimeout() =>
+        NavigationTimeoutMilliseconds is { } navigation && navigation >= 0 ? navigation : TimeoutMilliseconds;
 
     /// <summary>
     /// <see cref="Proxy"/> as Playwright's own option, or <see langword="null"/> when no server is

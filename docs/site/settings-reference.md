@@ -524,6 +524,10 @@ skips them, so the annotations below can stay in anything you copy.
     // header and the formatting of dates and numbers the page renders.
     "Locale": null,
 
+    // How long a navigation — GotoAsync, ReloadAsync, WaitForURLAsync — waits for the page, in
+    // milliseconds. Unset, it is TimeoutMilliseconds. 0 waits without a limit.
+    "NavigationTimeoutMilliseconds": null,
+
     // Browser permissions granted to every context up front, separated by spaces or commas —
     // geolocation, clipboard-read, notifications.
     "Permissions": null,
@@ -548,7 +552,8 @@ skips them, so the annotations below can stay in anything you copy.
     // from, so a suite does not sign in once per test.
     "StorageState": null,
 
-    // Default timeout for element and navigation waits, in milliseconds.
+    // How long an action waits for its element, in milliseconds — and a navigation too, unless
+    // NavigationTimeoutMilliseconds says otherwise. 0 waits without a limit.
     "TimeoutMilliseconds": 30000,
 
     // The time zone the browser reports, as an IANA name — Europe/London, America/New_York. Unset
