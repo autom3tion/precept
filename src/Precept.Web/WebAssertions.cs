@@ -385,11 +385,16 @@ public static class WebAssertions
             await assert().ConfigureAwait(false);
             return AssertionOutcome.Satisfied;
         }
-        catch (PlaywrightException ex)
+        catch (PlaywrightAssertionException ex)
         {
             // Playwright's message carries the actual value and the call log — every retry it made,
             // and what the page looked like each time. That is the most useful part of a web
             // failure, so it is kept underneath Precept's sentence.
+            //
+            // Only the assertion type, which Playwright throws from 1.65 on for an expectation
+            // that was not met (a closed page and a bad selector included). Any other
+            // PlaywrightException is the browser failing rather than the page being wrong, and
+            // reads as an error, not as "Expected ... but found <a crash>".
             return Failure(ex.Message);
         }
     }

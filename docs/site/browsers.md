@@ -460,6 +460,24 @@ statement of a size wins.
 The context is opened for the test rather than by it, so anything the browser needs to be told
 before the first navigation is a setting rather than something test code can arrange.
 
+### Timeouts
+
+```json
+{
+  "Web": { "TimeoutMilliseconds": 30000, "NavigationTimeoutMilliseconds": 60000 }
+}
+```
+
+`TimeoutMilliseconds` is how long an action, such as a click or a fill, waits for its element.
+`NavigationTimeoutMilliseconds` is how long `GotoAsync`, `ReloadAsync` and `WaitForURLAsync` wait for
+the page. Leave it out and a navigation waits as long as an action does. The two are separate because
+they wait for different things. An element still missing after thirty seconds is usually not coming,
+while the first page load on a cold test environment can take longer and still arrive. `0` in either
+one waits without a limit.
+
+A web assertion has a timeout of its own, `AssertionTimeoutMilliseconds`, described under
+[checks on a page](assertions.md#on-a-page).
+
 ### Locale and time
 
 ```json
@@ -548,7 +566,9 @@ header it names. That is the merge [an array cannot give](configuration.md#confi
 
 The proxy is applied when the browser is launched rather than per context, because the browser is
 launched once for the run and a process-wide connection setting cannot vary per test. `Username`
-and `Password` go alongside `Server` where the proxy authenticates. `Bypass` is normally where a
+and `Password` go alongside `Server` where the proxy authenticates. They are sent to the proxy and
+never to a website, so a site behind a password needs
+[`HttpCredentials`](#reaching-a-protected-environment) as well. `Bypass` is normally where a
 container or a local stub goes, since a proxy cannot route to the agent's own loopback.
 
 ### Browser switches
@@ -576,26 +596,40 @@ with a message about `Web:Args` rather than reaching a browser as a mangled flag
 
 ## The Playwright version
 
-`Precept.Web` ships Playwright 1.64. A test works with Playwright's own `IPage` and `ILocator`, so
-what a Playwright release adds is there to use without waiting for Precept to wrap it. Since 1.62:
+`Precept.Web` ships Playwright 1.65. A test works with Playwright's own `IPage` and `ILocator`, so
+what a Playwright release adds is there to use without waiting for Precept to wrap it. Since 1.64:
 
 | What | How to use it |
 | --- | --- |
-| A locator inside another | `row.Within(table)` searches for `row` inside `table`. |
-| Only the visible matches | `locator.Visible` replaces the `:visible` CSS pseudo-class. |
-| An element in any frame | `page.FrameLocator()` with no selector searches every frame under the page. It fails when the rest of the locator matches in more than one frame. |
-| An element by its aria ref | `page.GetByRef("e2")`, with a ref taken from an aria snapshot. |
-| A dialog closing | The `DialogClosed` event on a page and on a context. |
-| Shadow DOM in the page source | `page.ContentAsync(new() { IncludeShadow = true })`. |
-| Tools a page registers through WebMCP | `page.Webmcp`. Chromium needs `"Args": "--enable-features=WebMCP"`. |
+| A locator written out as C# | `(await page.GetByRef("e2").NormalizeAsync()).ToString()` gives `GetByRole(AriaRole.Button, new() { Name = "Submit" })`, ready to paste into a page object. |
+| A time limit on a CDP command | `cdp.SendAsync(method, args, new() { Timeout = 5000 })`. |
 
-Moving to this version changes four things a suite may notice:
+1.65 also fixes a hang in the debugger. Hovering a locator, or adding it to Watch, used to time out
+with "Function evaluation timed out", and the IDE could stop showing values for the rest of the
+session. The debugger now shows the locator's selector straight away.
 
-- An element inside a hidden iframe now counts as hidden. `ToBeVisibleAsync` fails for it, and an
-  action waits for it, where both used to go through.
-- The browsers are newer: Chromium 156, Firefox 157 and WebKit 27.2. With `InstallBrowsers` set to
+Moving to this version changes these things a suite may notice:
+
+- An action such as a click, a fill or a check now waits for its element to be not
+  [inert](https://playwright.dev/dotnet/docs/actionability#not-inert). An action on an element
+  inside an `inert` region, such as the page behind an open modal dialog, now times out instead of
+  going through.
+- Text the browser does not show, such as the content of a closed `<details>`, is no longer part of
+  an element's accessible name. A `GetByRole` with a `Name`, and an aria snapshot, can match
+  differently.
+- Cookies are matched by the rules of RFC 6265. Reading the cookies for a URL no longer returns a
+  host-only cookie for a subdomain, or a `Path=/api` cookie for `/apiv2`.
+- `Web:Proxy`'s `Username` and `Password` now answer only the proxy. Playwright used to send them to
+  websites too. A site that asks for a password needs
+  [`HttpCredentials`](#reaching-a-protected-environment).
+- A failed web assertion is a `PlaywrightAssertionException`. Precept reports it as an assertion
+  failure, as before. Any other error from Playwright during a check now fails the test with that
+  error, instead of being reported as the value the assertion found.
+- Playwright runs on Node.js 26, which on Linux needs the `libatomic1` library. A full Ubuntu or
+  Debian image normally has it, and Playwright's own 1.65 Docker image does. A slim image may not,
+  and then Playwright fails before any browser is launched. Add `apt-get install -y libatomic1` to
+  the image.
+- The browsers are newer: Chromium 159, Firefox 159 and WebKit 27.2. With `InstallBrowsers` set to
   `Never`, install them again before the first run.
-- Videos are encoded as VP9 instead of VP8. They are still `.webm` files.
-- Ubuntu 20.04 is no longer supported, and on Linux arm64 Chromium is the Chrome for Testing build.
 
 Playwright's [release notes](https://playwright.dev/dotnet/docs/release-notes) have the full list.

@@ -311,6 +311,24 @@ public class WebContextTests
         Check.True(new PreceptWebSettings().ResolveProxy() is null, "and no section at all is no proxy");
     }
 
+    [Test("A navigation waits as long as an action unless it is told otherwise")]
+    public void NavigationTimeout()
+    {
+        Check.Equal(30_000, new PreceptWebSettings().ResolveNavigationTimeout(), "unset, it is the action timeout's default");
+        Check.Equal(
+            12_000,
+            new PreceptWebSettings { TimeoutMilliseconds = 12_000 }.ResolveNavigationTimeout(),
+            "and follows that timeout when only it is changed");
+        Check.Equal(
+            90_000,
+            new PreceptWebSettings { TimeoutMilliseconds = 10_000, NavigationTimeoutMilliseconds = 90_000 }.ResolveNavigationTimeout(),
+            "a navigation timeout of its own wins");
+        Check.Equal(
+            0,
+            new PreceptWebSettings { NavigationTimeoutMilliseconds = 0 }.ResolveNavigationTimeout(),
+            "and 0 is no limit, as Playwright reads it, not 'unset'");
+    }
+
     [Test("The shapes a settings file writes bind onto the settings class")]
     public void SectionBinds()
     {
