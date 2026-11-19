@@ -16,7 +16,7 @@
     <Authors>autom3tion</Authors>
     <Company>autom3tion</Company>
     <Copyright>Copyright (c) autom3tion</Copyright>
-    <VersionPrefix>0.14.0</VersionPrefix>
+    <VersionPrefix>0.15.0</VersionPrefix>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>precept-icon.png</PackageIcon>

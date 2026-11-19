@@ -9,6 +9,12 @@ This file is also the source of the documentation site's
 `docs/site/release-notes.md` by [`eng/release-notes.sh`](eng/release-notes.sh) — that page drops the
 commit and pull request links, which point at a repository its readers cannot see.
 
+## [0.15.0](https://github.com/autom3tion/precept/compare/v0.14.0...v0.15.0) — 2026-11-19
+
+### Features
+
+- Playwright 1.65 and Web:NavigationTimeoutMilliseconds (#36) ([`79d2c46`](https://github.com/autom3tion/precept/commit/79d2c46))
+
 ## [0.14.0](https://github.com/autom3tion/precept/compare/v0.13.0...v0.14.0) — 2026-11-11
 
 ### Features

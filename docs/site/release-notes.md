@@ -17,6 +17,14 @@ went into each release rather than prose written afterwards.
 
 <!-- generated: releases -->
 
+## 0.15.0 {#v0-15-0}
+
+Released 2026-11-19.
+
+### Features
+
+- Playwright 1.65 and Web:NavigationTimeoutMilliseconds
+
 ## 0.14.0 {#v0-14-0}
 
 Released 2026-11-11.
