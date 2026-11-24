@@ -73,6 +73,12 @@ internal static class UiMessages
     public static byte[] Launch(string id, LaunchView launch) =>
         Write(new LaunchMessage(id, launch));
 
+    public static byte[] Variables(string id, IReadOnlyList<VariableSetView> sets) =>
+        Write(new VariablesMessage(id, sets));
+
+    public static byte[] VariablesRefused(string id, string? environment, string reason) =>
+        Write(new VariablesRefusedMessage(id, environment, reason));
+
     /// <summary>Why a run the page asked for was not started.</summary>
     public static byte[] LaunchRefused(string id, string reason) =>
         Write(new LaunchRefusedMessage(id, reason));

@@ -12,6 +12,11 @@
         @* First on the bar, in its colour: which environment this run is on is the thing to see at a glance. *@
         <EnvironmentChip Name="@Page.LaunchEnvironment(Project.Id, Launch)" Among="Project.Facts?.Environments" />
         <span class="rb-scope">@Page.ScopeOf(Project.Id, Launch)</span>
+        @* The names only: which variables this run was handed is worth seeing, what they held is not the page's. *@
+        @if (Launch.Variables is { Count: > 0 } handed)
+        {
+            <span class="chip rb-vars" title="@string.Join(", ", handed)">@(handed.Count == 1 ? "1 variable" : $"{handed.Count} variables")</span>
+        }
         @switch (Launch.State)
         {
             case LaunchState.Building or LaunchState.Running:

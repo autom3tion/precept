@@ -845,3 +845,18 @@ pre .ln { display: block; }
 .grid-bar { flex-wrap: wrap; gap: 8px 12px; }
 .grid-run { flex: 0 1 220px; min-width: 160px; }
 .gf-content { display: flex; flex-direction: column; gap: 8px; min-height: 60vh; }
+
+/* Run variables */
+.vars-scope { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.vars-scope .mud-select { min-width: 200px; max-width: 280px; }
+.vars-hint { font-size: 12px; }
+.vars-intro { font-size: 13px; margin: 8px 0; }
+.vars-inherited { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 13px; }
+.vars-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.vars-table th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 4px; }
+.vars-table th:nth-child(3), .vars-table th:nth-child(4) { width: 64px; }
+.vars-table td { padding: 2px 4px; vertical-align: middle; }
+.vars-input { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; font-family: var(--mono, monospace); padding: 4px 6px; border: 1px solid var(--line-2); border-radius: var(--r-control); background: var(--bg-2); color: inherit; }
+.vars-secret { text-align: center; }
+.vars-empty { padding: 8px 4px; }
+.rb-vars { flex: none; }

@@ -438,6 +438,13 @@ internal sealed class ProjectPage
     /// <summary>Takes a project off the list; the caller has asked the reader first.</summary>
     public bool Remove(string projectId) => _connection.Send(Command("removeProject", projectId));
 
+    /// <summary>
+    /// Asks for one of a project's variable sets to be replaced; null is the set every environment
+    /// gets. False when the page is offline and nothing was sent.
+    /// </summary>
+    public bool SaveVariables(string projectId, string? environment, IReadOnlyList<VariableEdit> variables) =>
+        _connection.Send(Command("setVariables", projectId) with { Environment = environment, Variables = variables });
+
     /// <summary>Opens a run on its own page, with nothing in it selected yet.</summary>
     public void OpenLiveRun(string runId) => _router.Go(Route.Run(runId));
 

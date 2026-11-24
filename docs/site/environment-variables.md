@@ -402,6 +402,9 @@ The unit is `classes` or `tests` depending on `ParallelScope`, the filter clause
 the configuration filter actually removed something, and the missing-overlay warning is suppressed
 for `local` — which has no overlay by design.
 
+For runs you start from the dashboard, set them once per project and environment under
+**Variables** rather than in your shell. See [Run variables](dashboard.md#run-variables).
+
 On CI, keep endpoints and project names in `precept.json` where they can be reviewed, and pass only
 the credentials — the four marked **Credential** above, plus `ConnectionStrings` — from the build's
 secret store. [Running a suite on CI](azure-devops.md) is a worked Azure Pipelines example

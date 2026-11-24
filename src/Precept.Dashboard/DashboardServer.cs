@@ -141,7 +141,13 @@ internal sealed class DashboardServer : IAsyncDisposable
             foldersChanged: () => projects!.FoldersChanged(),
             latestRun: history is null ? null : history.LatestOf);
         var lister = new TestLister(new ProcessRunner(), () => Path.Combine(Path.GetTempPath(), $"precept-tests-{Guid.NewGuid():N}.json"));
-        projects = new ProjectsHub(catalog, broadcastProjects, lister, store.Gate, new ProcessRunner(), stopping);
+        var variables = new VariableStore(VariableStore.PathBeside(addressFile));
+        if (variables.LoadProblem is { } variablesProblem)
+        {
+            await Console.Error.WriteLineAsync($"[Precept] {variablesProblem}").ConfigureAwait(false);
+        }
+
+        projects = new ProjectsHub(catalog, broadcastProjects, lister, store.Gate, new ProcessRunner(), stopping, variables);
         hub.Projects = projects;
         var historyHub = new HistoryHub(history, historyProblem, id => catalog.Find(id)?.Path, broadcastProjects);
         hub.History = historyHub;

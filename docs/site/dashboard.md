@@ -479,6 +479,8 @@ last built.
 
 - **Environment.** Pick one from the list beside the buttons. It offers the default environment and
   every `precept.{environment}.json` in the project.
+- **Variables.** The environment variables the run is handed. See
+  [Run variables](#run-variables).
 - **Output.** The build and the run's console output, up to the last 5,000 lines.
 - **Log →.** On a test that ran, opens it in the **Runs** tab with its full log.
 
@@ -505,6 +507,57 @@ first test. See [What it costs a run](#what-it-costs-a-run).
 
 The dashboard builds the project first, then runs it. A build may take up to 10 minutes and a
 listing up to 2 minutes before the dashboard cancels it.
+
+### Run variables
+
+**Variables**, beside the environment, sets environment variables for the runs the dashboard starts.
+Use it for what does not belong in a committed `precept.{environment}.json`: an API key, a
+password, a connection string. It also overrides any setting for your runs without editing a file,
+because every setting is a variable: `PRECEPT_WEB__HEADLESS=false` overrides `Web:Headless`. See
+[Environment variables](environment-variables.md#the-rule) for how a key becomes a name.
+
+Each project has one set of variables per environment, and one set that every environment gets. A
+run gets the every-environment set first, and the picked environment's set on top of it. A name in
+both takes the environment's value. Names are compared without case, as the settings are.
+
+- **Add variable** adds a row. **Save** replaces the whole set. A row with no name and no value is
+  left out.
+- **Secret** hides the value as you type it. Once it is saved the page never shows it again, even
+  to you: the row says it is set, and typing replaces it. To stop treating a value as secret, type it
+  again.
+- **The run bar** shows how many variables the run was handed, and their names when you point at
+  it. It never shows their values.
+- **A change** applies to the next run. A run already building or running keeps the variables it
+  started with.
+
+The variables go to the test app only. The build gets none, so a secret never reaches MSBuild, a
+binary log or a build server. Your own `PRECEPT_*` variables, set where you started the dashboard,
+are still passed on, and a variable set here replaces one of the same name.
+
+Some names are refused, because the dashboard decides them itself or they change how .NET runs
+rather than how the tests run:
+
+| Refused | Why |
+| --- | --- |
+| `PRECEPT_ENVIRONMENT`, `DOTNET_ENVIRONMENT` | The environment is picked beside the Run button. A variable would have the run report one environment while using the settings of another. |
+| `PRECEPT_DASHBOARD` | The dashboard follows every run it starts, and `Never` would stop that. |
+| `PRECEPT_DASHBOARD_FILE` | It moves the dashboard's own files. A run does not read it. |
+| `DOTNET_*`, `COMPlus_*`, `CORECLR_*`, `COR_*`, `LD_*`, `DYLD_*` | These change the .NET runtime or the loader, and can make the test app load code of their choosing. |
+
+A name can hold letters, digits, `_`, `.` and `-`, and cannot start with a digit. A value can be
+empty, and an empty value is still a value: `PRECEPT_FILTER__EXCLUDE=` clears what the overlay
+set. A boolean has to be spelled `true` or `false` (see
+[Value formats](environment-variables.md#value-formats)).
+
+The variables are kept in `~/.precept/dashboard-variables.json`, next to the project list. Only
+you can read the file, and it holds the values as written, secrets included. It is the same
+protection `dashboard.json` and `dashboard.db` have. A file that is not valid JSON is kept as
+`dashboard-variables.json.bak`, and runs start without variables. A file the dashboard could not
+open is left alone, and changes are not saved until the dashboard restarts. Removing a project
+from the list does not delete its variables: adding it back brings them back.
+
+A test that logs a secret puts it in the run's output and its log, like any other line. The
+dashboard does not hide values in what a test writes.
 
 ### One run per project
 
@@ -553,6 +606,9 @@ port and the page key to `~/.precept/dashboard.json`, which only you can read.
   that only your account can open, and it finds the pipe's name in the run's record.
 - **History** is one file, `~/.precept/dashboard.db`, readable only by you. It holds what your
   tests logged.
+- **Run variables** are one file, `~/.precept/dashboard-variables.json`, readable only by you. The
+  page can save a secret but is never sent one, and the build never gets them. See
+  [Run variables](#run-variables).
 - **The page** needs the key. The link the dashboard prints carries it once. The page stores the
   key in the browser for this address and port only, and takes it out of the address bar. Other
   tabs on the same address use the stored key.
