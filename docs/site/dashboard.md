@@ -451,8 +451,14 @@ copy button on every tile and row copies the file's path, so you can open it fro
 test's files are labelled with the attempt that wrote them.
 
 The trace viewer is Playwright's own, served by the dashboard. It works offline, and the trace
-never leaves your machine. A trace from a newer Playwright than the dashboard's own may not open.
-Copy its path and run `pwsh bin/Debug/net10.0/playwright.ps1 show-trace <file>` in the test
+never leaves your machine. A trace opens in the viewer of the Playwright that recorded it, which
+the build copied into the test app's folder as `bin/Debug/net10.0/.playwright`. Your project can
+move to a newer Playwright than the dashboard was built with, and its traces still open.
+
+A trace that is not inside the test app's folder, because `ArtifactDirectory` puts it elsewhere,
+opens in the viewer built into the dashboard. If that viewer is older than the Playwright that
+recorded the trace, it reports that the trace "was created by a newer version of Playwright". Copy
+the trace's path and run `pwsh bin/Debug/net10.0/playwright.ps1 show-trace <file>` in the test
 project, which uses the project's own Playwright.
 
 The dashboard opens only files a run reported, for as long as it keeps that run and the file is
@@ -568,7 +574,10 @@ dashboard for any other file on the machine.
 
 The trace viewer runs on a second port that the dashboard picks at startup. A trace shows pages
 of the application under test, and on its own port nothing in them can reach the page key. The
-viewer gets a trace through a random link that works for one hour and opens only that file.
+viewer gets a trace through a random link that works for one hour and opens only that file. When
+the viewer comes from the test app's folder, the dashboard serves only the files that were in that
+folder when you opened the trace. It does not use a `.playwright` folder that is a link, or one
+above the folder that holds `PreceptRuns`.
 
 The dashboard builds and runs a project only when you open it or press **Run**. Adding a folder
 asks MSBuild to evaluate each project in it, which runs that project's MSBuild files. Add only
