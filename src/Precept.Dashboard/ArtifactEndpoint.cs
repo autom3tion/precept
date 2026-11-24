@@ -37,7 +37,7 @@ internal static class ArtifactEndpoint
     /// <summary>A trace the viewer may load: the same allow-list, answered with a viewer URL instead of the file.</summary>
     public static IResult IssueTrace(SessionStore store, RunStore? history, TraceViewer viewer, int viewerPort, string? run, string? path) =>
         IsServable(store, history, run, path)
-            ? Results.Json(new { url = $"http://127.0.0.1:{viewerPort}/index.html?trace=/t/{viewer.Issue(path)}" })
+            ? Results.Json(new { url = $"http://127.0.0.1:{viewerPort}{viewer.Issue(path)}" })
             : Results.NotFound();
 
     public static bool IsServable(SessionStore store, RunStore? history, string? run, [NotNullWhen(true)] string? path)

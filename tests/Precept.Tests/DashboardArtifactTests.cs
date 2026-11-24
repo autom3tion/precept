@@ -261,7 +261,7 @@ public class DashboardArtifactTests
 
         Check.Equal(server.ViewerPort, url.Port, "the viewer has a port of its own");
         Check.True(server.ViewerPort != server.Address.Port, "not the dashboard's port");
-        Check.Equal("/index.html", url.AbsolutePath, "the viewer's page");
+        Check.Equal($"/v/{TraceViewer.BuiltInId}/index.html", url.AbsolutePath, "the built-in viewer: no app folder holds this trace");
         var trace = System.Web.HttpUtility.ParseQueryString(url.Query)["trace"]!;
         Check.True(trace.StartsWith("/t/", StringComparison.Ordinal), "the viewer fetches the trace from its own origin");
         using var bare = new HttpClient();
@@ -298,7 +298,7 @@ public class DashboardArtifactTests
         await using var server = await DashboardServer.StartAsync(0, AddressFile(), CancellationToken.None);
         using var bare = new HttpClient();
 
-        foreach (var path in new[] { "/index.html", "/sw.bundle.js" })
+        foreach (var path in new[] { "/v/builtin/index.html", "/v/builtin/sw.bundle.js" })
         {
             var response = await bare.GetAsync(ViewerUrl(server, path));
             Check.Equal(HttpStatusCode.OK, response.StatusCode, $"{path} is embedded");
@@ -308,9 +308,11 @@ public class DashboardArtifactTests
             Check.Equal("no-referrer", string.Join(",", response.Headers.GetValues("Referrer-Policy")), $"{path}: no referrer");
         }
 
-        Check.Equal("text/html", (await bare.GetAsync(ViewerUrl(server, "/index.html"))).Content.Headers.ContentType?.MediaType, "typed");
-        Check.Equal(HttpStatusCode.NoContent, (await bare.GetAsync(ViewerUrl(server, "/ping"))).StatusCode, "the viewer's keep-alive");
-        Check.Equal(HttpStatusCode.NotFound, (await bare.GetAsync(ViewerUrl(server, "/nothing.js"))).StatusCode, "nothing else");
+        Check.Equal("text/html", (await bare.GetAsync(ViewerUrl(server, "/v/builtin/index.html"))).Content.Headers.ContentType?.MediaType, "typed");
+        Check.Equal(HttpStatusCode.NoContent, (await bare.GetAsync(ViewerUrl(server, "/v/builtin/ping"))).StatusCode, "the viewer's keep-alive, relative to its page");
+        Check.Equal(HttpStatusCode.NotFound, (await bare.GetAsync(ViewerUrl(server, "/v/builtin/nothing.js"))).StatusCode, "nothing else");
+        Check.Equal(HttpStatusCode.NotFound, (await bare.GetAsync(ViewerUrl(server, "/sw.bundle.js"))).StatusCode, "no viewer at the root, whose worker would control every other viewer's page");
+        Check.Equal(HttpStatusCode.NotFound, (await bare.GetAsync(ViewerUrl(server, "/v/0123456789abcdef/index.html"))).StatusCode, "no app viewer no trace has found");
     }
 
     [Test("The viewer port answers none of the dashboard's routes, and refuses a foreign Host")]
@@ -324,8 +326,103 @@ public class DashboardArtifactTests
         Check.True((await http.GetAsync(ViewerUrl(server, "/_framework/blazor.webassembly.js"))).StatusCode != HttpStatusCode.OK, "no dashboard page files");
         Check.True((await http.GetAsync($"{server.Address.PageUrl}sw.bundle.js")).StatusCode != HttpStatusCode.OK, "and no viewer files on the dashboard port");
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, ViewerUrl(server, "/index.html"));
+        using var request = new HttpRequestMessage(HttpMethod.Get, ViewerUrl(server, "/v/builtin/index.html"));
         request.Headers.Host = $"attacker.example:{server.ViewerPort}";
         Check.Equal(HttpStatusCode.BadRequest, (await http.SendAsync(request)).StatusCode, "a rebound hostname is refused");
+    }
+
+    /// <summary>A build output the way Playwright and a run leave it: the viewer under .playwright, PreceptRuns beside it.</summary>
+    private (string App, string Viewer) AppFolder()
+    {
+        var app = Dir().CreateSubdirectory("app");
+        app.CreateSubdirectory(RunRecord.FolderName);
+        var viewer = Path.Combine(app.FullName, TraceViewer.AppViewerFolder);
+        Directory.CreateDirectory(Path.Combine(viewer, "assets"));
+        File.WriteAllText(Path.Combine(viewer, "index.html"), "<!-- the app's viewer -->");
+        File.WriteAllText(Path.Combine(viewer, "sw.bundle.js"), "// the app's worker");
+        File.WriteAllText(Path.Combine(viewer, "assets", "chunk.js"), "// a chunk");
+        return (app.FullName, viewer);
+    }
+
+    private static string TraceIn(string folder)
+    {
+        var dir = Directory.CreateDirectory(Path.Combine(folder, "PreceptArtifacts", "run", "test"));
+        var trace = Path.Combine(dir.FullName, "trace.zip");
+        File.WriteAllBytes(trace, [0x50, 0x4B, 3, 4]);
+        return trace;
+    }
+
+    [Test("A trace opens in the Playwright viewer of the app that recorded it, not the one built into the tool")]
+    public async Task TraceOpensInTheAppsOwnViewer()
+    {
+        var (app, _) = AppFolder();
+        var trace = TraceIn(app);
+        await using var server = await DashboardServer.StartAsync(0, AddressFile(), CancellationToken.None);
+        var run = await RunAsync(server, trace);
+        using var http = DashboardTestPage.Http(server);
+        using var bare = new HttpClient();
+
+        var url = new Uri(await TraceUrlAsync(http, server, run, trace));
+        var segments = url.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        Check.Equal(3, segments.Length, "/v/<id>/index.html");
+        Check.Equal("v", segments[0], "under /v/");
+        Check.Equal(16, segments[1].Length, "a viewer of the app's, not the built-in one");
+        Check.Equal("index.html", segments[2], "the viewer's page");
+        var root = $"/v/{segments[1]}/";
+
+        var page = await bare.GetAsync(ViewerUrl(server, root + "index.html"));
+        Check.Equal(HttpStatusCode.OK, page.StatusCode, "the app's page");
+        Check.Equal("<!-- the app's viewer -->", await page.Content.ReadAsStringAsync(), "from the app's folder");
+        Check.Equal("text/html", page.Content.Headers.ContentType?.MediaType, "typed");
+        Check.Equal("frame-ancestors 'none'", string.Join(";", page.Headers.GetValues("Content-Security-Policy")), "never framed, like the built-in one");
+        Check.Equal("// the app's worker", await bare.GetStringAsync(ViewerUrl(server, root + "sw.bundle.js")), "its own worker, scoped to its own folder");
+        Check.Equal("// a chunk", await bare.GetStringAsync(ViewerUrl(server, root + "assets/chunk.js")), "and what it loads");
+        Check.Equal(HttpStatusCode.NoContent, (await bare.GetAsync(ViewerUrl(server, root + "ping"))).StatusCode, "its keep-alive");
+        Check.Equal(HttpStatusCode.NotFound, (await bare.GetAsync(ViewerUrl(server, root + "nothing.js"))).StatusCode, "nothing the folder does not hold");
+
+        var token = System.Web.HttpUtility.ParseQueryString(url.Query)["trace"]!;
+        Check.Equal(HttpStatusCode.OK, (await bare.GetAsync(ViewerUrl(server, token))).StatusCode, "and the trace itself");
+    }
+
+    [Test("A viewer file added after the trace was opened, or reached by climbing, is not served")]
+    public async Task AppViewerServesOnlyWhatItListed()
+    {
+        var (app, viewer) = AppFolder();
+        var trace = TraceIn(app);
+        File.WriteAllText(Path.Combine(app, "secret.txt"), "secret");
+        await using var server = await DashboardServer.StartAsync(0, AddressFile(), CancellationToken.None);
+        var run = await RunAsync(server, trace);
+        using var http = DashboardTestPage.Http(server);
+        using var bare = new HttpClient();
+
+        var root = new Uri(await TraceUrlAsync(http, server, run, trace)).AbsolutePath[..^"index.html".Length];
+        File.WriteAllText(Path.Combine(viewer, "late.js"), "// late");
+
+        Check.Equal(HttpStatusCode.NotFound, (await bare.GetAsync(ViewerUrl(server, root + "late.js"))).StatusCode, "not listed when the trace was opened");
+        Check.True((await bare.GetAsync(ViewerUrl(server, root + "..%2F..%2F..%2F..%2F..%2Fsecret.txt"))).StatusCode != HttpStatusCode.OK, "a path is a key, not a place");
+    }
+
+    [Test("The app's viewer is looked for no further up than the app's own folder, and not through a link")]
+    public void AppViewerIsTheAppsOwn()
+    {
+        var (app, viewer) = AppFolder();
+        Check.Equal<string?>(viewer, TraceViewer.FindAppViewer(TraceIn(app)), "the nearest viewer above the trace");
+
+        // A viewer above the folder that holds PreceptRuns belongs to something else.
+        var outer = Dir();
+        Directory.CreateDirectory(Path.Combine(outer.FullName, TraceViewer.AppViewerFolder));
+        File.WriteAllText(Path.Combine(outer.FullName, TraceViewer.AppViewerFolder, "index.html"), "");
+        File.WriteAllText(Path.Combine(outer.FullName, TraceViewer.AppViewerFolder, "sw.bundle.js"), "");
+        var bare = outer.CreateSubdirectory("app");
+        bare.CreateSubdirectory(RunRecord.FolderName);
+        Check.Equal<string?>(null, TraceViewer.FindAppViewer(TraceIn(bare.FullName)), "not past the app's folder");
+
+        // An app folder whose .playwright is a link to somewhere else.
+        var linked = Dir().CreateSubdirectory("app");
+        linked.CreateSubdirectory(RunRecord.FolderName);
+        Directory.CreateSymbolicLink(Path.Combine(linked.FullName, ".playwright"), Path.Combine(app, ".playwright"));
+        Check.Equal<string?>(null, TraceViewer.FindAppViewer(TraceIn(linked.FullName)), "a linked viewer is not the app's own");
+
+        Check.Equal<string?>(null, TraceViewer.FindAppViewer(TraceIn(Dir().FullName)), "no viewer anywhere: the built-in one");
     }
 }
