@@ -148,6 +148,12 @@ internal sealed class VariableStore
                     return $"The value of {name} has a NUL character in it.";
                 }
 
+                // A stored secret was checked when it was saved; one being kept is not checked again.
+                if (edit.Value is not null && SettingsSchema.Default.ValueProblem(name, value) is { } wrong)
+                {
+                    return wrong;
+                }
+
                 variables.Add(new StoredVariable(name, value, edit.Secret) { Origin = OriginOf(edit.Origin) });
             }
 
@@ -210,6 +216,29 @@ internal sealed class VariableStore
             }
 
             return new ResolvedVariables(merged.Values.ToDictionary(v => v.Name, v => v.Value, StringComparer.Ordinal), null);
+        }
+    }
+
+    /// <summary>
+    /// The variables a run on <paramref name="environment"/> gets, each with whether it came from the
+    /// every-environment set: <see cref="Resolve"/>'s answer, for the settings view, values and all.
+    /// The values never leave the dashboard for a secret; the view masks them.
+    /// </summary>
+    public IReadOnlyList<(StoredVariable Variable, bool ForAll)> Layered(string projectPath, string environment)
+    {
+        lock (_gate)
+        {
+            var merged = new Dictionary<string, (StoredVariable, bool)>(StringComparer.OrdinalIgnoreCase);
+            var sets = SetsOf(projectPath);
+            foreach (var set in sets.Where(set => set.Environment is null).Concat(sets.Where(set => set.Environment == environment)))
+            {
+                foreach (var variable in set.Variables)
+                {
+                    merged[variable.Name] = (variable, set.Environment is null);
+                }
+            }
+
+            return [.. merged.Values];
         }
     }
 
@@ -300,6 +329,21 @@ internal static class VariableNames
     // preloaded library runs code of the variable's choosing in the test app. The page key is what
     // keeps a stranger from the Run button; this keeps one stolen key from being a way to load code.
     private static readonly string[] RuntimePrefixes = ["DOTNET_", "COMPLUS_", "CORECLR_", "COR_", "LD_", "DYLD_"];
+
+    // Matched against the name with '_', '.', '-' and ':' taken out, so API_KEY and ApiKey are one word.
+    // WEBHOOK because a webhook's address is its credential: anyone holding a Teams one can post to it.
+    private static readonly string[] SecretWords =
+        ["PASSWORD", "PASSWD", "PWD", "SECRET", "TOKEN", "APIKEY", "ACCESSKEY", "PRIVATEKEY", "CONNECTIONSTRING", "CREDENTIAL", "WEBHOOK"];
+
+    /// <summary>
+    /// Whether a variable or settings key reads as a secret: an import starts it ticked, and the
+    /// settings view hides its value. A guess from the name, and only ever a reason to hide more.
+    /// </summary>
+    public static bool LooksSecret(string name)
+    {
+        var word = new string([.. name.Where(char.IsAsciiLetterOrDigit)]).ToUpperInvariant();
+        return SecretWords.Any(secret => word.Contains(secret, StringComparison.Ordinal));
+    }
 
     /// <summary>Null when the name can be set, or why it cannot.</summary>
     public static string? Problem(string name)

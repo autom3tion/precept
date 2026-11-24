@@ -19,11 +19,6 @@ internal static class RunSettingsReader
     /// <summary>Far beyond any real <c>.runsettings</c>; a bigger body is refused before it is read.</summary>
     public const int MaxBytes = 256 * 1024;
 
-    // Matched against the name with '_', '.' and '-' taken out, so API_KEY and ApiKey are one word.
-    // WEBHOOK because a webhook's address is its credential: anyone holding a Teams one can post to it.
-    private static readonly string[] SecretWords =
-        ["PASSWORD", "PASSWD", "PWD", "SECRET", "TOKEN", "APIKEY", "ACCESSKEY", "PRIVATEKEY", "CONNECTIONSTRING", "CREDENTIAL", "WEBHOOK"];
-
     public static RunSettingsImport Read(string xml)
     {
         XDocument document;
@@ -74,7 +69,7 @@ internal static class RunSettingsReader
             else
             {
                 // As written: VSTest expands nothing in these, and neither does the dashboard.
-                variables.Add(new ImportedVariable(name, element.Value, LooksSecret(name)));
+                variables.Add(new ImportedVariable(name, element.Value, VariableNames.LooksSecret(name)));
             }
         }
 
@@ -86,12 +81,5 @@ internal static class RunSettingsReader
         }
 
         return new RunSettingsImport(variables, skipped, variables.Count == 0 && skipped.Count == 0 ? "The file sets no environment variables." : null);
-    }
-
-    /// <summary>The guess the page starts a row's Secret box with; the reader can untick it before saving.</summary>
-    public static bool LooksSecret(string name)
-    {
-        var word = new string([.. name.Where(char.IsAsciiLetterOrDigit)]).ToUpperInvariant();
-        return SecretWords.Any(secret => word.Contains(secret, StringComparison.Ordinal));
     }
 }

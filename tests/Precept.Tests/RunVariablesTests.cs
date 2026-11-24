@@ -255,8 +255,8 @@ public class RunVariablesTests
         Check.Equal("false", read.Variables[0].Value, "a value");
         Check.Equal("  kept as written %HOME%  ", read.Variables.Single(v => v.Name == "SPACED").Value, "as written, nothing expanded or trimmed");
         Check.Equal("API_PASSWORD,Shop.ApiKey", string.Join(",", read.Variables.Where(v => v.Secret).Select(v => v.Name)), "secret-looking names start secret");
-        Check.True(RunSettingsReader.LooksSecret("PRECEPT_REPORTING__TEAMS__WEBHOOKURL"), "a webhook's address is its credential");
-        Check.False(RunSettingsReader.LooksSecret("PRECEPT_WEB__HEADLESS"), "a setting is not");
+        Check.True(VariableNames.LooksSecret("PRECEPT_REPORTING__TEAMS__WEBHOOKURL"), "a webhook's address is its credential");
+        Check.False(VariableNames.LooksSecret("PRECEPT_WEB__HEADLESS"), "a setting is not");
 
         string Why(string name) => read.Skipped.Single(s => s.Name == name).Reason;
         Check.Contains("more than once", Why("precept_web__headless"), "a name twice, in any case, keeps the first");

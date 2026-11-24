@@ -44,6 +44,7 @@ namespace Precept.Dashboard;
 [JsonDerivedType(typeof(SettingsMessage), "settings")]
 [JsonDerivedType(typeof(VariablesMessage), "variables")]
 [JsonDerivedType(typeof(VariablesRefusedMessage), "variablesRefused")]
+[JsonDerivedType(typeof(ProjectSettingsMessage), "projectSettings")]
 public record UiMessage;
 
 /// <summary>A run appeared, or its status changed.</summary>
@@ -161,6 +162,12 @@ public sealed record VariablesMessage(string Id, IReadOnlyList<VariableSetView> 
 
 /// <summary>Why a set the page asked to save was not saved, sent to that page only; nothing changed.</summary>
 public sealed record VariablesRefusedMessage(string Id, string? Environment, string Reason) : UiMessage;
+
+/// <summary>
+/// The answer to one page's <c>projectSettings</c>, sent to that page only and matched by
+/// <see cref="RequestId"/>: either the settings, or why there are none.
+/// </summary>
+public sealed record ProjectSettingsMessage(string RequestId, string Id, SettingsView? Settings, string? Problem) : UiMessage;
 
 /// <summary>Which stream a binary frame for the page belongs to: the JSON in front of the run's frame.</summary>
 public sealed record FrameMeta(string Run, string TestId, string Name);

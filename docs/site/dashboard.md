@@ -481,6 +481,8 @@ last built.
   every `precept.{environment}.json` in the project.
 - **Variables.** The environment variables the run is handed, typed in or imported from a
   `.runsettings` file. See [Run variables](#run-variables).
+- **Project settings.** Every setting the run gets, where it comes from, and an override for any of
+  them. See [Project settings](#project-settings).
 - **Output.** The build and the run's console output, up to the last 5,000 lines.
 - **Log →.** On a test that ran, opens it in the **Runs** tab with its full log.
 
@@ -591,8 +593,14 @@ rather than how the tests run:
 
 A name can hold letters, digits, `_`, `.` and `-`, and cannot start with a digit. A value can be
 empty, and an empty value is still a value: `PRECEPT_FILTER__EXCLUDE=` clears what the overlay
-set. A boolean has to be spelled `true` or `false` (see
-[Value formats](environment-variables.md#value-formats)).
+set.
+
+A variable that sets a Precept setting is checked against that setting's type when you save it,
+because a value the run cannot bind stops it before its first test. A boolean has to be `true` or
+`false`, a number a whole number, and a setting with fixed choices one of its names, such as `Class`
+or `Test` for `ParallelScope` (see [Value formats](environment-variables.md#value-formats)). A
+setting that allows no value can be left empty. A variable that sets no setting Precept knows is
+not checked.
 
 The variables are kept in `~/.precept/dashboard-variables.json`, next to the project list. Only
 you can read the file, and it holds the values as written, secrets included. It is the same
@@ -603,6 +611,50 @@ from the list does not delete its variables: adding it back brings them back.
 
 A test that logs a secret puts it in the run's output and its log, like any other line. The
 dashboard does not hide values in what a test writes.
+
+### Project settings
+
+**Project settings**, beside **Variables**, shows every setting the project's runs get on one
+environment, where each value comes from, and lets you override any of them for the runs the
+dashboard starts. Nothing in it writes to a settings file.
+
+Each row is one setting, with the variable that sets it under its key, and one column per place a
+value can come from, in the order a run applies them:
+
+| Column | Where the value comes from |
+| --- | --- |
+| **Default** | The setting's default, when Precept states one. A default the machine decides, such as `MaxParallelism`, is left blank. |
+| **precept.json** | The project's settings file. |
+| **precept.{environment}.json** | The picked environment's overlay. |
+| **Dashboard's environment** | A `PRECEPT_*` variable set where you started the dashboard. Every run the dashboard starts inherits it. The column appears only when there is one. |
+| **Run variable** | The project's [run variables](#run-variables) for this environment. |
+| **A run gets** | The value a run gets, and which column it came from: the last one that sets it. |
+
+- **The list** shows the settings that something sets. Tick **Every setting, not only those set**
+  to list every setting Precept has, at its default, so you can override one the files leave
+  alone. The filter matches a key, a variable name or a value.
+- **Override** opens an editor in the row. A boolean or a setting with fixed choices is picked from
+  a list, anything else is typed, and **Secret** hides it as in the Variables dialog. **Save** adds
+  the variable to this environment's run variables, so it also appears under **Variables**.
+- **Change** and **Remove** appear on a setting this environment's run variables already override.
+  One from the set every environment gets says **every environment**; change or remove that one
+  under **Variables**.
+- **No override** is offered for `Environment`, which the environment picker decides, or for
+  `Dashboard`. A list or map, such as `TestData:Files`, is set one entry at a time: the row says
+  which variable sets the first entry. Hover over the dash for the reason.
+- **Hidden values.** A setting whose name reads as a secret, such as `Reporting:Teams:WebhookUrl`
+  or `Web:HttpCredentials:Password`, has every value masked, including the one in the file. So
+  does a setting overridden by a secret run variable. The page is never sent those values.
+- **An empty value** is shown as `""`. It is a value, and replaces whatever came before it.
+- **A key Precept does not know**, such as a section of your own or a misspelt key, is listed in
+  italics as "not a Precept setting".
+- **Notes** above the table say when the picked environment has no overlay file, or when a file
+  could not be read.
+
+The settings files are read from the project folder. A build copies them beside the test app,
+which is where a run reads them, so the two match once the project is built. The settings, their
+types and their defaults are those of the dashboard's own Precept version. A project on an older or
+newer Precept may have a setting the dashboard lists as unknown, or lack one it lists.
 
 ### One run per project
 

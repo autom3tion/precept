@@ -50,6 +50,9 @@ internal sealed class ProjectsState(Func<DateTimeOffset>? clock = null)
     /// <summary>A set this page asked to save was refused: the project, the set's environment, and why.</summary>
     public event Action<string, string?, string>? VariablesRefused;
 
+    /// <summary>The answer to this page's request for a project's settings.</summary>
+    public event Action<ProjectSettingsMessage>? SettingsArrived;
+
     /// <summary>A listing arrived: the project, and whether this page saw it being built rather than replayed.</summary>
     public event Action<string, TestListing?, bool>? Listed;
 
@@ -176,6 +179,9 @@ internal sealed class ProjectsState(Func<DateTimeOffset>? clock = null)
                 break;
             case VariablesRefusedMessage m:
                 VariablesRefused?.Invoke(m.Id, m.Environment, m.Reason);
+                break;
+            case ProjectSettingsMessage m:
+                SettingsArrived?.Invoke(m);
                 break;
             case ReplayedMessage:
                 Replayed = true;

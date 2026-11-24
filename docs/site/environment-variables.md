@@ -405,6 +405,8 @@ for `local` — which has no overlay by design.
 
 For runs you start from the dashboard, set them once per project and environment under
 **Variables** rather than in your shell. See [Run variables](dashboard.md#run-variables).
+**Project settings** lists every setting of a project with the variable that sets it, and where
+the value a run gets comes from. See [Project settings](dashboard.md#project-settings).
 
 On CI, keep endpoints and project names in `precept.json` where they can be reviewed, and pass only
 the credentials — the four marked **Credential** above, plus `ConnectionStrings` — from the build's

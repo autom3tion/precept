@@ -76,6 +76,9 @@ internal static class UiMessages
     public static byte[] Variables(string id, IReadOnlyList<VariableSetView> sets) =>
         Write(new VariablesMessage(id, sets));
 
+    public static byte[] ProjectSettings(string requestId, string id, SettingsView? settings, string? problem) =>
+        Write(new ProjectSettingsMessage(requestId, id, settings, problem));
+
     public static byte[] VariablesRefused(string id, string? environment, string reason) =>
         Write(new VariablesRefusedMessage(id, environment, reason));
 

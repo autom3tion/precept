@@ -72,6 +72,16 @@ internal sealed class ProjectsHub
         _launcher = new RunLauncher(runner, catalog.Find, ListingFor, LaunchChanged, AppendOutput, folder => RunStarting?.Invoke(folder), _variables.Resolve);
     }
 
+    /// <summary>
+    /// The variables the dashboard holds, which every run it starts inherits; its own process's by
+    /// default. A test sets it, because the machine running the suite has variables of its own.
+    /// </summary>
+    public Func<IReadOnlyDictionary<string, string>> InheritedVariables { get; set; } = ProcessVariables;
+
+    private static IReadOnlyDictionary<string, string> ProcessVariables() =>
+        Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>()
+            .ToDictionary(e => (string)e.Key, e => e.Value as string ?? "", StringComparer.Ordinal);
+
     /// <summary>Told the run folder of an app about to start. Set once, by whoever watches for runs.</summary>
     public Action<string>? RunStarting { get; set; }
 
@@ -238,7 +248,32 @@ internal sealed class ProjectsHub
             case "setVariables" when !string.IsNullOrEmpty(command.Id) && command.Variables is not null:
                 SaveVariables(page, command.Id, command.Environment, command.Variables);
                 break;
+
+            case "projectSettings" when !string.IsNullOrEmpty(command.Id) && !string.IsNullOrEmpty(command.RequestId):
+                page.Send(Settings(command.RequestId, command.Id, command.Environment));
+                break;
         }
+    }
+
+    /// <summary>
+    /// A project's settings on one of its environments, every layer of every key, for the page that
+    /// asked. The environment must be one the project has, so the only files read are its own.
+    /// </summary>
+    private byte[] Settings(string requestId, string id, string? environment)
+    {
+        if (_catalog.Find(id) is not { Facts: { } facts } project)
+        {
+            return UiMessages.ProjectSettings(requestId, id, null, "The project is not ready.");
+        }
+
+        var picked = environment ?? facts.DefaultEnvironment;
+        if (!facts.Environments.Contains(picked, StringComparer.Ordinal))
+        {
+            return UiMessages.ProjectSettings(requestId, id, null, "The project has no such environment.");
+        }
+
+        var view = ProjectSettings.Build(Path.GetDirectoryName(project.Path)!, picked, SettingsSchema.Default, InheritedVariables(), _variables.Layered(project.Path, picked));
+        return UiMessages.ProjectSettings(requestId, id, view, null);
     }
 
     /// <summary>

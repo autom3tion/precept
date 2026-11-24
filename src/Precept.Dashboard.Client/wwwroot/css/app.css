@@ -875,3 +875,32 @@ pre .ln { display: block; }
 .vars-change.changed { color: var(--accent); background: var(--accent-soft); }
 .vars-origin { font-size: 11px; overflow-wrap: anywhere; }
 .vars-removed { font-size: 12px; color: var(--fail); margin: 6px 0 0; overflow-wrap: anywhere; }
+
+/* Settings */
+.set-tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.set-tools .mud-select { min-width: 160px; max-width: 240px; flex: none; }
+.set-filter { flex: 1 1 220px; min-width: 0; font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--line-2); border-radius: var(--r-control); background: var(--bg-2); color: inherit; }
+.set-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.set-intro { font-size: 13px; margin: 8px 0; }
+.set-scroll { overflow: auto; max-height: 62vh; border: 1px solid var(--line-2); border-radius: var(--r-control); }
+.set-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.set-table th { position: sticky; top: 0; z-index: 1; background: var(--bg-2); text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line-2); white-space: nowrap; }
+.set-table td { padding: 6px 8px; vertical-align: top; border-bottom: 1px solid var(--line-2); }
+.set-key { min-width: 220px; }
+.set-name { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.set-var { display: block; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.set-flag { display: inline-block; font-size: 11px; color: var(--skip); margin-top: 2px; }
+tr.unknown .set-name { font-style: italic; }
+.set-val { font-family: var(--mono, monospace); font-size: 12px; overflow-wrap: anywhere; max-width: 260px; }
+.set-over { min-width: 140px; }
+.set-scope { display: block; font-size: 11px; }
+.set-actions { display: flex; gap: 10px; margin-top: 2px; }
+.set-edit { display: flex; flex-direction: column; gap: 6px; min-width: 220px; }
+.set-secret { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+.set-edit-actions { display: flex; gap: 6px; }
+.set-edit-problem { font-size: 12px; }
+.set-effective { font-weight: 600; }
+.set-source { display: block; font-family: inherit; font-weight: 400; font-size: 11px; color: var(--muted); }
+.set-source.override { color: var(--accent); }
+.set-source.inherited { color: var(--skip); }
+.set-empty { padding: 12px 8px; }
