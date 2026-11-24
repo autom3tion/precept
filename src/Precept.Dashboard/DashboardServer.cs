@@ -255,6 +255,11 @@ internal sealed class DashboardServer : IAsyncDisposable
         app.MapPost("/api/trace", (string? run, string? path) =>
             ArtifactEndpoint.IssueTrace(store, history, viewer, viewerPort, run, path));
 
+        // The key is checked above like every other /api route. Over HTTP rather than the page's
+        // socket: a command there is capped at UiHub.MaxCommandBytes, and JSON writes every '<' of an
+        // XML file as six characters. Reading a file saves nothing, so a stray request changes nothing.
+        app.MapPost("/api/runsettings", RunSettingsEndpoint.HandleAsync);
+
         StaticAssets.Map(app);
 
         await app.StartAsync(cancellationToken).ConfigureAwait(false);

@@ -2,7 +2,11 @@ using System.Text.Json;
 
 namespace Precept.Dashboard.Projects;
 
-internal sealed record StoredVariable(string Name, string Value, bool Secret);
+internal sealed record StoredVariable(string Name, string Value, bool Secret)
+{
+    /// <summary>The file it was imported from; null for one typed in.</summary>
+    public string? Origin { get; init; }
+}
 
 /// <summary>One project's variables for one environment; a null environment is every environment.</summary>
 internal sealed record StoredVariableSet(string? Environment, IReadOnlyList<StoredVariable> Variables);
@@ -76,7 +80,7 @@ internal sealed class VariableStore
         {
             return [.. SetsOf(projectPath).Select(set => new VariableSetView(
                 set.Environment,
-                [.. set.Variables.Select(v => new VariableView(v.Name, v.Secret ? null : v.Value, v.Secret))]))];
+                [.. set.Variables.Select(v => new VariableView(v.Name, v.Secret ? null : v.Value, v.Secret) { Origin = v.Origin })]))];
         }
     }
 
@@ -144,7 +148,7 @@ internal sealed class VariableStore
                     return $"The value of {name} has a NUL character in it.";
                 }
 
-                variables.Add(new StoredVariable(name, value, edit.Secret));
+                variables.Add(new StoredVariable(name, value, edit.Secret) { Origin = OriginOf(edit.Origin) });
             }
 
             var full = Path.GetFullPath(projectPath);
@@ -208,6 +212,10 @@ internal sealed class VariableStore
             return new ResolvedVariables(merged.Values.ToDictionary(v => v.Name, v => v.Value, StringComparer.Ordinal), null);
         }
     }
+
+    // A file name, for display: anything longer or stranger is not one, and is dropped rather than refused.
+    private static string? OriginOf(string? origin) =>
+        origin is { Length: > 0 and <= 260 } && !origin.Any(char.IsControl) ? origin : null;
 
     // Called with the gate held.
     private IReadOnlyList<StoredVariableSet> SetsOf(string projectPath)

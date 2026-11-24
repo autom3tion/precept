@@ -1,8 +1,11 @@
 extern alias client;
 
+using System.Net;
+using System.Text;
 using System.Text.Json;
 using Precept.Dashboard;
 using Precept.Dashboard.Projects;
+using RowChange = client::Precept.Dashboard.Client.Catalog.RowChange;
 using VariablesEditor = client::Precept.Dashboard.Client.Catalog.VariablesEditor;
 
 namespace Precept.Tests;
@@ -219,6 +222,130 @@ public class RunVariablesTests
 
         editor.Remove(editor.Rows.Single(r => r.Name == "PLAIN"));
         Check.False(editor.Edits().Any(e => e.Name == "PLAIN"), "a removed row is not sent");
+    }
+
+    private const string Settings = """
+        <?xml version="1.0" encoding="utf-8"?>
+        <RunSettings>
+          <!-- a comment is fine -->
+          <RunConfiguration>
+            <ResultsDirectory>./TestResults</ResultsDirectory>
+            <EnvironmentVariables>
+              <PRECEPT_WEB__HEADLESS>false</PRECEPT_WEB__HEADLESS>
+              <API_PASSWORD>hunter2</API_PASSWORD>
+              <Shop.ApiKey>abc</Shop.ApiKey>
+              <SPACED>  kept as written %HOME%  </SPACED>
+              <precept_web__headless>true</precept_web__headless>
+              <DOTNET_STARTUP_HOOKS>/tmp/x.dll</DOTNET_STARTUP_HOOKS>
+              <NESTED><Inner>1</Inner></NESTED>
+            </EnvironmentVariables>
+          </RunConfiguration>
+          <TestRunParameters>
+            <Parameter name="BaseUrl" value="https://shop.test" />
+          </TestRunParameters>
+        </RunSettings>
+        """;
+
+    [Test("A .runsettings file gives its environment variables, and says why each other entry is not taken")]
+    public void ReadsRunSettings()
+    {
+        var read = RunSettingsReader.Read(Settings);
+        Check.True(read.Problem is null, "read cleanly");
+        Check.Equal("PRECEPT_WEB__HEADLESS,API_PASSWORD,Shop.ApiKey,SPACED", string.Join(",", read.Variables.Select(v => v.Name)), "the variables, in file order");
+        Check.Equal("false", read.Variables[0].Value, "a value");
+        Check.Equal("  kept as written %HOME%  ", read.Variables.Single(v => v.Name == "SPACED").Value, "as written, nothing expanded or trimmed");
+        Check.Equal("API_PASSWORD,Shop.ApiKey", string.Join(",", read.Variables.Where(v => v.Secret).Select(v => v.Name)), "secret-looking names start secret");
+        Check.True(RunSettingsReader.LooksSecret("PRECEPT_REPORTING__TEAMS__WEBHOOKURL"), "a webhook's address is its credential");
+        Check.False(RunSettingsReader.LooksSecret("PRECEPT_WEB__HEADLESS"), "a setting is not");
+
+        string Why(string name) => read.Skipped.Single(s => s.Name == name).Reason;
+        Check.Contains("more than once", Why("precept_web__headless"), "a name twice, in any case, keeps the first");
+        Check.Contains("cannot be set here", Why("DOTNET_STARTUP_HOOKS"), "a refused name");
+        Check.Contains("elements rather than a value", Why("NESTED"), "an element with elements in it");
+        Check.Contains("test run parameter", Why("BaseUrl"), "a test run parameter");
+        Check.False(read.Skipped.Any(s => s.Name == "ResultsDirectory"), "the rest of RunConfiguration is VSTest's, and not mentioned");
+    }
+
+    [Test("A file that is not a .runsettings, or would pull in another file, gives nothing")]
+    public void RefusesOtherFiles()
+    {
+        var external = """
+            <?xml version="1.0"?>
+            <!DOCTYPE RunSettings [ <!ENTITY leak SYSTEM "file:///etc/passwd"> ]>
+            <RunSettings><RunConfiguration><EnvironmentVariables><LEAK>&leak;</LEAK></EnvironmentVariables></RunConfiguration></RunSettings>
+            """;
+        var read = RunSettingsReader.Read(external);
+        Check.Equal(0, read.Variables.Count, "an entity is never expanded");
+        Check.Contains("not valid XML", read.Problem ?? "", "a DTD is refused outright");
+
+        Check.Contains("root element is <Project>", RunSettingsReader.Read("<Project />").Problem ?? "", "another XML file");
+        Check.Contains("not valid XML", RunSettingsReader.Read("not xml").Problem ?? "", "not XML at all");
+        Check.Contains("sets no environment variables", RunSettingsReader.Read("<RunSettings />").Problem ?? "", "a file with nothing to take");
+    }
+
+    [Test("The page reads a file through the dashboard behind the key, and a body past the limit is refused")]
+    public async Task Endpoint()
+    {
+        var file = Path.Combine(TempDir().FullName, "dashboard.json");
+        await using var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
+        var url = $"http://127.0.0.1:{server.Address.Port}/api/runsettings";
+
+        using (var stranger = new HttpClient())
+        {
+            using var refused = await stranger.PostAsync(url, new StringContent(Settings, Encoding.UTF8, "application/xml"));
+            Check.Equal(HttpStatusCode.Unauthorized, refused.StatusCode, "no key, no answer");
+        }
+
+        using var http = DashboardTestPage.Http(server);
+        using var answer = await http.PostAsync(url, new StringContent(Settings, Encoding.UTF8, "application/xml"));
+        Check.Equal(HttpStatusCode.OK, answer.StatusCode, "read");
+        var read = JsonSerializer.Deserialize<RunSettingsImport>(await answer.Content.ReadAsStringAsync(), DashboardProtocol.Json)!;
+        Check.Equal(4, read.Variables.Count, "with its variables");
+        Check.False(File.Exists(VariableStore.PathBeside(file)), "and nothing saved");
+
+        using var big = await http.PostAsync(url, new ByteArrayContent(new byte[RunSettingsReader.MaxBytes + 1]));
+        Check.Equal(HttpStatusCode.RequestEntityTooLarge, big.StatusCode, "too big");
+
+        using var binary = await http.PostAsync(url, new ByteArrayContent([0xC3, 0x28]));
+        Check.Contains("not UTF-8", JsonSerializer.Deserialize<RunSettingsImport>(await binary.Content.ReadAsStringAsync(), DashboardProtocol.Json)!.Problem ?? "", "not text");
+    }
+
+    [Test("Where a variable was imported from is kept with it, and only if it reads as a file name")]
+    public void Origin()
+    {
+        var store = new VariableStore(null);
+        store.Save(ProjectFile, null, [Edit("A", "1") with { Origin = "ci.runsettings" }, Edit("B", "2") with { Origin = "bad\nname" }, Edit("C", "3")]);
+        var view = store.View(ProjectFile).Single().Variables;
+        Check.Equal("ci.runsettings", view.Single(v => v.Name == "A").Origin, "kept");
+        Check.True(view.Single(v => v.Name == "B").Origin is null, "a control character is not a file name");
+        Check.True(view.Single(v => v.Name == "C").Origin is null, "typed in");
+    }
+
+    [Test("An import merges into the rows or replaces them, and marks what Save would change before anything is saved")]
+    public void ImportPreview()
+    {
+        var editor = new VariablesEditor();
+        editor.Load([new VariableView("KEEP", "1", false), new VariableView("TOKEN", null, true), new VariableView("HEADLESS", "true", false)]);
+        ImportedVariable[] file = [new("headless", "false", false), new("NEW_ONE", "n", false), new("TOKEN", "t", false)];
+
+        editor.Import(file, "ci.runsettings", replace: false);
+        Check.True(editor.IsDirty, "an import is a change to save");
+        Check.Equal(4, editor.Rows.Count, "merged by name, without case");
+        var headless = editor.Rows.Single(r => r.Name == "HEADLESS");
+        Check.Equal(("false", "ci.runsettings"), (headless.Value, headless.Origin), "a row of the same name takes the file's value");
+        Check.Equal(RowChange.Changed, editor.ChangeOf(headless), "and is marked changed");
+        Check.Equal(RowChange.Added, editor.ChangeOf(editor.Rows.Single(r => r.Name == "NEW_ONE")), "a new name is marked new");
+        Check.Equal(RowChange.Unchanged, editor.ChangeOf(editor.Rows.Single(r => r.Name == "KEEP")), "an untouched row is not");
+        Check.True(editor.Rows.Single(r => r.Name == "TOKEN").Secret, "a file cannot make a secret plain");
+        Check.Equal(0, editor.Removed.Count, "merging removes nothing");
+
+        editor.Load([new VariableView("KEEP", "1", false), new VariableView("TOKEN", null, true)]);
+        editor.Import([new ImportedVariable("NEW_ONE", "n", false)], "ci.runsettings", replace: true);
+        Check.Equal("KEEP,TOKEN", string.Join(",", editor.Removed), "replacing says what Save would remove");
+        Check.Equal("ci.runsettings", editor.Edits().Single().Origin, "and the edit names the file");
+
+        editor.Rows.Single().Value = "typed";
+        Check.True(editor.Rows.Single().Origin is null, "a value typed over is the reader's own");
     }
 
     private sealed class NoRunner : IProcessRunner

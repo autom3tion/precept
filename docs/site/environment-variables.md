@@ -379,7 +379,8 @@ command-line options from a file:
 ```
 
 `.runsettings` does nothing here at all. It is VSTest-only, and Precept runs on
-Microsoft.Testing.Platform.
+Microsoft.Testing.Platform. The dashboard can take the `EnvironmentVariables` out of one for the
+runs it starts: see [Importing a .runsettings file](dashboard.md#importing-a-runsettings-file).
 
 ## Working with them
 

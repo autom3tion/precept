@@ -479,8 +479,8 @@ last built.
 
 - **Environment.** Pick one from the list beside the buttons. It offers the default environment and
   every `precept.{environment}.json` in the project.
-- **Variables.** The environment variables the run is handed. See
-  [Run variables](#run-variables).
+- **Variables.** The environment variables the run is handed, typed in or imported from a
+  `.runsettings` file. See [Run variables](#run-variables).
 - **Output.** The build and the run's console output, up to the last 5,000 lines.
 - **Log →.** On a test that ran, opens it in the **Runs** tab with its full log.
 
@@ -533,6 +533,51 @@ both takes the environment's value. Names are compared without case, as the sett
 The variables go to the test app only. The build gets none, so a secret never reaches MSBuild, a
 binary log or a build server. Your own `PRECEPT_*` variables, set where you started the dashboard,
 are still passed on, and a variable set here replaces one of the same name.
+
+#### Importing a .runsettings file {#importing-a-runsettings-file}
+
+A suite moving from VSTest usually keeps its variables in a `.runsettings` file, which Precept does
+not read. **Import .runsettings** in the Variables dialog takes them from it instead of you typing
+them in.
+
+```xml
+<RunSettings>
+  <RunConfiguration>
+    <EnvironmentVariables>
+      <PRECEPT_WEB__HEADLESS>true</PRECEPT_WEB__HEADLESS>
+      <SHOP_API_PASSWORD>hunter2</SHOP_API_PASSWORD>
+    </EnvironmentVariables>
+  </RunConfiguration>
+</RunSettings>
+```
+
+1. Open **Variables** and pick the set to import into: one environment, or **Every environment**.
+2. Press **Import .runsettings** and choose the file. The dialog says how many variables the file
+   sets, and lists everything it does not take, with the reason.
+3. Press **Merge into this set** to set the file's variables and keep the rest of the set, or
+   **Replace this set** to keep only the file's.
+4. Check the rows. Each one the import adds is marked **new**, each one it changes **changed**, and
+   both say which file they came from. After **Replace this set**, the dialog lists the variables
+   **Save** would remove.
+5. Press **Save**. Until then nothing is stored, and **Discard** undoes the import.
+
+What is taken, and what is not:
+
+- **Taken:** every entry under `RunConfiguration/EnvironmentVariables`, by element name, with its
+  value exactly as written. Nothing in a value is expanded: `%HOME%` and `$(Var)` arrive as those
+  characters.
+- **Secret:** a name containing `PASSWORD`, `PWD`, `SECRET`, `TOKEN`, `APIKEY`, `ACCESSKEY`,
+  `PRIVATEKEY`, `CONNECTIONSTRING`, `CREDENTIAL` or `WEBHOOK`, ignoring `_`, `.`, `-` and case,
+  starts with **Secret** ticked. Untick it before saving if it is not one. A variable already secret
+  in the set stays secret.
+- **Not taken:** `TestRunParameters`. A test run parameter is not an environment variable, so add it
+  by hand under the name your code reads. Also not taken: a name the dashboard refuses (see below),
+  a name that appears twice (the first one is taken), and an entry with elements inside it. The rest
+  of the file, such as `ResultsDirectory`, is VSTest's and is ignored.
+
+The file goes to the dashboard to be read, behind the page key, and is not kept. It can be at most
+256 KB. A file with a `<!DOCTYPE>` is refused, so the file cannot pull in another file while it is
+read.
 
 Some names are refused, because the dashboard decides them itself or they change how .NET runs
 rather than how the tests run:

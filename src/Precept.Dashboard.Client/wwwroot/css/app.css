@@ -860,3 +860,18 @@ pre .ln { display: block; }
 .vars-secret { text-align: center; }
 .vars-empty { padding: 8px 4px; }
 .rb-vars { flex: none; }
+.vars-add { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.vars-import-btn { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; padding: 4px 8px; border-radius: var(--r-control); cursor: pointer; color: var(--accent); }
+.vars-import-btn:hover { background: var(--accent-soft); }
+.vars-import-btn:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.vars-import-btn.busy { opacity: .6; cursor: progress; }
+.vars-import { border: 1px solid var(--line-2); border-radius: var(--r-control); padding: 8px 10px; margin-bottom: 8px; background: var(--bg-2); }
+.vars-import-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
+.vars-skipped { margin: 6px 0 0; padding-left: 18px; font-size: 12px; }
+.vars-skipped li { margin: 2px 0; overflow-wrap: anywhere; }
+.vars-import-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.vars-change { display: inline-block; font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 999px; margin: 2px 4px 0 0; }
+.vars-change.added { color: var(--pass); background: color-mix(in srgb, var(--pass) 12%, transparent); }
+.vars-change.changed { color: var(--accent); background: var(--accent-soft); }
+.vars-origin { font-size: 11px; overflow-wrap: anywhere; }
+.vars-removed { font-size: 12px; color: var(--fail); margin: 6px 0 0; overflow-wrap: anywhere; }
