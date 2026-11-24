@@ -9,6 +9,12 @@ This file is also the source of the documentation site's
 `docs/site/release-notes.md` by [`eng/release-notes.sh`](eng/release-notes.sh) — that page drops the
 commit and pull request links, which point at a repository its readers cannot see.
 
+## [0.15.1](https://github.com/autom3tion/precept/compare/v0.15.0...v0.15.1) — 2026-11-24
+
+### Fixes
+
+- dashboard opens a trace in the viewer of the Playwright that recorded it (#37) ([`25432a5`](https://github.com/autom3tion/precept/commit/25432a5))
+
 ## [0.15.0](https://github.com/autom3tion/precept/compare/v0.14.0...v0.15.0) — 2026-11-19
 
 ### Features

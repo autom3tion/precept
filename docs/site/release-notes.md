@@ -17,6 +17,14 @@ went into each release rather than prose written afterwards.
 
 <!-- generated: releases -->
 
+## 0.15.1 {#v0-15-1}
+
+Released 2026-11-24.
+
+### Fixes
+
+- dashboard opens a trace in the viewer of the Playwright that recorded it
+
 ## 0.15.0 {#v0-15-0}
 
 Released 2026-11-19.
