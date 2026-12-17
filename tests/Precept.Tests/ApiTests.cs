@@ -236,6 +236,7 @@ public class ApiTests
                 new KeyValuePair<string, string?>("Api:BaseUrl", "https://api.staging.test"),
                 new KeyValuePair<string, string?>("Api:TimeoutMilliseconds", "45000"),
                 new KeyValuePair<string, string?>("Api:LogPayloads", "false"),
+                new KeyValuePair<string, string?>("Api:LogRequests", "false"),
             ])
             .Build());
 
@@ -250,6 +251,7 @@ public class ApiTests
         Check.Equal("https://api.staging.test", api.BaseUrl!, "bound");
         Check.Equal(45_000, api.TimeoutMilliseconds, "bound");
         Check.False(api.LogPayloads, "bound, and it defaults the other way");
+        Check.False(api.LogRequests, "bound, and so does this");
         Check.True(provider.GetService<ApiClientFactory>() is not null, "and the shared client is registered");
     }
 
@@ -460,6 +462,36 @@ public class ApiTests
         Check.Contains("POST https://api.test/v1/orders -> 200", log, "the call is still traceable");
         Check.False(log.Contains("hunter2", StringComparison.Ordinal), "but a credential in the body is not written down");
         Check.False(log.Contains("secret", StringComparison.Ordinal), "nor one in the answer");
+    }
+
+    [Test("Request logging can be turned off altogether")]
+    public async Task RequestsCanBeSuppressed()
+    {
+        // LogPayloads only ever covered the bodies, so a suite that turned it off still had a line
+        // per call it had no way to remove. This one removes the line, and the bodies with it even
+        // where LogPayloads was left on: a body under no request line says nothing of which call.
+        var (context, scope) = EnterTest();
+        using (scope)
+        {
+            await RequestFor(
+                    HttpMethod.Post,
+                    "orders",
+                    new FakeEndpoint { Body = """{"id":7}""" },
+                    settings: new PreceptApiSettings { LogRequests = false })
+                .WithJsonBody(new { sku = "ABC" })
+                .SendAsync();
+        }
+
+        Check.Equal(0, context.Messages.Count, "nothing about the request reaches the test log");
+    }
+
+    [Test("Request and payload logging are on unless turned off")]
+    public void LoggingDefaults()
+    {
+        var settings = new PreceptApiSettings();
+
+        Check.True(settings.LogRequests, "a failing API test is read by the calls it made");
+        Check.True(settings.LogPayloads, "and by what was sent and answered");
     }
 
     [Test("A body too large for a report is truncated and says so")]
