@@ -9,6 +9,12 @@ This file is also the source of the documentation site's
 `docs/site/release-notes.md` by [`eng/release-notes.sh`](eng/release-notes.sh) — that page drops the
 commit and pull request links, which point at a repository its readers cannot see.
 
+## [0.15.2](https://github.com/autom3tion/precept/compare/v0.15.1...v0.15.2) — 2026-12-17
+
+### Fixes
+
+- screenshot every tab on failure, Api:LogRequests, and .NET 10.0.16 (#38) ([`9cc912a`](https://github.com/autom3tion/precept/commit/9cc912a))
+
 ## [0.15.1](https://github.com/autom3tion/precept/compare/v0.15.0...v0.15.1) — 2026-11-24
 
 ### Fixes

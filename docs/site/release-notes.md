@@ -17,6 +17,14 @@ went into each release rather than prose written afterwards.
 
 <!-- generated: releases -->
 
+## 0.15.2 {#v0-15-2}
+
+Released 2026-12-17.
+
+### Fixes
+
+- screenshot every tab on failure, Api:LogRequests, and .NET 10.0.16
+
 ## 0.15.1 {#v0-15-1}
 
 Released 2026-11-24.
