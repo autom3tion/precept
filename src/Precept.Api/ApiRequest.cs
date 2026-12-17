@@ -160,7 +160,9 @@ public sealed class ApiRequest
 
     private void LogExchange(PreceptTestContext? test, Uri uri, ApiResponse response)
     {
-        if (test is null)
+        // The bodies go with the line rather than on their own: a body logged under no request
+        // would not say which call it was the answer to.
+        if (test is null || !_settings.LogRequests)
         {
             return;
         }

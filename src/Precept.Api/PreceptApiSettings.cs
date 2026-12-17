@@ -26,7 +26,16 @@ public sealed class PreceptApiSettings
     /// <summary>Headers sent with every request.</summary>
     public Dictionary<string, string> DefaultHeaders { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Attach full request and response bodies to the test log.</summary>
+    /// <summary>
+    /// Write a line to the test log for every request: its method, address, status and duration.
+    /// Off, nothing about a request is logged, its bodies included.
+    /// </summary>
+    public bool LogRequests { get; set; } = true;
+
+    /// <summary>
+    /// Attach full request and response bodies to the test log, under each request's line. Has no
+    /// effect while <see cref="LogRequests"/> is off.
+    /// </summary>
     public bool LogPayloads { get; set; } = true;
 
     /// <summary>

@@ -325,6 +325,17 @@ The trace, the video and the HAR have to cover the whole test, so they run from 
 whenever the value is not `Never`. A failure cannot be recorded from the moment it happens. The
 value decides what becomes of the file at the end, not whether the browser was recording.
 
+### More than one tab
+
+When a test opens more tabs, such as a popup or a new page, every tab that is still open at the end
+gets a screenshot. The first open tab is `failure.png`, and the rest are numbered in the order they
+were opened: `failure-tab-2.png`, `failure-tab-3.png`, and so on. A test with one tab gets the same
+single `failure.png` as before.
+
+A tab the test closed has nothing left to capture. With `Video` on, each tab records its own video,
+closed tabs included, and each one is kept or deleted the same way. The trace already covers every
+tab.
+
 Video and HAR are off because the trace already carries both the screen and the requests, and it is
 searchable. Turn the HAR on when the traffic is read somewhere else: by an API team, in a browser's
 own network panel, or by a tool that reads HARs.

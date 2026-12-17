@@ -36,6 +36,11 @@ public sealed class BrowserSession : IAsyncDisposable
     private readonly ConcurrentQueue<string> _pageErrors = new();
     private readonly ConcurrentQueue<Task> _downloads = new();
 
+    // Every tab the context ever opened, closed ones included. Only for the videos: Playwright writes
+    // one per page, and IBrowserContext.Pages has forgotten a closed tab by teardown, so its video
+    // would be neither attached nor deleted.
+    private readonly ConcurrentQueue<IPage> _pages = new();
+
     private bool _disposed;
 
     private BrowserSession(
@@ -57,6 +62,7 @@ public sealed class BrowserSession : IAsyncDisposable
         _liveView = liveView;
         Name = name;
         Page = page;
+        _pages.Enqueue(page);
     }
 
     /// <summary>
@@ -373,6 +379,8 @@ public sealed class BrowserSession : IAsyncDisposable
     /// </summary>
     private void Watch()
     {
+        _context.Page += (_, page) => _pages.Enqueue(page);
+
         _context.Console += (_, message) =>
         {
             var isError = string.Equals(message.Type, "error", StringComparison.Ordinal);
@@ -432,6 +440,48 @@ public sealed class BrowserSession : IAsyncDisposable
     internal static string ScreenshotFileName(bool failed) =>
         failed ? "failure.png" : "screenshot.png";
 
+    /// <summary>
+    /// Screenshots every tab the context has open. <see cref="Page"/> is only the tab the session
+    /// started with, and a test that moved on to a popup failed in the popup: capturing that one
+    /// alone showed the tab the test had left, and nothing at all once it had been closed.
+    /// </summary>
+    private async Task CaptureTabsAsync(PreceptTestContext test, bool failed)
+    {
+        var open = _context.Pages;
+
+        if (open.Count == 0)
+        {
+            test.Log("Every tab had been closed by teardown, so there was nothing to screenshot.");
+            return;
+        }
+
+        for (var index = 0; index < open.Count; index++)
+        {
+            var tab = index + 1;
+
+            // Each on its own: one tab that crashed or hangs must not cost the others theirs.
+            try
+            {
+                var path = test.ArtifactPath(Decorate(TabFileName(ScreenshotFileName(failed), tab), Name));
+                await open[index].ScreenshotAsync(new PageScreenshotOptions { Path = path, FullPage = true }).ConfigureAwait(false);
+                test.AddArtifact(path, TabDescription("Screenshot", tab));
+            }
+            catch (Exception ex)
+            {
+                test.Log($"Capturing the teardown screenshot of tab {tab} failed: {ex.Message}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// What a tab's file is called. The first keeps the plain name, so a test with one tab — most of
+    /// them — leaves the files it always did; the rest are numbered in the order they were opened.
+    /// </summary>
+    internal static string TabFileName(string fileName, int tab) =>
+        tab == 1 ? fileName : $"{Path.GetFileNameWithoutExtension(fileName)}-tab-{tab}{Path.GetExtension(fileName)}";
+
+    private static string TabDescription(string kind, int tab) => tab == 1 ? kind : $"{kind} (tab {tab})";
+
     /// <summary>Names a file after the session that produced it, so two sessions do not collide.</summary>
     internal static string Decorate(string fileName, string name) =>
         name.Length == 0
@@ -472,7 +522,7 @@ public sealed class BrowserSession : IAsyncDisposable
             // to attach a screenshot to, the way no recording was started for it.
             if (_test is not null && Keeps(_settings.Screenshot, failed))
             {
-                await CaptureScreenshotAsync(ScreenshotFileName(failed)).ConfigureAwait(false);
+                await CaptureTabsAsync(_test, failed).ConfigureAwait(false);
             }
         }
         catch (Exception ex)
@@ -534,29 +584,36 @@ public sealed class BrowserSession : IAsyncDisposable
             _test?.Log($"Stopping the Playwright trace failed: {ex.Message}");
         }
 
-        var video = _settings.Video is not PreceptCapture.Never && _test is not null ? Page.Video : null;
+        // Every tab records a video of its own, popups included, so every one is kept or deleted:
+        // handling only the first left a failure's popup unreported and a passing test's on disk.
+        var videos = _settings.Video is not PreceptCapture.Never && _test is not null
+            ? _pages.Distinct()
+                .Select((page, index) => (page.Video, Tab: index + 1))
+                .Where(entry => entry.Video is not null)
+                .ToList()
+            : [];
 
         await _context.CloseAsync().ConfigureAwait(false);
 
-        try
+        foreach (var (video, tab) in videos)
         {
-            if (video is not null)
+            try
             {
                 // The video file only exists once the context has closed. Playwright writes it
                 // whatever happened, so an unwanted recording is deleted rather than never made.
                 if (Keeps(_settings.Video, failed))
                 {
-                    _test?.AddArtifact(await video.PathAsync().ConfigureAwait(false), "Video");
+                    _test?.AddArtifact(await video!.PathAsync().ConfigureAwait(false), TabDescription("Video", tab));
                 }
                 else
                 {
-                    await video.DeleteAsync().ConfigureAwait(false);
+                    await video!.DeleteAsync().ConfigureAwait(false);
                 }
             }
-        }
-        catch (Exception ex)
-        {
-            _test?.Log($"Handling the video failed: {ex.Message}");
+            catch (Exception ex)
+            {
+                _test?.Log($"Handling the video of tab {tab} failed: {ex.Message}");
+            }
         }
 
         try

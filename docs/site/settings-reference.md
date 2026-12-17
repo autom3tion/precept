@@ -78,8 +78,13 @@ skips them, so the annotations below can stay in anything you copy.
     // Headers sent with every request.
     "DefaultHeaders": {},
 
-    // Attach full request and response bodies to the test log.
+    // Attach full request and response bodies to the test log, under each request's line. Has no
+    // effect while LogRequests is off.
     "LogPayloads": true,
+
+    // Write a line to the test log for every request: its method, address, status and duration.
+    // Off, nothing about a request is logged, its bodies included.
+    "LogRequests": true,
 
     // Request timeout in milliseconds.
     "TimeoutMilliseconds": 30000,
