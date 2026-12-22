@@ -38,8 +38,7 @@ finds them when the run starts.
 [move over](migrating.md#specflow-and-reqnroll) with little change.
 
 **SpecRun**, also known as SpecFlow+ Runner, was a runner made for such suites. It ran scenarios on several
-threads and retried the ones that failed. Precept does both. SpecRun could also order tests by their earlier results, which Precept does
-not do.
+threads and retried the ones that failed. Precept does both.
 
 ## When to use something else
 
