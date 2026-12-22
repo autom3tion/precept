@@ -247,16 +247,20 @@ internal static class ExplainTools
         return text.ToString().TrimEnd();
     }
 
+    // Signals are regular expressions, each specific enough to be the symptom by itself. An agent
+    // pastes whole console outputs here, so a pattern that is one ordinary word ("attempt", "double",
+    // "0 tests" inside "10 tests") answers a product failure with a framework cause.
     private sealed record KnownFailure(string[] Signals, string Title, string Cause, string Fix)
     {
         public bool Matches(string symptom) =>
-            Signals.Any(signal => symptom.Contains(signal, StringComparison.OrdinalIgnoreCase));
+            Signals.Any(signal => Regex.IsMatch(
+                symptom, signal, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
     }
 
     private static readonly KnownFailure[] KnownFailures =
     [
         new(
-            ["response file", "could not find file \"smoke", "--precept-filter"],
+            ["response file", @"could not find file \W?smoke", @"--precept-filter[\s=]+\W?@"],
             "A filter value starting with '@' was read as a response file",
             "Microsoft.Testing.Platform treats a leading '@' on an argument as a response file, so " +
             "`--precept-filter \"@smoke\"` never reaches Precept's parser — the platform tries to open " +
@@ -265,7 +269,11 @@ internal static class ExplainTools
             "\"(@smoke and not @slow)\". Both select the same tests. Use precept_validate_filter to check."),
 
         new(
-            ["ObjectContainerException", "ITraceListener", "already resolved"],
+            [
+                "ObjectContainerException(?!.*cannot be resolved)",
+                "ITraceListener",
+                @"\b(object|interface|type)\b.{0,40}\balready (been )?resolved",
+            ],
             "A Reqnroll container registration came too late",
             "BoDi throws when an interface it has already resolved is registered again. Reqnroll " +
             "resolves ITraceListener out of the global container while it is still building it — that " +
@@ -282,18 +290,33 @@ internal static class ExplainTools
             "works regardless of the runner setting."),
 
         new(
-            ["no test", "zero test", "0 tests", "nothing was discovered", "not discovered", "empty suite"],
+            [
+                @"\bno (tests?|scenarios?) (((was|were|are|is|get|gets|being) )?(found|discovered|listed|executed|run)|ran)\b",
+                @"(?<![\d.,])(0|zero) tests?\b(?! (failed|skipped))",
+                @"\b(finds?|found|discovers?|discovered|with) no (tests|scenarios)\b",
+                "nothing (was|is|gets) discovered",
+                @"\b(tests?|scenarios?|features?)\b.{0,20}\bnot (being )?(discovered|found by)\b",
+                "empty suite|suite is empty",
+                @"\bexit(ed with)? code:? 8\b",
+            ],
             "Feature files that compile to nothing",
             "Reqnroll's MSBuild generator turns .feature files into [TestSuite] classes. When its " +
             "targets do not reach the project — the assets are excluded, or Precept.Reqnroll is not " +
             "referenced — the features become inert content. The build stays green and the suite is empty.\n\n" +
-            "A second possibility: the Filter section of precept.json excludes them. That filter is " +
-            "applied during discovery, so excluded tests are never published as nodes at all.",
+            "A second possibility: a filter left nothing to run, either --precept-filter or the Filter " +
+            "section of precept.json. The latter is applied during discovery, so excluded tests are " +
+            "never published as nodes at all.",
             "Run precept_diagnose_project, which checks both directly: whether each .feature has a " +
-            "generated .feature.cs beside it, and what the settings filter excludes."),
+            "generated .feature.cs beside it, and what the settings filter excludes. For a filter on the " +
+            "command line, use precept_validate_filter."),
 
         new(
-            ["twice", "duplicate", "duplicated", "two copies", "double"],
+            [
+                @"\b(scenarios?|tests?|features?|everything)\b.{0,20}\b(runs?|ran|appears?|shows? up|listed|discovered|executed|reported|found|generated)( \w+)? twice\b",
+                @"\b(scenarios?|tests?|features?) (is|are|was|were|gets?|being) (being )?(duplicated|doubled)\b",
+                @"\b(duplicated?|doubled) (scenarios?|features?|feature files?|tests)\b",
+                @"\btwo copies of (each |every |the |all )?(scenarios?|tests?|features?)\b",
+            ],
             "Scenarios discovered twice",
             "Reqnroll globs **\\*.feature with no exclude. A feature file that ended up under bin/ or " +
             "obj/ is generated a second time into a class named after its path, so every scenario in " +
@@ -303,7 +326,7 @@ internal static class ExplainTools
             "precept_diagnose_project lists them."),
 
         new(
-            [".runsettings", "runsettings"],
+            ["runsettings"],
             ".runsettings is applied by Visual Studio only, and only its environment variables",
             "Visual Studio's Test Explorer applies the environment variables in a .runsettings file. " +
             "`dotnet test` and `dotnet run` do so only when it is passed with --precept-variables, so a run " +
@@ -315,7 +338,12 @@ internal static class ExplainTools
             "type it supplies --precept-environment."),
 
         new(
-            ["api key", "apikey", "reporter", "nothing was posted", "no results were sent", "report portal", "reportportal"],
+            [
+                @"\breporters?\b",
+                "report ?portal",
+                "nothing (was|is|gets) (posted|reported)",
+                "no results (were|are) (sent|posted|reported)",
+            ],
             "A reporter that never started",
             "The shipped reporters default to CiOnly, and PreceptReportDispatcher.CreateAsync drops a " +
             "CiOnly reporter from a run where IsContinuousIntegration is false — before it is started. " +
@@ -327,7 +355,12 @@ internal static class ExplainTools
             "IsContinuousIntegration is detected from them and is an ordinary bound setting."),
 
         new(
-            ["wrong environment", "wrong url", "wrong base", "settings ignored", "settings are ignored", "precept.json"],
+            [
+                "wrong environment",
+                "wrong (base ?)?url",
+                @"\bsettings?\b.{0,20}\b(ignored|no effect|not appl(y|ied))\b",
+                @"\bprecept(\.\w+)?\.json\b",
+            ],
             "Settings that are not where the run reads them",
             "PreceptSettings.Load reads precept.json from beside the test binary, not from the project " +
             "directory. A file that is not copied to the output directory changes nothing, and the run " +
@@ -338,7 +371,13 @@ internal static class ExplainTools
             "which of the five sources is deciding the environment."),
 
         new(
-            ["no test data at", "test data", "testdata", "AddPreceptTestData", "TestDataStore"],
+            [
+                @"\b(no|missing) test data\b",
+                @"\btest data (files? )?((is|are|was|were) )?(not|never|missing|empty|ignored)\b",
+                @"\btestdata(\.\w+)?\.json\b",
+                "AddPreceptTestData",
+                "TestDataStore",
+            ],
             "Test data that was never loaded, or was looked for under the wrong name",
             "Data files are read from beside the test binary, and Precept's targets copy precept*.json " +
             "but not testdata*.json — a data file left behind in the project directory loads nothing, " +
@@ -352,7 +391,15 @@ internal static class ExplainTools
             "reads."),
 
         new(
-            ["only the last attempt", "retry", "attempt", "flaky"],
+            [
+                "only the last attempt",
+                @"\[Retry\b",
+                "DefaultRetries",
+                "MaxAttempts",
+                @"\bnumber of (retries|reruns|attempts)\b",
+                @"\b(tests?|scenarios?)\b.{0,20}\b(retried|rerun|reruns|retries)\b",
+                @"\bflaky\b",
+            ],
             "Retry attempts and what reaches the report",
             "Each retry attempt gets its own DI scope and its own PreceptTestContext, so on its own only " +
             "the last attempt's log would reach the result — a scenario that failed twice and passed on " +
@@ -364,6 +411,20 @@ internal static class ExplainTools
             "banner and PreceptTestReport.Attempts all speak in.",
             "Read the merged log on the failing result. If you are comparing a count against a config " +
             "value, remember the config is reruns and the report is attempts — they differ by one."),
+
+        new(
+            [
+                @"\b(missing|forgot(ten)?|without)( an?| the| to)?\W+await\b",
+                @"\b(not|never|isn't|wasn't) (being )?awaited\b|\bunawaited\b",
+                "CS4014",
+                @"\b(tests?|assertions?)\b.{0,20}\bpass(es|ed)?\b.{0,40}\b(wrong|incorrect|whatever|should (not|have failed|fail))\b",
+            ],
+            "An assertion that is not awaited",
+            "Every Precept assertion returns a task, and a task nobody awaits cannot fail the test. The " +
+            "compiler warns about it (CS4014) in an async method only: in a method that returns void, or " +
+            "a Task without being async, the build says nothing.",
+            "Make the test `async Task` and write `await` before every `Assert.That(...)` and " +
+            "`Assert.Eventually(...)`."),
     ];
 
     private static JsonDocument? MergedSettings(ProjectContext context)

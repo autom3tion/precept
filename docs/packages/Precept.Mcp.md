@@ -39,7 +39,7 @@ package is then fetched and run on demand.
 | `precept_explain_environment` | Which of the five sources decided the environment, and which `precept.{environment}.json` that loads. |
 | `precept_explain_secrets` | Where the secrets for an environment are kept, in the dashboard or in a `.runsettings` or `.env` file, and the command that runs the suite with them. Variable names only, never values. |
 | `precept_explain_parallelism` | The effective width of a run, and why a higher `MaxParallelism` may schedule nothing extra. |
-| `precept_explain_failure` | Maps an error message or symptom onto its known cause. |
+| `precept_explain_failure` | Maps an error message or symptom onto its known cause, and says so when it matches none: an ordinary test failure gets no framework explanation. |
 | `precept_explain_module` | What a module is for, its registration, its entry point and settings section with the real defaults, the assertions it adds, and which modules the project already references, registers and configures. |
 | `precept_explain_testdata` | How `Precept.TestData` is used: files and overlays, `{{token}}` generators, the type-to-set convention, factories and pools, plus what the project already has and whether its data files reach the output directory. |
 | `precept_validate_filter` | Parses a filter with the runner's own parser, and catches the leading `@` that the test platform reads as a response file. |

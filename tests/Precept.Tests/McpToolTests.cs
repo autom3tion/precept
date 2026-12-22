@@ -512,6 +512,66 @@ public class McpToolTests
         Check.Contains("precept_diagnose_project", answer, "and the answer points at the check that would settle it");
     }
 
+    [Test("A failure that only shares a word with a known symptom is not given its cause")]
+    public void FailureLookupIgnoresSharedWords()
+    {
+        string[] ordinary =
+        [
+            "10 tests failed: expected total to be equal to 42 but found 41",
+            "1,000 tests ran and 0 tests failed",
+            "Expected a double equal to 1.5",
+            "Test failed: duplicate key value violates unique constraint \"users_email\"",
+            "The test clicked the button twice and the order was sent again",
+            "Login failed after the first attempt with 401 Unauthorized",
+            "503 Service Unavailable, please retry later",
+            "[Attempt 1 of 3] Expected status 200 but the response was 500.",
+            "401: the api key is invalid",
+            "Created test data, then the service answered 500",
+            "The process ended with exit code 80",
+            "Ran with --precept-filter \"smoke\" and one assertion failed",
+            "ObjectContainerException: Interface cannot be resolved: IOrderClient",
+        ];
+
+        foreach (var symptom in ordinary)
+        {
+            Check.Contains("No known Precept failure mode matches", ExplainTools.ExplainFailure(symptom), symptom);
+        }
+    }
+
+    [Test("The ways a symptom is commonly put all reach its cause")]
+    public void FailureLookupUnderstandsCommonWordings()
+    {
+        (string Symptom, string Title)[] wordings =
+        [
+            ("exit code 8", "Feature files that compile to nothing"),
+            ("Zero tests ran", "Feature files that compile to nothing"),
+            ("0 tests", "Feature files that compile to nothing"),
+            ("the build is green but no tests are discovered", "Feature files that compile to nothing"),
+            ("my scenarios are not discovered", "Feature files that compile to nothing"),
+            ("every scenario runs twice", "Scenarios discovered twice"),
+            ("Every scenario is listed twice", "Scenarios discovered twice"),
+            ("duplicated scenarios", "Scenarios discovered twice"),
+            ("two copies of every test", "Scenarios discovered twice"),
+            ("dotnet run --precept-filter \"@smoke\" fails", "read as a response file"),
+            ("An object has been already resolved for this interface.", "registration came too late"),
+            ("MSB1011: specify which project to use", "given a positional path"),
+            ("the ReportPortal api key is missing", "A reporter that never started"),
+            ("nothing was posted to Teams", "A reporter that never started"),
+            ("settings seem ignored", "Settings that are not where the run reads them"),
+            ("testdata.json is not loaded", "Test data that was never loaded"),
+            ("the test data is missing", "Test data that was never loaded"),
+            ("a flaky test shows only the last attempt", "Retry attempts"),
+            ("[Retry(2)] runs three times", "Retry attempts"),
+            ("the test passes although the value is wrong", "An assertion that is not awaited"),
+            ("a missing await makes my assertion pass", "An assertion that is not awaited"),
+        ];
+
+        foreach (var (symptom, title) in wordings)
+        {
+            Check.Contains(title, ExplainTools.ExplainFailure(symptom), symptom);
+        }
+    }
+
     [Test("A .runsettings symptom is answered with the option that takes its variables")]
     public void FailureLookupExplainsRunSettings()
     {
