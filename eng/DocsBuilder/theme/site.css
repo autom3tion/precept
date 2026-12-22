@@ -278,7 +278,9 @@ main { min-width: 0; padding: 2.25rem 0 4rem; }
 
 /* ---------- prose ---------- */
 
-.prose { max-width: var(--measure); }
+/* A setting or a package name longer than a phone is wide would push the whole page sideways. */
+.prose { max-width: var(--measure); overflow-wrap: break-word; }
+.pager a { overflow-wrap: anywhere; }
 
 .prose h1 {
   margin: 0 0 1.25rem;
@@ -332,6 +334,10 @@ main { min-width: 0; padding: 2.25rem 0 4rem; }
   border-radius: 5px;
   padding: .1em .35em;
   white-space: nowrap;
+}
+
+@media (max-width: 40rem) {
+  .prose :not(pre, td) > code { white-space: normal; }
 }
 
 .prose pre {
