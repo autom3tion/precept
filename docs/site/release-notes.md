@@ -24,8 +24,9 @@ Released 2027-01-01. [All changes](https://github.com/autom3tion/precept/compare
 
 The public API is now stable. No public type, member or setting is removed or renamed before 2.0.0.
 
-Nothing has to change in a suite that is on 0.16.0. No public type, member, setting or default was
-removed or renamed.
+No public type, member, setting or default of Precept was removed or renamed since 0.16.0. A suite that
+uses `Precept.Web` also moves to Playwright 1.66, and a few of those suites need a small change. See
+[Playwright 1.66](https://autom3tion.github.io/precept-docs/upgrading.html#playwright-1.66).
 
 ### Highlights
 

@@ -197,7 +197,7 @@
       "through-a-proxy": "browser-settings.md#through-a-proxy",
       "browser-switches": "browser-settings.md#browser-switches",
       "what-else-a-context-is-opened-with": "browser-settings.md#browser-settings",
-      "the-playwright-version": "upgrading.md#playwright-1.65"
+      "the-playwright-version": "upgrading.md#playwright-1.66"
     },
     "reporting.md": {
       "linking-scenarios-to-azure-devops-test-cases": "test-cases.md#linking-scenarios-to-azure-devops-test-cases",
