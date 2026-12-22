@@ -46,6 +46,9 @@
         "test-data.md",
         "files.md",
         "browsers.md",
+        "browser-sessions.md",
+        "browser-recordings.md",
+        "browser-settings.md",
         "containers.md"
       ]
     },
@@ -114,7 +117,10 @@
     "dependency-injection.md": "Service lifetimes, step definitions and page objects that take services, and starting a browser in a hook.",
     "test-data.md": "Data files for each environment, {{tokens}}, factories that create records, and pools of shared accounts.",
     "files.md": "Writing, reading and asserting on Excel, CSV, JSON and XML files.",
-    "browsers.md": "Browser sessions, devices, several users in one test, signing in once, and what is recorded on a failure.",
+    "browsers.md": "Writing a browser test with Playwright, choosing the browser, and what is recorded on a failure.",
+    "browser-sessions.md": "Several signed-in users in one test, page objects for them, signing in once for a whole run, and keeping a sign-in between runs.",
+    "browser-recordings.md": "Screenshots, traces, videos, HARs, console errors and downloads: what is kept, and the credentials inside it.",
+    "browser-settings.md": "Installing browsers, viewport, devices, timeouts, locale, permissions, basic authentication, proxies and remote browsers.",
     "containers.md": "Starting Docker dependencies for a run.",
     "execution-model.md": "What runs in parallel, why a higher MaxParallelism can change nothing, retries and time limits.",
     "filtering.md": "Selecting tests on the command line, removing tests from an environment, and the filter language.",
@@ -168,6 +174,24 @@
       "where-it-keeps-the-list": "dashboard-projects.md#where-it-keeps-the-list",
       "when-you-close-the-dashboard": "dashboard-projects.md#when-you-close-the-dashboard",
       "what-it-costs-a-run": "dashboard-security.md#what-it-costs-a-run"
+    },
+    "browsers.md": {
+      "emulating-a-device": "browser-settings.md#emulating-a-device",
+      "page-objects-for-two-users": "browser-sessions.md#page-objects-for-two-users",
+      "keeping-a-sign-in-between-runs": "browser-sessions.md#keeping-a-sign-in-between-runs",
+      "what-the-page-says-about-itself": "browser-recordings.md#what-the-page-says-about-itself",
+      "more-than-one-tab": "browser-recordings.md#more-than-one-tab",
+      "files-the-page-produced": "browser-recordings.md#files-the-page-produced",
+      "a-browser-somewhere-else": "browser-settings.md#a-browser-somewhere-else",
+      "viewport-size": "browser-settings.md#viewport-size",
+      "timeouts": "browser-settings.md#timeouts",
+      "locale-and-time": "browser-settings.md#locale-and-time",
+      "position-and-permissions": "browser-settings.md#position-and-permissions",
+      "reaching-a-protected-environment": "browser-settings.md#reaching-a-protected-environment",
+      "through-a-proxy": "browser-settings.md#through-a-proxy",
+      "browser-switches": "browser-settings.md#browser-switches",
+      "what-else-a-context-is-opened-with": "browser-settings.md#browser-settings",
+      "the-playwright-version": "upgrading.md#playwright-1.65"
     }
   }
 }

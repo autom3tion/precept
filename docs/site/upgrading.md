@@ -61,3 +61,45 @@ suite. The server reports `PMCP008` when its own version could disagree with the
 | The suite passes but behaves differently | A default changed, or a setting now takes other values, for example a name instead of `true`. |
 | `.feature` files produce no tests | Delete every `*.feature.cs` and build again. Reqnroll reuses the generated code until the feature file changes, so a new generator does not regenerate anything by itself. |
 | A coding agent's advice does not fit the project | Its MCP server is another version. |
+
+## Playwright 1.65
+
+This section matters to a suite that uses `Precept.Web`.
+
+`Precept.Web` ships Playwright 1.65. A test works with Playwright's own `IPage` and `ILocator`, so
+what a Playwright release adds is there to use without waiting for Precept to wrap it. Since 1.64:
+
+| What | How to use it |
+| --- | --- |
+| A locator written out as C# | `(await page.GetByRef("e2").NormalizeAsync()).ToString()` gives `GetByRole(AriaRole.Button, new() { Name = "Submit" })`, ready to paste into a page object. |
+| A time limit on a CDP command | `cdp.SendAsync(method, args, new() { Timeout = 5000 })`. |
+
+1.65 also fixes a hang in the debugger. Hovering a locator, or adding it to Watch, used to time out
+with "Function evaluation timed out", and the IDE could stop showing values for the rest of the
+session. The debugger now shows the locator's selector straight away.
+
+Moving to this version changes these things a suite may notice:
+
+- An action such as a click, a fill or a check now waits for its element to be not
+  [inert](https://playwright.dev/dotnet/docs/actionability#not-inert). An action on an element
+  inside an `inert` region, such as the page behind an open modal dialog, now times out instead of
+  going through.
+- Text the browser does not show, such as the content of a closed `<details>`, is no longer part of
+  an element's accessible name. A `GetByRole` with a `Name`, and an aria snapshot, can match
+  differently.
+- Cookies are matched by the rules of RFC 6265. Reading the cookies for a URL no longer returns a
+  host-only cookie for a subdomain, or a `Path=/api` cookie for `/apiv2`.
+- `Web:Proxy`'s `Username` and `Password` now answer only the proxy. Playwright used to send them to
+  websites too. A site that asks for a password needs
+  [`HttpCredentials`](browser-settings.md#reaching-a-protected-environment).
+- A failed web assertion is a `PlaywrightAssertionException`. Precept reports it as an assertion
+  failure, as before. Any other error from Playwright during a check now fails the test with that
+  error, instead of being reported as the value the assertion found.
+- Playwright runs on Node.js 26, which on Linux needs the `libatomic1` library. A full Ubuntu or
+  Debian image normally has it, and Playwright's own 1.65 Docker image does. A slim image may not,
+  and then Playwright fails before any browser is launched. Add `apt-get install -y libatomic1` to
+  the image.
+- The browsers are newer: Chromium 159, Firefox 159 and WebKit 27.2. With `InstallBrowsers` set to
+  `Never`, install them again before the first run.
+
+Playwright's [release notes](https://playwright.dev/dotnet/docs/release-notes) have the full list.

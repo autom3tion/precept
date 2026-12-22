@@ -70,7 +70,7 @@ Do not copy `context.Page` into a field in the constructor. A stored page keeps 
 it was, which is exactly the staleness this type exists to avoid.
 
 The same assignment is how a scenario with two signed-in users works. Each user is a
-[session](browsers.md#more-than-one-user-in-a-scenario) of its own, and pointing the context at one
+[session](browser-sessions.md#more-than-one-user-in-a-scenario) of its own, and pointing the context at one
 of them points every page object at that user:
 
 ```csharp

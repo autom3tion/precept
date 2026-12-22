@@ -52,7 +52,7 @@ credentials come from, is on [Running a suite on CI](azure-devops.md).
 ReportPortal and Azure DevOps upload the files a test captured (screenshots, Playwright traces,
 request logs) as attachments of its item or result. A trace or a request log holds the test user's
 cookies and anything the test typed, passwords included; see
-[Traces and HARs hold credentials](browsers.md#traces-and-hars-hold-credentials). Three settings in
+[Traces and HARs hold credentials](browser-recordings.md#traces-and-hars-hold-credentials). Three settings in
 the reporter's own section decide which files go:
 
 | Setting | Default | What it does |

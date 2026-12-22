@@ -29,7 +29,7 @@ Each template includes:
   `dotnet test` in, not from the project's, and a nested one also replaces the root's SDK pin for
   that subtree.
 - `precept.json` with `Environment: local` and web defaults: headless Chromium at a
-  [1080p viewport](browsers.md#viewport-size).
+  [1080p viewport](browser-settings.md#viewport-size).
 - `precept.staging.json`, an overlay for `staging`, used with `--precept-environment staging`.
 - A starter test, either plain C# or a `.feature` file with its steps.
 

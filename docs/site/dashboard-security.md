@@ -79,7 +79,7 @@ drops events rather than slowing down, and the page says how many it missed.
 open test up to 15 times a second. A hidden or closed tab stops every stream.
 
 No pictures are recorded. For a lasting record use the Web module's
-[trace and video settings](browsers.md#what-a-test-records).
+[trace and video settings](browser-recordings.md#what-a-test-records).
 
 ## Keep it running
 

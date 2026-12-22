@@ -66,7 +66,7 @@ holding the page the first one failed on.
 
 Outside a test there is nowhere to file an actor that does not outlive the run, so `Actor.Named`
 throws rather than inventing one. A run-level hook that needs a browser opens a session directly
-instead; see [signing in once for the whole run](browsers.md#signing-in-once).
+instead; see [signing in once for the whole run](browser-sessions.md#signing-in-once).
 
 ## Abilities
 

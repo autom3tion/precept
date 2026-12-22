@@ -14,7 +14,7 @@
 PreceptTestContext.Current?.RegisterVerification(() => session.VerifyNoErrorsAsync());
 ```
 
-Use it for a verdict a module reaches on the test's behalf: a console error the page logged after the last assertion, or a request that failed after the test was already done. `Precept.Web` uses it for [`FailOnConsoleErrors` and `FailOnPageErrors`](browsers.md#what-the-page-says-about-itself).
+Use it for a verdict a module reaches on the test's behalf: a console error the page logged after the last assertion, or a request that failed after the test was already done. `Precept.Web` uses it for [`FailOnConsoleErrors` and `FailOnPageErrors`](browser-recordings.md#what-the-page-says-about-itself).
 
 Checks run in the order they were registered, before anything registered for disposal is disposed, so a check still has the page or connection it is checking. The outcome is settled before disposal, so a failure decided here still gets the module's failure screenshot and trace. A test that already failed keeps its own failure, and the check's failure is logged instead. The first thing to go wrong is the one worth reporting.
 
