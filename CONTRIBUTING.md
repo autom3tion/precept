@@ -57,8 +57,9 @@ non-zero exit from it is expected**. CI builds it and never runs it.
 ## Conventions
 
 [`docs/site`](docs/site) is the complete documentation. Read the relevant page before changing
-behaviour it describes, and update it in the same pull request when behaviour changes. Comments in this repository explain *why* something is the way it is, usually a platform or
-Reqnroll constraint that cost somebody an afternoon; a comment that restates the code is noise here.
+behaviour it describes, and update it in the same pull request when behaviour changes. Comments in
+this repository explain *why* something is the way it is, usually a platform or Reqnroll constraint
+that cost somebody an afternoon; a comment that restates the code is noise here.
 
 The rest — namespaces, package layout, how assertions are written, where the DI container is built —
 is in [`docs/architecture`](docs/architecture/README.md), one file per area. Read the one for the

@@ -107,6 +107,8 @@ public class CheckoutTests
 | `[BeforeSuite]` / `[AfterSuite]` | Static, once per class. |
 | `[BeforeTest]` / `[AfterTest]` | Per test. The after-hook runs even on failure. |
 
+A class has at most one hook of each kind, counting those it inherits, and a hook takes no parameters.
+
 Discovery is strict. If something is wrong with the assembly, the session fails with the cause on
 the console rather than running the tests it could see. That includes a hook with the wrong shape, a
 test taking parameters with no `[TestCase]` to supply them, and an assembly some of whose types

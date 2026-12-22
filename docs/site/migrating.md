@@ -35,6 +35,20 @@ Take one class or one feature, rename what the [tables below](#what-to-replace-w
 build, and run it. Keep the test names and categories, so you can match the new list against the old
 one.
 
+**Make every test `async Task`, and await every assertion.** This is the one mistake that hides
+itself. An assertion that is not awaited cannot fail the test, and in a `void` method the compiler
+does not warn about it:
+
+```csharp
+[Test]
+public void Total() => Assert.That(order.Total).ToBeEqualAsync(42m);              // always passes
+
+[Test]
+public async Task Total() => await Assert.That(order.Total).ToBeEqualAsync(42m);  // fails when it should
+```
+
+After moving a class, search it for `Assert.` without an `await` in front.
+
 Replace waits as you go. `Thread.Sleep`, `Task.Delay`, polling loops and `WebDriverWait` become one
 of two things:
 
@@ -63,7 +77,7 @@ Put `[NonParallelizable]` on the classes that share something, and fix them when
 | From | To |
 | --- | --- |
 | `appsettings.json`, `app.config` | [`precept.json`](configuration.md). Module settings go in the module's section, and the rest in [a section of your own](configuration.md#your-own-settings). |
-| `appsettings.Staging.json` | [`precept.staging.json`](environments.md) |
+| `appsettings.Staging.json` | [`precept.staging.json`](environments.md). On Linux the environment's name has to match the file's, capitals included: `Staging` does not find `precept.staging.json`, and a missing overlay is not an error. |
 | Environment variables in a `.runsettings` file | The same file, passed with [`--precept-variables`](environment-variables.md#variables-from-a-file) |
 | Any other setting in a `.runsettings` file | `precept.json`. Nothing else in a `.runsettings` file applies to a Precept run. |
 | Passwords, tokens and keys | [`PRECEPT_*` variables](environment-variables.md) |
@@ -77,12 +91,33 @@ longer do anything, such as `specflow.json`, so that nobody edits them expecting
 
 ## What to replace with what
 
+### Assertions
+
+The assertions of the old framework go too, whichever it was:
+
+| NUnit, xUnit or MSTest | Precept |
+| --- | --- |
+| `Assert.That(x, Is.EqualTo(y))`, `Assert.Equal(y, x)`, `Assert.AreEqual(y, x)` | `await Assert.That(x).ToBeEqualAsync(y)`. The actual value comes first. |
+| `Assert.That(x, Is.True)`, `Assert.True(x)`, `Assert.IsTrue(x)` | `await Assert.That(x).ToBeTrueAsync()` |
+| `Assert.That(x, Is.Not.Null)`, `Assert.NotNull(x)`, `Assert.IsNotNull(x)` | `await Assert.That(x).Not.ToBeNullAsync()` |
+| `Assert.That(list, Does.Contain(i))`, `Assert.Contains(i, list)` | `await Assert.That(list).ToContainAsync(i)` |
+| `Assert.Throws<T>(…)`, `Assert.ThrowsAsync<T>(…)`, `Assert.ThrowsException<T>(…)` | `await Assert.That(() => …).ToThrowAsync<T>()`, which returns the exception |
+
+[Assertions](assertions.md#what-ships) lists the rest. `ToBeEqualAsync` uses the type's own equality,
+so two lists with the same items are not equal. Compare them with `ToSatisfyAsync`:
+
+```csharp
+await Assert.That(actual).ToSatisfyAsync(items => items.SequenceEqual(expected), "hold the expected items");
+```
+
 ### NUnit
 
 | NUnit | Precept |
 | --- | --- |
 | `[TestFixture]` | `[TestSuite]`. Required: a class without it is never searched for tests. |
 | `[Test]`, `[TestCase(…)]` | The same names |
+| `[TestCase(…, TestName = "…")]` | `[TestCase(…, DisplayName = "…")]` |
+| `[TestCase(…, ExpectedResult = 3)]` | Pass the expected value as one more argument and assert on it |
 | `[SetUp]`, `[TearDown]` | `[BeforeTest]`, `[AfterTest]` |
 | `[OneTimeSetUp]`, `[OneTimeTearDown]` | `[BeforeSuite]`, `[AfterSuite]`, on **static** methods |
 | `[Category("x")]` | `[TestCategory("x")]` |
@@ -96,6 +131,10 @@ longer do anything, such as `specflow.json`, so that nobody edits them expecting
 | `[TestCaseSource]`, `[Values]` | No counterpart. Write a `[TestCase]` per row, or loop inside one test. |
 | `[Order]` | No counterpart. Make each test set up what it needs. |
 
+A class has at most one hook of each kind, and a hook in a base class counts. NUnit runs a base
+class's `[SetUp]` and then the derived one; Precept refuses to start. Keep one `[BeforeTest]` method
+and call the others from it. A hook takes no parameters.
+
 NUnit uses one instance of a class for all of its tests. Precept creates a new one for each test, so
 a field set by one test is not there in the next.
 
@@ -107,6 +146,7 @@ a field set by one test is not there in the next.
 | `[Theory]` with `[InlineData(…)]` | `[TestCase(…)]` |
 | `[MemberData]`, `[ClassData]` | No counterpart. Write a `[TestCase]` per row, or loop inside one test. |
 | `[Fact(Skip = "…")]` | `[Test]` with `[Ignore("…")]` |
+| `IAsyncLifetime` | `[BeforeTest]` and `[AfterTest]` |
 | Constructor and `Dispose` | Still work. `[BeforeTest]` and `[AfterTest]` do the same and can be asynchronous. |
 | `IClassFixture<T>` | A static `[BeforeSuite]` method, or a singleton registered in [startup](startup.md) |
 | `ICollectionFixture<T>` | A singleton registered in startup |
@@ -129,6 +169,9 @@ are different, and [take their services in the constructor](dependency-injection
 | `[AssemblyInitialize]`, `[AssemblyCleanup]` | `BeforeRunAsync` and `AfterRunAsync` in [startup](startup.md) |
 | `[TestCategory("x")]`, `[Ignore]` | The same names |
 | `[DoNotParallelize]` | `[NonParallelizable]` |
+
+A class has at most one hook of each kind, and a hook in a base class counts. Where a base class and
+a derived one both had `[TestInitialize]`, keep one `[BeforeTest]` method and call the other from it.
 
 ### SpecFlow and Reqnroll
 
@@ -153,13 +196,6 @@ are different, and [take their services in the constructor](dependency-injection
 | `.Be(y, "the code is 10% off")` | `.Because("the code is 10% off")` in front of the assertion |
 | `using (new AssertionScope())` | `await Assert.MultipleAsync(async () => { … })` |
 | `x.Should().BeEquivalentTo(y)` | No counterpart. Compare the fields that matter inside `Assert.MultipleAsync`. |
-
-`ToBeEqualAsync` uses the type's own equality. Two lists with the same items are therefore not equal.
-Compare them with `ToSatisfyAsync`:
-
-```csharp
-await Assert.That(actual).ToSatisfyAsync(items => items.SequenceEqual(expected), "hold the expected items");
-```
 
 ### Selenium
 

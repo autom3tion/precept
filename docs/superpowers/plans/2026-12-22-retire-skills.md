@@ -51,7 +51,7 @@
 Errors in the skills, corrected on the way:
 
 - The migration table says NUnit's `[Category]` has the same name in Precept. It is `[TestCategory]`.
-- `ToThrowAsync` exists only for a `Func<Task>`, so a synchronous call has to be wrapped in one. The table does not say so.
+- `AttachAsync(path)` does not exist. A file already on disk is recorded with `AddArtifact(path)`.
 
 ## Where `CLAUDE.md` goes
 

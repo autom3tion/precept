@@ -45,7 +45,7 @@ The reasons behind the current shape are in [`docs/architecture`](docs/architect
 | `tests`, `samples`, `eng/package-tests` | [building-and-testing.md](docs/architecture/building-and-testing.md) |
 | `.github`, versioning and publishing scripts | [releasing.md](docs/architecture/releasing.md) |
 | `eng/DocsBuilder`, `docs` | [documentation-site.md](docs/architecture/documentation-site.md) |
-| Where a type, a setting or a page belongs | [conventions.md](docs/architecture/conventions.md) |
+| Anything, the modules (`Precept.Api`, `Precept.Web` and the rest) included | [conventions.md](docs/architecture/conventions.md) |
 
 ## Traps
 

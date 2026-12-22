@@ -13,6 +13,9 @@ Expected order.Total to be equal to 42.00, but found 41.50.
 The subject names itself from the expression the test wrote, so nothing has to be repeated in a
 message. Pass a name when the expression is not the point: `Assert.That(total, "the basket total")`.
 
+Do not forget the `await`. An assertion that is not awaited cannot fail the test, and in a method that
+is not `async` the compiler does not warn about it.
+
 Why is every assertion awaited? An assertion over a value in hand completes at once. But the same
 sentence also covers an element that is not on the page *yet*, and a job that finishes *eventually*.
 The waiting lives inside the assertion instead of in a sleep in front of it, and the caller does not

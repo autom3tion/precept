@@ -52,8 +52,9 @@ https://autom3tion.github.io/precept-docs/llms.txt
   area. Match what is there: C# or Gherkin, page objects or screenplay, the tags in use.
 - Look an API up, do not guess it: ask the `precept` MCP server (`precept_explain_module`) or read
   the documentation.
-- Every assertion is awaited: `await Assert.That(x).ToBeEqualAsync(y)`. For something that takes
-  time, use `Assert.Eventually(() => …)`. Never add a sleep.
+- Make every test `async Task` and await every assertion: `await Assert.That(x).ToBeEqualAsync(y)`.
+  Without the `await` the test passes whatever the value is.
+- For something that takes time, use `await Assert.Eventually(() => …)`. Never add a sleep.
 - Reach the system through `Rest`, `Browser`, `Db`, `TestData` and `Rpc`. Do not construct a client,
   browser or connection.
 - List tests with `dotnet run --project <dir> -- --list-tests`. Run some of them with
@@ -89,9 +90,16 @@ from there as a `.runsettings` or `.env` file.
 
 ## GitHub Copilot
 
-Copilot reads both files as they are: `.mcp.json` and `AGENTS.md` at the root of the repository. An
-older setup may keep its servers in `.vscode/mcp.json`, where the first key is `servers` instead of
-`mcpServers`.
+Where Copilot looks for the MCP server depends on where you use it:
+
+| Copilot in | MCP server |
+| --- | --- |
+| The command line | The `.mcp.json` above. |
+| VS Code | The `.mcp.json` above in current versions. If the server does not show up, put it in `.vscode/mcp.json`, where the first key is `servers` instead of `mcpServers`. |
+| The cloud agent on GitHub | Paste the JSON above into the repository's settings, under **Copilot**, **MCP servers**, and add `"tools": ["*"]` to the `precept` entry. |
+
+In VS Code, Copilot reads `AGENTS.md` by itself. If it seems to ignore the file, turn on the setting
+`chat.useAgentsMdFile`.
 
 ## Keeping them in step
 

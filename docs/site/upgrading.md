@@ -1,7 +1,7 @@
 # Upgrading
 
 All `Precept.*` packages are released together. Move every one of them to the new version at once,
-in the whole solution. A mixed set is not supported, and it fails in ways that look like bugs.
+in the whole solution, including a library of shared steps that references only `Precept.Core`. A mixed set is not supported, and it fails in ways that look like bugs.
 
 While the major version is 0, a minor release may rename an API or a setting. Plan for a short pass
 over the suite rather than a version bump on its own.

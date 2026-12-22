@@ -47,7 +47,8 @@ are in the test's own folder under `ArtifactDirectory`.
 | A setting has no effect | Its module is [not registered](configuration.md#where-a-section-comes-from) in the startup class, another [overlay or variable](environments.md) wins, or the key is misspelt. An unknown key is never an error. |
 | A `Reqnroll` setting works in `precept.json` but not in an overlay | It is read while the project builds. See [Configuring Reqnroll](writing-tests.md#configuring-reqnroll). |
 | A password or a token is missing | A `.runsettings` or `.env` file is read only when you pass it with [`--precept-variables`](environment-variables.md#variables-from-a-file). |
-| The run stops before any test starts, with an error about a hook or a test | Discovery is [strict](writing-tests.md#attributes): a hook has the wrong shape, or a test has parameters and no `[TestCase]`. |
+| The run stops before any test starts, with an error about a hook or a test | Discovery is [strict](writing-tests.md#attributes): a hook has the wrong shape, a class has [two hooks of the same kind](writing-tests.md#attributes), or a test has parameters and no `[TestCase]`. |
+| A scenario is pending instead of passed or failed | One of its steps has no step definition. [`MissingOrPendingStepsOutcome`](writing-tests.md#configuring-reqnroll) decides how that is reported. |
 | Every test fails with the same exception | `BeforeRunAsync` [threw it](startup.md#when-each-method-runs). |
 | Raising `MaxParallelism` changes nothing | A feature file is one class, and the tests of a class run one after another. See [why it can look ignored](execution-model.md#why-a-high-maxparallelism-can-look-ignored). |
 | A test fails only when others run beside it | It shares something with another class. Fix that, or mark the class `[NonParallelizable]`. |
