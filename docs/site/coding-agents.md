@@ -28,6 +28,11 @@ Put this in a file called `.mcp.json` at the root of the repository:
 }
 ```
 
+After a run, `precept_read_results` tells the agent which tests failed, where, and with what message,
+and gives one test's log and stack trace on request. It reads the [run record](artifacts-and-logging.md#the-run-record)
+that every local run leaves, so it also sees a run you started from an IDE or the dashboard. A test's
+log becomes part of the conversation, so do not log a password or a token.
+
 Nothing has to be installed first. The server only reads. It reports what it finds with the edit that
 would fix it, and leaves the edit to you or your agent.
 
@@ -61,6 +66,7 @@ https://autom3tion.github.io/precept-docs/llms.txt
   `--precept-filter "smoke and not wip"`. A filter must not start with `@`.
 - If a run needs credentials, call `precept_explain_secrets` and use the command it gives. Do not
   open the file and do not ask for the values.
+- After a run, call `precept_read_results` for what failed, and again with a test's name for its log.
 - When a test fails, find the cause. Do not hide it with a retry, a longer timeout, less
   parallelism or a changed expected value. Report a product bug as one.
 - Finish by running what you changed, and report the result as it was.

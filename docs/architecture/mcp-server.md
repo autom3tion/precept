@@ -1,6 +1,6 @@
 # The MCP server
 
-Why the server references every module and what that costs its project file, and how a failure is matched to a cause.
+Why the server references every module and what that costs its project file, how a failure is matched to a cause, and where a run's results are read from.
 
 ## The MCP server answers out of the real code, so it references every module
 
@@ -9,3 +9,7 @@ Why the server references every module and what that costs its project file, and
 ## A failure matches a pattern, never a single word
 
 `precept_explain_failure` is the first thing an agent calls with a failure, and it passes whole console outputs. It used to look for plain substrings, so "10 tests failed" contained "0 tests" and was answered with feature files that compile to nothing, and any message with "attempt", "double" or "api key" in it got a framework cause too. A wrong cause costs the agent more than none, so each signal is a regular expression that is the symptom by itself. When you add one, add its wording to `FailureLookupUnderstandsCommonWordings` and an ordinary failure that comes close to it to `FailureLookupIgnoresSharedWords`, both in `McpToolTests`.
+
+## Results are read from the run record, never from a run the server started
+
+`precept_read_results` reads `PreceptRuns` through `RunRecord`, the definition the run writes with. The server starts no run: that would execute the project's code on an agent's word and hold a tool call open for as long as a suite takes, and the agent has a shell for it. It looks under every configuration in `bin`, because MSBuild names only Debug's folder, and takes the newest by the header's start time. The answer an agent is most likely to misuse is an old one, so a run older than its own app's assembly says so: otherwise a fix is built and the run before it is read as the verdict on it. The other silent cases have a verdict of their own too: a header still "running" with no process is a crash, and a run of no tests is not a pass. Logs come only for one named test, to keep a summary short and because a log is the likeliest place for a secret. The dashboard's database is not read: it has more history, but a run is in it only once a dashboard has found it.

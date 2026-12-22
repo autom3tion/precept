@@ -6,7 +6,7 @@
 
     <IsPackable>true</IsPackable>
     <PackageId>Precept.Mcp</PackageId>
-    <Description>MCP server for Precept test projects: diagnoses the configuration faults that do not report themselves, and explains environment resolution, parallelism, filters and test data to a coding agent.</Description>
+    <Description>MCP server for Precept test projects: diagnoses the configuration faults that do not report themselves, and explains environment resolution, parallelism, filters, test data and the results of a run to a coding agent.</Description>
 
     <!--
       A tool package, not a library: nothing in a consumer's code calls this, so it is never a
