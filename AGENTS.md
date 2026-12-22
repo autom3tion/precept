@@ -10,6 +10,7 @@ Precept is a .NET 10 test framework made for end-to-end testing. It implements `
 dotnet build Precept.slnx                                          # whole solution
 dotnet test --project tests/Precept.Tests/Precept.Tests.csproj     # the framework's own suite
 tests/Precept.Tests/bin/Debug/net10.0/Precept.Tests                # same suite, run directly
+eng/check.sh                                                       # everything CI checks, in parallel
 eng/pack.sh                                                        # packages into artifacts/packages
 eng/verify-packages.sh                                             # pack + install into an external consumer
 eng/schema.sh                                                      # regenerates the precept.json schema + reference page
@@ -64,17 +65,7 @@ Explained in [building-and-testing.md](docs/architecture/building-and-testing.md
 
 ## Before you finish
 
-A green build and suite are not all that CI checks. Run these too, and fix what they report:
-
-```bash
-dotnet test --project tests/Precept.Tests/Precept.Tests.csproj
-eng/schema.sh --check                  # after changing a setting; without --check it regenerates
-eng/release-notes.sh --check           # after changing CHANGELOG.md; the same
-eng/set-version.sh --check
-eng/test-versioning.sh                 # after changing a versioning script
-dotnet run --project eng/DocsBuilder   # fails on a broken link
-eng/verify-packages.sh                 # after changing a public API, a package or a build/*.targets
-```
+Run `eng/check.sh`. It runs what CI checks, which is more than the build and the suite, takes about a minute, and prints only what failed. `--quick` leaves out the packages, for a change that touches no public API, package or `build/*.targets`.
 
 ## Rules for every change
 

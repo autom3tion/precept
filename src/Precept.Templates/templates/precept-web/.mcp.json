@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "precept": {
+      "type": "stdio",
+      "command": "dnx",
+      "args": ["Precept.Mcp", "--yes"]
+    }
+  }
+}

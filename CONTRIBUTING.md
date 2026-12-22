@@ -45,6 +45,13 @@ dotnet test --project tests/Precept.Tests/Precept.Tests.csproj
 on. Its subjects live in `tests/Precept.Tests.Fixtures`, a plain library, because those fixtures
 carry real attributes and fail on purpose and must never be discovered as tests themselves.
 
+Before you open a pull request, run everything CI checks. It takes about a minute, and `--quick`
+leaves out the packages:
+
+```bash
+eng/check.sh
+```
+
 Before touching anything to do with packaging:
 
 ```bash

@@ -231,6 +231,22 @@ check_template() {
 		rm -f "$project_dir"/*.csproj.bak
 	fi
 
+	# Names that begin with a dot are what NuGet leaves out of a package by default.
+	local agent_file
+	for agent_file in AGENTS.md .mcp.json; do
+		if [[ ! -f "$project_dir/$agent_file" ]]; then
+			echo "FAILED: $short_name scaffolded no $agent_file." >&2
+			exit 1
+		fi
+	done
+
+	dotnet new "$short_name" --name Checkout.Tests --output "$project_dir-no-agents" --agents false \
+		--debug:custom-hive "$template_hive"
+	if [[ -f "$project_dir-no-agents/AGENTS.md" || -f "$project_dir-no-agents/.mcp.json" ]]; then
+		echo "FAILED: $short_name --agents false scaffolded the agent files." >&2
+		exit 1
+	fi
+
 	dotnet build "$project_dir" --configuration Release
 
 	echo "==> Listing $short_name's tests"

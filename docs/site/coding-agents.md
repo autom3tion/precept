@@ -7,6 +7,9 @@ three things to give it:
 - [this documentation](#the-documentation-for-an-agent), in a form an agent can read
 - [an `AGENTS.md`](#an-agents.md-for-your-suite), with the rules for your suite
 
+A suite made from a [project template](project-templates.md) already has the `.mcp.json` and the
+`AGENTS.md` below.
+
 ## The MCP server
 
 Some questions are not answered anywhere in a project's own files. Which environment will this run

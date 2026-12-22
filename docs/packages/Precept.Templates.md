@@ -23,6 +23,8 @@ Each template includes:
 - `precept.json` with `Environment: local` and web defaults.
 - `precept.staging.json`, an overlay for `staging`, used with `--precept-environment staging`.
 - A starter test, either plain C# or a `.feature` file with its step definitions.
+- `AGENTS.md` and `.mcp.json` for coding agents, unless you pass `--agents false`. Inside a larger
+  repository, move them to its root.
 
 Build configurations are left as the SDK defines them, with nothing bound to `PreceptEnvironment`.
 How an environment is chosen is up to you.

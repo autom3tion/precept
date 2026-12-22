@@ -8,6 +8,24 @@
   "sourceName": "Precept.Web.Tests",
   "defaultName": "Precept.Web.Tests",
   "preferNameDirectory": true,
+  "symbols": {
+    "agents": {
+      "type": "parameter",
+      "datatype": "bool",
+      "defaultValue": "true",
+      "description": "Add AGENTS.md and .mcp.json, which tell a coding agent how to work in the suite."
+    }
+  },
+  "sources": [
+    {
+      "modifiers": [
+        {
+          "condition": "(!agents)",
+          "exclude": ["AGENTS.md", ".mcp.json"]
+        }
+      ]
+    }
+  ],
   "tags": {
     "language": "C#",
     "type": "project"
