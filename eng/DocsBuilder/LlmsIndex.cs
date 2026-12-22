@@ -6,6 +6,8 @@ namespace Precept.DocsBuilder;
 /// </summary>
 internal static class LlmsIndex
 {
+    public const string FileName = "llms.txt";
+
     public static string Create(Nav nav, IReadOnlyList<Page> pages)
     {
         var text = new StringBuilder($"# {nav.Title}\n\n> {nav.Tagline}\n");

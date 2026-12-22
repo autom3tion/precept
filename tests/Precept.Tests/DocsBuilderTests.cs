@@ -108,7 +108,7 @@ public sealed class DocsBuilderTests : IDisposable
         Write("assets/logo.svg", "<svg/>");
         Write("theme/page.html", """<head><link rel="alternate" href="{{slug}}.md"></head>{{content}}""");
         Write("input/one.md", "# Page one\n\nSee [two](two.md).\n");
-        Write("input/two.md", "# Page two\n\nText.\n");
+        Write("input/two.md", $"# Page two\n\n[The index]({BaseUrl}/llms.txt).\n");
         Write("input/nav.json", $$"""
             {
               "title": "Precept", "tagline": "A tagline.", "baseUrl": "{{BaseUrl}}", "files": {},

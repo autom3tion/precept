@@ -1,31 +1,72 @@
 # Working with a coding agent
 
-Precept ships two things for a coding agent that writes tests in your project:
+A coding agent writes better Precept tests when it can look things up instead of guessing. There are
+three things to give it:
 
-- The [MCP server](Precept.Mcp.md) answers questions the project cannot answer for itself: which
-  environment a run will use, why a green build found no tests, what a filter selects.
-- The **skills** are the workflows: the steps to add a test, debug a run, migrate a suite, upgrade
-  Precept and set up a pipeline. Each is one task, not one module — the API itself the agent reads
-  from the MCP server and these pages. A Copilot agent and an instructions file come with them.
+- the [MCP server](#the-mcp-server), which answers questions about your project
+- [this documentation](#the-documentation-for-an-agent), in a form an agent can read
+- [an `AGENTS.md`](#an-agents.md-for-your-suite), with the rules for your suite
 
-The skills are published as [autom3tion/precept-skills](https://github.com/autom3tion/precept-skills)
-in the [Agent Skills](https://agentskills.io) format, which GitHub Copilot, Claude Code, Cursor and
-other agents that read `SKILL.md` files understand:
+## The MCP server
 
-```bash
-npx skills add autom3tion/precept-skills
+Some questions are not answered anywhere in a project's own files. Which environment will this run
+use? Why did a green build find no tests? What does this filter select? The
+[MCP server](Precept.Mcp.md) answers them by looking at the project, and it explains each module from
+the real code.
+
+Put this in a file called `.mcp.json` at the root of the repository:
+
+```json
+{
+  "mcpServers": {
+    "precept": {
+      "type": "stdio",
+      "command": "dnx",
+      "args": ["Precept.Mcp", "--yes"]
+    }
+  }
+}
 ```
 
-| Skill | The agent loads it when |
-| --- | --- |
-| `precept-writing-tests` | Adding or changing a test, a Gherkin step, or the setting or registration it needs. See [Writing tests](writing-tests.md) and [Assertions](assertions.md). |
-| `precept-debugging-runs` | A run fails, finds no tests, lists them twice or ignores a setting. See [Running](running.md). |
-| `precept-migrating` | Moving a suite in from NUnit, xUnit, MSTest, SpecFlow, FluentAssertions, Selenium or RestSharp. |
-| `precept-upgrading` | Moving the suite to a newer Precept. See [Upgrading](upgrading.md). |
-| `precept-pipelines` | Running the suite on Azure Pipelines with the shipped [pipeline and job template](azure-devops.md). |
+Nothing has to be installed first. The server only reads. It reports what it finds with the edit that
+would fix it, and leaves the edit to you or your agent.
 
-The installer only adds. After an update that removes a skill, delete the `precept-*` folders that
-are no longer in the published set.
+## The documentation, for an agent
+
+[`llms.txt`](https://autom3tion.github.io/precept-docs/llms.txt) lists every page of this site with a
+line about what it answers. Each page is also published as plain Markdown: replace `.html` with `.md`
+in its address.
+
+## An `AGENTS.md` for your suite
+
+Most coding agents read a file called `AGENTS.md` at the root of the repository. This one covers what
+an agent most often gets wrong in a Precept suite. Copy it, and add what is special about yours.
+
+```markdown
+# Tests
+
+This suite runs on Precept, a .NET 10 test framework. Its documentation, for agents:
+https://autom3tion.github.io/precept-docs/llms.txt
+
+- Before writing a test, read `precept.json`, the `IPreceptStartup` class and one test in the same
+  area. Match what is there: C# or Gherkin, page objects or screenplay, the tags in use.
+- Look an API up, do not guess it: ask the `precept` MCP server (`precept_explain_module`) or read
+  the documentation.
+- Every assertion is awaited: `await Assert.That(x).ToBeEqualAsync(y)`. For something that takes
+  time, use `Assert.Eventually(() => …)`. Never add a sleep.
+- Reach the system through `Rest`, `Browser`, `Db`, `TestData` and `Rpc`. Do not construct a client,
+  browser or connection.
+- List tests with `dotnet run --project <dir> -- --list-tests`. Run some of them with
+  `--precept-filter "smoke and not wip"`. A filter must not start with `@`.
+- If a run needs credentials, call `precept_explain_secrets` and use the command it gives. Do not
+  open the file and do not ask for the values.
+- When a test fails, find the cause. Do not hide it with a retry, a longer timeout, less
+  parallelism or a changed expected value. Report a product bug as one.
+- Finish by running what you changed, and report the result as it was.
+```
+
+If the repository already has a `CLAUDE.md`, Claude Code reads that file instead. Add a line with
+`@AGENTS.md` to it, and both are read.
 
 ## Running with secrets
 
@@ -40,26 +81,27 @@ It looks in the dashboard first. When a file for the same environment holds a va
 does not, the agent asks you which to use. It also asks when it is not clear which environment a file
 is for.
 
-The tool returns names and never values. The skills tell the agent not to open the file. That is guidance and not a
-barrier: an agent that can run commands can read any file you can.
+The tool returns names and never values. The `AGENTS.md` above tells the agent not to open the file.
+That is guidance and not a barrier: an agent that can run commands can read any file you can.
 
 The Precept Test Explorer for VS Code keeps its variables where only it can read them. Export them
 from there as a `.runsettings` or `.env` file.
 
 ## GitHub Copilot
 
-Copy `.github/agents` and `.github/instructions` from the published repository into your own
-`.github/` folder, and put the skills under `.github/skills/`. The installer above already puts them
-there for Copilot.
-
-The **Precept** agent declares the MCP server itself, launched with `dnx Precept.Mcp`, so a project
-that adopts the agent needs no separate MCP configuration. The agent loads the skill for the task,
-follows its steps, and finishes by running what it changed.
+Copilot reads both files as they are: `.mcp.json` and `AGENTS.md` at the root of the repository. An
+older setup may keep its servers in `.vscode/mcp.json`, where the first key is `servers` instead of
+`mcpServers`.
 
 ## Keeping them in step
 
-The skills name Precept's API: the entry points, the assertions, the settings keys. They are versioned with Precept. The published README says which
-Precept version it describes, and every release republishes them.
+The MCP server answers from its own copy of Precept, and every answer names the version. When it
+differs from the version your project references, trust the project: that is the code the agent
+compiles against. [`Precept.Mcp`](Precept.Mcp.md#which-precept-is-answering) shows how to pin the
+server to one version.
 
-Use the version your project references. If the MCP server reports a different version, trust the
-project's: that is the code the agent will compile against.
+Precept used to publish a set of skills for agents as well. They are retired, and their content is on
+these pages: [migrating](migrating.md), [upgrading](upgrading.md) and
+[what to check when a run goes wrong](running.md#when-something-goes-wrong). You can delete any
+installed `precept-*` skill folders, and the `precept.agent.md` and `precept.instructions.md` files
+under `.github`.

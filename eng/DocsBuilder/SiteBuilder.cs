@@ -208,7 +208,7 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
                 continue;
             }
 
-            if (nav.Files.ContainsKey(target))
+            if (target == LlmsIndex.FileName || nav.Files.ContainsKey(target))
             {
                 continue;
             }
@@ -403,7 +403,7 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
                 MarkdownCopy.Create(page.Markdown, nav.BaseUrl));
         }
 
-        File.WriteAllText(Path.Combine(output, "llms.txt"), LlmsIndex.Create(nav, pages));
+        File.WriteAllText(Path.Combine(output, LlmsIndex.FileName), LlmsIndex.Create(nav, pages));
     }
 
     private void CopyTheme()

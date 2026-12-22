@@ -96,7 +96,7 @@ is [`docs/site`](docs/site) in this repository, so every page below is also read
 - [Project templates](docs/site/project-templates.md) — `dotnet new precept-web`
 - [Migrating to Precept](docs/site/migrating.md) — from NUnit, xUnit, MSTest, SpecFlow and others
 - [Running](docs/site/running.md) — `dotnet test`, or the platform's own CLI
-- [Working with a coding agent](docs/site/coding-agents.md) — the MCP server and the skills
+- [Working with a coding agent](docs/site/coding-agents.md) — the MCP server, `llms.txt` and an `AGENTS.md` to copy
 - [Upgrading](docs/site/upgrading.md) — what to check after moving to a newer version
 - [Watching a run](docs/site/dashboard.md) — `precept-dashboard`: live runs, browser views, and running tests from it
 
