@@ -33,6 +33,11 @@ and gives one test's log and stack trace on request. It reads the [run record](a
 that every local run leaves, so it also sees a run you started from an IDE or the dashboard. A test's
 log becomes part of the conversation, so do not log a password or a token.
 
+With `compareTo`, the same tool compares two runs. `previous` is the run before, and a run's ID names
+any other that is still on disk. The answer separates tests that are newly failing, still failing and
+fixed from those that did not run this time, which an agent could otherwise take for fixed. It warns
+when the two runs used different environments or when one did not finish.
+
 Nothing has to be installed first. The server only reads. It reports what it finds with the edit that
 would fix it, and leaves the edit to you or your agent.
 
@@ -67,6 +72,8 @@ https://autom3tion.github.io/precept-docs/llms.txt
 - If a run needs credentials, call `precept_explain_secrets` and use the command it gives. Do not
   open the file and do not ask for the values.
 - After a run, call `precept_read_results` for what failed, and again with a test's name for its log.
+- After a fix, run the suite again and call `precept_read_results` with `compareTo: "previous"`. A test
+  that did not run is not fixed.
 - When a test fails, find the cause. Do not hide it with a retry, a longer timeout, less
   parallelism or a changed expected value. Report a product bug as one.
 - Finish by running what you changed, and report the result as it was.

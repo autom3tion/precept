@@ -164,8 +164,112 @@ public class McpResultsTests
         Check.Contains("Update Precept.Mcp", await RenderAsync(project), "and the way out is named");
     }
 
-    private static async Task<string> RenderAsync(McpProject project, string? test = null, string? run = null, bool running = false) =>
-        ResultsTools.Render(await project.LoadAsync(), test, run, _ => running);
+    [Test("A comparison sorts the tests by what changed since the other run")]
+    public async Task ComparisonSortsByChange()
+    {
+        using var project = new McpProject();
+        Record(project, "old", Start, [Passed("Browses"), Passed("Pays"), Failed("Refunds", "no refund"), Failed("Ships", "no van")]);
+        Record(project, "new", Start.AddMinutes(5), [Passed("Browses"), Failed("Pays", "Expected 1 but got 2"), Passed("Refunds"), Failed("Ships", "no van"), Failed("Returns", "no label")]);
+
+        var answer = await RenderAsync(project, compareTo: "previous");
+
+        Check.Contains("Compared with: old", answer, "which run it is measured against");
+        Check.Contains("ID       : Shop.ShopTests.Pays", Section(answer, "Newly failing (1)"), "a regression");
+        Check.Contains("Expected 1 but got 2", Section(answer, "Newly failing (1)"), "told in full");
+        Check.Contains("no label", Section(answer, "Failing, and not in the other run (1)"), "nothing says whether it ever passed");
+        Check.Contains("Refunds", Section(answer, "Fixed (1)"), "failed, and passes now");
+        Check.Contains("Ships", Section(answer, "Still failing (1)"), "neither fixed nor new");
+        Check.False(answer.Contains("Browses", StringComparison.Ordinal), "what did not change is not listed");
+        Check.Contains("Compared with: old", await RenderAsync(project, compareTo: "ol"), "a run can be named by the start of its ID");
+    }
+
+    [Test("A failed test that did not run again, or was skipped, is not called fixed")]
+    public async Task NotRunIsNotFixed()
+    {
+        using var project = new McpProject();
+        Record(project, "old", Start, [Passed("Browses"), Failed("Pays", "no"), Failed("Ships", "no van")]);
+        Record(project, "new", Start.AddMinutes(5), [Passed("Ships") with { Outcome = PreceptOutcome.Skipped, SkipReason = "no van today" }]);
+
+        var answer = await RenderAsync(project, compareTo: "previous");
+
+        Check.False(answer.Contains("## Fixed", StringComparison.Ordinal), "nothing was shown to work");
+        Check.Contains("no van today", Section(answer, "No longer decided (1)"), "a skip hides the failure");
+        var absent = Section(answer, "Not in this run (2)");
+        Check.Contains("not fixed", absent, "it says what absence means");
+        Check.True(
+            absent.IndexOf("Pays", StringComparison.Ordinal) < absent.IndexOf("Browses", StringComparison.Ordinal),
+            "the one that failed comes first");
+    }
+
+    [Test("A test that needed a retry to pass is fixed with a caveat")]
+    public async Task FixedOnRetry()
+    {
+        using var project = new McpProject();
+        Record(project, "old", Start, [Failed("Pays", "no")]);
+        Record(project, "new", Start.AddMinutes(5), [Passed("Pays") with { Attempts = 2, MaxAttempts = 3 }]);
+
+        Check.Contains("attempt 2 of 3", Section(await RenderAsync(project, compareTo: "previous"), "Fixed (1)"), "it may be luck");
+    }
+
+    [Test("A comparison of runs that are not alike says so")]
+    public async Task UnlikeRuns()
+    {
+        using var project = new McpProject();
+        Record(project, "old", Start, [Passed("Pays")], state: RunRecordState.Running, testCount: 9, environment: "staging");
+        Record(project, "new", Start.AddMinutes(5), [Passed("Pays")]);
+
+        var answer = await RenderAsync(project, compareTo: "previous");
+        Check.Contains("different environments", answer, "the difference may be the target's");
+        Check.Contains("did not finish", answer, "the other run is not the whole suite");
+        Check.Contains("Nothing changed", answer, "and with no change there is still an answer");
+
+        Check.Contains("is the later of the two", await RenderAsync(project, run: "old", compareTo: "new"), "backwards, 'fixed' would mislead");
+    }
+
+    [Test("A comparison that cannot be made is not passed off as one")]
+    public async Task NothingToCompare()
+    {
+        using var project = new McpProject();
+        Record(project, "aaa", Start, [Failed("Pays", "Expected 1 but got 2")]);
+
+        var first = await RenderAsync(project, compareTo: "previous");
+        Check.Contains("no earlier run", first, "the first run has nothing before it");
+        Check.Contains("Expected 1 but got 2", first, "its own results are still told");
+
+        Check.Contains("No run 'zzz'", await RenderAsync(project, compareTo: "zzz"), "an unknown ID");
+        Check.Contains("the same run", await RenderAsync(project, compareTo: "aaa"), "a run against itself");
+
+        Record(project, "future", Start.AddMinutes(-5), [Passed("Pays")], format: RunRecord.FormatVersion + 1);
+        Check.Contains("Update Precept.Mcp", await RenderAsync(project, compareTo: "previous"), "a format this server cannot read");
+    }
+
+    [Test("One test's answer says what it did in the other run")]
+    public async Task OneTestCompared()
+    {
+        using var project = new McpProject();
+        Record(project, "old", Start, [Passed("Pays")]);
+        Record(project, "new", Start.AddMinutes(5), [Failed("Pays", "no"), Failed("Ships", "no van")]);
+
+        Check.Contains("In old", await RenderAsync(project, test: "Pays", compareTo: "previous"), "the other run is named");
+        Check.Contains(": Passed", await RenderAsync(project, test: "Pays", compareTo: "previous"), "with its outcome there");
+        Check.Contains("not in that run", await RenderAsync(project, test: "Ships", compareTo: "previous"), "or its absence");
+    }
+
+    /// <summary>What is under one heading, so a test in the wrong section is not taken for the right one.</summary>
+    private static string Section(string answer, string heading)
+    {
+        var parts = answer.Split($"## {heading}\n");
+        Check.Equal(2, parts.Length, $"one section '{heading}' in:\n{answer}");
+        return parts[1].Split("\n## ")[0];
+    }
+
+    private static async Task<string> RenderAsync(
+        McpProject project,
+        string? test = null,
+        string? run = null,
+        bool running = false,
+        string? compareTo = null) =>
+        ResultsTools.Render(await project.LoadAsync(), test, run, compareTo, _ => running);
 
     private static RunRecordResult Passed(string name) => new()
     {
@@ -200,7 +304,8 @@ public class McpResultsTests
         RunRecordState state = RunRecordState.Finished,
         int? testCount = null,
         int missing = 0,
-        int format = RunRecord.FormatVersion)
+        int format = RunRecord.FormatVersion,
+        string environment = "local")
     {
         var folder = Path.Combine(project.Root, "bin", configuration, McpProject.Framework, RunRecord.FolderName, runId);
         Directory.CreateDirectory(folder);
@@ -209,7 +314,7 @@ public class McpResultsTests
             Format = format,
             RunId = runId,
             Assembly = "Consumer",
-            Environment = "local",
+            Environment = environment,
             StartTime = start,
             TestCount = testCount ?? results.Length,
             State = state,
