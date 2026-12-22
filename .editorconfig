@@ -1,8 +1,9 @@
 # The style the code already has, written down. Nothing here asks for a reformat.
 #
 # TreatWarningsAsErrors is on, so a rule at `warning` fails the build, with one trap: the compiler
-# reads a severity written after a value (`true:warning`) for some rules only. The ones under "the
-# build enforces" were each seen to fail one. The rest are advice an editor gives.
+# reads a severity written after a value (`true:warning`) for some rules only, and for none in a
+# netstandard2.0 project. A rule the build has to enforce is therefore named by its id as well. The ones
+# under "the build enforces" were each seen to fail one. The rest are advice an editor gives.
 root = true
 
 [*]
@@ -29,6 +30,9 @@ indent_size = unset
 csharp_style_namespace_declarations = file_scoped:warning
 csharp_using_directive_placement = outside_namespace:warning
 dotnet_style_require_accessibility_modifiers = for_non_interface_members:warning
+dotnet_diagnostic.IDE0161.severity = warning
+dotnet_diagnostic.IDE0065.severity = warning
+dotnet_diagnostic.IDE0040.severity = warning
 dotnet_diagnostic.IDE1006.severity = warning
 
 # An editor suggests these.
