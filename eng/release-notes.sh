@@ -7,8 +7,8 @@
 #
 # CHANGELOG.md stays the one place a release is written down; the page is a view of it on the site.
 # Two things change on the way. The compare link moves from the version heading to the line below it,
-# so the heading is only the version. And a pull request number becomes a link: GitHub makes one out
-# of a bare #39 in the changelog, and the site does not.
+# so the heading is only the version. And a pull request number in brackets, the (#39) that a squashed merge
+# ends its title with, becomes a link: GitHub makes one by itself, and the site does not.
 #
 # The page is spliced between two markers rather than written whole, so the prose around the block
 # stays authored markdown like every other page.

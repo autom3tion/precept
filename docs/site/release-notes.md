@@ -22,7 +22,7 @@ the pull requests that went into the release, and link to them.
 
 Released 2027-01-01. [All changes](https://github.com/autom3tion/precept/compare/v0.16.0...v1.0.0)
 
-The public API is now stable. Code that compiles against 1.0.0 keeps compiling until 2.0.0.
+The public API is now stable. No public type, member or setting is removed or renamed before 2.0.0.
 
 Nothing has to change in a suite that is on 0.16.0. No public type, member, setting or default was
 removed or renamed.
@@ -30,7 +30,7 @@ removed or renamed.
 ### Highlights
 
 - Precept is open source, and its [repository](https://github.com/autom3tion/precept) is public.
-- Every package is compared with the last release when it is built, so a breaking change cannot ship by accident.
+- Every library package is checked against an earlier release when it is built. The build fails when a public type or member was removed or changed.
 - The documentation is easier to read. The dashboard, browser and reporting pages are short guides with detail pages, and there are new pages on [why Precept exists](https://autom3tion.github.io/precept-docs/why-precept.html), [migrating to it](https://autom3tion.github.io/precept-docs/migrating.html) and [upgrading](https://autom3tion.github.io/precept-docs/upgrading.html).
 - Coding agents can read every documentation page as Markdown, listed in [`llms.txt`](https://autom3tion.github.io/precept-docs/llms.txt). The separate agent skills are retired.
 

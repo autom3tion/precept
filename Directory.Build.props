@@ -51,9 +51,8 @@
 
   <!--
     Each package ships its own short README from docs/packages, renamed to README.md on the way in.
-    The root README.md is the complete documentation and is 50 KB — larger than most of the
-    assemblies it would ship beside — and it carries contributor-only sections that have no business
-    on a package page. A package without a stub falls back to it rather than shipping nothing.
+    The root README.md is about the repository, and its contributor sections have no business on a
+    package page. A package without a stub falls back to it rather than shipping nothing.
   -->
   <!--
     $(PackageId) is inlined rather than hoisted into a property: MSBuild evaluates every property

@@ -221,7 +221,7 @@ address — that one form of link works from nuget.org and from the site alike.
 
 ## Releasing
 
-**Releases are automatic.** Nobody bumps a version, writes a changelog entry or pushes a tag: what
+**Releases are automatic.** Nobody has to bump a version, write a changelog entry or push a tag: what
 lands on `main` decides the next version, and every merge that deserves one ships to NuGet.org on
 its own. The only thing a contributor has to get right is the title of their pull request.
 
@@ -345,7 +345,8 @@ their debugger.
 
 Packing compares every library package with the version named in
 [`Directory.Build.targets`](Directory.Build.targets), as it was published on nuget.org, and fails when
-a public type or member was removed or changed in a way that breaks code compiled against it.
+a public type or member was removed or changed in a way that breaks code compiled against it. A renamed
+parameter counts, because a caller may have named it.
 Additions pass, except a new interface member without a default
 implementation, which breaks whoever implements that interface. CI packs on every pull request, so a break is found there and not by whoever upgrades.
 
@@ -400,9 +401,9 @@ or rotate.
 **On GitHub.**
 
 4. **A `nuget` environment** on the repository, with a secret `NUGET_USER` holding your nuget.org
-   **profile name** — not your email address, and not a Microsoft account address. Both publishing
-   jobs name that environment; if you would rather not scope the policies to one, clear the
-   Environment field in both policies. The environment is also where a required-reviewer gate would
+   **profile name** — not your email address, and not a Microsoft account address. All three
+   publishing workflows name that environment; if you would rather not scope the policies to one, clear
+   the Environment field in all three policies. The environment is also where a required-reviewer gate would
    go if releases should ever pause for approval.
 5. **Squash merging only** — Settings → General → Pull Requests: allow squash merges, disallow merge
    commits and rebase merges, and set the squash commit message to *Pull request title*. The whole
@@ -417,12 +418,12 @@ you merging past it — and a merge whose title does not parse releases nothing,
 required status check on `main` closes that gap.
 
 It is left off on purpose. `main` and the `v*` tags are only protected against force pushes and deletion,
-because a required check can stop a release halfway. Two things to know if you do turn it on:
+because a required check also stops the push that a release starts with. Two things to know if you do turn it on:
 
 - Required status checks apply to **direct pushes**, not only merges, and `Release on merge` pushes
   the `chore(release)` commit straight to `main` with no checks against it. Add `github-actions[bot]`
-  to the rule's bypass list, or the first release after enabling the rule publishes its packages and
-  then fails to record the bump.
+  to the rule's bypass list, or the first release after enabling the rule fails at that push. Nothing is tagged or
+  published then.
 - Nothing is lost by leaving it off. A badly titled merge is recoverable: run `Release on merge` from
   the Actions tab with a forced bump level, which skips reading the commits entirely.
 
