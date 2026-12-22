@@ -27,6 +27,10 @@ its tests. The templates are the one package the build never compiles — `dotne
 so this is the only place a starter test that stopped compiling would be caught. The templates are
 installed into a private hive under `artifacts/`, not into the machine's own.
 
+It also builds a project of a few lines, `Precept.AnalyzerCheck/`, that references only
+`Precept.TestPlatform` and holds one assertion nobody awaits, and fails unless the build reports it.
+That is what proves the analyzer packed into `Precept.Core` reaches a consumer.
+
 What the tests cover is *installability*, not framework behaviour — the framework's own suite in
 `tests/` does that. Specifically: the runner entry point is generated, plain tests and lifecycle
 hooks run, `.feature` files reach the Reqnroll generator plugin and produce Precept tests, data rows

@@ -6,6 +6,7 @@
     <Project Path="samples/Precept.Sample.Tests/Precept.Sample.Tests.csproj" />
   </Folder>
   <Folder Name="/src/">
+    <Project Path="src/Precept.Analyzers/Precept.Analyzers.csproj" />
     <Project Path="src/Precept.Api/Precept.Api.csproj" />
     <Project Path="src/Precept.Containers/Precept.Containers.csproj" />
     <Project Path="src/Precept.Core/Precept.Core.csproj" />

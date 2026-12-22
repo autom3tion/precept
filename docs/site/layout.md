@@ -7,6 +7,7 @@ this table: which package to add for what you are testing.
 | Package | What it is |
 | --- | --- |
 | `Precept.Core` | Attributes, ambient test context, settings, outcome exceptions, and the assertion engine. Referenced by test projects. |
+| `Precept.Analyzers` | The build warning for [an assertion that is not awaited](assertions.md#a-missing-await). Not a package of its own; it ships inside `Precept.Core`. |
 | `Precept.TestPlatform` | The runner: discovery, parallel scheduling, retry, timeouts, result reporting. |
 | `Precept.Reqnroll.Generator` | Reqnroll **generator** plugin (netstandard2.0, loaded by MSBuild). Turns `.feature` files into Precept test classes. Not a package of its own; it ships inside `Precept.Reqnroll`. |
 | `Precept.Reqnroll.ReqnrollPlugin` | Reqnroll **runtime** plugin. Maps pending and ignored steps onto Precept outcomes. Packaged as `Precept.Reqnroll`. |

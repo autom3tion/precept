@@ -9,6 +9,15 @@
     <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="10.0.401" />
   </ItemGroup>
 
+  <!--
+    The compiler of the first .NET 10 SDK, and the oldest one a consumer can have. An analyzer built
+    against a newer one is not loaded by an older compiler: a warning, and no analysis. So this version
+    is not moved along with the others.
+  -->
+  <ItemGroup Label="Analyzers">
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
+  </ItemGroup>
+
   <ItemGroup Label="Docs">
     <PackageVersion Include="Markdig" Version="1.6.0" />
   </ItemGroup>

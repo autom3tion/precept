@@ -113,6 +113,65 @@ fi
 
 rm -rf "$scaffold_project"
 
+# The analyzer that reports an assertion nobody awaits travels in Precept.Core, which a test project
+# never references itself. A consumer it does not reach sees nothing at all: the build succeeds and
+# the test passes. So the project below references the runner alone and has the mistake in it.
+analyzer_project="$repo_root/eng/package-tests/Precept.AnalyzerCheck"
+rm -rf "$analyzer_project"
+mkdir -p "$analyzer_project"
+cat > "$analyzer_project/Precept.AnalyzerCheck.csproj" <<PROJECT
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Precept.TestPlatform" Version="${version:-*-*}" />
+  </ItemGroup>
+</Project>
+PROJECT
+cat > "$analyzer_project/Forgotten.cs" <<'SOURCE'
+using Precept;
+[TestSuite] public class Forgotten { [Test] public void Total() => Assert.That(1).ToBeEqualAsync(2); }
+SOURCE
+cat > "$analyzer_project/Awaited.cs" <<'SOURCE'
+using Precept;
+[TestSuite] public class Awaited { [Test] public async Task Total() => await Assert.That(1).ToBeEqualAsync(1); }
+SOURCE
+
+echo
+echo "==> Checking that an assertion nobody awaits is reported"
+analyzer_build="$(dotnet build "$analyzer_project" --configuration Release)" || {
+	echo "$analyzer_build" >&2
+	exit 1
+}
+
+if ! grep -q 'Forgotten.cs.*warning PRECEPT001' <<<"$analyzer_build"; then
+	echo "$analyzer_build" >&2
+	echo "FAILED: the analyzer in Precept.Core did not reach a project that references Precept.TestPlatform." >&2
+	exit 1
+fi
+
+if grep -q 'Awaited.cs.*PRECEPT001' <<<"$analyzer_build"; then
+	echo "$analyzer_build" >&2
+	echo "FAILED: the analyzer reported an assertion that is awaited." >&2
+	exit 1
+fi
+
+rm -rf "$analyzer_project"
+
+# Pack excludes analyzers from a dependency unless told not to. The build above passes either way on
+# the .NET 10 SDK, which ignores the exclusion, so what the packages say is checked on its own; see
+# Directory.Build.targets.
+for package in "$repo_root/artifacts/packages"/*.nupkg; do
+	core_dependency="$(unzip -p "$package" '*.nuspec' | grep '<dependency id="Precept.Core"' || true)"
+	if grep -qi 'exclude="[^"]*analyzers' <<<"$core_dependency"; then
+		echo "FAILED: $(basename "$package") keeps the analyzer in Precept.Core from its consumers:" >&2
+		echo "$core_dependency" >&2
+		exit 1
+	fi
+done
+
 echo
 echo "==> Running the consumer's tests"
 # Microsoft.Testing.Platform's `dotnet test` takes the project via --project, not positionally.

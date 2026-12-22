@@ -23,6 +23,18 @@
   </PropertyGroup>
 
   <!--
+    Precept.Core carries the analyzer that reports an assertion nobody awaits, and hardly any project
+    references Precept.Core itself. By default pack writes exclude="Build,Analyzers" on a dependency.
+    The .NET 10 SDK hands a transitive package's analyzers to the compiler all the same, but a
+    published package cannot be corrected on the day an SDK starts to honour what it says, and the
+    rule would then be gone without a word. So the packages say what is meant.
+  -->
+  <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <ProjectReference Update="@(ProjectReference->WithMetadataValue('Filename', 'Precept.Core'))"
+                      PrivateAssets="contentfiles;build" />
+  </ItemGroup>
+
+  <!--
     The test platform creates its results directory on every start, even to list tests, and under
     `dotnet test` the default is TestResults in the working directory: an empty folder in the
     repository root after every run. An explicit results-directory option still wins.

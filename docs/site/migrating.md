@@ -35,9 +35,9 @@ Take one class or one feature, rename what the [tables below](#what-to-replace-w
 build, and run it. Keep the test names and categories, so you can match the new list against the old
 one.
 
-**Make every test `async Task`, and await every assertion.** This is the one mistake that hides
-itself. An assertion that is not awaited cannot fail the test, and in a `void` method the compiler
-does not warn about it:
+**Make every test `async Task`, and await every assertion.** An assertion that is not awaited cannot
+fail the test, whatever the value is. The build warns about one as
+[`PRECEPT001`](assertions.md#a-missing-await):
 
 ```csharp
 [Test]
@@ -47,7 +47,7 @@ public void Total() => Assert.That(order.Total).ToBeEqualAsync(42m);            
 public async Task Total() => await Assert.That(order.Total).ToBeEqualAsync(42m);  // fails when it should
 ```
 
-After moving a class, search it for `Assert.` without an `await` in front.
+After moving a class, build it and fix every `PRECEPT001` before you trust a green run.
 
 Replace waits as you go. `Thread.Sleep`, `Task.Delay`, polling loops and `WebDriverWait` become one
 of two things:

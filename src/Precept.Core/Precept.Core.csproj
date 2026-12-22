@@ -16,4 +16,24 @@
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
   </ItemGroup>
 
+  <!--
+    The analyzer that reports an assertion nobody awaits, packed in here so that a suite has it with
+    nothing to install. Built alongside this project and never referenced by it: it is loaded by the
+    compiler. A project that references only the runner or a module gets it too; see the note on
+    analyzers in Directory.Build.targets.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="../Precept.Analyzers/Precept.Analyzers.csproj"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <_PreceptAnalyzer>$(MSBuildThisFileDirectory)../Precept.Analyzers/bin/$(Configuration)/netstandard2.0/Precept.Analyzers.dll</_PreceptAnalyzer>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="$(_PreceptAnalyzer)" Pack="true" PackagePath="analyzers/dotnet/cs/" Visible="false" />
+  </ItemGroup>
+
 </Project>

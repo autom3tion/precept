@@ -438,8 +438,9 @@ internal static class ExplainTools
             ],
             "An assertion that is not awaited",
             "Every Precept assertion returns a task, and a task nobody awaits cannot fail the test. The " +
-            "compiler warns about it (CS4014) in an async method only: in a method that returns void, or " +
-            "a Task without being async, the build says nothing.",
+            "build reports each one as warning PRECEPT001. The compiler's own warning (CS4014) covers async " +
+            "methods only, so a version of Precept older than the rule says nothing about one in a method " +
+            "that returns void, or a Task without being async.",
             "Make the test `async Task` and write `await` before every `Assert.That(...)` and " +
             "`Assert.Eventually(...)`."),
     ];

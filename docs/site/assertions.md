@@ -16,13 +16,41 @@ Expected order.Total to be equal to 42.00, but found 41.50.
 The subject names itself from the expression the test wrote, so nothing has to be repeated in a
 message. Pass a name when the expression is not the point: `Assert.That(total, "the basket total")`.
 
-Do not forget the `await`. An assertion that is not awaited cannot fail the test, and in a method that
-is not `async` the compiler does not warn about it.
-
 Why is every assertion awaited? An assertion over a value in hand completes at once. But the same
 sentence also covers an element that is not on the page *yet*, and a job that finishes *eventually*.
 The waiting lives inside the assertion instead of in a sleep in front of it, and the caller does not
 have to know which kind it wrote.
+
+## A missing await
+
+An assertion that is not awaited cannot fail the test: the failure ends up in a task that nobody looks
+at. The build reports one as `PRECEPT001`, in any kind of method:
+
+```csharp
+[Test]
+public void Total() => Assert.That(order.Total).ToBeEqualAsync(42m);              // warning PRECEPT001
+
+[Test]
+public async Task Total() => await Assert.That(order.Total).ToBeEqualAsync(42m);
+```
+
+The rule comes with `Precept.Core`, so every test project has it and there is nothing to install. It
+covers `Assert.Eventually`, `Assert.MultipleAsync`, the assertions of every module and
+[the ones you write](#writing-your-own). In an `async` method the compiler adds its own warning,
+CS4014.
+
+It says nothing about an assertion whose task you use: one you await, return, assign or pass to
+something like `Task.WhenAll`. It does not follow the task from there, so a variable that is never
+awaited is not reported. Writing `_ = Assert.That(…)…` counts as assigning, and turns the warning off
+for that line.
+
+It is a warning, so that a new version of Precept does not break your build. To make it an error, add
+this to `.editorconfig`:
+
+```ini
+[*.cs]
+dotnet_diagnostic.PRECEPT001.severity = error
+```
 
 ## What ships
 
