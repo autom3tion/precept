@@ -1,0 +1,22 @@
+<Project>
+
+  <!--
+    A breaking change to a package's public API fails the pack. Every library package is compared
+    with the same package as it was last published at the version below; additions are allowed.
+
+    In a targets file because Directory.Build.props is read before a project has said whether it is
+    packable. The two tools and the templates are left out: nobody compiles against them.
+
+    A package that has never been published has nothing to be compared with, and restore fails looking
+    for it. Set EnablePackageValidation to false in its own project until its first release.
+
+    The baseline is moved by hand, after a major release: a break that release made on purpose stops
+    being news. eng/set-version.sh leaves it alone. Following every release would let a break through
+    as soon as one had shipped.
+  -->
+  <PropertyGroup Condition="'$(IsPackable)' == 'true' And '$(PackAsTool)' != 'true' And '$(PackageType)' != 'Template' And '$(EnablePackageValidation)' != 'false'">
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <PackageValidationBaselineVersion>0.16.0</PackageValidationBaselineVersion>
+  </PropertyGroup>
+
+</Project>

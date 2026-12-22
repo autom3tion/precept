@@ -318,6 +318,28 @@ green build and missing tests. See [`eng/package-tests/README.md`](eng/package-t
 Packages carry Source Link and ship `.snupkg` symbols, so consumers can step into Precept source from
 their debugger.
 
+### Breaking changes to the public API
+
+Packing compares every library package with the version named in
+[`Directory.Build.targets`](Directory.Build.targets), as it was published on nuget.org, and fails when
+a public type or member was removed or changed in a way that breaks code compiled against it.
+Additions pass. CI packs on every pull request, so a break is found there and not by whoever upgrades.
+
+When the break is meant:
+
+1. Mark the pull request's title with a `!`, such as `feat(web)!: drop the old session overload`.
+2. Record the break, which writes a `CompatibilitySuppressions.xml` beside the project:
+
+   ```bash
+   dotnet pack src/Precept.Web -p:ApiCompatGenerateSuppressionFile=true
+   ```
+
+3. Commit that file. It lists exactly what broke, so a reviewer agrees to it by name.
+
+A new package has no published version to be compared with. Set `EnablePackageValidation` to `false`
+in its project until its first release. After a major release, move the baseline to that version and
+delete the suppression files.
+
 ### What a maintainer has to set up once
 
 None of this can be done from the repository, and until it is, publishing fails at the push step.

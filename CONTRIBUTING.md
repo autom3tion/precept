@@ -48,6 +48,9 @@ This installs the built packages into a consumer project outside the solution. P
 ways an ordinary build cannot see — a dependency whose build assets stop flowing leaves feature files
 uncompiled, with a green build and missing tests.
 
+It also fails on a breaking change to a package's public API. If the break is intended, see
+[Breaking changes to the public API](README.md#breaking-changes-to-the-public-api).
+
 `samples/Precept.Sample.Tests` deliberately contains skipped, pending and retried tests, so **a
 non-zero exit from it is expected**. CI builds it and never runs it.
 
