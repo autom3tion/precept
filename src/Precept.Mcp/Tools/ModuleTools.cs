@@ -12,7 +12,7 @@ namespace Precept.Mcp.Tools;
 [McpServerToolType]
 internal static class ModuleTools
 {
-    [McpServerTool(Name = "precept_explain_module")]
+    [McpServerTool(Name = "precept_explain_module", ReadOnly = true)]
     [Description("""
         Describes a Precept module — what it does, the package, the one-line registration, its entry
         point and settings section with real defaults, the assertions it adds, and the thing about it

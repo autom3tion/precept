@@ -4,7 +4,7 @@ namespace Precept.Mcp.Tools;
 [McpServerToolType]
 internal static class DiagnosticsTools
 {
-    [McpServerTool(Name = "precept_diagnose_project")]
+    [McpServerTool(Name = "precept_diagnose_project", ReadOnly = true)]
     [Description("""
         Inspects a Precept test project for configuration faults that do not report themselves.
 

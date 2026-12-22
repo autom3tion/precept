@@ -530,6 +530,7 @@ public class McpToolTests
             "The process ended with exit code 80",
             "Ran with --precept-filter \"smoke\" and one assertion failed",
             "ObjectContainerException: Interface cannot be resolved: IOrderClient",
+            "MSBUILD : error MSB1001: Unknown switch.\n    Full command line: 'MSBuild --project a.csproj --colour'\nSwitch: --colour\n",
         ];
 
         foreach (var symptom in ordinary)
@@ -555,6 +556,9 @@ public class McpToolTests
             ("dotnet run --precept-filter \"@smoke\" fails", "read as a response file"),
             ("An object has been already resolved for this interface.", "registration came too late"),
             ("MSB1011: specify which project to use", "given a positional path"),
+            ("MSBUILD : error MSB1001: Unknown switch.\n    Full command line: 'MSBuild --project a.csproj'\nSwitch: --project\n\nFor switch syntax", "not using the Microsoft.Testing.Platform runner"),
+            ("MSB1001: Unknown switch --project", "not using the Microsoft.Testing.Platform runner"),
+            ("error : Testing with VSTest target is no longer supported by Microsoft.Testing.Platform", "not using the Microsoft.Testing.Platform runner"),
             ("the ReportPortal api key is missing", "A reporter that never started"),
             ("nothing was posted to Teams", "A reporter that never started"),
             ("settings seem ignored", "Settings that are not where the run reads them"),

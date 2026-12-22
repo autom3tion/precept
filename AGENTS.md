@@ -58,6 +58,24 @@ Explained in [building-and-testing.md](docs/architecture/building-and-testing.md
 - After changing the generator plugin, delete `**/*.feature.cs`, or nothing is regenerated.
 - A change to `src/Precept.Mcp` reaches the running MCP server when the session restarts.
 
+## The `precept` MCP server
+
+`.mcp.json` starts it from source. When its tools are available, `precept_read_results` on `tests/Precept.Tests` says what the last run did, `precept_validate_filter` checks a filter before you use it, and `precept_explain_failure` knows the causes of the framework's own errors.
+
+## Before you finish
+
+A green build and suite are not all that CI checks. Run these too, and fix what they report:
+
+```bash
+dotnet test --project tests/Precept.Tests/Precept.Tests.csproj
+eng/schema.sh --check                  # after changing a setting; without --check it regenerates
+eng/release-notes.sh --check           # after changing CHANGELOG.md; the same
+eng/set-version.sh --check
+eng/test-versioning.sh                 # after changing a versioning script
+dotnet run --project eng/DocsBuilder   # fails on a broken link
+eng/verify-packages.sh                 # after changing a public API, a package or a build/*.targets
+```
+
 ## Rules for every change
 
 - Read the page in `docs/site` that owns a behaviour before changing it, and update that page in the same change.

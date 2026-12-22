@@ -8,7 +8,7 @@ namespace Precept.Mcp.Tools;
 [McpServerToolType]
 internal static class ExplainTools
 {
-    [McpServerTool(Name = "precept_explain_environment")]
+    [McpServerTool(Name = "precept_explain_environment", ReadOnly = true)]
     [Description("""
         Shows which environment a Precept run will use, which of the five sources decided it, and
         which precept.{environment}.json overlay that loads.
@@ -93,7 +93,7 @@ internal static class ExplainTools
         return text.ToString().TrimEnd();
     }
 
-    [McpServerTool(Name = "precept_explain_parallelism")]
+    [McpServerTool(Name = "precept_explain_parallelism", ReadOnly = true)]
     [Description("""
         Explains how wide a Precept run will actually go, and why raising MaxParallelism may change
         nothing.
@@ -197,7 +197,7 @@ internal static class ExplainTools
         return text.ToString().TrimEnd();
     }
 
-    [McpServerTool(Name = "precept_explain_failure")]
+    [McpServerTool(Name = "precept_explain_failure", ReadOnly = true)]
     [Description("""
         Maps a Precept or Reqnroll error message, exception or symptom onto its known cause.
 
@@ -280,6 +280,23 @@ internal static class ExplainTools
             "is what writes the 'Loading plugin' lines — so anything replacing it there is a re-registration.",
             "Register the listener on the test-thread container, not the global one. That is where " +
             "Precept's own PreceptTraceListener is registered."),
+
+        new(
+            [
+                // MSBuild prints the switch on a line of its own. The command line above it names
+                // --project too, whichever switch was the unknown one.
+                @"MSB1001[\s\S]*:[ \t]*--project[ \t]*(\r?\n|$)",
+                @"\bunknown switch\W{0,5}--project\b",
+                "Testing with VSTest target is no longer supported",
+            ],
+            "`dotnet test` is not using the Microsoft.Testing.Platform runner",
+            "On the .NET 10 SDK `dotnet test` runs VSTest unless a global.json names the other runner, and " +
+            "VSTest's command has no --project. The SDK looks for global.json from the working directory " +
+            "upward, never from the project, so a copy beside the project is not read when the command " +
+            "runs somewhere else. `dotnet build` has no --project at all and fails with the same MSB1001.",
+            "Put { \"test\": { \"runner\": \"Microsoft.Testing.Platform\" } } in the global.json at the " +
+            "repository root, and run the command from inside the repository. For `dotnet build`, pass the " +
+            "project's path without --project."),
 
         new(
             ["MSB1011", "more than one project", "specify which project"],

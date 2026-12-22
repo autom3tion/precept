@@ -14,6 +14,7 @@ global using System.Xml.Linq;
 global using Microsoft.Extensions.DependencyInjection;
 global using Microsoft.Extensions.Hosting;
 global using Microsoft.Extensions.Logging;
+global using ModelContextProtocol.Protocol;
 global using ModelContextProtocol.Server;
 global using Precept.Api;
 global using Precept.Assertions;

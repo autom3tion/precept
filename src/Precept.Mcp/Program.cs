@@ -51,6 +51,7 @@ builder.Logging.AddConsole(options => options.LogToStandardErrorThreshold = LogL
 builder.Services
     .AddMcpServer()
     .WithStdioServerTransport()
+    .WithRequestFilters(filters => filters.AddCallToolFilter(ToolArguments.Check))
     .WithToolsFromAssembly();
 
 await builder.Build().RunAsync();

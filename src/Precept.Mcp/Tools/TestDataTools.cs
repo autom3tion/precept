@@ -9,7 +9,7 @@ namespace Precept.Mcp.Tools;
 [McpServerToolType]
 internal static partial class TestDataTools
 {
-    [McpServerTool(Name = "precept_explain_testdata")]
+    [McpServerTool(Name = "precept_explain_testdata", ReadOnly = true)]
     [Description("""
         Explains how to use the Precept.TestData package — data files and their environment overlays,
         the {{token}} generators that keep a rerun from colliding with itself, the type-to-set naming

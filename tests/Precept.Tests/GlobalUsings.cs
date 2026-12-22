@@ -34,6 +34,7 @@ global using Microsoft.Testing.Platform.Messages;
 global using Microsoft.Testing.Platform.OutputDevice;
 global using Microsoft.Testing.Platform.Requests;
 global using Microsoft.Testing.Platform.TestHost;
+global using ModelContextProtocol.Server;
 global using Precept.Api;
 global using Precept.Assertions;
 global using Precept.Dashboard;
