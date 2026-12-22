@@ -14,15 +14,11 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
     private readonly string? _listJsonPath;
     private readonly IReadOnlySet<string>? _selectedIds;
     private readonly PreceptTestNodeFactory _nodes;
-    private readonly IOutputDevice? _output;
-    private readonly RunVariables? _variables;
-    private readonly string _recordDirectory;
+    private readonly PreceptRunOutput _output;
+    private readonly PreceptRunObservers _observers;
 
     private IReadOnlyList<PreceptTestClass>? _discovered;
     private int _excludedByConfiguration;
-    private PreceptReportDispatcher? _reports;
-    private DashboardFeed? _dashboard;
-    private RunRecordWriter? _record;
 
     public PreceptTestFramework(
         Assembly testAssembly,
@@ -55,9 +51,13 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         _listJsonPath = listJsonPath;
         _selectedIds = selectedIds;
         _nodes = new PreceptTestNodeFactory(trxReport);
-        _output = output;
-        _variables = variables;
-        _recordDirectory = recordDirectory ?? AppContext.BaseDirectory;
+        _output = new PreceptRunOutput(this, output, _settings, variables);
+        _observers = new PreceptRunObservers(
+            _settings,
+            _services,
+            _testAssembly.GetName().Name ?? "tests",
+            recordDirectory ?? AppContext.BaseDirectory,
+            _output);
     }
 
     /// <inheritdoc />
@@ -90,8 +90,8 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
     {
         try
         {
-            Discover();
-            await ReportRunConfigurationAsync(context.CancellationToken).ConfigureAwait(false);
+            var classes = Discover();
+            await _output.ReportConfigurationAsync(classes, _excludedByConfiguration, context.CancellationToken).ConfigureAwait(false);
 
             return new CreateTestSessionResult { IsSuccess = true };
         }
@@ -151,58 +151,9 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         {
             // Before the container goes: the reporters live in it, and a batching one still has a
             // summary to send.
-            await CompleteReportingAsync(context.CancellationToken).ConfigureAwait(false);
+            await _observers.CompleteReportingAsync(context.CancellationToken).ConfigureAwait(false);
             await DisposeServicesAsync().ConfigureAwait(false);
         }
-    }
-
-    /// <summary>
-    /// Lets the reporters finish, and makes sure that whatever they do while finishing cannot lose
-    /// the run its results — the tests are over and their verdicts are already published.
-    /// </summary>
-    private async Task CompleteReportingAsync(CancellationToken cancellationToken)
-    {
-        if (_reports is null)
-        {
-            return;
-        }
-
-        try
-        {
-            await _reports.CompleteAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            await ReportAsync($"[Precept] Shutting the reporting pipeline down failed: {ex.Message}", PreceptReportSeverity.Error, cancellationToken)
-                .ConfigureAwait(false);
-        }
-        finally
-        {
-            _reports = null;
-        }
-    }
-
-    /// <summary>Writes a line about the run itself — not about a test — to the platform's output.</summary>
-    private async Task ReportAsync(string message, PreceptReportSeverity severity, CancellationToken cancellationToken)
-    {
-        if (_output is null)
-        {
-            // No output device means a hosted run — the framework's own tests, chiefly. Losing the
-            // line entirely would make a misconfigured reporter invisible there.
-            (severity is PreceptReportSeverity.Error ? Console.Error : Console.Out).WriteLine(message);
-            return;
-        }
-
-        // A reporter deliberately sitting out is plain text: colouring it as a warning would make a
-        // suite that reports only from CI look faulty on every developer's run.
-        IOutputDeviceData data = severity switch
-        {
-            PreceptReportSeverity.Error => new ErrorMessageOutputDeviceData(message),
-            PreceptReportSeverity.Warning => new WarningMessageOutputDeviceData(message),
-            _ => new FormattedTextOutputDeviceData(message),
-        };
-
-        await _output.DisplayAsync(this, data, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -261,86 +212,6 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         return kept;
     }
 
-    /// <summary>
-    /// Says which environment the run is against, how wide it will actually run, and how many tests
-    /// the filter took out.
-    /// </summary>
-    /// <remarks>
-    /// Every part exists to stop a silent surprise: a suite run against the wrong environment
-    /// because a variable was set months ago, a test missing from the explorer with nothing anywhere
-    /// to say why, and a <see cref="PreceptSettings.MaxParallelism"/> that looks ignored because the
-    /// run has fewer classes than slots.
-    /// </remarks>
-    private async Task ReportRunConfigurationAsync(CancellationToken cancellationToken)
-    {
-        if (_output is null)
-        {
-            return;
-        }
-
-        var unit = _settings.ParallelScope is PreceptParallelScope.Test ? "tests" : "classes";
-        var line = $"[Precept] Environment '{_settings.Environment}'. Up to {_settings.MaxParallelism} {unit} in parallel.";
-
-        if (_excludedByConfiguration > 0)
-        {
-            var kept = _discovered?.Sum(c => c.Tests.Count) ?? 0;
-            line += $" Filter excluded {_excludedByConfiguration} of {kept + _excludedByConfiguration} tests.";
-        }
-
-        await _output.DisplayAsync(this, new FormattedTextOutputDeviceData(line), cancellationToken).ConfigureAwait(false);
-
-        foreach (var (text, isWarning) in _variables?.Describe(_settings.Environment) ?? [])
-        {
-            await _output.DisplayAsync(
-                this,
-                isWarning ? new WarningMessageOutputDeviceData(text) : new FormattedTextOutputDeviceData(text),
-                cancellationToken).ConfigureAwait(false);
-        }
-
-        await ReportNarrowScopeAsync(cancellationToken).ConfigureAwait(false);
-
-        if (string.Equals(_settings.Environment, PreceptSettings.DefaultEnvironment, StringComparison.OrdinalIgnoreCase) ||
-            File.Exists(_settings.EnvironmentFilePath))
-        {
-            return;
-        }
-
-        await _output.DisplayAsync(
-            this,
-            new WarningMessageOutputDeviceData(
-                $"[Precept] There is no '{Path.GetFileName(_settings.EnvironmentFilePath)}' beside the test binary, " +
-                $"so the run is using 'precept.json' alone. Check the environment name if that is not what you meant."),
-            cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Points out the one case where <see cref="PreceptSettings.MaxParallelism"/> looks broken: a
-    /// class-scoped run with fewer classes than slots, where raising the number changes nothing and
-    /// the scope is what needs changing.
-    /// </summary>
-    private async Task ReportNarrowScopeAsync(CancellationToken cancellationToken)
-    {
-        var classes = _discovered?.Count(c => c.Tests.Count > 0) ?? 0;
-
-        // Half the slots is the line between "the last core is idle", which nobody needs telling,
-        // and a limit that cannot be approached at all.
-        if (_output is null ||
-            _settings.ParallelScope is not PreceptParallelScope.Class ||
-            classes * 2 > _settings.MaxParallelism ||
-            (_discovered?.Sum(c => c.Tests.Count) ?? 0) <= classes)
-        {
-            return;
-        }
-
-        await _output.DisplayAsync(
-            this,
-            new FormattedTextOutputDeviceData(
-                $"[Precept] Only {classes} test {(classes == 1 ? "class has" : "classes have")} tests to run, so at most " +
-                $"{classes} of the {_settings.MaxParallelism} slots can be used. Set \"ParallelScope\": \"Test\" in " +
-                $"precept.json to schedule scenarios individually."),
-            cancellationToken).ConfigureAwait(false);
-    }
-
     private async Task DiscoverAsync(
         ExecuteRequestContext context,
         IReadOnlyList<PreceptTestClass> classes,
@@ -381,15 +252,8 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         // filter chain enumerated twice would discover them twice.
         var selected = Filter(classes, request.Filter).ToArray();
 
-        // One id for the run, wherever it is written down: the record on disk and the live feed
-        // describe the same run, and whatever reads both matches them by it.
-        var runId = Guid.NewGuid().ToString("N");
-
-        // The pipe before the record, because the record is where a tool learns the pipe's name.
-        var pipe = await OpenPipeAsync().ConfigureAwait(false);
-        _record = await StartRecordAsync(runId, selected.Length, pipe?.Name).ConfigureAwait(false);
-        _dashboard = await StartDashboardAsync(runId, selected.Length, pipe).ConfigureAwait(false);
-        var executor = new PreceptTestExecutor(_services, deadline, observer: _dashboard);
+        await _observers.StartRunAsync(selected.Length).ConfigureAwait(false);
+        var executor = new PreceptTestExecutor(_services, deadline, observer: _observers.AttemptObserver);
 
         try
         {
@@ -397,7 +261,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
             // that knows tests are about to run rather than be listed.
             var startupFailure = await StartRunAsync(context.CancellationToken).ConfigureAwait(false);
 
-            await StartReportingAsync(selected.Length, context.CancellationToken).ConfigureAwait(false);
+            await _observers.StartReportingAsync(selected.Length, context.CancellationToken).ConfigureAwait(false);
 
             // A setup that failed is reported the way a broken [BeforeSuite] is, only for every test:
             // each one fails with the hook's exception and nothing runs, not even a class's own hooks,
@@ -408,9 +272,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
             {
                 foreach (var test in selected)
                 {
-                    var starting = Starting(test);
-                    _reports?.TestStarting(starting);
-                    _dashboard?.TestStarting(starting, test.MaxAttempts);
+                    _observers.TestStarting(test);
                     await PublishResultAsync(context, sessionUid, test, NotRunOutcome(startupFailure)).ConfigureAwait(false);
                 }
 
@@ -424,9 +286,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
                     var node = _nodes.InProgress(test);
                     await context.MessageBus.PublishAsync(this, new TestNodeUpdateMessage(sessionUid, node)).ConfigureAwait(false);
 
-                    var starting = Starting(test);
-                    _reports?.TestStarting(starting);
-                    _dashboard?.TestStarting(starting, test.MaxAttempts);
+                    _observers.TestStarting(test);
 
                     // A broken [BeforeSuite] hook fails every test in the class rather than
                     // silently letting them run against half-built state. A hook that abandons the feature
@@ -442,7 +302,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
 
             if (deadline.HasExpired)
             {
-                await ReportAsync(
+                await _output.ReportAsync(
                     $"[Precept] The run exceeded its {_settings.RunTimeoutMinutes} minute limit (RunTimeoutMinutes). " +
                     "Tests still running were cut off and the rest were not run; each is reported as failed with that reason.",
                     PreceptReportSeverity.Error,
@@ -453,8 +313,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         {
             // Here and not at session close: the platform may send several run requests in one
             // session, and each is a run of its own on the dashboard.
-            await CompleteDashboardAsync().ConfigureAwait(false);
-            await CompleteRecordAsync().ConfigureAwait(false);
+            await _observers.CompleteRunAsync().ConfigureAwait(false);
         }
     }
 
@@ -469,13 +328,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
 
         // After the platform has the verdict, and never awaited: handing a result to the reporters
         // is a record and a non-blocking write per reporter, whatever the destination costs.
-        if (_reports is not null || _dashboard is not null || _record is not null)
-        {
-            var report = BuildReport(test, result);
-            _reports?.TestFinished(report);
-            _dashboard?.TestFinished(report, test.MaxAttempts);
-            _record?.TestFinished(report, test.MaxAttempts);
-        }
+        _observers.TestFinished(test, result);
     }
 
     /// <summary>
@@ -492,22 +345,11 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         }
         catch (Exception ex)
         {
-            await ReportAsync($"[Precept] {ex.Message} — no test will run.", PreceptReportSeverity.Error, cancellationToken)
+            await _output.ReportAsync($"[Precept] {ex.Message} — no test will run.", PreceptReportSeverity.Error, cancellationToken)
                 .ConfigureAwait(false);
             return ex;
         }
     }
-
-    private static PreceptTestStarting Starting(PreceptTestCase test) => new()
-    {
-        TestId = test.Uid,
-        DisplayName = test.DisplayName,
-        ClassName = test.DeclaringClass.Type.FullName ?? test.DeclaringClass.Type.Name,
-        SuiteName = test.DeclaringClass.SuiteName,
-        SuiteDescription = test.DeclaringClass.SuiteDescription,
-        StartTime = DateTimeOffset.UtcNow,
-        Categories = test.Categories,
-    };
 
     /// <summary>The verdict of a test the run could not get as far as running.</summary>
     internal static PreceptTestResult NotRunOutcome(Exception failure)
@@ -523,185 +365,6 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
             Duration = TimeSpan.Zero,
         };
     }
-
-    /// <summary>
-    /// Brings the reporting pipeline up for a run, and only for a run — a discovery request, or
-    /// <c>--list-tests</c>, must not open a ReportPortal launch or post to a Teams channel.
-    /// </summary>
-    private async Task StartReportingAsync(int testCount, CancellationToken cancellationToken)
-    {
-        _reports = await PreceptReportDispatcher.CreateAsync(
-            _services,
-            _settings,
-            _testAssembly.GetName().Name ?? "tests",
-            ReportAsync,
-            cancellationToken).ConfigureAwait(false);
-
-        if (_reports is null)
-        {
-            return;
-        }
-
-        _reports.RunStarting(testCount);
-
-        if (_output is not null)
-        {
-            await _output.DisplayAsync(
-                this,
-                new FormattedTextOutputDeviceData(
-                    $"[Precept] Reporting to {string.Join(", ", _reports.ReporterNames)} (run {_reports.RunId})."),
-                cancellationToken).ConfigureAwait(false);
-        }
-    }
-
-    /// <summary>
-    /// Opens what a tool on this machine connects to in order to follow the run. None when the
-    /// <c>Dashboard</c> setting says so — by default on a build agent — and none when the system
-    /// refuses: a run that cannot be followed is still a run.
-    /// </summary>
-    private async Task<RunPipe?> OpenPipeAsync()
-    {
-        if (!_settings.DashboardEnabled)
-        {
-            return null;
-        }
-
-        var pipe = RunPipe.TryOpen(out var error);
-        if (pipe is null)
-        {
-            await ReportAsync($"[Precept] This run cannot be followed live: {error}", PreceptReportSeverity.Warning, CancellationToken.None)
-                .ConfigureAwait(false);
-        }
-
-        return pipe;
-    }
-
-    /// <summary>
-    /// Starts serving whoever connects to the run's pipe, for a run and never for a discovery
-    /// request. Nothing here waits for anyone: the run does not know, and does not ask, whether a
-    /// dashboard exists.
-    /// </summary>
-    private async Task<DashboardFeed?> StartDashboardAsync(string runId, int testCount, RunPipe? pipe)
-    {
-        try
-        {
-            var feed = DashboardFeed.Create(
-                _settings,
-                runId,
-                _testAssembly.GetName().Name ?? "tests",
-                testCount,
-                ReportAsync,
-                _services.GetService<LiveViewRegistry>(),
-                pipe);
-
-            feed?.Start();
-            return feed;
-        }
-        catch (Exception ex)
-        {
-            // The one feed entry point outside the feed's own guards. An exception here would leave
-            // ExecuteRequestAsync, which the platform treats as a crash, for a run nobody was following.
-            if (pipe is not null)
-            {
-                await pipe.DisposeAsync().ConfigureAwait(false);
-            }
-
-            await ReportAsync($"[Precept] The run's live feed could not start: {ex.Message}", PreceptReportSeverity.Warning, CancellationToken.None)
-                .ConfigureAwait(false);
-            return null;
-        }
-    }
-
-    private async Task CompleteDashboardAsync()
-    {
-        if (_dashboard is not { } feed)
-        {
-            return;
-        }
-
-        _dashboard = null;
-
-        try
-        {
-            await feed.CompleteAsync().ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            await ReportAsync($"[Precept] Closing the dashboard feed failed: {ex.Message}", PreceptReportSeverity.Warning, CancellationToken.None)
-                .ConfigureAwait(false);
-        }
-    }
-
-    /// <summary>
-    /// Starts the run's record, for a run and never for a discovery request: this is called from
-    /// <see cref="RunAsync"/> only, and only where the <c>Dashboard</c> setting allows it. The
-    /// record is the dashboard's, so a build agent writes none unless that says <c>Always</c>: it
-    /// holds every test's log a second time, beside the TRX, where nothing on the agent reads it.
-    /// </summary>
-    private async Task<RunRecordWriter?> StartRecordAsync(string runId, int testCount, string? pipeName)
-    {
-        if (!_settings.DashboardEnabled)
-        {
-            return null;
-        }
-
-        try
-        {
-            var header = RunRecordWriter.HeaderFor(_settings, runId, _testAssembly.GetName().Name ?? "tests", testCount, DateTimeOffset.UtcNow) with { Pipe = pipeName };
-            return await RunRecordWriter.StartAsync(header, _recordDirectory, ReportAsync).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            // The writer handles the disk itself. Anything else here would leave ExecuteRequestAsync,
-            // which the platform treats as a crash, for a run that only failed to write a note.
-            await ReportAsync($"[Precept] The run record could not be started: {ex.Message}", PreceptReportSeverity.Warning, CancellationToken.None)
-                .ConfigureAwait(false);
-            return null;
-        }
-    }
-
-    private async Task CompleteRecordAsync()
-    {
-        if (_record is not { } record)
-        {
-            return;
-        }
-
-        _record = null;
-
-        try
-        {
-            await record.CompleteAsync().ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            await ReportAsync($"[Precept] Closing the run record failed: {ex.Message}", PreceptReportSeverity.Warning, CancellationToken.None)
-                .ConfigureAwait(false);
-        }
-    }
-
-    /// <summary>Turns a finished test into the shape a reporter sees.</summary>
-    internal static PreceptTestReport BuildReport(PreceptTestCase test, PreceptTestResult result) => new()
-    {
-        TestId = test.Uid,
-        DisplayName = test.DisplayName,
-        ClassName = test.DeclaringClass.Type.FullName ?? test.DeclaringClass.Type.Name,
-        SuiteName = test.DeclaringClass.SuiteName,
-        SuiteDescription = test.DeclaringClass.SuiteDescription,
-        MethodName = test.Method.Name,
-        Categories = test.Categories,
-        Outcome = result.Outcome,
-        SkipReason = result.SkipReason,
-        Failure = result.Failure,
-        StartTime = result.StartTime,
-        EndTime = result.EndTime,
-        Duration = result.Duration,
-        Attempts = result.Attempts,
-        Messages = [.. result.Messages],
-        Artifacts = [.. result.Artifacts],
-        SourceFile = test.SourceFile,
-        SourceLine = test.SourceLine,
-    };
 
     /// <summary>
     /// Turns whatever a <c>[BeforeSuite]</c> hook threw into the verdict every test in the

@@ -343,7 +343,7 @@ public class ReportPipelineTests
             .Tests.First(t => t.Method.Name == nameof(BasicFixture.ExtraCategory));
 
         var result = await new PreceptTestExecutor(services).RunAsync(test, CancellationToken.None);
-        var report = PreceptTestFramework.BuildReport(test, result);
+        var report = PreceptRunObservers.BuildReport(test, result);
 
         Check.Equal(test.Uid, report.TestId, "the id a reporter correlates on");
         Check.Equal("Extra category", report.DisplayName, "the name a dashboard shows");
