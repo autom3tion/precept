@@ -855,9 +855,13 @@ pre .ln { display: block; }
 .vars-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .vars-table th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 4px; }
 .vars-table th:nth-child(3), .vars-table th:nth-child(4) { width: 64px; }
-.vars-table td { padding: 2px 4px; vertical-align: middle; }
+.vars-table th:nth-child(3) { text-align: center; }
+/* From the top, with every control one height: the name's cell grows by a label under its input. */
+.vars-table td { padding: 2px 4px; vertical-align: top; }
+.vars-table .vars-input { height: 30px; }
+.vars-table td .mud-icon-button { width: 30px; height: 30px; }
 .vars-input { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; font-family: var(--mono, monospace); padding: 4px 6px; border: 1px solid var(--line-2); border-radius: var(--r-control); background: var(--bg-2); color: inherit; }
-.vars-secret { text-align: center; }
+.vars-secret input { display: block; width: 16px; height: 16px; margin: 7px auto; }
 .vars-empty { padding: 8px 4px; }
 .rb-vars { flex: none; }
 .vars-add { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
