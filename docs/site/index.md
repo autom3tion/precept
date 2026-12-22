@@ -75,14 +75,25 @@ Precept is built on
 retried and reported. The platform makes them run under `dotnet test`, `dotnet run`, IDE test explorers
 and TRX reporting.
 
-```
-C# classes with [TestSuite] / [Test]      .feature files  ── optional, via Precept.Reqnroll
-                    │                            │  Reqnroll parser + Precept.Reqnroll.Generator
-                    │                            │  emit the same attributed classes
-                    └──────────────┬─────────────┘
-                                   │  Precept.TestPlatform  (ITestFramework)
-                                   ▼
-          Microsoft.Testing.Platform → dotnet test / IDE / TRX
+```mermaid
+flowchart TD
+    accTitle: C# test classes, and feature files compiled into the same kind of class, run through Precept on Microsoft.Testing.Platform, which serves dotnet test, IDEs and TRX files
+    feature["<b>.feature files</b><br/>optional"]
+    code["<b>C# test classes</b><br/>[TestSuite] and [Test]"]
+    generated["<b>Generated test classes</b><br/>the same attributes"]
+    precept["<b>Precept.TestPlatform</b><br/>finds, schedules, retries, reports"]
+    platform["<b>Microsoft.Testing.Platform</b><br/>hosts the run"]
+    cli["<b>dotnet test</b><br/>and dotnet run"]
+    ide["<b>Test explorers</b><br/>in your IDE"]
+    trx["<b>TRX file</b><br/>for a pipeline"]
+
+    feature -->|"Precept.Reqnroll, at build"| generated
+    code --> precept
+    generated --> precept
+    precept --> platform
+    platform --> cli
+    platform --> ide
+    platform --> trx
 ```
 
 - [Configuration](configuration.md): `precept.json`, overlays, and settings of your own.
