@@ -222,8 +222,8 @@ While the run is going, **■ Stop** ends it. **Open live run →**, on the bar 
 the run in the **Runs** tab.
 
 Tests turn green or red in place as the run goes. The run also appears in **Runs**. Its results
-are written to `TestResults` in the project folder. The page follows a run started here from its
-first test. See [What it costs a run](dashboard-security.md#what-it-costs-a-run).
+are written to `TestResults` beside the built app, for example `bin/Debug/net10.0/TestResults`. The
+page follows a run started here from its first test. See [What it costs a run](dashboard-security.md#what-it-costs-a-run).
 
 The dashboard builds the project first, then runs it. A build may take up to 10 minutes and a
 listing up to 2 minutes before the dashboard cancels it.

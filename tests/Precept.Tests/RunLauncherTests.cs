@@ -104,7 +104,7 @@ public class RunLauncherTests
         Check.Equal(Ready.Facts!.TargetPath, app.Arguments[0], "the built app");
         Check.True(Pair(app, "--precept-environment", "staging"), "the picked environment");
         Check.True(Pair(app, "--precept-filter", "class:\"Acme.Checkout\""), "the suite");
-        Check.True(Pair(app, "--results-directory", Path.Combine(ProjectBuild.Folder(Ready.Path), "TestResults")), "results beside the project");
+        Check.True(Pair(app, "--results-directory", Path.Combine(Path.GetDirectoryName(Ready.Facts.TargetPath)!, "TestResults")), "results beside the app, not in the project folder");
         Check.Equal(0, app.Environment.Count, "nothing about the dashboard is handed to the run");
         Check.Equal(ProjectBuild.Folder(Ready.Path), app.WorkingDirectory, "in the project folder");
         await Eventually.Until(() => Saw(changes, c => c.State == LaunchState.Running), "the page is told it runs");

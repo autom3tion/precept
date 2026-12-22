@@ -22,4 +22,30 @@
     <PackageValidationBaselineVersion>0.16.0</PackageValidationBaselineVersion>
   </PropertyGroup>
 
+  <!--
+    The test platform creates its results directory on every start, even to list tests, and under
+    `dotnet test` the default is TestResults in the working directory: an empty folder in the
+    repository root after every run. An explicit results-directory option still wins.
+
+    Generated, so that no test project keeps a testconfig.json for it. A project that has one of its
+    own is left alone. The platform's TestingPlatformCommandLineOptionDefault item looks made for
+    this, but 2.5.2 does not read it when it creates the directory. After the copy, because the
+    platform's own targets remove a config file they did not write before it.
+  -->
+  <Target Name="PreceptRepoResultsDirectory"
+          AfterTargets="CopyFilesToOutputDirectory"
+          Condition="'$(IsTestingPlatformApplication)' == 'true' And !Exists('$(MSBuildProjectDirectory)/testconfig.json')">
+    <PropertyGroup>
+      <_ResultsDirectory>$(MSBuildThisFileDirectory.Replace('\', '/'))artifacts/test-results</_ResultsDirectory>
+      <_ResultsConfigFile>$(OutDir)$(AssemblyName).testconfig.json</_ResultsConfigFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_ResultsConfigFile)"
+                      Lines="{ &quot;platformOptions&quot;: { &quot;resultDirectory&quot;: &quot;$(_ResultsDirectory)&quot; } }"
+                      Overwrite="true"
+                      WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <FileWrites Include="$(_ResultsConfigFile)" />
+    </ItemGroup>
+  </Target>
+
 </Project>

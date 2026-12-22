@@ -346,11 +346,15 @@ internal sealed class RunLauncher(
                 arguments.AddRange(["--precept-tests-file", idsFile]);
             }
 
-            arguments.AddRange(["--results-directory", Path.Combine(folder, "TestResults")]);
+            // Beside the app, like the run record: the platform creates this folder even when no report
+            // is asked for, and an empty one does not belong among the project's sources. Named here
+            // because the default is not beside the app for every way of starting it.
+            var output = Path.GetDirectoryName(app)!;
+            arguments.AddRange(["--results-directory", Path.Combine(output, "TestResults")]);
 
             // Said before the app starts, so whoever watches for runs is already looking where this
             // one will write its record. Nothing is said to the run itself: it does not know what started it.
-            runStarting(Path.Combine(Path.GetDirectoryName(app)!, RunRecord.FolderName));
+            runStarting(Path.Combine(output, RunRecord.FolderName));
 
             // No limit of the dashboard's own: the run has its RunTimeoutMinutes, and a long suite is not a hang.
             // The variables go to the app alone. The build gets none, so a secret never reaches MSBuild,
