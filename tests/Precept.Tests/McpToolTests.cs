@@ -72,6 +72,7 @@ public class McpToolTests
 
         Check.Contains($"Resolves to **{PreceptSettings.DefaultEnvironment}**", answer, "nothing else supplied one");
         Check.Contains("normal case for the default environment", answer, "and a missing overlay is not a fault there");
+        Check.Contains("precept_explain_secrets", answer, "secrets are in no overlay, and this is the tool that finds them");
     }
 
     [Test("precept.json is consulted, and its overlay reported as present")]

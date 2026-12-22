@@ -39,6 +39,7 @@ package is then fetched and run on demand.
 | --- | --- |
 | `precept_diagnose_project` | Feature files that generate no code-behind, duplicate scenarios from a stray `.feature` under `bin`, settings or test data files that never reach the test binary, `dotnet test` pointed at the wrong runner, a `.runsettings` nothing reads, an environment with no overlay, a reporter the CI gate will drop. |
 | `precept_explain_environment` | Which of the five sources decided the environment, and which `precept.{environment}.json` that loads. |
+| `precept_explain_secrets` | Which `.runsettings` or `.env` file holds the secrets for an environment, and the command that runs the suite with it. Variable names only, never values. |
 | `precept_explain_parallelism` | The effective width of a run, and why a higher `MaxParallelism` may schedule nothing extra. |
 | `precept_explain_failure` | Maps an error message or symptom onto its known cause. |
 | `precept_explain_module` | What a module is for, its registration, its entry point and settings section with the real defaults, the assertions it adds, and which modules the project already references, registers and configures. |

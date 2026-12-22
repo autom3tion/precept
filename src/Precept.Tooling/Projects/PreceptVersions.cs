@@ -53,6 +53,15 @@ internal static class PreceptVersions
         return serverMajor != projectMajor || (serverMajor == 0 && serverMinor != projectMinor);
     }
 
+    /// <summary>Whether a version comes before the release that <paramref name="minimum"/> names. False when either is not a version.</summary>
+    /// <remarks>Major and minor only: a feature arrives with one of those, and a release candidate of it has it too.</remarks>
+    public static bool IsOlderThan(string version, string minimum)
+    {
+        var (actual, needed) = (Parse(version), Parse(minimum));
+
+        return actual.Major >= 0 && needed.Major >= 0 && actual.CompareTo(needed) < 0;
+    }
+
     /// <summary>One line stating which Precept produced an answer, and how far it can be trusted.</summary>
     public static string Provenance(ProjectContext context)
     {

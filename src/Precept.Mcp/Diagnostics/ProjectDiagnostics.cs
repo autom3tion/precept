@@ -179,7 +179,7 @@ internal static class ProjectDiagnostics
             return;
         }
 
-        if (FindRepositoryRoot(context.Directory.Parent) is not { } root)
+        if (RepositoryRoot.Find(context.Directory.Parent) is not { } root)
         {
             return;
         }
@@ -200,27 +200,6 @@ internal static class ProjectDiagnostics
             $"Move the \"test\" section into '{rootFile}', merging it into the file already there if " +
             "one exists, and delete this one unless it pins something only this project needs.",
             globalJson.FullName));
-    }
-
-    /// <summary>
-    /// The nearest directory at or above <paramref name="start"/> that looks like the top of a
-    /// repository or a solution: a <c>.git</c>, or a solution file. Null when nothing above the
-    /// project says where a person would run <c>dotnet test</c> from.
-    /// </summary>
-    private static DirectoryInfo? FindRepositoryRoot(DirectoryInfo? start)
-    {
-        for (var directory = start; directory is not null; directory = directory.Parent)
-        {
-            if (System.IO.Directory.Exists(Path.Combine(directory.FullName, ".git")) ||
-                File.Exists(Path.Combine(directory.FullName, ".git")) ||
-                directory.EnumerateFiles("*.sln").Any() ||
-                directory.EnumerateFiles("*.slnx").Any())
-            {
-                return directory;
-            }
-        }
-
-        return null;
     }
 
     private static bool SameDirectory(DirectoryInfo left, DirectoryInfo right) =>

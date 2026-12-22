@@ -85,6 +85,7 @@ internal static class ExplainTools
 
         text.AppendLine();
         text.AppendLine("PRECEPT_* environment variables are read last of all and override anything a file set.");
+        text.AppendLine("Secrets are normally in no settings file; precept_explain_secrets finds where they are kept.");
         text.AppendLine();
         text.AppendLine("Note: environment variables above are this server's own process, which is the same " +
                         "machine a local run would use — but not the same as a CI agent's.");

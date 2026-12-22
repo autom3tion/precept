@@ -214,6 +214,28 @@ internal sealed class ProjectContext
         }
     }
 
+    /// <summary>Every <c>.json</c> file in the project, test data included, except those under an output path.</summary>
+    public IReadOnlyList<string> JsonFiles
+    {
+        get
+        {
+            try
+            {
+                return
+                [
+                    .. System.IO.Directory
+                        .EnumerateFiles(Directory.FullName, "*.json", SearchOption.AllDirectories)
+                        .Where(file => !IsUnderOutputPath(file))
+                        .Order(StringComparer.Ordinal),
+                ];
+            }
+            catch (IOException)
+            {
+                return [];
+            }
+        }
+    }
+
     /// <summary>Settings files in the project directory, base first.</summary>
     public IReadOnlyList<string> SettingsFiles
     {
