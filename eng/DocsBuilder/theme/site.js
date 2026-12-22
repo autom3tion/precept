@@ -2,6 +2,16 @@
 (function () {
   'use strict';
 
+  /* ---------- moved headings ---------- */
+
+  function followMoved() {
+    var line = location.hash.length > 1 && document.getElementById(location.hash.slice(1));
+    if (line && line.closest('.moved')) { location.replace(line.querySelector('a').href); }
+  }
+
+  followMoved();
+  window.addEventListener('hashchange', followMoved);
+
   /* ---------- theme ---------- */
 
   var root = document.documentElement;

@@ -8,7 +8,8 @@ internal sealed record Nav(
     string BaseUrl,
     IReadOnlyList<NavGroup> Groups,
     IReadOnlyDictionary<string, string> Files,
-    IReadOnlyDictionary<string, string>? Summaries);
+    IReadOnlyDictionary<string, string>? Summaries,
+    IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? Moved);
 
 internal sealed record Heading(string Id, string Text, int Level);
 
@@ -24,6 +25,12 @@ internal sealed class Page
     public required MarkdownDocument Document { get; init; }
     public List<Heading> Headings { get; } = [];
     public string Html { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Kept apart from <see cref="Html"/>, so neither search nor the table of contents offers a
+    /// place that only points at another one.
+    /// </summary>
+    public string MovedHtml { get; set; } = string.Empty;
 }
 
 /// <summary>
@@ -60,6 +67,8 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
         {
             ValidateRendered(page, byUrl, nav);
         }
+
+        ForwardMovedHeadings(nav, byUrl);
 
         Directory.CreateDirectory(output);
         var template = File.ReadAllText(Path.Combine(theme, "page.html"));
@@ -250,7 +259,7 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
             var hash = url.IndexOf('#', StringComparison.Ordinal);
             var target = hash < 0 ? url : url[..hash];
 
-            if (nav.Files.ContainsKey(target))
+            if (target == LlmsIndex.FileName || nav.Files.ContainsKey(target))
             {
                 continue;
             }
@@ -264,6 +273,50 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
             Check(page, destination, hash < 0 ? null : url[(hash + 1)..], url);
         }
     }
+
+    /// <summary>
+    /// The package pages of released versions link to headings by address, and nuget.org never
+    /// changes them. A heading that moves to another page therefore leaves a line with its old id
+    /// behind: a browser scrolls to it, and <c>site.js</c> follows it at once.
+    /// </summary>
+    private void ForwardMovedHeadings(Nav nav, Dictionary<string, Page> byUrl)
+    {
+        foreach (var (file, headings) in nav.Moved ?? new Dictionary<string, IReadOnlyDictionary<string, string>>())
+        {
+            if (!byUrl.TryGetValue(Path.GetFileNameWithoutExtension(file) + ".html", out var page))
+            {
+                _problems.Add($"nav.json moves headings of {file}, which is not a page of the site");
+                continue;
+            }
+
+            var lines = new StringBuilder();
+            foreach (var (id, target) in headings)
+            {
+                if (page.Headings.Any(h => h.Id.Equals(id, StringComparison.OrdinalIgnoreCase)))
+                {
+                    _problems.Add($"nav.json moves {file}#{id}, but the page still has that heading");
+                }
+                else if (Destination(target, byUrl) is not var (to, heading))
+                {
+                    _problems.Add($"nav.json moves {file}#{id} to {target}, which is not a heading of the site");
+                }
+                else
+                {
+                    lines.Append($"<li id=\"{id}\"><a href=\"{to.Url}#{heading.Id}\">")
+                        .Append(WebUtility.HtmlEncode(heading.Text)).Append("</a></li>\n");
+                }
+            }
+
+            page.MovedHtml = $"<section class=\"moved\">\n<p>Moved from this page</p>\n<ul>\n{lines}</ul>\n</section>\n";
+        }
+    }
+
+    private static (Page Page, Heading Heading)? Destination(string target, Dictionary<string, Page> byUrl) =>
+        target.Split('#') is [var file, var id]
+            && byUrl.TryGetValue(Path.GetFileNameWithoutExtension(file) + ".html", out var page)
+            && page.Headings.FirstOrDefault(h => h.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) is { } heading
+                ? (page, heading)
+                : null;
 
     private void Check(Page from, Page to, string? anchor, string url)
     {
@@ -314,7 +367,7 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
             .Replace("{{nav}}", BuildNav(nav, pages, page), StringComparison.Ordinal)
             .Replace("{{toc}}", BuildToc(page), StringComparison.Ordinal)
             .Replace("{{pager}}", BuildPager(pages, index), StringComparison.Ordinal)
-            .Replace("{{content}}", page.Html, StringComparison.Ordinal)
+            .Replace("{{content}}", page.Html + page.MovedHtml, StringComparison.Ordinal)
             .Replace("{{year}}", DateTime.UtcNow.Year.ToString(), StringComparison.Ordinal);
 
         File.WriteAllText(Path.Combine(output, page.Url), html);
@@ -482,8 +535,7 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
     {
         var text = Regex.Replace(html, "<[^>]+>", " ");
         text = WebUtility.HtmlDecode(text);
-        text = Regex.Replace(text, @"\s+", " ").Trim();
-        return text.Length > 6000 ? text[..6000] : text;
+        return Regex.Replace(text, @"\s+", " ").Trim();
     }
 }
 

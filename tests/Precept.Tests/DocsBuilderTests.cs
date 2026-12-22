@@ -100,20 +100,78 @@ public sealed class DocsBuilderTests : IDisposable
         Check.Contains(named, builder.Problems[0], "the problem names the page");
     }
 
+    [Test("A heading that moved leaves a line behind, which leads to its new place")]
+    public void MovedHeadingLeadsToItsNewPlace()
+    {
+        var builder = Site(BothSummaries, moved: """{ "one.md": { "old": "two.md#new-place" } }""");
+
+        Check.Equal(0, builder.Build(), string.Join("; ", builder.Problems));
+
+        Check.Contains(
+            """<li id="old"><a href="two.html#new-place">New place</a></li>""",
+            File.ReadAllText(Output("one.html")),
+            "the old address still leads somewhere");
+        Check.False(
+            File.ReadAllText(Output("search-index.json")).Contains("Moved from this page", StringComparison.Ordinal),
+            "search finds the text where it is now");
+    }
+
+    [TestCase("""{ "one.md": { "old": "gone.md#new-place" } }""", "gone.md")]
+    [TestCase("""{ "one.md": { "old": "two.md#nowhere" } }""", "nowhere")]
+    [TestCase("""{ "one.md": { "old": "two.md" } }""", "two.md")]
+    [TestCase("""{ "one.md": { "page-one": "two.md#new-place" } }""", "page-one")]
+    [TestCase("""{ "gone.md": { "old": "two.md#new-place" } }""", "gone.md")]
+    public void MovedHeadingsAreChecked(string moved, string named)
+    {
+        var builder = Site(BothSummaries, moved);
+
+        Check.Equal(1, builder.Build(), "the build fails");
+        Check.Contains(named, builder.Problems[0], "the problem names the entry");
+    }
+
+    [Test("A page of the site links to where a heading is now, not to where it was")]
+    public void OwnLinksDoNotUseAMovedHeading()
+    {
+        var builder = Site(
+            BothSummaries, moved: """{ "one.md": { "old": "two.md#new-place" } }""", more: "[Late](one.md#old)");
+
+        Check.True(builder.Build() > 0, "the build fails");
+        Check.Contains("one.md#old", builder.Problems[0], "the problem names the link");
+    }
+
+    [Test("Search finds a word at the end of a long page")]
+    public void SearchFindsTheEndOfALongPage()
+    {
+        Site(BothSummaries, more: string.Concat(Enumerable.Repeat("horse ", 2000)) + "zebra").Build();
+
+        Check.Contains("zebra", File.ReadAllText(Output("search-index.json")), "the whole page is searched");
+    }
+
+    [Test("A page can link to the index for agents without writing its full address")]
+    public void ARelativeLinkToTheIndexIsValid()
+    {
+        var builder = Site(BothSummaries, more: "[The index](llms.txt)");
+
+        Check.Equal(0, builder.Build(), string.Join("; ", builder.Problems));
+    }
+
+    private const string BothSummaries = """{ "one.md": "One.", "two.md": "Two." }""";
+
     private string Output(string file) => Path.Combine(_root, "output", file);
 
-    private SiteBuilder Site(string summaries)
+    private SiteBuilder Site(string summaries, string moved = "{}", string more = "")
     {
         Write("Directory.Build.props", "<Project><VersionPrefix>1.2.3</VersionPrefix></Project>");
         Write("assets/logo.svg", "<svg/>");
         Write("theme/page.html", """<head><link rel="alternate" href="{{slug}}.md"></head>{{content}}""");
         Write("input/one.md", "# Page one\n\nSee [two](two.md).\n");
-        Write("input/two.md", $"# Page two\n\n[The index]({BaseUrl}/llms.txt).\n");
+        Write("input/two.md", $"# Page two\n\n[The index]({BaseUrl}/llms.txt).\n\n## New place\n\n{more}\n");
         Write("input/nav.json", $$"""
             {
               "title": "Precept", "tagline": "A tagline.", "baseUrl": "{{BaseUrl}}", "files": {},
               "groups": [ { "name": "First", "pages": [ "one.md" ] }, { "name": "Second", "pages": [ "two.md" ] } ],
-              "summaries": {{summaries}}
+              "summaries": {{summaries}},
+              "moved": {{moved}}
             }
             """);
 
