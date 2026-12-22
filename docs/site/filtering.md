@@ -29,6 +29,10 @@ dotnet run --project Checkout.Tests -- --list-tests --precept-list-tests-json te
 dotnet run --project Checkout.Tests -- --precept-tests-file ids.txt
 ```
 
+A misspelled tag is not an error. `smokee` selects nothing, and `smoke and not slwo` excludes nothing.
+To see what a filter selects, add `--list-tests` to the command. A [coding agent](coding-agents.md#the-mcp-server)
+can ask `precept_validate_filter`, which names the terms that match no test in earlier runs.
+
 ## Removing tests from an environment
 
 Some tests have no business running in some environments: a suite that creates and deletes

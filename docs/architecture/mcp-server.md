@@ -1,6 +1,6 @@
 # The MCP server
 
-Why the server references every module and what that costs its project file, how a failure is matched to a cause, and where a run's results are read from.
+Why the server references every module and what that costs its project file, how a failure is matched to a cause, where a run's results are read from, and what a filter is matched against.
 
 ## The MCP server answers out of the real code, so it references every module
 
@@ -15,3 +15,7 @@ Why the server references every module and what that costs its project file, how
 `precept_read_results` reads `PreceptRuns` through `RunRecord`, the definition the run writes with. The server starts no run: that would execute the project's code on an agent's word and hold a tool call open for as long as a suite takes, and the agent has a shell for it. It looks under every configuration in `bin`, because MSBuild names only Debug's folder, and takes the newest by the header's start time. The answer an agent is most likely to misuse is an old one, so a run older than its own app's assembly says so: otherwise a fix is built and the run before it is read as the verdict on it. The other silent cases have a verdict of their own too: a header still "running" with no process is a crash, and a run of no tests is not a pass. Logs come only for one named test, to keep a summary short and because a log is the likeliest place for a secret. The dashboard's database is not read: it has more history, but a run is in it only once a dashboard has found it.
 
 `compareTo` is a parameter and not a tool of its own, so an agent has one place to ask about results. Tests are matched by ID. The mistake a comparison invites is to read "not failing any more" as "fixed", so only a test that failed and now passes is called that: one that was skipped, or that a filter left out, has its own section, with the failed ones first. "previous" is the run before the chosen one, whatever it covered or however it ended. Skipping to a more suitable run would hide which one was used, so the answer names the run and warns about what makes the two unlike.
+
+## A filter is matched against recorded tests, because listing them runs the project
+
+`precept_validate_filter` takes the project as an option, and matches against what `PreceptRuns` recorded: `--list-tests` would be exact, but it executes the project's code. It takes every run on disk and each test's newest result, because the newest run is often a filtered one. The answer says what that leaves out, and with no run it says the matches are not known, never that there are none. The count alone does not show the usual mistake: `smoke and not slwo` selects a believable number of tests and excludes nothing. So each operand is also tried by itself, through `TestFilterExpression.OperandsMatchingNone`, which is internal because only this tool needs it.

@@ -43,7 +43,7 @@ package is then fetched and run on demand.
 | `precept_read_results` | What the newest run did: its failures with message, source line and files, or one test's whole stack trace and log. It says when a run crashed, is still going, or is older than the last build. With `compareTo`, what changed since another run: newly failing, still failing, fixed, or not run this time. |
 | `precept_explain_module` | What a module is for, its registration, its entry point and settings section with the real defaults, the assertions it adds, and which modules the project already references, registers and configures. |
 | `precept_explain_testdata` | How `Precept.TestData` is used: files and overlays, `{{token}}` generators, the type-to-set convention, factories and pools, plus what the project already has and whether its data files reach the output directory. |
-| `precept_validate_filter` | Parses a filter with the runner's own parser, and catches the leading `@` that the test platform reads as a response file. |
+| `precept_validate_filter` | Parses a filter with the runner's own parser, and catches the leading `@` that the test platform reads as a response file. Given the project, says which recorded tests the filter matches and which of its terms match none, such as a misspelled tag. |
 
 Every check of the project targets one of Precept's *silent* failure modes, where the build is green, the run is
 green, and the answer is quietly wrong. The explanations cover the conventions and precedence rules

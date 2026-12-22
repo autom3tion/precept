@@ -22,9 +22,12 @@ public sealed class TestFilterExpression
 {
     private readonly Node _root;
 
-    private TestFilterExpression(Node root, string text)
+    private readonly IReadOnlyList<(string Text, Node Node)> _operands;
+
+    private TestFilterExpression(Node root, IReadOnlyList<(string Text, Node Node)> operands, string text)
     {
         _root = root;
+        _operands = operands;
         Text = text;
     }
 
@@ -49,7 +52,7 @@ public sealed class TestFilterExpression
         var root = parser.ParseExpression();
         parser.ExpectEnd();
 
-        return new TestFilterExpression(root, expression);
+        return new TestFilterExpression(root, parser.Operands, expression);
     }
 
     /// <summary>Attempts to parse <paramref name="expression"/>, reporting why it failed.</summary>
@@ -81,6 +84,13 @@ public sealed class TestFilterExpression
 
     /// <summary>Evaluates the expression against everything known about a test.</summary>
     public bool Matches(in TestFilterSubject subject) => _root.Evaluate(subject);
+
+    /// <summary>
+    /// The operands that match none of <paramref name="subjects"/> by themselves. A misspelled one is
+    /// silent in a run: <c>smoke and not slwo</c> parses, selects tests, and excludes nothing.
+    /// </summary>
+    internal IReadOnlyList<string> OperandsMatchingNone(IReadOnlyCollection<TestFilterSubject> subjects) =>
+        [.. _operands.Where(o => !subjects.Any(s => o.Node.Evaluate(s))).Select(o => o.Text).Distinct(StringComparer.OrdinalIgnoreCase)];
 
     /// <inheritdoc />
     public override string ToString() => Text;
@@ -314,7 +324,10 @@ public sealed class TestFilterExpression
     /// </summary>
     private sealed class Parser(List<Token> tokens, string source)
     {
+        private readonly List<(string Text, Node Node)> _operands = [];
         private int _position;
+
+        public IReadOnlyList<(string Text, Node Node)> Operands => _operands;
 
         public Node ParseExpression() => ParseOr();
 
@@ -379,12 +392,15 @@ public sealed class TestFilterExpression
 
                     var glob = new Glob(token.Text);
 
-                    return token.Predicate switch
+                    (string Text, Node Node) operand = token.Predicate switch
                     {
-                        PredicateKind.Name => new NameNode(glob),
-                        PredicateKind.Class => new ClassNode(glob),
-                        _ => new TagNode(glob),
+                        PredicateKind.Name => ($"name:{token.Text}", new NameNode(glob)),
+                        PredicateKind.Class => ($"class:{token.Text}", new ClassNode(glob)),
+                        _ => (token.Text, new TagNode(glob)),
                     };
+
+                    _operands.Add(operand);
+                    return operand.Node;
 
                 case TokenKind.OpenParen:
                     _position++;

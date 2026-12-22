@@ -38,6 +38,10 @@ any other that is still on disk. The answer separates tests that are newly faili
 fixed from those that did not run this time, which an agent could otherwise take for fixed. It warns
 when the two runs used different environments or when one did not finish.
 
+`precept_validate_filter` checks a filter before it is used. Given the project as well, it lists the
+tests from earlier runs that the filter matches, and names a term that matches none, which is usually
+a misspelled tag.
+
 Nothing has to be installed first. The server only reads. It reports what it finds with the edit that
 would fix it, and leaves the edit to you or your agent.
 

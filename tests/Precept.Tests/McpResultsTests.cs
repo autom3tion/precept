@@ -271,7 +271,7 @@ public class McpResultsTests
         string? compareTo = null) =>
         ResultsTools.Render(await project.LoadAsync(), test, run, compareTo, _ => running);
 
-    private static RunRecordResult Passed(string name) => new()
+    internal static RunRecordResult Passed(string name) => new()
     {
         TestId = "Shop.ShopTests." + name.Replace(" ", "", StringComparison.Ordinal),
         DisplayName = name,
@@ -295,7 +295,7 @@ public class McpResultsTests
         Artifacts = [new DashboardArtifact { Path = "/artifacts/pays.png", Description = "Screenshot" }],
     };
 
-    private static void Record(
+    internal static void Record(
         McpProject project,
         string runId,
         DateTimeOffset start,

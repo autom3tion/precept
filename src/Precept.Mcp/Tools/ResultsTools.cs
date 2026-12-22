@@ -190,6 +190,16 @@ internal static partial class ResultsTools
         ];
     }
 
+    /// <summary>
+    /// Every test the runs on disk recorded, as its newest result has it. One run is not enough: the
+    /// newest is often a filtered one.
+    /// </summary>
+    internal static IReadOnlyCollection<RunRecordResult> RecordedTests(ProjectContext context) =>
+        ById(FindRuns(context)
+            .Where(r => r.Header.Format <= RunRecord.FormatVersion)
+            .Reverse()
+            .SelectMany(r => RunRecord.ReadResults(r.Folder))).Values;
+
     private static Run? FindRun(List<Run> runs, string id) =>
         runs.FirstOrDefault(r => r.Header.RunId.StartsWith(id.Trim(), StringComparison.OrdinalIgnoreCase));
 
