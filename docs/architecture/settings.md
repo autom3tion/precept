@@ -1,11 +1,64 @@
 # Settings
 
-How the environment of a run is decided, and how the schema and the settings reference are generated.
+How the environment of a run is decided, where its variables can come from, and how the schema and the settings reference are generated.
 
 ## Environment selection
 
-Resolved once per run, in order: `--precept-environment`, `PRECEPT_ENVIRONMENT`, `DOTNET_ENVIRONMENT`, the `PreceptEnvironment` MSBuild property (carried into `runtimeconfig.json` by `build/Precept.TestPlatform.targets`), `"Environment"` in `precept.json`, then `local`. `--precept-variables <file>` (`RunVariables`) runs before any of that: it sets a `.runsettings` or `.env` file's environment variables on the process, never over one already set and never printing a value, and without the option no file is looked for. `VariablesFile` in Core is the one parser, shared with the MCP server's `precept_explain_secrets`, and follows the rules of the VS Code extension that exports both formats. Nothing else in a `.runsettings` applies; for the rest the replacement is `testconfig.json`. `--precept-variables dashboard:<csproj>` takes the dashboard's saved variables instead, for the environment the run resolves to, and the project is spelled out because a test app does not know its project file. `DashboardVariables` in Core is the shape of that file and the name rules, shared by the dashboard's `VariableStore` (the only writer), the runner and `precept_explain_secrets`, which prefers the dashboard unless a file for the same environment holds a name it lacks. The dashboard's import reads `.env` through `VariablesFile` but `.runsettings` through its own tolerant reader, because it can show what it left out and a run cannot. `SharedVariables` reads and writes the VS Code extension's `precept-env:v1:` string (`envShare.ts` there owns the format); a test holds one the extension's own code made, and `Scrypt` is written out because .NET has none.
+Resolved once per run. The first of these that is set wins:
 
-## The JSON schema for `precept.json` is generated from that same catalogue
+1. `--precept-environment`
+2. `PRECEPT_ENVIRONMENT`
+3. `DOTNET_ENVIRONMENT`
+4. The `PreceptEnvironment` MSBuild property, carried into `runtimeconfig.json` by `build/Precept.TestPlatform.targets`
+5. `"Environment"` in `precept.json`
+6. `local`
 
-`SettingsSchema` walks `ModuleTools.SettingsSections` — the one list in the repository of "every section of the settings file" — and reads the keys, types, enum values, defaults and descriptions off the settings types and their XML documentation, so a setting added to a module reaches the schema in the commit that adds it. `SettingsReference` then renders the schema back out as one annotated `precept.json` holding every key at its default — the generated block in `docs/site/settings-reference.md`, spliced between two markers so the prose around it stays authored. `eng/schema.sh` writes both through `precept-mcp --emit-schema` and `--emit-settings`; they are committed rather than built at publish time so that a settings change is reviewable as a documentation change and lands under `docs/`, which is the path filter that republishes the site. `eng/schema.sh --check` runs in CI. A default the *machine* decides is deliberately absent from both — `IsContinuousIntegration` is detected from the agent's variables, so stating it would make the committed files depend on where they were generated and fail their own check on CI. `additionalProperties` is never `false` anywhere in the output: a project's own sections, registered with `AddPreceptSettings<T>()`, are as valid in that file as Precept's and must not be underlined as mistakes — a schema that closes the file would be worse than none.
+## Variables for a run
+
+`--precept-variables` (`RunVariables`) sets environment variables on the process before the settings load. Without the option, no file is looked for.
+
+| Value | Where the variables come from |
+| --- | --- |
+| `<file>` | A `.runsettings` or `.env` file |
+| `dashboard:<csproj>` | The dashboard's saved variables, for the environment the run resolves to |
+
+- A file is applied before the environment is resolved, because it may set `PRECEPT_ENVIRONMENT`. `dashboard:` resolves the environment first, to know which variables to take.
+- A variable that is already set is never replaced, and a value is never printed.
+- Only the environment variables of a `.runsettings` apply. For the rest of that file, the replacement is `testconfig.json`.
+- The project is spelled out after `dashboard:` because a test app does not know its project file.
+
+### Shared code
+
+These types live in Core because more than one tool reads the same formats.
+
+| Type | What it owns | Used by |
+| --- | --- | --- |
+| `VariablesFile` | The one parser for `.runsettings` and `.env`. Follows the rules of the VS Code extension that exports both. | The runner, `precept_explain_secrets`, the dashboard's `.env` import |
+| `DashboardVariables` | The shape of the dashboard's variables file, and the name rules. | The dashboard's `VariableStore` (the only writer), the runner, `precept_explain_secrets` |
+
+- **The dashboard imports `.runsettings` through its own tolerant reader**, not `VariablesFile`, because it can show what it left out and a run cannot.
+- **`precept_explain_secrets` prefers the dashboard's variables**, unless a file for the same environment holds a name the dashboard lacks.
+
+### The VS Code extension's shared string
+
+`SharedVariables`, in the dashboard, reads and writes the extension's `precept-env:v1:` string. `envShare.ts` in the extension owns the format, and a test holds a string made by the extension's own code. `Scrypt` is written out because .NET has none.
+
+## The generated schema and reference
+
+Both start from one catalogue, `ModuleTools.SettingsSections`, the only list in the repository of every section of the settings file:
+
+```
+ModuleTools.SettingsSections
+  → SettingsSchema     → docs/site/precept.schema.json
+  → SettingsReference  → the generated block in docs/site/settings-reference.md, rendered from the schema
+```
+
+- **`SettingsSchema`** reads the keys, types, enum values, defaults and descriptions off the settings types and their XML documentation. A setting added to a module reaches the schema in the commit that adds it.
+- **`SettingsReference`** renders the schema as one annotated `precept.json` with every key at its default. It is spliced between two markers, so the prose around it stays authored.
+- **`eng/schema.sh`** writes both, through `precept-mcp --emit-schema` and `--emit-settings`. `eng/schema.sh --check` runs in CI.
+
+Three decisions to keep:
+
+- **Both files are committed, not built at publish time.** A settings change is then reviewable as a documentation change. It also lands under `docs/`, the path filter that republishes the site.
+- **A default the machine decides is left out of both.** `IsContinuousIntegration` is detected from the agent's variables. Stating it would make the files depend on where they were generated, and they would fail their own check on CI.
+- **`additionalProperties` is never `false`.** A project's own sections, registered with `AddPreceptSettings<T>()`, are as valid in that file as Precept's. A schema that underlined them as mistakes would be worse than none.
