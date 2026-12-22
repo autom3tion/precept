@@ -31,7 +31,8 @@ public static class PreceptTestApplicationBuilderExtensions
             ?? throw new InvalidOperationException(
                 "Precept could not determine the test assembly. Pass it explicitly to AddPrecept().");
 
-        builder.CommandLine.AddProvider(() => new PreceptCommandLineProvider());
+        var commandLine = new PreceptCommandLineProvider();
+        builder.CommandLine.AddProvider(() => commandLine);
 
         // Settings and the run's container are built inside the factory rather than here, because
         // --precept-environment decides which precept.{environment}.json is loaded and the command
@@ -45,8 +46,8 @@ public static class PreceptTestApplicationBuilderExtensions
 
                 // First of all, because PRECEPT_ENVIRONMENT may be in the file, and everything read
                 // after this — settings, test data, the project's own startup — reads the process.
-                var variables = PreceptCommandLineProvider.ReadVariables(options) is { } file
-                    ? RunVariables.Apply(file, Environment.GetEnvironmentVariable, Environment.SetEnvironmentVariable)
+                var variables = commandLine.ReadVariables(options) is { } file
+                    ? RunVariables.Apply(file.Path, file.Content, Environment.GetEnvironmentVariable, Environment.SetEnvironmentVariable)
                     : null;
 
                 var settings = PreceptSettings.Load(

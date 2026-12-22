@@ -179,6 +179,25 @@ public class VariablesFileTests
         }
     }
 
+    [Test("A file in another encoding is refused rather than misread")]
+    public void NotUtf8()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllBytes(path, [.. "P=caf"u8, 0xE9]);
+
+            Check.Contains("UTF-8", VariablesFile.Read(path).Error ?? "", "a password with one wrong letter fails a long way from here");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Test("The end of a wrapped value is not taken for a variable")]
+    public void WrappedBase64() => RefusedAt(2, "SECRET=abc\nZGVmZ2hpamts==");
+
     [Test("A missing file is an error, not a throw")]
     public void MissingFile()
     {

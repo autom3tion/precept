@@ -19,15 +19,15 @@ internal sealed record RunVariables(
     /// charge of a run whose file says otherwise. An empty variable counts as set: blanking one is
     /// how a value is switched off for a run.
     /// </remarks>
-    /// <param name="path">The file.</param>
+    /// <param name="path">The file, for the run to name.</param>
+    /// <param name="file">What it holds.</param>
     /// <param name="get">Reads a variable of the process.</param>
     /// <param name="set">Sets one.</param>
-    public static RunVariables Apply(string path, Func<string, string?> get, Action<string, string> set)
+    public static RunVariables Apply(string path, VariablesFileResult file, Func<string, string?> get, Action<string, string> set)
     {
-        var file = VariablesFile.Read(path);
         if (file.Error is { } error)
         {
-            // The command line was validated against this file a moment ago, so it changed since.
+            // The platform refuses the command line first; this is for a host that skipped that.
             throw new InvalidOperationException(error);
         }
 

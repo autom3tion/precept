@@ -26,6 +26,8 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
     /// <summary>The option name, used as <c>--precept-variables</c> on the command line.</summary>
     internal const string VariablesOption = "precept-variables";
 
+    private VariablesFileResult? _variables;
+
     // The platform's own option; the listing file is written only by a listing.
     private const string ListTestsOption = "list-tests";
 
@@ -117,7 +119,11 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
 
         if (commandOption.Name == VariablesOption)
         {
-            return VariablesFile.Read(arguments[0]).Error is { } problem
+            // Kept for the run, because a file may be readable only once: a pipe from the command
+            // that decrypts it is empty the second time.
+            _variables = VariablesFile.Read(arguments[0]);
+
+            return _variables.Error is { } problem
                 ? ValidationResult.InvalidTask(problem)
                 : ValidationResult.ValidTask;
         }
@@ -140,8 +146,11 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
     /// <summary>Reads the requested environment from the parsed command line, if one was supplied.</summary>
     internal static string? ReadEnvironment(ICommandLineOptions options) => TryReadValue(options, EnvironmentOption);
 
-    /// <summary>Reads the path of the variables file from the parsed command line, if one was supplied.</summary>
-    internal static string? ReadVariables(ICommandLineOptions options) => TryReadValue(options, VariablesOption);
+    /// <summary>The variables file named on the parsed command line and what it holds, if one was supplied.</summary>
+    internal (string Path, VariablesFileResult Content)? ReadVariables(ICommandLineOptions options) =>
+        TryReadValue(options, VariablesOption) is { } path
+            ? (path, _variables ?? VariablesFile.Read(path))
+            : null;
 
     /// <summary>Reads the path to write the discovered-tests JSON to, if one was supplied.</summary>
     internal static string? ReadListTestsJson(ICommandLineOptions options) => TryReadValue(options, ListTestsJsonOption);

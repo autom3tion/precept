@@ -28,7 +28,7 @@ public class RunVariablesTests
     }
 
     private static RunVariables Apply(string path, Dictionary<string, string> process) =>
-        RunVariables.Apply(path, name => process.GetValueOrDefault(name), (name, value) => process[name] = value);
+        RunVariables.Apply(path, VariablesFile.Read(path), name => process.GetValueOrDefault(name), (name, value) => process[name] = value);
 
     [Test("A variable already set wins over the file")]
     [TestCategory("unit")]
@@ -125,7 +125,9 @@ public class RunVariablesTests
     private const string ListedTest = "Content decides the format";
 
     /// <summary>Lists one class of this suite, from a folder holding both kinds of file.</summary>
-    private static async Task<(int ExitCode, string Output)> ListAsync(params string[] options)
+    private static Task<(int ExitCode, string Output)> ListAsync(params string[] options) => ListAsync(input: "", options);
+
+    private static async Task<(int ExitCode, string Output)> ListAsync(string input, string[] options)
     {
         using var folder = new Folder();
         folder.File(".env", DotEnv);
@@ -136,6 +138,7 @@ public class RunVariablesTests
             WorkingDirectory = folder.Root,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            RedirectStandardInput = true,
         };
 
         string[] arguments =
@@ -153,6 +156,8 @@ public class RunVariablesTests
         start.Environment.Remove("TOKEN");
 
         using var process = Process.Start(start)!;
+        await process.StandardInput.WriteAsync(input);
+        process.StandardInput.Close();
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
         await process.WaitForExitAsync();
@@ -196,6 +201,21 @@ public class RunVariablesTests
 
         Check.Contains("Environment 'test'", output, "what was typed wins");
         Check.Contains("names environment 'stage'", output, "and the mismatch is pointed out");
+    }
+
+    [Test("A file that can be read only once still supplies its variables")]
+    [TestCategory("integration")]
+    public async Task PipedFile()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return; // No /dev/stdin, which is what a decrypting command is piped through.
+        }
+
+        var (exitCode, output) = await ListAsync(DotEnv, ["--precept-variables", "/dev/stdin"]);
+
+        Check.Equal(0, exitCode, "the listing succeeds");
+        Check.Contains("Environment 'stage'", output, "checking the option must not use the variables up");
     }
 
     [Test("A missing file stops the run")]

@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
@@ -48,7 +49,18 @@ internal static partial class VariablesFile
         string text;
         try
         {
-            text = File.ReadAllText(path);
+            // Strict, because the lenient default swaps a byte it cannot read for U+FFFD, and a
+            // password with one wrong character fails at a login page with nothing pointing here.
+            // A byte order mark still selects UTF-16, which is how some Windows editors save.
+            using var reader = new StreamReader(
+                path,
+                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true),
+                detectEncodingFromByteOrderMarks: true);
+            text = reader.ReadToEnd();
+        }
+        catch (DecoderFallbackException)
+        {
+            return VariablesFileResult.Refused($"'{path}' is not UTF-8 text. Save it as UTF-8 and try again.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -107,6 +119,13 @@ internal static partial class VariablesFile
             if (!value.Success)
             {
                 return Refused(line, "check for an unclosed quote, or extra text after a quoted value");
+            }
+
+            // The last line of a base64 value that was wrapped: its text would become a name, and
+            // names are printed.
+            if (value.Groups["bare"].Value.TrimEnd() == "=")
+            {
+                return Refused(line, "the value is a lone '='. Put a value that spans lines in quotes, and this one too if it is meant");
             }
 
             if (!variables.TryAdd(name, Unquoted(value)))

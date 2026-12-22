@@ -33,10 +33,9 @@ public class McpSecretsTests
         return answer;
     }
 
-    private static void Recommends(McpProject project, string path, string answer, string? environment)
+    private static void Recommends(McpProject project, string path, string answer, string environment)
     {
-        var expected = $"{Command} \"{project.ProjectFile}\" -- --precept-variables \"{path}\"" +
-                       (environment is null ? "\n" : $" --precept-environment {environment}\n");
+        var expected = $"{Command} \"{project.ProjectFile}\" -- --precept-variables \"{path}\" --precept-environment {environment}\n";
 
         Check.Contains(expected, answer.ReplaceLineEndings("\n"), "the exact command to run");
     }
@@ -107,8 +106,22 @@ public class McpSecretsTests
         Recommends(stage, Path.Combine(stage.Root, "stage.runsettings"), await AnswerAsync(stage), "stage");
 
         using var plain = new McpProject().File(".env", Secret);
-        Recommends(plain, Path.Combine(plain.Root, ".env"), await AnswerAsync(plain), null);
-        Recommends(plain, Path.Combine(plain.Root, ".env"), await AnswerAsync(plain, "base"), null);
+        Recommends(plain, Path.Combine(plain.Root, ".env"), await AnswerAsync(plain), "local");
+        Recommends(plain, Path.Combine(plain.Root, ".env"), await AnswerAsync(plain, "base"), "local");
+    }
+
+    [Test("A file for no environment in particular says where its secrets will go")]
+    public async Task BaseConfigurationTarget()
+    {
+        using var project = new McpProject().File(".env", Secret).File("precept.json", """{ "Environment": "stage" }""");
+
+        var answer = await AnswerAsync(project);
+        Recommends(project, Path.Combine(project.Root, ".env"), answer, "stage");
+        Check.Contains("runs against 'stage'", answer, "precept.json decides that, and nothing else would say so");
+
+        var asked = await AnswerAsync(project, "base");
+        DeclinesToChoose(asked);
+        Check.Contains("'stage'", asked, "no overlay was asked for, and that is not what a run would do");
     }
 
     [Test("A file name that is no environment is not taken for one")]
@@ -118,9 +131,39 @@ public class McpSecretsTests
 
         var answer = await AnswerAsync(project);
 
-        Recommends(project, Path.Combine(project.Root, "secrets.runsettings"), answer, null);
+        DeclinesToChoose(answer);
         Check.Contains("environment not known", answer, "nothing says which one it is for");
         DeclinesToChoose(await AnswerAsync(project, "stage"));
+    }
+
+    [Test("Once the user has chosen, the answer says how to use the choice")]
+    public async Task AfterTheChoice()
+    {
+        const string how = "--precept-variables \"<the file>\" --precept-environment";
+
+        using var both = new McpProject().File("stage.runsettings", RunSettings()).File(".env.stage", Secret);
+        Check.Contains($"{how} stage", await AnswerAsync(both, "stage"), "asking again would only repeat the question");
+
+        using var unknown = new McpProject().File("secrets.runsettings", RunSettings());
+        Check.Contains($"{how} <the environment>", await AnswerAsync(unknown), "the user names the environment");
+
+        both.Restored("0.15.2");
+        Check.False((await AnswerAsync(both, "stage")).Contains(how, StringComparison.Ordinal), "an older runner has no such option");
+    }
+
+    [Test("The reason for not choosing is the true one")]
+    public async Task WhyNotChosen()
+    {
+        using var project = new McpProject().File("stage.runsettings", "<broken").File(".env.stage", Secret);
+        Check.Contains("one of the files for 'stage' cannot be read", await AnswerAsync(project, "stage"), "the other may be out of date");
+
+        using var broken = new McpProject().File("stage.runsettings", "<broken");
+        Check.Contains("to fix it", await AnswerAsync(broken, "stage"), "there is nothing to choose between");
+
+        using var several = new McpProject().File("stage.runsettings", RunSettings()).File(".env.stage", Secret);
+        Check.Contains("2 files are for 'stage'", await AnswerAsync(several, "stage"), "both would work");
+
+        Check.Contains("No file found is for 'qa'", await AnswerAsync(several, "qa"), "none would");
     }
 
     [Test("Several files and no environment asked for is a question")]
@@ -229,8 +272,8 @@ public class McpSecretsTests
         Check.Contains(SecretsTools.MinimumRunner, old, "the version to upgrade to");
         Check.False(old.Contains(Command, StringComparison.Ordinal), "the option would be refused");
 
-        Recommends(project, Path.Combine(project.Root, ".env"), await AnswerAsync(project.Restored(SecretsTools.MinimumRunner)), null);
-        Recommends(project, Path.Combine(project.Root, ".env"), await AnswerAsync(project.Restored("1.2.0")), null);
+        Recommends(project, Path.Combine(project.Root, ".env"), await AnswerAsync(project.Restored(SecretsTools.MinimumRunner)), "local");
+        Recommends(project, Path.Combine(project.Root, ".env"), await AnswerAsync(project.Restored("1.2.0")), "local");
     }
 
     [Test("A name a shell would act on never reaches the command")]
@@ -239,8 +282,14 @@ public class McpSecretsTests
         using var declared = new McpProject().File(".env", "PRECEPT_ENVIRONMENT='stage; touch x'");
         Check.False((await AnswerAsync(declared)).Contains(Command, StringComparison.Ordinal), "the file is not trusted to write a command");
 
-        using var named = new McpProject().File("$(touch x).runsettings", RunSettings());
-        Check.False((await AnswerAsync(named)).Contains(Command, StringComparison.Ordinal), "and neither is its name");
+        foreach (var name in new[] { "$(touch x)", "a” ; touch x ; “b" })
+        {
+            using var named = new McpProject().File($"{name}.runsettings", RunSettings("PRECEPT_ENVIRONMENT", "stage"));
+            Check.False((await AnswerAsync(named)).Contains(Command, StringComparison.Ordinal), "and neither is its name; PowerShell ends a string at a curly quote");
+        }
+
+        using var spaced = new McpProject().File("my secrets.runsettings", RunSettings("PRECEPT_ENVIRONMENT", "stage"));
+        Recommends(spaced, Path.Combine(spaced.Root, "my secrets.runsettings"), await AnswerAsync(spaced), "stage");
     }
 
     [Test("Git says whether a file is ignored, loose or tracked")]

@@ -426,6 +426,8 @@ The option is optional. Without it Precept looks for no file, even when one is b
   to one environment and the run is against another.
 - **A file that cannot be read stops the run**, before any test starts.
 - **Values are never printed.** The run prints names only.
+- **The file is UTF-8**, or UTF-16 with a byte order mark. It can also be a pipe, for secrets that
+  another command decrypts: `--precept-variables <(sops -d stage.env)`.
 
 A relative path is resolved from the folder the command is run in. List every file that holds a
 secret in `.gitignore`.

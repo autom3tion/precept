@@ -70,7 +70,11 @@ internal static partial class SecretsTools
         environment = string.IsNullOrWhiteSpace(environment) ? null : environment.Trim();
 
         var sources = VariableSources.Find(context, environment);
-        var chosen = Choose(sources, environment);
+        var matches = Matching(sources, environment);
+
+        // A file nothing assigns to an environment is never recommended, even when it is the only
+        // one: a run with it would go wherever precept.json points, with nobody told.
+        var chosen = matches is [{ Content.Error: null, Scope: not VariableScope.Unknown } only] ? only : null;
 
         var text = new StringBuilder();
         text.AppendLine($"# Secrets for {context.ProjectFile.Name}");
@@ -83,7 +87,7 @@ internal static partial class SecretsTools
         else
         {
             RenderSources(text, sources, variable, git);
-            RenderRun(text, context, chosen, environment);
+            RenderRun(text, context, chosen, matches, environment, variable);
         }
 
         RenderMissing(text, context, chosen is null ? sources : [chosen], variable);
@@ -105,18 +109,40 @@ internal static partial class SecretsTools
         return text.ToString().TrimEnd();
     }
 
-    /// <summary>The one file that can be recommended without guessing, or null.</summary>
-    private static VariableSource? Choose(IReadOnlyList<VariableSource> sources, string? environment)
-    {
-        var matches = environment switch
-        {
-            null => sources,
-            _ when environment.Equals(BaseConfiguration, StringComparison.OrdinalIgnoreCase) =>
-                [.. sources.Where(source => source.Scope is VariableScope.Base)],
-            _ => [.. sources.Where(source => environment.Equals(source.Environment, StringComparison.OrdinalIgnoreCase))],
-        };
+    private static bool IsBase(string? environment) =>
+        BaseConfiguration.Equals(environment, StringComparison.OrdinalIgnoreCase);
 
-        return matches is [{ Content.Error: null } only] ? only : null;
+    /// <summary>The files for the environment asked for, or all of them when none was.</summary>
+    private static IReadOnlyList<VariableSource> Matching(IReadOnlyList<VariableSource> sources, string? environment) =>
+        environment is null ? sources
+        : IsBase(environment) ? [.. sources.Where(source => source.Scope is VariableScope.Base)]
+        : [.. sources.Where(source => environment.Equals(source.Environment, StringComparison.OrdinalIgnoreCase))];
+
+    /// <summary>Why no file is recommended, and what to ask.</summary>
+    private static string Question(IReadOnlyList<VariableSource> matches, string? environment)
+    {
+        var unreadable = matches.Count(source => source.Content.Error is not null);
+
+        if (matches.Count > 0 && unreadable == matches.Count)
+        {
+            return "No file here can be used until it is corrected. Ask the user to fix it: the reason is given above.";
+        }
+
+        if (environment is null)
+        {
+            return matches.Count == 1
+                ? "Nothing says which environment this file is for. Ask the user, and do not guess from its name."
+                : "Ask the user which environment to run against. If that leaves more than one file, ask which to use.";
+        }
+
+        const string warning = "Do not pick one yourself: it may hold another environment's credentials.";
+
+        return matches.Count == 0
+            ? $"No file found is for '{environment}'. Ask the user whether one of these is meant for it. {warning}"
+            : unreadable > 0
+                ? $"No file is recommended, because one of the files for '{environment}' cannot be read and the other may " +
+                  $"be out of date. Ask the user which to use. {warning}"
+                : $"{matches.Count} files are for '{environment}'. Ask the user which to use. {warning}";
     }
 
     private static void RenderNoSource(StringBuilder text, ProjectContext context)
@@ -198,34 +224,64 @@ internal static partial class SecretsTools
         }
     }
 
-    private static void RenderRun(StringBuilder text, ProjectContext context, VariableSource? chosen, string? environment)
+    private static void RenderRun(
+        StringBuilder text,
+        ProjectContext context,
+        VariableSource? chosen,
+        IReadOnlyList<VariableSource> matches,
+        string? environment,
+        Func<string, string?> variable)
     {
         if (chosen is null)
         {
-            text.AppendLine(environment is null
-                ? "Ask the user which environment to run against and which file to use, then call this again with the environment."
-                : $"No single usable file is for '{environment}'. Ask the user which file to use. Do not pick one yourself: " +
-                  "it may hold another environment's credentials.");
+            text.AppendLine(Question(matches, environment));
             text.AppendLine();
-            return;
         }
 
         if (PreceptVersions.ForProject(context) is { } project && PreceptVersions.IsOlderThan(project.Version, MinimumRunner))
         {
             text.AppendLine(
-                $"Use {chosen.Path}. The project is on Precept {project.Version}, and passing the file to a run needs " +
+                (chosen is null ? string.Empty : $"Use {chosen.Path}. ") +
+                $"The project is on Precept {project.Version}, and passing a file to a run needs " +
                 $"{MinimumRunner} or newer. Suggest the upgrade, or ask the user to run the suite where the variables are already set.");
             text.AppendLine();
             return;
         }
 
-        // Stated even when the file sets PRECEPT_ENVIRONMENT, because one already in the shell would
-        // win over the file's and take these credentials somewhere else.
-        var target = chosen.Scope is VariableScope.Environment ? environment ?? chosen.Environment : null;
+        if (chosen is null)
+        {
+            var named = environment is not null && !IsBase(environment) && PlainName().IsMatch(environment) ? environment : "<the environment>";
+            text.AppendLine(
+                $"Once the user has answered, add this to the run: --precept-variables \"<the file>\" --precept-environment {named}");
+            text.AppendLine();
+            return;
+        }
+
+        // Always stated, even when the file sets PRECEPT_ENVIRONMENT, because one already in the shell
+        // would win over the file's and take these credentials somewhere else.
+        var target = environment ?? chosen.Environment;
+
+        if (chosen.Scope is VariableScope.Base)
+        {
+            var resolved = EnvironmentResolution.Resolve(context, variable: variable);
+            target = resolved.Value!;
+
+            if (IsBase(environment) && !target.Equals(PreceptSettings.DefaultEnvironment, StringComparison.OrdinalIgnoreCase))
+            {
+                text.AppendLine(
+                    $"{chosen.Path} is for the base configuration, but a run of this project goes to '{target}', which " +
+                    $"{resolved.Source} selects. Ask the user which environment these variables are for.");
+                text.AppendLine();
+                return;
+            }
+
+            text.AppendLine($"The file names no environment. This command runs against '{target}', which is what the project resolves to ({resolved.Source}).");
+            text.AppendLine();
+        }
 
         // An agent runs this line as it stands, and both the file's name and the environment inside it
         // were written by whoever could write to the folder.
-        if (!Quotable(context.ProjectFile.FullName) || !Quotable(chosen.Path) || (target is not null && !PlainName().IsMatch(target)))
+        if (!Quotable(context.ProjectFile.FullName) || !Quotable(chosen.Path) || target is null || !PlainName().IsMatch(target))
         {
             text.AppendLine(
                 "No command is given, because a path or the environment name holds characters a shell would act on. " +
@@ -238,8 +294,8 @@ internal static partial class SecretsTools
         text.AppendLine();
         text.AppendLine("```bash");
         text.AppendLine(
-            $"dotnet run --project \"{context.ProjectFile.FullName}\" -- --precept-variables \"{chosen.Path}\"" +
-            (target is null ? string.Empty : $" --precept-environment {target}"));
+            $"dotnet run --project \"{context.ProjectFile.FullName}\" -- --precept-variables \"{chosen.Path}\" " +
+            $"--precept-environment {target}");
         text.AppendLine("```");
         text.AppendLine();
         text.AppendLine("Add the run's other options, such as --precept-filter, to the end of it.");
@@ -269,8 +325,12 @@ internal static partial class SecretsTools
         text.AppendLine();
     }
 
-    /// <summary>Whether a path stays one literal argument inside double quotes, in every shell.</summary>
-    private static bool Quotable(string path) => path.IndexOfAny(['"', '$', '`', '%', '!', '\n', '\r']) < 0;
+    /// <summary>
+    /// Whether nothing in a path can end its double quotes or be expanded inside them, in bash, zsh,
+    /// cmd or PowerShell. PowerShell takes the curly quotes for the straight one.
+    /// </summary>
+    private static bool Quotable(string path) =>
+        path.IndexOfAny(['"', '\u201C', '\u201D', '\u201E', '$', '`', '%', '!', '\n', '\r']) < 0;
 
     [GeneratedRegex(@"\A[A-Za-z0-9][A-Za-z0-9._-]*\z")]
     private static partial Regex PlainName();
