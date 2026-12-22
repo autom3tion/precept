@@ -25,8 +25,7 @@ internal static class SettingsSchema
 {
     /// <summary>Where the generated schema is published, and therefore what <c>$id</c> says.</summary>
     /// <remarks>
-    /// The documentation site, because it is already public: the packages on nuget.org link into it,
-    /// so it resolves for readers who cannot see the source repository. One address, always the
+    /// The documentation site, which the packages on nuget.org link into as well. One address, always the
     /// latest — an unknown key never warns, so a project on an older Precept is no worse off against
     /// a newer schema than against the schema of its own version.
     /// </remarks>

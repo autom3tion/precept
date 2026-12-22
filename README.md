@@ -236,30 +236,26 @@ type(optional scope): summary
 
 | Type | What it does to the version |
 | --- | --- |
-| `major`, `release` | the next major, from 0.x too — `0.16.0` → `1.0.0` |
+| `major`, `release` | the next major — `1.4.0` → `2.0.0` |
 | `feat` | minor — `0.3.1` → `0.4.0` |
 | `fix`, `perf` | patch — `0.3.1` → `0.3.2` |
-| any type with a `!` before the colon, or a `BREAKING CHANGE:` footer | major; a minor bump while on 0.x |
+| any type with a `!` before the colon, or a `BREAKING CHANGE:` footer | major |
 | `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `style`, `revert` | nothing is released |
 
 `feat(web): capture a trace on the first retry` is a minor bump; `fix(core)!: drop the synchronous
 Assert overloads` is a breaking one. A run of merges between releases takes the highest of them.
 
-**While the version is 0.x, a breaking change bumps the minor instead** — `0.3.1` becomes `0.4.0`,
-not `1.0.0`. The API is declared unstable until somebody says otherwise, and saying so is what
-`major:` and `release:` are for: **merging a pull request titled with either one releases the next
-major version to NuGet.org straight away**, and that is how 1.0.0 is released. Nothing is tagged by
-hand. Forcing a `major` bump from the Actions tab is still held to a minor on 0.x, so a 1.0.0 release
-candidate needs a `major:` or `release:` commit on its branch.
+**Merging a pull request titled `major:` or `release:` releases the next major version to NuGet.org
+straight away**, whether or not anything in it breaks. Use them for nothing else. Nothing is tagged by
+hand.
 
 The rules live in [`eng/next-version.sh`](eng/next-version.sh), with the accepted types in
 [`eng/commit-types.sh`](eng/commit-types.sh), and
 [`eng/test-versioning.sh`](eng/test-versioning.sh) tests them.
 
 The [Check the PR title](.github/workflows/pr-title.yml) workflow fails a pull request whose title
-does not parse, and its summary tells you which way the version will move before you merge. It can
-be made a [binding required check](#optional-make-the-title-check-binding) where the plan allows it;
-otherwise it is a loud warning rather than a gate.
+does not parse, and its summary tells you which way the version will move before you merge. It is a loud warning and not a gate, unless you make it a
+[binding required check](#optional-make-the-title-check-binding).
 
 ### What happens on merge
 
@@ -269,8 +265,7 @@ otherwise it is a loud warning rather than a gate.
 2. stops right there if nothing releasable landed, so a docs-only merge costs nothing;
 3. writes the `CHANGELOG.md` entry from those commits — [`eng/changelog.sh`](eng/changelog.sh);
 4. renders that changelog into the site's [release notes](docs/site/release-notes.md) —
-   [`eng/release-notes.sh`](eng/release-notes.sh), which drops the commit and pull request links
-   because the readers of the published site cannot open them;
+   [`eng/release-notes.sh`](eng/release-notes.sh), which turns pull request numbers into links;
 5. writes the version into `Directory.Build.props`, the `dotnet new` templates and the install
    snippets in these docs — [`eng/set-version.sh`](eng/set-version.sh);
 6. commits that as `chore(release): vX.Y.Z [skip ci]` and tags it;
@@ -394,12 +389,10 @@ or rotate.
    package the owner owns**, so packages that do not exist yet are covered and no per-package setup
    is needed — which is what makes the first release of all ten work.
 
-2. **The repository is private, so the policies start "pending full activation"** — temporarily
-   active for 7 days, then automatically inactive if nothing has published. NuGet needs the GitHub
-   repository and owner IDs, which only arrive with a real publish, to pin the policy against
-   someone deleting the repo and recreating it under the same name. Register the policies and merge
-   something releasable within the week, or restart the window from the UI. This stops being a
-   consideration the moment the repository is public or the first release lands.
+2. **Publish within a week if you set this up for a private repository.** Its policies are active for 7
+   days, and then turn themselves off if nothing was published. NuGet needs the GitHub repository and
+   owner IDs from a real publish, to pin the policy against someone deleting the repository and
+   recreating it under the same name. The window can be restarted from the UI.
 
 3. **`Precept.` reserved as an ID prefix**, once the first package is up. It stops anyone else
    publishing `Precept.Whatever` and puts the verified-owner tick on the package pages.
@@ -423,12 +416,8 @@ The `Conventional Commit title` check runs on every pull request and fails loudl
 you merging past it — and a merge whose title does not parse releases nothing, silently. Making it a
 required status check on `main` closes that gap.
 
-It is not available on every plan: **rulesets and classic branch protection both need a paid plan on
-a private repository**, and GitHub says so plainly when you try. They are free on public ones. So
-this is worth doing when the repository goes public or the account moves to Team, and worth skipping
-until then rather than working around.
-
-Two things to know if you do turn it on:
+It is left off on purpose. `main` and the `v*` tags are only protected against force pushes and deletion,
+because a required check can stop a release halfway. Two things to know if you do turn it on:
 
 - Required status checks apply to **direct pushes**, not only merges, and `Release on merge` pushes
   the `chore(release)` commit straight to `main` with no checks against it. Add `github-actions[bot]`

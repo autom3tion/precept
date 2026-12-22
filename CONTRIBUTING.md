@@ -1,5 +1,12 @@
 # Contributing
 
+Open an issue before you start on a large change, so that nobody spends a week on something that does not
+fit. A small fix can go straight to a pull request. A security problem goes neither way: see
+[SECURITY.md](SECURITY.md).
+
+A pull request from a fork runs the same checks as any other: the build, the test suite, the docs and the
+packages. A maintainer has to approve the run first.
+
 ## The one rule that matters
 
 **Title your pull request as a [Conventional Commit](https://www.conventionalcommits.org).** Merges
@@ -12,10 +19,10 @@ type(optional scope): summary
 
 | Type | Version |
 | --- | --- |
-| `major`, `release` | the next major, from 0.x too: `0.16.0` → `1.0.0` |
+| `major`, `release` | the next major: `1.4.0` → `2.0.0` |
 | `feat` | minor |
 | `fix`, `perf` | patch |
-| any type with a `!` before the colon, or a `BREAKING CHANGE:` footer | major; a minor bump while Precept is on 0.x |
+| any type with a `!` before the colon, or a `BREAKING CHANGE:` footer | major |
 | `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `style`, `revert` | no release |
 
 A check on every pull request fails when a title does not parse, and tells you which way the version

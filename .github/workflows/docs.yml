@@ -1,9 +1,8 @@
 name: Documentation
 
-# The site is published from a repository of its own — autom3tion/precept-docs — because GitHub
-# Pages on a private repository needs a paid plan, and because the packages on nuget.org link into
-# this documentation: those links have to resolve for people who have no access to the source.
-# Nothing is authored in that repository. It holds the built output and nothing else.
+# The site is published from a repository of its own, autom3tion/precept-docs. It began there while this
+# repository was private, and it stays because the pages of every released package on nuget.org link to
+# that address and cannot be changed. Nothing is authored in that repository. It holds the built output and nothing else.
 #
 # This is the everyday path: a merge that touches the documentation republishes it. The release path
 # is the other one — `Release on merge` calls the same composite action after it stamps the version,

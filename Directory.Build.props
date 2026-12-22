@@ -21,10 +21,9 @@
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageIcon>precept-icon.png</PackageIcon>
     <!--
-      PackageProjectUrl is the "Project website" link on nuget.org, and it has to resolve for a
-      reader who cannot see the source: this repository is private, so pointing it at GitHub gave
-      every package page a 404. RepositoryUrl stays on the git remote — Source Link and package
-      provenance are about where the code came from, not where a reader should be sent.
+      PackageProjectUrl is the "Project website" link on nuget.org. It names the documentation,
+      because that is what somebody looking at a package wants. nuget.org shows RepositoryUrl as a link
+      of its own, and Source Link and package provenance need it to stay on the git remote.
     -->
     <PackageProjectUrl>https://autom3tion.github.io/precept-docs/</PackageProjectUrl>
     <RepositoryUrl>https://github.com/autom3tion/precept</RepositoryUrl>
