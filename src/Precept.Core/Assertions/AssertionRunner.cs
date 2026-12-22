@@ -70,7 +70,7 @@ internal static class AssertionRunner
     /// Settings for the running test, or built-in defaults outside a test — an assertion in an
     /// assembly-level hook, or in a unit test over an assertion of your own.
     /// </summary>
-    private static PreceptAssertionSettings Settings =>
+    internal static PreceptAssertionSettings Settings =>
         (PreceptTestContext.Current?.Services.GetService(typeof(PreceptSettings)) as PreceptSettings)?.Assertions
             ?? Fallback;
 

@@ -4,6 +4,8 @@ How the assertion engine is put together, what a new assertion gets from it, and
 
 `Assert.That(x)` returns a `Subject<T>`; assertions are extension methods on it that hand an `Expectation<T>` to `AssertionRunner`. Everything cross-cutting lives in the runner — `.Not`, `.Within`, `.Because`, polling for `Assert.Eventually`, and collection into an `Assert.MultipleAsync` scope — so a new assertion is one method and gets all of it. An expectation built with `Expectation.For` has negation applied for it; one built with the `Expectation<T>` constructor sees `AssertionContext.IsNegated` and handles it, which is how `Precept.Web` pushes `.Not` and the timeout into Playwright's `Expect()` instead of retrying on top of it. The engine only polls a subject created by `Eventually`, never a fixed value.
 
+`ToPassAsync` retries a block, and does it inside its own expectation, as a web assertion does, so the runner still evaluates it once. Each attempt runs with the surrounding `AssertionScope` suspended. In an `Assert.MultipleAsync` a failing assertion is recorded instead of thrown, so without that the first attempt would look like a pass. `Assert.Eventually` does not do this: its function is meant to read a value, not to assert.
+
 ## An assertion nobody awaits is reported by an analyzer
 
 The price of the awaited shape is that a forgotten `await` makes a test that always passes. The compiler warns (CS4014) in an `async` method only, so in a `void` test the build said nothing. `UnawaitedAssertionAnalyzer` in `src/Precept.Analyzers` reports it everywhere as `PRECEPT001`.

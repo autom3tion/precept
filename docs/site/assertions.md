@@ -61,7 +61,7 @@ dotnet_diagnostic.PRECEPT001.severity = error
 | `IComparable` | `ToBeGreaterThanAsync(x)`, `ToBeGreaterThanOrEqualAsync(x)`, `ToBeLessThanAsync(x)`, `ToBeLessThanOrEqualAsync(x)`, `ToBeInRangeAsync(a, b)` |
 | `string` | `ToContainAsync(s)`, `ToStartWithAsync(s)`, `ToEndWithAsync(s)`, `ToMatchAsync(pattern)`, `ToBeEmptyAsync()` |
 | Collections | `ToContainAsync(item)`, `ToHaveCountAsync(n)`, `ToBeEmptyAsync()`, `ToOnlyContainAsync(predicate, "be …")` |
-| Actions | `ToThrowAsync<TException>()` (returns the exception), `ToCompleteAsync()` |
+| Actions | `ToThrowAsync<TException>()` (returns the exception), `ToCompleteAsync()`, [`ToPassAsync()`](#retrying-several-steps-together) |
 
 Modifiers go in front of the assertion:
 
@@ -108,6 +108,40 @@ that exception becomes the failure's cause. The defaults are in `precept.json`:
   }
 }
 ```
+
+### Retrying several steps together
+
+When several checks have to hold at the same moment, put them in a block. `ToPassAsync` runs the
+whole block again until it gets to the end without failing:
+
+```csharp
+await Assert.That(async () =>
+{
+    var order = await Rest.Get($"/orders/{id}").SendAsync();
+
+    await Assert.That(order).ToHaveJsonValueAsync("state", "Shipped");
+    await Assert.That(order).ToHaveJsonValueAsync("carrier", "DHL");
+})
+.Within(TimeSpan.FromSeconds(30))
+.ToPassAsync();
+```
+
+The block runs several times, so let it only read and check. A step in it that creates an order
+creates one on every attempt.
+
+It uses the same two settings as `Eventually`. The time limit is checked between attempts and does
+not interrupt one. A [web assertion](#on-a-page) in the block waits up to 5 seconds by itself, which is
+the whole default limit, so give a block that has one a longer `.Within(…)`.
+
+If the time runs out, the failure says how often the block was tried, and below that how the last
+attempt failed:
+
+```
+Expected the block to pass, but found it still failing after 58 attempts in 30 s.
+```
+
+Any exception counts as a failed attempt, except one that skips the test or marks it pending or
+inconclusive. `.Not` does not work with `ToPassAsync`; negate the assertion inside the block instead.
 
 ## On a page
 

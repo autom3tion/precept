@@ -214,6 +214,173 @@ public class AssertionTests
         Check.Contains("TimeoutException: gateway", failure.Message, "the exception is named");
     }
 
+    [Test("ToPassAsync runs the block again until it passes")]
+    public async Task PassRetriesTheBlock()
+    {
+        var attempts = 0;
+
+        await Assert.That(async () =>
+            {
+                attempts++;
+                await Assert.That(attempts, "the first check").ToBeGreaterThanOrEqualAsync(2);
+                await Assert.That(attempts, "the second check").ToBeGreaterThanOrEqualAsync(3);
+            })
+            .Within(TimeSpan.FromSeconds(5))
+            .ToPassAsync();
+
+        Check.Equal(3, attempts, "it stops at the first attempt that passes");
+    }
+
+    [Test("ToPassAsync gives up at the deadline with the last attempt's failure")]
+    public async Task PassTimesOut()
+    {
+        var attempts = 0;
+
+        var failure = await Check.ThrowsAsync<PreceptAssertionException>(
+            () => Assert.That(async () => await Assert.That(++attempts, "the count").ToBeEqualAsync(-1), "the order")
+                .Within(TimeSpan.FromMilliseconds(250))
+                .Because("it ships within the hour")
+                .ToPassAsync(),
+            "a block that never passes should fail");
+
+        Check.True(attempts > 1, "it was tried again");
+        Check.Contains($"Expected the order to pass, but found it still failing after {attempts} attempts in 0.", failure.Message, "how long it was tried");
+        Check.Contains("Because it ships within the hour.", failure.Message, "the reason");
+        Check.Contains($"Expected the count to be equal to -1, but found {attempts}.", failure.Message, "and the last failure");
+    }
+
+    [Test("ToPassAsync retries a block that throws, a timed-out request included")]
+    public async Task PassRetriesExceptions()
+    {
+        var attempts = 0;
+
+        await Assert.That(() => ++attempts switch
+            {
+                1 => throw new InvalidOperationException("not ready"),
+                // What HttpClient throws for a timeout. The test itself has not been cancelled.
+                2 => throw new TaskCanceledException("the request timed out"),
+                _ => Task.CompletedTask,
+            })
+            .Within(TimeSpan.FromSeconds(5))
+            .ToPassAsync();
+
+        Check.Equal(3, attempts, "attempts");
+
+        var failure = await Check.ThrowsAsync<PreceptAssertionException>(
+            () => Assert.That(() => CallGatewayAsync(), "the call").Within(TimeSpan.Zero).ToPassAsync(),
+            "a block that always throws should fail");
+
+        Check.Contains("after 1 attempt in", failure.Message, "no time to wait is still one attempt");
+        Check.Contains("TimeoutException: gateway", failure.Message, "the exception is named");
+    }
+
+    [Test("ToPassAsync retries inside Multiple, which collects only the final failure")]
+    public async Task PassInsideMultiple()
+    {
+        var attempts = 0;
+
+        var failure = await Check.ThrowsAsync<PreceptAssertionException>(
+            () => Assert.MultipleAsync(async () =>
+            {
+                await Assert.That(async () => await Assert.That(++attempts).ToBeEqualAsync(3))
+                    .Within(TimeSpan.FromSeconds(5))
+                    .ToPassAsync();
+                await Assert.That(async () => await Assert.That(1, "the inner").ToBeEqualAsync(2), "the block")
+                    .Within(TimeSpan.FromMilliseconds(150))
+                    .ToPassAsync();
+                await Assert.That("a", "the last").ToBeEqualAsync("b");
+            }),
+            "what never passed should fail the block");
+
+        Check.Equal(3, attempts, "a failed attempt is retried rather than collected");
+        Check.Contains("2 assertions failed:", failure.Message, "one failure for the block, and the one after it");
+        Check.Contains("Expected the last to be equal to", failure.Message, "collecting goes on afterwards");
+    }
+
+    [Test("Multiple inside ToPassAsync is one attempt")]
+    public async Task MultipleInsidePass()
+    {
+        var attempts = 0;
+
+        await Assert.That(() => Assert.MultipleAsync(async () =>
+            {
+                attempts++;
+                await Assert.That(attempts).ToBeGreaterThanOrEqualAsync(2);
+                await Assert.That(attempts).ToBeGreaterThanOrEqualAsync(3);
+            }))
+            .Within(TimeSpan.FromSeconds(5))
+            .ToPassAsync();
+
+        Check.Equal(3, attempts, "attempts");
+    }
+
+    [Test("ToPassAsync lets a skip out at once")]
+    public async Task PassLetsASkipOut()
+    {
+        var attempts = 0;
+
+        await Check.ThrowsAsync<PreceptIgnoreException>(
+            () => Assert.That(() =>
+                {
+                    attempts++;
+                    throw new PreceptIgnoreException("not here");
+                })
+                .Within(TimeSpan.FromSeconds(5))
+                .ToPassAsync(),
+            "a skip is a verdict, not a failed attempt");
+
+        Check.Equal(1, attempts, "attempts");
+    }
+
+    [Test("A block of several lines is not quoted in the failure")]
+    public async Task PassNamesALongBlock()
+    {
+        var failure = await Check.ThrowsAsync<PreceptAssertionException>(
+            () => Assert.That(async () =>
+            {
+                await Task.Yield();
+                throw new InvalidOperationException("no");
+            }).Within(TimeSpan.Zero).ToPassAsync(),
+            "the block always throws");
+
+        Check.Contains("Expected the block to pass, but found it still failing", failure.Message, "the message");
+    }
+
+    [Test("ToPassAsync stops when the test is cancelled")]
+    public async Task PassStopsWithTheTest()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var attempts = 0;
+        var test = new PreceptTestContext("test-1", "A test", "Precept.Tests.AssertionTests", "Scenario", [],
+            new ServiceCollection().BuildServiceProvider(), cancellation.Token);
+
+        using (PreceptTestContext.Enter(test))
+        {
+            await Check.ThrowsAsync<OperationCanceledException>(
+                () => Assert.That(() =>
+                    {
+                        attempts++;
+                        cancellation.Cancel();
+                        return Task.FromCanceled(cancellation.Token);
+                    })
+                    .Within(TimeSpan.FromSeconds(5))
+                    .ToPassAsync(),
+                "the test's own cancellation is not a failed attempt");
+        }
+
+        Check.Equal(1, attempts, "attempts");
+    }
+
+    [Test("Not.ToPassAsync is refused")]
+    public async Task PassCannotBeNegated()
+    {
+        var error = await Check.ThrowsAsync<InvalidOperationException>(
+            () => Assert.That(() => Task.CompletedTask).Not.ToPassAsync(),
+            "it could mean two things");
+
+        Check.Contains("ToPassAsync", error.Message, "the message names it");
+    }
+
     [Test("Map narrows the subject and its name")]
     public async Task MapNarrowsTheSubject()
     {

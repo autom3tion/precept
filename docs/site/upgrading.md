@@ -79,6 +79,10 @@ what a Playwright release adds is there to use without waiting for Precept to wr
 | A tab opened without bringing it to the front | `context.NewPageAsync(new() { Background = true })`. |
 | An MP4 recording, in Chromium only | `page.Screencast.StartAsync(new() { Path = "video.mp4" })`. The [`Video`](browser-recordings.md#what-a-test-records) setting still records WebM. |
 
+Playwright also adds `Expect(…).ToPassAsync()`, which retries a block of steps. Use Precept's own
+[`ToPassAsync`](assertions.md#retrying-several-steps-together) instead. Playwright's does not retry
+inside `Assert.MultipleAsync`, where a failing `Assert.That` is collected instead of thrown.
+
 Check these before you move:
 
 - **A `Microsoft.Playwright` version of your own.** If a project or `Directory.Packages.props` names an
