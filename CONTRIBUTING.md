@@ -56,10 +56,10 @@ non-zero exit from it is expected**. CI builds it and never runs it.
 
 ## Conventions
 
-`README.md` is the complete documentation and is unusually thorough — read the relevant section
-before changing behaviour it describes, and update it in the same pull request when behaviour
-changes. Comments in this repository explain *why* something is the way it is, usually a platform or
+[`docs/site`](docs/site) is the complete documentation. Read the relevant page before changing
+behaviour it describes, and update it in the same pull request when behaviour changes. Comments in this repository explain *why* something is the way it is, usually a platform or
 Reqnroll constraint that cost somebody an afternoon; a comment that restates the code is noise here.
 
 The rest — namespaces, package layout, how assertions are written, where the DI container is built —
-is in [`.claude/CLAUDE.md`](.claude/CLAUDE.md).
+is in [`docs/architecture`](docs/architecture/README.md), one file per area. Read the one for the
+area you are changing. [`AGENTS.md`](AGENTS.md) is the short version for coding agents.

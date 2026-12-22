@@ -145,6 +145,8 @@ eng/release-notes.sh                                            # regenerates th
 `samples/Precept.Sample.Tests` demonstrates the outcome surface and deliberately contains skipped,
 pending and retried tests, so a non-zero exit from it is expected.
 
+Why the code is shaped the way it is, area by area, is in [`docs/architecture`](docs/architecture/README.md).
+
 ### Working on the `dotnet new` templates
 
 Consumers install `Precept.Templates` from NuGet, which is what
