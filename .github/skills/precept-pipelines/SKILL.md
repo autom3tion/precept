@@ -32,7 +32,7 @@ A second entry file over the same template is how a nightly, a release smoke che
 - **Reporters are CI-only by default** and wake up because the agent sets `TF_BUILD`. A container job without it needs `PRECEPT_ISCONTINUOUSINTEGRATION=true`.
 - **Exit codes**: `0` passed, `2` at least one test failed, `8` no test ran. Code 8 is correct behaviour for a filter that matched nothing; add `--minimum-expected-tests <n>` for a suite whose size is known, so a filter that quietly matched a dozen tests fails too.
 - **`MaxParallelism` above the number of feature files changes nothing** under the default `ParallelScope: Class`; the dialog's parallel scope is the fix, not a bigger agent.
-- **`.runsettings` does nothing** on this platform; there is no VSTest bridge.
+- **A `.runsettings` file is not read by the run.** `--precept-variables` takes its environment variables and nothing else in it applies. On an agent, secrets come from the variable group, not from a file.
 
 ## When it goes wrong
 

@@ -12,6 +12,7 @@ This suite runs on Precept, a .NET 10 test framework on Microsoft.Testing.Platfo
 - Reach the system through `Rest`, `Browser`, `Db`, `TestData`, `Rpc`; never construct a client, browser or connection.
 - Settings live in `precept.json`, overlaid by `precept.{environment}.json`, then `PRECEPT_*` variables. A module's section is read only when its `AddPrecept…` is called in `IPreceptStartup`.
 - Run with `dotnet run --project <dir> -- --precept-filter "smoke and not wip"`; list with `--list-tests`; choose an environment with `--precept-environment`. A filter must not start with `@`.
+- Before running against an environment that needs credentials, call `precept_explain_secrets` and use the command it gives. Never open the file or ask for a value.
 
 Load the skill for the task:
 

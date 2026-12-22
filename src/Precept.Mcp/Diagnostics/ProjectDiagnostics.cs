@@ -269,36 +269,50 @@ internal static class ProjectDiagnostics
             context.OutputDirectory));
     }
 
-    /// <summary>PMCP005 — a .runsettings file, which nothing in this stack reads.</summary>
+    /// <summary>
+    /// PMCP005 — a .runsettings file. Visual Studio's Test Explorer applies its environment variables,
+    /// and nothing applies the rest, so the same suite has its secrets in one place and not in another.
+    /// </summary>
     private static void RunSettings(ProjectContext context, List<Diagnostic> diagnostics)
     {
-        string[] files;
-
-        try
-        {
-            files = System.IO.Directory.GetFiles(context.Directory.FullName, "*.runsettings");
-        }
-        catch (IOException)
-        {
-            return;
-        }
+        var files = VariableSources.Find(context, requested: null)
+            .Where(source => source.Path.EndsWith(".runsettings", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
 
         if (files.Length == 0)
         {
             return;
         }
 
+        var unreadable = files.Any(file => file.Content.Error is not null);
+        var ignored = files.Any(file => file.Content.HasOtherSettings);
+
         diagnostics.Add(new Diagnostic(
-            Severity.Warning,
+            unreadable || ignored ? Severity.Warning : Severity.Info,
             "PMCP005",
-            ".runsettings is VSTest-only and is ignored here",
-            "Microsoft.Testing.Platform does not read .runsettings at all. Whatever this file " +
-            "configures — parallelism, timeouts, data collectors, a results directory — is not in " +
-            "effect, and nothing warns that it was skipped.\n\n" +
-            string.Join('\n', files.Select(file => $"  - {Path.GetFileName(file)}")),
-            "Move run configuration into precept.json, and anything that has to be a command-line " +
-            "option into testconfig.json under \"commandLineOptions\".",
-            files[0]));
+            unreadable ? "A .runsettings file cannot be read"
+            : ignored ? "Settings in a .runsettings file are not applied"
+            : "A .runsettings file is applied by Visual Studio only",
+            "Visual Studio's Test Explorer applies the environment variables in a .runsettings file. " +
+            "`dotnet test` and `dotnet run` do so only when the file is passed with --precept-variables. " +
+            "No other setting in it applies to a Precept run, wherever it is started — parallelism, " +
+            "timeouts, data collectors, a results directory — and nothing warns that it was skipped.\n\n" +
+            string.Join('\n', files.Select(file => $"  - {file.Path}: {Contents(file.Content)}")),
+            "To run with the file's variables, use the command precept_explain_secrets gives, which passes " +
+            "--precept-variables." +
+            (ignored
+                ? " Move the other settings into precept.json, and anything that has to be a command-line " +
+                  "option into testconfig.json under \"commandLineOptions\"."
+                : string.Empty),
+            files[0].Path));
+
+        static string Contents(VariablesFileResult content) => content switch
+        {
+            { Error: { } error } => error,
+            { HasOtherSettings: true, Variables.Count: 0 } => "settings that are not applied",
+            { HasOtherSettings: true } => "environment variables, and settings that are not applied",
+            _ => "environment variables",
+        };
     }
 
     /// <summary>

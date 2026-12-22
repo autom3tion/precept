@@ -24,4 +24,6 @@ Load the skill for the task before you act, and follow its steps:
 
 Ask the `precept` MCP server instead of guessing: `precept_explain_module` for an API, `precept_validate_filter` for a filter, `precept_diagnose_project` when a build is green and the run is wrong. Every answer names the Precept version behind it; if it differs from the project's, trust the project's.
 
+Before running against an environment that needs credentials, call `precept_explain_secrets` and use the command it gives. Never open the file or ask for a value.
+
 Finish by running what you changed and reporting the real outcome.

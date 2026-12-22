@@ -11,7 +11,7 @@ description: "Use when adding or changing a test in a Precept project: a [TestSu
 2. **Read one existing test in the same area and match it**: plain C# or Gherkin, page objects or screenplay, the tags already in use. Do not introduce a second style.
 3. **Look the module's API up; do not guess it.** `precept_explain_module` (`precept_explain_testdata` for data files and `{{tokens}}`) answers from the installed version. Without the MCP server, read https://autom3tion.github.io/precept-docs/.
 4. **Write the test.**
-5. **Prove it.** Build, check `dotnet run --project <dir> -- --list-tests` lists it once, run it with `--precept-filter "name:*<part of the name>*"`, and report the real outcome.
+5. **Prove it.** Build, check `dotnet run --project <dir> -- --list-tests` lists it once, run it with `--precept-filter "name:*<part of the name>*"`, and report the real outcome. Before running against an environment that needs credentials, call `precept_explain_secrets` and use the command it gives. Never open the file or ask for a value.
 
 ## Shape
 

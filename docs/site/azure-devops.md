@@ -503,7 +503,7 @@ queue permission can select from a dropdown.
 | Azure DevOps creates the run but refuses the results | The build service identity has no test management rights on the project. |
 | A planned run is missing most of its tests | Those scenarios name no Test Case work item, or the plan holds no point for them under the suite the run names. The run's comment says which. |
 | `MaxParallelism` looks ignored | One class per `.feature` file, so the suite has fewer units than the limit. Set `ParallelScope` to `Test`. |
-| A test explorer or IDE ignores the environment | It has nowhere to type a runner argument. Use a build configuration bound to `PreceptEnvironment`, or `testconfig.json`. `.runsettings` is VSTest-only and does nothing here. |
+| A test explorer or IDE ignores the environment | It has nowhere to type a runner argument. Use a build configuration bound to `PreceptEnvironment`, or `testconfig.json`. From a `.runsettings` file only the environment variables can be used, [passed to the run](environment-variables.md#variables-from-a-file). |
 | Attachments missing from the TRX, artifact present on disk | The path went past 260 characters on a Windows agent. Keep `ArtifactDirectory` short; the template puts it under the agent temp directory. |
 | Every scenario discovered twice | A `.feature` file under `bin` was globbed. Precept's targets drop those; check nothing re-added them. |
 

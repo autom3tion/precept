@@ -517,6 +517,15 @@ public class McpToolTests
         Check.Contains("precept_diagnose_project", answer, "and the answer points at the check that would settle it");
     }
 
+    [Test("A .runsettings symptom is answered with the option that takes its variables")]
+    public void FailureLookupExplainsRunSettings()
+    {
+        var answer = ExplainTools.ExplainFailure("my .runsettings file seems to be ignored");
+
+        Check.Contains("--precept-variables", answer, "its environment variables can be used");
+        Check.Contains("testconfig.json", answer, "and everything else in it has a replacement");
+    }
+
     [Test("An empty symptom asks for one rather than matching everything")]
     public void FailureLookupNeedsASymptom() =>
         Check.Contains("Describe the failure", ExplainTools.ExplainFailure(""), "there is nothing to match against");

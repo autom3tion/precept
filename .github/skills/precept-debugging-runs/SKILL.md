@@ -22,7 +22,8 @@ description: "Use when a Precept run misbehaves: a test fails or is flaky, no te
 | The run tries to open a response file | The filter value starts with `@`. Write `"smoke and not @slow"`. |
 | Build is green, no tests found, exit code 8 | The filter matched nothing (`precept_validate_filter`), or `Filter:Exclude` in `precept.json` removed them. For Gherkin: delete `**/*.feature.cs` and rebuild. |
 | Every scenario is listed twice | A `.feature` file under `bin/` or `obj/` is being compiled. |
-| A setting has no effect | The module's `AddPrecept…` is not called in `IPreceptStartup`; or another overlay won (`precept_explain_environment`); or the key is misspelt — unknown keys are never an error. `.runsettings` is not read at all. |
+| A setting has no effect | The module's `AddPrecept…` is not called in `IPreceptStartup`; or another overlay won (`precept_explain_environment`); or the key is misspelt — unknown keys are never an error. |
+| A password, token or API key is missing, or a `.runsettings` file has no effect | `dotnet run` and `dotnet test` read no `.runsettings` or `.env` file by themselves. `precept_explain_secrets` finds it and gives the command that passes it with `--precept-variables`. Only its environment variables apply. |
 | A `Reqnroll` setting works in `precept.json` but not in an overlay | Build-time keys (`FeatureLanguage`, `AllowRowTests`, …) are read once, at compile time. |
 | Raising `MaxParallelism` changes nothing | Parallelism is per class, and one feature file is one class (`precept_explain_parallelism`). `ParallelScope: Test` schedules tests individually. |
 | The whole session fails before any test runs | Discovery is strict: a hook with the wrong signature, or a test with parameters and no `[TestCase]`. |
@@ -37,6 +38,7 @@ description: "Use when a Precept run misbehaves: a test fails or is flaky, no te
 
 1. **Never make a test green with a sleep, a retry or a wider timeout.** A timing failure is fixed with `Assert.Eventually` or an assertion on a locator.
 2. **Never lower `MaxParallelism` for the whole suite** to hide one class that shares state.
-3. **Do not change the product's expected value to match what it returned** unless the requirement changed. A product bug is reported, not asserted around.
+3. **Before running against an environment that needs credentials, call `precept_explain_secrets` and use the command it gives.** Never open the file or ask for a value.
+4. **Do not change the product's expected value to match what it returned** unless the requirement changed. A product bug is reported, not asserted around.
 
 Done when the cause is named with its evidence, the fix is run, and anything you could not reproduce is reported as such.
