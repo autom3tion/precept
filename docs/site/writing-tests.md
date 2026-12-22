@@ -23,6 +23,12 @@ Scenario Outline: Adding two numbers
 Step definitions are ordinary Reqnroll `[Binding]` classes. Everything Reqnroll supports works
 unchanged: data tables, `ScenarioContext`, constructor injection, hooks.
 
+A tag is a category: the scenario above is what `--precept-filter "smoke"` selects. See
+[Filtering](filtering.md).
+
+The build writes a `.feature.cs` file next to each feature file. Do not edit it, and keep
+`*.feature.cs` out of source control.
+
 ### Configuring Reqnroll
 
 Reqnroll is configured from the `Reqnroll` section of `precept.json`. There is no `reqnroll.json`

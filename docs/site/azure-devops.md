@@ -164,6 +164,12 @@ results should be filed into a *different* project from the one running the pipe
 `Work Items (read)` as well when the run is against a test plan; see
 [test plans](#azure-devops-test-plans) for what it buys.
 
+### One run that fails
+
+Once the pipeline is in place, run it with a test that you know fails. The job should turn red, and
+the published test results should show the failure with its attachments. A pipeline that has only ever
+been green has not shown that it can report a failure.
+
 ## The run dialog
 
 | Parameter | Reaches Precept as | Notes |
