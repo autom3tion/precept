@@ -247,19 +247,22 @@ public sealed class RecordingStartup : IPreceptStartup
 {
     public bool FailBeforeRun { get; init; }
 
+    /// <summary>Where the hooks write; a test that runs beside others gives a log of its own.</summary>
+    public Action<string> Write { get; init; } = Journal.Add;
+
     public void ConfigureServices(Microsoft.Extensions.DependencyInjection.IServiceCollection services, PreceptSettings settings)
     {
     }
 
     public Task BeforeRunAsync(IServiceProvider services)
     {
-        Journal.Add("before-run");
+        Write("before-run");
         return FailBeforeRun ? throw new InvalidOperationException("seeding failed") : Task.CompletedTask;
     }
 
     public Task AfterRunAsync(IServiceProvider services)
     {
-        Journal.Add("after-run");
+        Write("after-run");
         return Task.CompletedTask;
     }
 }

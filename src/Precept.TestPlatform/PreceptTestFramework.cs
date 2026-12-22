@@ -16,6 +16,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
     private readonly PreceptTrxReportCapability? _trxReport;
     private readonly IOutputDevice? _output;
     private readonly RunVariables? _variables;
+    private readonly string _recordDirectory;
 
     private IReadOnlyList<PreceptTestClass>? _discovered;
     private int _excludedByConfiguration;
@@ -43,7 +44,8 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         IReadOnlySet<string>? selectedIds,
         PreceptTrxReportCapability? trxReport,
         IOutputDevice? output,
-        RunVariables? variables = null)
+        RunVariables? variables = null,
+        string? recordDirectory = null)
     {
         _testAssembly = testAssembly ?? throw new ArgumentNullException(nameof(testAssembly));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
@@ -55,6 +57,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         _trxReport = trxReport;
         _output = output;
         _variables = variables;
+        _recordDirectory = recordDirectory ?? AppContext.BaseDirectory;
     }
 
     /// <summary>Whether this run is writing a TRX report and nodes should carry its properties.</summary>
@@ -687,7 +690,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         try
         {
             var header = RunRecordWriter.HeaderFor(_settings, runId, _testAssembly.GetName().Name ?? "tests", testCount, DateTimeOffset.UtcNow) with { Pipe = pipeName };
-            return await RunRecordWriter.StartAsync(header, AppContext.BaseDirectory, ReportAsync).ConfigureAwait(false);
+            return await RunRecordWriter.StartAsync(header, _recordDirectory, ReportAsync).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
