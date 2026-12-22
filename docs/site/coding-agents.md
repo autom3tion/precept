@@ -73,7 +73,7 @@ If the repository already has a `CLAUDE.md`, Claude Code reads that file instead
 
 An agent's shell usually has none of the variables your IDE sets, so a suite that needs credentials
 fails when the agent runs it. Keep them in one of two places: under
-[Variables in the dashboard](dashboard.md#run-variables), or in a `.runsettings` or `.env` file beside
+[Variables in the dashboard](dashboard-variables.md#run-variables), or in a `.runsettings` or `.env` file beside
 the project or the solution, outside source control. `precept_explain_secrets` finds what an
 environment needs and gives the agent a command that passes it to the run with
 [`--precept-variables`](environment-variables.md#variables-from-a-file).

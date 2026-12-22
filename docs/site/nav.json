@@ -56,6 +56,10 @@
         "filtering.md",
         "artifacts-and-logging.md",
         "dashboard.md",
+        "dashboard-runs.md",
+        "dashboard-projects.md",
+        "dashboard-variables.md",
+        "dashboard-security.md",
         "reporting.md",
         "azure-devops.md"
       ]
@@ -116,6 +120,10 @@
     "filtering.md": "Selecting tests on the command line, removing tests from an environment, and the filter language.",
     "artifacts-and-logging.md": "Logging from a test, attaching files, where files are written, and what reaches the TRX.",
     "dashboard.md": "The local dashboard: following runs live, their history, and running tests from the page.",
+    "dashboard-runs.md": "Following a run test by test, history, filtering, the browser grid, and opening screenshots, videos and traces.",
+    "dashboard-projects.md": "Adding projects to the dashboard, what a project card shows, and running tests, suites or tags from the page.",
+    "dashboard-variables.md": "Secrets and variables for runs started from the dashboard, importing and sharing them, and where each setting comes from.",
+    "dashboard-security.md": "Who can reach the dashboard, what it keeps on disk, what it costs a run, and starting it at login.",
     "reporting.md": "Reporting to ReportPortal, Teams and Azure DevOps, runs on CI and on a laptop, and writing a reporter.",
     "azure-devops.md": "A complete Azure Pipelines setup: two YAML files to copy, secrets, filters, test plans, exit codes and common problems.",
     "release-notes.md": "What changed in each version.",
@@ -137,5 +145,29 @@
     "Precept.Templates.md": "The dotnet new templates.",
     "Precept.Mcp.md": "The MCP server: its tools, how to add it to a client, and which version answers.",
     "Precept.Dashboard.md": "The dashboard tool: installing and starting it."
+  },
+  "moved": {
+    "dashboard.md": {
+      "keep-it-running": "dashboard-security.md#keep-it-running",
+      "opening-a-run": "dashboard-runs.md#opening-a-run",
+      "filtering-tests": "dashboard-runs.md#filtering-tests",
+      "adding-projects": "dashboard-projects.md#adding-projects",
+      "the-add-folder-dialog": "dashboard-projects.md#the-add-folder-dialog",
+      "manage-folders": "dashboard-projects.md#manage-folders",
+      "what-a-card-shows": "dashboard-projects.md#what-a-card-shows",
+      "opening-a-project": "dashboard-projects.md#opening-a-project",
+      "suites-and-tags": "dashboard-projects.md#suites-and-tags",
+      "the-detail-panel": "dashboard-projects.md#the-detail-panel",
+      "artifacts": "dashboard-runs.md#artifacts",
+      "running": "dashboard-projects.md#running",
+      "run-variables-outside-the-dashboard": "dashboard-variables.md#run-variables-outside-the-dashboard",
+      "importing-a-runsettings-file": "dashboard-variables.md#importing-a-runsettings-file",
+      "sharing-variables": "dashboard-variables.md#sharing-variables",
+      "project-settings": "dashboard-variables.md#project-settings",
+      "one-run-per-project": "dashboard-projects.md#one-run-per-project",
+      "where-it-keeps-the-list": "dashboard-projects.md#where-it-keeps-the-list",
+      "when-you-close-the-dashboard": "dashboard-projects.md#when-you-close-the-dashboard",
+      "what-it-costs-a-run": "dashboard-security.md#what-it-costs-a-run"
+    }
   }
 }

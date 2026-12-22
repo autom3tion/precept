@@ -383,7 +383,7 @@ command-line options from a file:
 `dotnet test` and `dotnet run` do not read a `.runsettings` file by themselves. Its environment
 variables can be passed to a run, as the next section shows. Nothing else in it applies.
 The dashboard can also import them for the runs it starts: see
-[Importing a .runsettings file](dashboard.md#importing-a-runsettings-file).
+[Importing a .runsettings file](dashboard-variables.md#importing-a-runsettings-file).
 
 ## Variables from a file
 
@@ -419,7 +419,7 @@ PRECEPT_AUTH__CLIENTSECRET='…'
 
 Variables saved in the dashboard can be used too, for the environment the run is against. Put the
 project file after `dashboard:`. See
-[Using them outside the dashboard](dashboard.md#run-variables-outside-the-dashboard).
+[Using them outside the dashboard](dashboard-variables.md#run-variables-outside-the-dashboard).
 
 ```bash
 dotnet run --project tests/Acme.Tests -- --precept-variables dashboard:tests/Acme.Tests/Acme.Tests.csproj
@@ -465,9 +465,9 @@ the configuration filter actually removed something, and the missing-overlay war
 for `local` — which has no overlay by design.
 
 For runs you start from the dashboard, set them once per project and environment under
-**Variables** rather than in your shell. See [Run variables](dashboard.md#run-variables).
+**Variables** rather than in your shell. See [Run variables](dashboard-variables.md#run-variables).
 **Project settings** lists every setting of a project with the variable that sets it, and where
-the value a run gets comes from. See [Project settings](dashboard.md#project-settings).
+the value a run gets comes from. See [Project settings](dashboard-variables.md#project-settings).
 
 On CI, keep endpoints and project names in `precept.json` where they can be reviewed, and pass only
 the credentials — the four marked **Credential** above, plus `ConnectionStrings` — from the build's

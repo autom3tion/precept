@@ -73,7 +73,7 @@ example `bin/Debug/net10.0/PreceptRuns`. Each run gets a folder there named afte
 | `results.jsonl` | One line per finished test: its name, outcome, duration, attempts, failure, log and the paths of its files. |
 
 The record is for tools that show runs. You do not need to read it or configure it. The
-[dashboard](dashboard.md#history) copies a finished run's results into its own history, so a record
+[dashboard](dashboard-runs.md#history) copies a finished run's results into its own history, so a record
 that a clean build removes is not the end of the run.
 
 - It is not written on a build agent, or when the `Dashboard` setting is `Never`. See
