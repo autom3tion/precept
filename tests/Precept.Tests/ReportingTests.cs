@@ -52,7 +52,7 @@ public class ReportingTests
         var failure = Check.Throws<PreceptAssertionException>(
             () => throw new PreceptAssertionException("Expected 3, got 4."), "the fixture throws");
 
-        PreceptTestFramework.AddTrxResultProperties(node, ResultOf(failure, "a line the test logged"));
+        PreceptTestNodeFactory.AddTrxResultProperties(node, ResultOf(failure, "a line the test logged"));
 
         // The report keeps these in separate elements; the generic node state flattens them into one
         // string, which is what the TRX had to fall back on before Precept declared the capability.
@@ -66,7 +66,7 @@ public class ReportingTests
     {
         var node = new TestNode { Uid = new TestNodeUid("test-uid"), DisplayName = "a test" };
 
-        PreceptTestFramework.AddTrxResultProperties(node, ResultOf(failure: null, "first line", "second line"));
+        PreceptTestNodeFactory.AddTrxResultProperties(node, ResultOf(failure: null, "first line", "second line"));
 
         var messages = node.Properties.OfType<TrxMessagesProperty>().Single().Messages;
         Check.Contains("first line", messages.Single().Message!, "the log survives into the report");
@@ -137,7 +137,7 @@ public class ReportingTests
     {
         var node = new TestNode { Uid = new TestNodeUid("test-uid"), DisplayName = "a test" };
 
-        PreceptTestFramework.AddArtifacts(node, new PreceptTestResult
+        PreceptTestNodeFactory.AddArtifacts(node, new PreceptTestResult
         {
             Outcome = PreceptOutcome.Failed,
             StartTime = Now,
