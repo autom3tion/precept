@@ -123,6 +123,24 @@ public class FrameworkRunTests
         Check.Contains("Reporting to Recorder (run ", lines[1], "when the run starts");
     }
 
+    [Test("Two runs in one session each finish their reporters")]
+    public async Task EveryRunFinishesItsReporters()
+    {
+        var session = new Session();
+        await session.OpenAsync();
+        await session.RunAsync();
+        await session.RunAsync();
+        await session.CloseAsync();
+
+        string[] run = ["starting 2", "test Passes", "test Fails", "finished 1/1"];
+        Sequence([.. run, .. run], session.Reports, "the first run is not left open by the second");
+
+        // The id each start and each finish carried, in turn.
+        Check.Equal(1, session.RunIds.Take(2).Distinct().Count(), "the first run starts and finishes under one id");
+        Check.Equal(1, session.RunIds.Skip(2).Distinct().Count(), "and so does the second");
+        Check.Equal(2, session.RunIds.Distinct().Count(), "which is another one");
+    }
+
     private static void Sequence(IReadOnlyList<string> expected, IReadOnlyList<string> actual, string because) =>
         Check.Equal(string.Join(", ", expected), string.Join(", ", actual), because);
 
@@ -180,6 +198,9 @@ public class FrameworkRunTests
         }
 
         public IReadOnlyList<object> Producers => _producers;
+
+        /// <summary>The run id of every start and finish a reporter was told of.</summary>
+        public List<string> RunIds { get; } = [];
 
         public IReadOnlyList<string> Bus => Of("bus ");
 
@@ -261,11 +282,19 @@ public class FrameworkRunTests
 
         private sealed class Recorder(Session session) : IPreceptReporter
         {
-            public Task OnRunStartingAsync(PreceptRunStarting run, CancellationToken cancellationToken) => Say($"starting {run.TestCount}");
+            public Task OnRunStartingAsync(PreceptRunStarting run, CancellationToken cancellationToken)
+            {
+                session.RunIds.Add(run.RunId);
+                return Say($"starting {run.TestCount}");
+            }
 
             public Task OnTestFinishedAsync(PreceptTestReport test, CancellationToken cancellationToken) => Say($"test {test.DisplayName}");
 
-            public Task OnRunFinishedAsync(PreceptRunSummary run, CancellationToken cancellationToken) => Say($"finished {run.Passed}/{run.Failed}");
+            public Task OnRunFinishedAsync(PreceptRunSummary run, CancellationToken cancellationToken)
+            {
+                session.RunIds.Add(run.RunId);
+                return Say($"finished {run.Passed}/{run.Failed}");
+            }
 
             private Task Say(string what)
             {
