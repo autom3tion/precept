@@ -168,15 +168,27 @@ Precept is built on
 retried and reported. The platform makes them run under `dotnet test`, `dotnet run`, IDE test explorers
 and TRX reporting.
 
+```mermaid
+flowchart TD
+    feature["<b>.feature files</b><br/>optional"]
+    modules["<b>Modules</b><br/>Api, Web, Screenplay<br/>Data, TestData, Files<br/>Grpc, Containers"]
+    classes["<b>Test classes in C#</b><br/>[TestSuite] and [Test]"]
+    runner["<b>Precept.TestPlatform</b><br/>finds, schedules, retries"]
+    mtp["<b>Microsoft.Testing.Platform</b>"]
+    reporters["<b>Precept.Reporting.*</b><br/>ReportPortal, Teams<br/>Azure DevOps"]
+    outputs["dotnet test, dotnet run<br/>IDE test explorers<br/>TRX reports"]
+
+    feature -->|"Precept.Reqnroll"| classes
+    modules -.->|"used by"| classes
+    classes --> runner
+    runner --> mtp
+    runner -.->|"optional"| reporters
+    mtp --> outputs
 ```
-C# classes with [TestSuite] / [Test]      .feature files  ── optional, via Precept.Reqnroll
-                    │                            │  Reqnroll parser + Precept.Reqnroll.Generator
-                    │                            │  emit the same attributed classes
-                    └──────────────┬─────────────┘
-                                   │  Precept.TestPlatform  (ITestFramework)
-                                   ▼
-          Microsoft.Testing.Platform → dotnet test / IDE / TRX
-```
+
+You write the test classes yourself, or `Precept.Reqnroll` generates them from `.feature` files when the
+project builds. The runner treats both alike. Every package builds on `Precept.Core`, which holds the
+attributes, the settings and the assertions. [Layout](docs/site/layout.md) says what each package is.
 
 ## Documentation
 
