@@ -43,6 +43,12 @@ public static class PreceptTestApplicationBuilderExtensions
             {
                 var options = platformServices.GetCommandLineOptions();
 
+                // First of all, because PRECEPT_ENVIRONMENT may be in the file, and everything read
+                // after this — settings, test data, the project's own startup — reads the process.
+                var variables = PreceptCommandLineProvider.ReadVariables(options) is { } file
+                    ? RunVariables.Apply(file, Environment.GetEnvironmentVariable, Environment.SetEnvironmentVariable)
+                    : null;
+
                 var settings = PreceptSettings.Load(
                     Path.GetDirectoryName(assembly.Location),
                     PreceptCommandLineProvider.ReadEnvironment(options));
@@ -74,7 +80,8 @@ public static class PreceptTestApplicationBuilderExtensions
                     PreceptCommandLineProvider.ReadListTestsJson(options),
                     PreceptCommandLineProvider.ReadTestsFile(options),
                     capabilities.Capabilities.OfType<PreceptTrxReportCapability>().SingleOrDefault(),
-                    platformServices.GetOutputDevice());
+                    platformServices.GetOutputDevice(),
+                    variables);
             });
 
         return builder;

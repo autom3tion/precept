@@ -23,6 +23,9 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
     /// <summary>The option name, used as <c>--precept-tests-file</c> on the command line.</summary>
     public const string TestsFileOption = "precept-tests-file";
 
+    /// <summary>The option name, used as <c>--precept-variables</c> on the command line.</summary>
+    internal const string VariablesOption = "precept-variables";
+
     // The platform's own option; the listing file is written only by a listing.
     private const string ListTestsOption = "list-tests";
 
@@ -75,6 +78,14 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
             "--precept-filter.",
             ArgumentArity.ExactlyOne,
             isHidden: false),
+
+        new CommandLineOption(
+            VariablesOption,
+            "Set environment variables for this run from a file: a .runsettings file's " +
+            "EnvironmentVariables section, or KEY=VALUE lines as in .env. A variable that is already " +
+            "set is left alone.",
+            ArgumentArity.ExactlyOne,
+            isHidden: false),
     ];
 
     /// <inheritdoc />
@@ -104,6 +115,13 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
             return ValidateTestsFile(arguments[0]);
         }
 
+        if (commandOption.Name == VariablesOption)
+        {
+            return VariablesFile.Read(arguments[0]).Error is { } problem
+                ? ValidationResult.InvalidTask(problem)
+                : ValidationResult.ValidTask;
+        }
+
         return ValidationResult.ValidTask;
     }
 
@@ -121,6 +139,9 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
 
     /// <summary>Reads the requested environment from the parsed command line, if one was supplied.</summary>
     internal static string? ReadEnvironment(ICommandLineOptions options) => TryReadValue(options, EnvironmentOption);
+
+    /// <summary>Reads the path of the variables file from the parsed command line, if one was supplied.</summary>
+    internal static string? ReadVariables(ICommandLineOptions options) => TryReadValue(options, VariablesOption);
 
     /// <summary>Reads the path to write the discovered-tests JSON to, if one was supplied.</summary>
     internal static string? ReadListTestsJson(ICommandLineOptions options) => TryReadValue(options, ListTestsJsonOption);

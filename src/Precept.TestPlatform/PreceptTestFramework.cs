@@ -31,6 +31,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
     private readonly IReadOnlySet<string>? _selectedIds;
     private readonly PreceptTrxReportCapability? _trxReport;
     private readonly IOutputDevice? _output;
+    private readonly RunVariables? _variables;
 
     private IReadOnlyList<PreceptTestClass>? _discovered;
     private int _excludedByConfiguration;
@@ -57,7 +58,8 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         string? listJsonPath,
         IReadOnlySet<string>? selectedIds,
         PreceptTrxReportCapability? trxReport,
-        IOutputDevice? output)
+        IOutputDevice? output,
+        RunVariables? variables = null)
     {
         _testAssembly = testAssembly ?? throw new ArgumentNullException(nameof(testAssembly));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
@@ -68,6 +70,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         _selectedIds = selectedIds;
         _trxReport = trxReport;
         _output = output;
+        _variables = variables;
     }
 
     /// <summary>Whether this run is writing a TRX report and nodes should carry its properties.</summary>
@@ -301,6 +304,14 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         }
 
         await _output.DisplayAsync(this, new FormattedTextOutputDeviceData(line), cancellationToken).ConfigureAwait(false);
+
+        foreach (var (text, isWarning) in _variables?.Describe(_settings.Environment) ?? [])
+        {
+            await _output.DisplayAsync(
+                this,
+                isWarning ? new WarningMessageOutputDeviceData(text) : new FormattedTextOutputDeviceData(text),
+                cancellationToken).ConfigureAwait(false);
+        }
 
         await ReportNarrowScopeAsync(cancellationToken).ConfigureAwait(false);
 
