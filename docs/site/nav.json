@@ -1,6 +1,6 @@
 {
   "title": "Precept",
-  "tagline": "A .NET 10 test automation framework with its own test runner and the modules an end-to-end suite needs.",
+  "tagline": "A .NET test framework built for end-to-end testing.",
   "baseUrl": "https://autom3tion.github.io/precept-docs",
   "files": {
     "azure-pipelines.yml": "azure-pipelines.yml",
@@ -12,6 +12,7 @@
       "name": "Getting started",
       "pages": [
         "index.md",
+        "why-precept.md",
         "layout.md",
         "installing.md",
         "project-templates.md",
@@ -64,6 +65,8 @@
         "dashboard-variables.md",
         "dashboard-security.md",
         "reporting.md",
+        "test-cases.md",
+        "writing-a-reporter.md",
         "azure-devops.md"
       ]
     },
@@ -99,6 +102,7 @@
   ],
   "summaries": {
     "index.md": "What Precept is, what comes with it, and how a run is put together.",
+    "why-precept.md": "Who Precept is for, what it took from TUnit, SpecFlow and SpecRun, and when to use a unit test framework instead.",
     "layout.md": "What each package holds and how the packages depend on each other.",
     "installing.md": "Which packages to reference, a complete project file, the global.json that dotnet test needs, and the MCP server.",
     "project-templates.md": "Creating a new suite with dotnet new, with or without Gherkin.",
@@ -130,7 +134,9 @@
     "dashboard-projects.md": "Adding projects to the dashboard, what a project card shows, and running tests, suites or tags from the page.",
     "dashboard-variables.md": "Secrets and variables for runs started from the dashboard, importing and sharing them, and where each setting comes from.",
     "dashboard-security.md": "Who can reach the dashboard, what it keeps on disk, what it costs a run, and starting it at login.",
-    "reporting.md": "Reporting to ReportPortal, Teams and Azure DevOps, runs on CI and on a laptop, and writing a reporter.",
+    "reporting.md": "Reporting to ReportPortal, Teams and Azure DevOps, what is attached, the Teams card, and runs on CI and on a laptop.",
+    "test-cases.md": "Filing results against Azure DevOps Test Case work items and test plans, and who a run is attributed to.",
+    "writing-a-reporter.md": "Sending results somewhere of your own: the IPreceptReporter interface, what it is given and when it runs.",
     "azure-devops.md": "A complete Azure Pipelines setup: two YAML files to copy, secrets, filters, test plans, exit codes and common problems.",
     "release-notes.md": "What changed in each version.",
     "roadmap.md": "What Precept does not do yet.",
@@ -192,6 +198,12 @@
       "browser-switches": "browser-settings.md#browser-switches",
       "what-else-a-context-is-opened-with": "browser-settings.md#browser-settings",
       "the-playwright-version": "upgrading.md#playwright-1.65"
+    },
+    "reporting.md": {
+      "linking-scenarios-to-azure-devops-test-cases": "test-cases.md#linking-scenarios-to-azure-devops-test-cases",
+      "who-a-run-belongs-to": "test-cases.md#who-a-run-belongs-to",
+      "running-against-a-test-plan": "test-cases.md#running-against-a-test-plan",
+      "writing-a-reporter": "writing-a-reporter.md#writing-a-reporter"
     }
   }
 }

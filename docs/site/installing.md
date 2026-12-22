@@ -21,7 +21,7 @@ Precept ships as a set of NuGet packages. Pick the ones for what you are testing
 
 `Precept.Core` is published too. Reference it directly only for a library of shared step definitions
 or helpers that must not depend on the runner, or for a
-[reporter of your own](reporting.md#writing-a-reporter).
+[reporter of your own](writing-a-reporter.md#writing-a-reporter).
 
 ## A complete test project
 

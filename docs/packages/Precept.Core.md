@@ -35,4 +35,4 @@ Full documentation: [assertions](https://autom3tion.github.io/precept-docs/asser
 [writing your own](https://autom3tion.github.io/precept-docs/assertions.html#writing-your-own) ·
 [configuration](https://autom3tion.github.io/precept-docs/configuration.html#configuration) ·
 [dependency injection](https://autom3tion.github.io/precept-docs/dependency-injection.html#dependency-injection) ·
-[writing a reporter](https://autom3tion.github.io/precept-docs/reporting.html#writing-a-reporter)
+[writing a reporter](https://autom3tion.github.io/precept-docs/writing-a-reporter.html#writing-a-reporter)

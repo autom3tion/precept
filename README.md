@@ -2,31 +2,25 @@
 
 # Precept
 
-Precept is a test framework for .NET 10, built on [Microsoft.Testing.Platform](https://learn.microsoft.com/dotnet/core/testing/microsoft-testing-platform-intro) (MTP). It comes with its own test runner and with the modules an end-to-end suite needs.
+Precept is a test framework built specifically for end-to-end testing on .NET. It is inspired by
+[TUnit](https://tunit.dev)'s modern approach and by the SpecFlow and SpecRun workflow many teams grew up
+with. [Why Precept](docs/site/why-precept.md) says what that means, and when another framework suits you better.
 
-Precept implements MTP's `ITestFramework` interface. That means Precept controls how tests are discovered, scheduled, retried and reported, while the platform runs them under `dotnet test`, `dotnet run`, IDE test explorers and TRX reporting. On top of the runner, Precept ships the pieces an end-to-end suite normally has to assemble by hand:
+An end-to-end suite needs more than a way to run tests. Precept brings the rest with it:
 
-- **HTTP** — a fluent client with response assertions, logged into the test's report.
-- **Browsers** — Playwright, isolated per scenario, with screenshots, traces and video on failure.
-- **Databases** — provider-agnostic ADO.NET for seeding and asserting.
-- **gRPC** — pooled channels, typed clients, and assertions over status codes and streaming.
-- **Containers** — Docker dependencies for a run, overridable by configuration.
-- **Test data** — environment-specific data sets, generated values, factories and pooled records.
-- **Files** — Excel, CSV, JSON and XML written from a data table, read back as rows, and asserted on.
-- **Configuration** — `precept.json` with per-environment overlays and `PRECEPT_*` variables.
-- **Reporting** — ReportPortal, Teams and Azure DevOps test cases, off the test's thread.
+- **HTTP**: a fluent client with response assertions, logged into the test's report.
+- **Browsers**: Playwright, isolated per scenario, with screenshots, traces and video on failure.
+- **Databases**: provider-agnostic ADO.NET for seeding and asserting.
+- **gRPC**: pooled channels, typed clients, and assertions over status codes and streaming.
+- **Containers**: Docker dependencies for a run, overridable by configuration.
+- **Test data**: environment-specific data sets, generated values, factories and pooled records.
+- **Files**: Excel, CSV, JSON and XML written from a data table, read back as rows, and asserted on.
+- **Configuration**: `precept.json` with per-environment overlays and `PRECEPT_*` variables.
+- **Reporting**: ReportPortal, Teams and Azure DevOps test cases, off the test's thread.
 
-A test is a C# class with attributes. Gherkin is optional: add [`Precept.Reqnroll`](docs/packages/Precept.Reqnroll.md) and [Reqnroll](https://reqnroll.net) compiles your `.feature` files into the same attributed classes.
-
-```
-C# classes with [TestSuite] / [Test]      .feature files  ── optional, via Precept.Reqnroll
-                    │                            │  Reqnroll parser + Precept.Reqnroll.Generator
-                    │                            │  emit the same attributed classes
-                    └──────────────┬─────────────┘
-                                   │  Precept.TestPlatform  (ITestFramework)
-                                   ▼
-          Microsoft.Testing.Platform → dotnet test / IDE / TRX
-```
+A test is a C# class with attributes. If your team writes Gherkin, add
+[`Precept.Reqnroll`](docs/packages/Precept.Reqnroll.md) and [Reqnroll](https://reqnroll.net) turns your
+`.feature` files into the same kind of class. Test projects target .NET 10.
 
 ## Quick start
 
@@ -84,6 +78,24 @@ public class CheckoutTests
 suite with environments and a first test already in place; see
 [project templates](docs/site/project-templates.md).
 
+## How it works
+
+Precept is built on
+[Microsoft.Testing.Platform](https://learn.microsoft.com/dotnet/core/testing/microsoft-testing-platform-intro)
+(MTP), and implements its `ITestFramework` interface. Precept decides how tests are found, scheduled,
+retried and reported. The platform makes them run under `dotnet test`, `dotnet run`, IDE test explorers
+and TRX reporting.
+
+```
+C# classes with [TestSuite] / [Test]      .feature files  ── optional, via Precept.Reqnroll
+                    │                            │  Reqnroll parser + Precept.Reqnroll.Generator
+                    │                            │  emit the same attributed classes
+                    └──────────────┬─────────────┘
+                                   │  Precept.TestPlatform  (ITestFramework)
+                                   ▼
+          Microsoft.Testing.Platform → dotnet test / IDE / TRX
+```
+
 ## Documentation
 
 The complete documentation is the site at **<https://autom3tion.github.io/precept-docs>**. Its source
@@ -91,6 +103,7 @@ is [`docs/site`](docs/site) in this repository, so every page below is also read
 
 **Getting started**
 
+- [Why Precept](docs/site/why-precept.md) — who it is for, and when to use something else
 - [Layout](docs/site/layout.md) — the packages, and what each one is
 - [Installing](docs/site/installing.md) — which package to reference, a complete test project, `global.json`
 - [Project templates](docs/site/project-templates.md) — `dotnet new precept-web`

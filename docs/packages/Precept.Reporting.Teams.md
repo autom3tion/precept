@@ -80,4 +80,4 @@ Full documentation: [reporting](https://autom3tion.github.io/precept-docs/report
 [what the Teams card looks like](https://autom3tion.github.io/precept-docs/reporting.html#what-the-teams-card-looks-like) ·
 [running a suite on CI](https://autom3tion.github.io/precept-docs/azure-devops.html#reporting) ·
 [configuration](https://autom3tion.github.io/precept-docs/configuration.html#configuration) ·
-[writing your own reporter](https://autom3tion.github.io/precept-docs/reporting.html#writing-a-reporter)
+[writing your own reporter](https://autom3tion.github.io/precept-docs/writing-a-reporter.html#writing-a-reporter)

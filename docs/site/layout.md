@@ -1,6 +1,7 @@
 # Layout
 
-What each Precept package holds. [Installing](installing.md#installing) is the shorter version of
+Precept is a set of packages, so a suite references only what it tests with. This page says what each
+package holds. [Installing](installing.md#installing) is the shorter version of
 this table: which package to add for what you are testing.
 
 | Package | What it is |
