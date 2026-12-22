@@ -210,19 +210,23 @@ type(optional scope): summary
 
 | Type | What it does to the version |
 | --- | --- |
+| `major`, `release` | the next major, from 0.x too — `0.16.0` → `1.0.0` |
 | `feat` | minor — `0.3.1` → `0.4.0` |
 | `fix`, `perf` | patch — `0.3.1` → `0.3.2` |
-| `refactor`, or any type with a `!` before the colon, or a `BREAKING CHANGE:` footer | major |
-| `docs`, `test`, `build`, `ci`, `chore`, `style`, `revert` | nothing is released |
+| any type with a `!` before the colon, or a `BREAKING CHANGE:` footer | major; a minor bump while on 0.x |
+| `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `style`, `revert` | nothing is released |
 
 `feat(web): capture a trace on the first retry` is a minor bump; `fix(core)!: drop the synchronous
-Assert overloads` is a major one. A run of merges between releases takes the highest of them.
+Assert overloads` is a breaking one. A run of merges between releases takes the highest of them.
 
-**While the version is 0.x, a major-level change bumps the minor instead** — `0.3.1` becomes `0.4.0`,
-not `1.0.0`. The API is declared unstable until somebody says otherwise, and 1.0.0 is a deliberate
-act rather than something a `refactor:` can trigger by accident. Cutting it is a one-line change:
-set `VersionPrefix` in `Directory.Build.props` to `1.0.0`, tag `v1.0.0` by hand, and from that point
-majors bump normally.
+**While the version is 0.x, a breaking change bumps the minor instead** — `0.3.1` becomes `0.4.0`,
+not `1.0.0`. The API is declared unstable until somebody says otherwise, and saying so is what
+`major:` and `release:` are for: **merging a pull request titled with either one releases the next
+major version to NuGet.org straight away**, and that is how 1.0.0 is released. Nothing is tagged by
+hand.
+
+The rules live in [`eng/next-version.sh`](eng/next-version.sh) and nowhere else, and
+[`eng/test-versioning.sh`](eng/test-versioning.sh) tests them.
 
 The [Check the PR title](.github/workflows/pr-title.yml) workflow fails a pull request whose title
 does not parse, and its summary tells you which way the version will move before you merge. It can

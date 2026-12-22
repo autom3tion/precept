@@ -1,8 +1,9 @@
 name: Release on merge
 
 # Versioning is automatic: what lands on main decides the next version, and every releasable merge
-# ships. `fix:` bumps the patch, `feat:` the minor, `refactor:` and anything breaking the major —
-# capped at a minor bump while the version is still 0.x. See eng/next-version.sh.
+# ships. `fix:` bumps the patch, `feat:` the minor, `major:` and `release:` the major. Anything marked
+# breaking is a major too, capped at a minor bump while the version is still 0.x. See
+# eng/next-version.sh.
 #
 # Because merges are squashed, the commit this reads is the pull request's title. `Check the PR
 # title` enforces the format before anything can merge, so there is no such thing as a merge whose

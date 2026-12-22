@@ -12,16 +12,17 @@ type(optional scope): summary
 
 | Type | Version |
 | --- | --- |
+| `major`, `release` | the next major, from 0.x too: `0.16.0` → `1.0.0` |
 | `feat` | minor |
 | `fix`, `perf` | patch |
-| `refactor`, a `!` before the colon, or a `BREAKING CHANGE:` footer | major — capped at a minor bump while Precept is on 0.x |
-| `docs`, `test`, `build`, `ci`, `chore`, `style`, `revert` | no release |
+| any type with a `!` before the colon, or a `BREAKING CHANGE:` footer | major; a minor bump while Precept is on 0.x |
+| `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `style`, `revert` | no release |
 
 A check on every pull request fails when a title does not parse, and tells you which way the version
 will move. To see it locally, before opening anything:
 
 ```bash
-eng/next-version.sh --explain
+eng/next-version.sh --title "fix(web): wait for the trace to flush" --explain
 ```
 
 The full picture is in [Releasing](README.md#releasing).
