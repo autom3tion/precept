@@ -55,8 +55,18 @@ List it under `moved`:
 
 ## What the build writes
 
-- **Fenced blocks are coloured while the site is generated**, by `Highlighter`, so a page needs no highlighting library at all. An unrecognised language is left plain rather than guessed at. That includes `mermaid`, so a diagram belongs in the README or in `docs/architecture`, which GitHub renders.
+- **Fenced blocks are coloured while the site is generated**, by `Highlighter`, so a page needs no highlighting library at all. An unrecognised language is left plain rather than guessed at.
+- **A `mermaid` block is drawn as an inline SVG** by `Diagram`, for the same reason: Mermaid itself is a large library that would run in every reader's browser. The SVG takes its colours from the stylesheet, so it follows the theme.
 - **Every page is published a second time as Markdown**, `<page>.md` beside `<page>.html`, and `llms.txt` lists them all for a coding agent. `MarkdownCopy` points links at the copies, drops heading ids and generated-block markers, and leaves fenced blocks exactly as written.
+
+### Diagrams on a page
+
+`Diagram` draws a small part of Mermaid: `flowchart TD`, boxes `id["…"]`, stores `id[("…")]`, and arrows with or without a label. Anything else fails the build, `subgraph` included, because a line that was skipped would leave a diagram that looks finished and is wrong.
+
+- **Every diagram needs an `accTitle:` line**, the sentence a screen reader says instead. GitHub's Mermaid reads it too.
+- **The text is measured by estimate**, on the wide side, at the font sizes in `site.css`. Change a size in both places.
+- **A page shows what its reader works with, not our classes.** The diagrams here name `RunWatcher`; the one on the dashboard page says "the run record". That is why they are separate drawings.
+- **Not in `docs/packages`.** Those pages are the packages' READMEs too, and nuget.org shows a `mermaid` block as code.
 
 ## The release notes
 

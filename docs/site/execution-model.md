@@ -15,6 +15,26 @@ Anything marked `[NonParallelizable]` runs afterwards, one class at a time, whic
 A single non-parallelizable test takes its whole class into that phase, so the class's
 `[BeforeSuite]` and `[AfterSuite]` pair stays together.
 
+A run goes through these steps:
+
+```mermaid
+flowchart TD
+    accTitle: The order of a run, from selecting tests to AfterRunAsync, with each result going to the TRX and the reporters
+    select["<b>Tests are selected</b><br/>by the filter"]
+    before["<b>BeforeRunAsync</b><br/>once, in your startup"]
+    parallel["<b>Parallel tests</b><br/>up to MaxParallelism at once"]
+    alone["<b>[NonParallelizable] classes</b><br/>one at a time"]
+    after["<b>AfterRunAsync</b><br/>once, also after a failure"]
+    results[("<b>Results</b><br/>console, TRX, reporters")]
+
+    select --> before --> parallel --> alone --> after
+    parallel -->|"as each test ends"| results
+    alone -->|"as each test ends"| results
+```
+
+A class's `[BeforeSuite]` runs before its first test and its `[AfterSuite]` after its last, in whichever
+of the two phases the class is in.
+
 ## Why a high `MaxParallelism` can look ignored
 
 The default unit is a class, and the Reqnroll generator emits **one class per `.feature` file**. A

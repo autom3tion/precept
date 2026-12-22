@@ -31,6 +31,25 @@ Put this in a file called `.mcp.json` at the root of the repository:
 }
 ```
 
+The agent asks, and the server answers from four places:
+
+```mermaid
+flowchart TD
+    accTitle: The MCP server answers a coding agent from Precept itself, the project, its run records and the built assembly
+    agent["<b>Coding agent</b>"]
+    server["<b>Precept.Mcp</b><br/>only reads"]
+    framework[("<b>Precept itself</b><br/>modules, settings")]
+    project[("<b>Your project</b><br/>its files")]
+    records[("<b>Run records</b><br/>what failed")]
+    build[("<b>Built assembly</b><br/>step definitions")]
+
+    agent --> server
+    server --> framework
+    server --> project
+    server --> records
+    server --> build
+```
+
 After a run, `precept_read_results` tells the agent which tests failed, where, and with what message,
 and gives one test's log and stack trace on request. It reads the [run record](artifacts-and-logging.md#the-run-record)
 that every local run leaves, so it also sees a run you started from an IDE or the dashboard. A test's

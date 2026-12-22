@@ -74,6 +74,22 @@ Every local run leaves a small record beside its built app, whether or not a das
 also opens a pipe that only your account can use, which is how a run is followed live. See
 [the run record](artifacts-and-logging.md#the-run-record). A run never looks for a dashboard.
 
+```mermaid
+flowchart TD
+    accTitle: A run is followed live through a pipe, and its record on disk feeds the dashboard and its history
+    run["<b>Your test run</b><br/>terminal, IDE or dashboard"]
+    record[("<b>The run record</b><br/>beside the built app")]
+    dashboard["<b>precept-dashboard</b>"]
+    history[("<b>History</b><br/>~/.precept/dashboard.db")]
+    page["<b>The page</b><br/>in your browser"]
+
+    run -->|"live, through a pipe"| dashboard
+    run -->|"writes"| record
+    record -->|"found and read"| dashboard
+    dashboard -->|"finished runs"| history
+    dashboard --> page
+```
+
 The dashboard looks in the output folders of the projects on its list. A run of a project that is
 not on the list is not shown. Add its folder under [Projects](dashboard-projects.md#adding-projects).
 

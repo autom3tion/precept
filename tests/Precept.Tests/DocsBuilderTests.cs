@@ -155,6 +155,50 @@ public sealed class DocsBuilderTests : IDisposable
         Check.Equal(0, builder.Build(), string.Join("; ", builder.Problems));
     }
 
+    [Test("A diagram is drawn on the page, and its source stays in the copy for agents")]
+    public void ADiagramIsDrawn()
+    {
+        const string diagram = """
+            ```mermaid
+            flowchart TD
+                accTitle: A run & its record
+                run["<b>The run</b><br/>List&lt;T&gt;"]
+                record[("<b>The record</b>")]
+                page["<b>The page</b>"]
+                run -->|"writes"| record --> page
+                run --> page
+            ```
+            """;
+        var builder = Site(BothSummaries, more: diagram);
+
+        Check.Equal(0, builder.Build(), string.Join("; ", builder.Problems));
+
+        var html = File.ReadAllText(Output("two.html"));
+        Check.True(html.Contains("aria-label=\"A run &amp; its record\"", StringComparison.Ordinal), "the title is there");
+        Check.True(html.Contains(">List&lt;T&gt;</text>", StringComparison.Ordinal), "text is escaped once");
+        Check.True(html.Contains(">writes</text>", StringComparison.Ordinal), "a label is drawn");
+        Check.Equal(3, html.Split("class=\"d-head\"").Length - 1, "every arrow has one head");
+        Check.False(html.Contains("flowchart", StringComparison.Ordinal), "the source is not shown");
+        Check.True(
+            File.ReadAllText(Output("two.md")).Contains("run -->|\"writes\"| record --> page", StringComparison.Ordinal),
+            "an agent gets the source");
+    }
+
+    [TestCase("graph LR", "flowchart TD")]
+    [TestCase("flowchart TD\na[\"A\"]", "accTitle")]
+    [TestCase("flowchart TD\naccTitle: T\na[\"A\"]\nsubgraph s", "subgraph s")]
+    [TestCase("flowchart TD\naccTitle: T\na[\"A\"]\na --> b", "'b'")]
+    [TestCase("flowchart TD\naccTitle: T\na[\"<i>A</i>\"]", "<i>A</i>")]
+    [TestCase("flowchart TD\naccTitle: T\na[\"A\"]\nb[\"B\"]\na --> b --> a", "circle")]
+    public void ADiagramThatCannotBeDrawnFailsTheBuild(string source, string expected)
+    {
+        var builder = Site(BothSummaries, more: $"```mermaid\n{source}\n```");
+
+        Check.Equal(1, builder.Build(), string.Join("; ", builder.Problems));
+        Check.True(builder.Problems[0].StartsWith("two: ", StringComparison.Ordinal), "the page is named");
+        Check.True(builder.Problems[0].Contains(expected, StringComparison.Ordinal), builder.Problems[0]);
+    }
+
     private const string BothSummaries = """{ "one.md": "One.", "two.md": "Two." }""";
 
     private string Output(string file) => Path.Combine(_root, "output", file);

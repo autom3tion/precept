@@ -13,6 +13,23 @@ Three reporters ship. By default they report from a build agent only, and
 | `Precept.Reporting.Teams` | One Adaptive Card at the end of a run: the verdict, the counts, the pass rate, and a link to the build. |
 | `Precept.Reporting.AzureDevOps` | A test run whose results are filed against the Test Case work items your scenarios name, in their titles or in a tag. |
 
+```mermaid
+flowchart TD
+    accTitle: Test results go to ReportPortal, Azure DevOps and Teams, and the Teams card links to the other two
+    tests["<b>Your tests</b>"]
+    rp["<b>ReportPortal</b><br/>a launch per run"]
+    ado["<b>Azure DevOps</b><br/>a test run"]
+    teams["<b>Teams</b><br/>one card"]
+
+    tests -->|"each test"| rp
+    tests -->|"each test"| ado
+    tests -->|"when the run ends"| teams
+    rp -->|"link"| teams
+    ado -->|"link"| teams
+```
+
+The card [links to the other reports](#linking-a-runs-reports-to-each-other) when there are any.
+
 Reference the package and register it in your [startup](startup.md#startup). Everything else is
 configuration:
 

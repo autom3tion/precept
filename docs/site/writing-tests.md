@@ -29,6 +29,21 @@ A tag is a category: the scenario above is what `--precept-filter "smoke"` selec
 The build writes a `.feature.cs` file next to each feature file. Do not edit it, and keep
 `*.feature.cs` out of source control.
 
+```mermaid
+flowchart TD
+    accTitle: How the build turns a feature file into a test class, and how the run calls your step definitions
+    feature["<b>Calculator.feature</b><br/>you write this"]
+    generated["<b>Calculator.feature.cs</b><br/>one test class per feature"]
+    runner["<b>Precept</b><br/>runs each scenario as a test"]
+    steps["<b>CalculatorSteps</b><br/>your [Binding] class"]
+    settings[("<b>precept.json</b><br/>the Reqnroll section")]
+
+    feature -->|"build"| generated
+    settings -->|"build"| generated
+    generated -->|"run"| runner
+    runner -->|"Reqnroll matches each step"| steps
+```
+
 ### Configuring Reqnroll
 
 Reqnroll is configured from the `Reqnroll` section of `precept.json`. There is no `reqnroll.json`

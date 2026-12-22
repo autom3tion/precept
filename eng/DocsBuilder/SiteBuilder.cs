@@ -326,12 +326,13 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
         }
     }
 
-    private static string Render(Page page, MarkdownPipeline pipeline)
+    private string Render(Page page, MarkdownPipeline pipeline)
     {
         var writer = new StringWriter();
         var renderer = new HtmlRenderer(writer);
         pipeline.Setup(renderer);
-        renderer.ObjectRenderers.Replace<Markdig.Renderers.Html.CodeBlockRenderer>(new HighlightedCodeBlockRenderer());
+        renderer.ObjectRenderers.Replace<Markdig.Renderers.Html.CodeBlockRenderer>(new HighlightedCodeBlockRenderer(
+            problem => _problems.Add($"{page.Slug}: {problem}")));
         renderer.Render(page.Document);
         writer.Flush();
         return PostProcess(writer.ToString());
@@ -539,8 +540,11 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
     }
 }
 
-/// <summary>Renders a fenced block through <see cref="Highlighter"/> instead of escaping it plain.</summary>
-internal sealed class HighlightedCodeBlockRenderer : HtmlObjectRenderer<CodeBlock>
+/// <summary>
+/// Renders a fenced block through <see cref="Highlighter"/> instead of escaping it plain, and a
+/// <c>mermaid</c> one as a <see cref="Diagram"/>.
+/// </summary>
+internal sealed class HighlightedCodeBlockRenderer(Action<string> report) : HtmlObjectRenderer<CodeBlock>
 {
     protected override void Write(HtmlRenderer renderer, CodeBlock obj)
     {
@@ -550,6 +554,21 @@ internal sealed class HighlightedCodeBlockRenderer : HtmlObjectRenderer<CodeBloc
         for (var i = 0; i < obj.Lines.Count; i++)
         {
             code.AppendLine(obj.Lines.Lines[i].Slice.ToString());
+        }
+
+        if (language == "mermaid")
+        {
+            try
+            {
+                // Focusable, so a diagram wider than the page can be scrolled from the keyboard.
+                renderer.Write("<div class=\"diagram\" tabindex=\"0\">").Write(Diagram.Render(code.ToString())).Write("</div>\n");
+            }
+            catch (FormatException problem)
+            {
+                report(problem.Message);
+            }
+
+            return;
         }
 
         renderer.Write("<pre");
