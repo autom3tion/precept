@@ -33,9 +33,9 @@ or helpers that must not depend on the runner, or for a
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Precept.TestPlatform" Version="0.15.2" />
-    <PackageReference Include="Precept.Reqnroll" Version="0.15.2" />
-    <PackageReference Include="Precept.Api" Version="0.15.2" />
+    <PackageReference Include="Precept.TestPlatform" Version="0.16.0" />
+    <PackageReference Include="Precept.Reqnroll" Version="0.16.0" />
+    <PackageReference Include="Precept.Api" Version="0.16.0" />
   </ItemGroup>
 
 </Project>

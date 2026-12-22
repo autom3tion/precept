@@ -9,6 +9,12 @@ This file is also the source of the documentation site's
 `docs/site/release-notes.md` by [`eng/release-notes.sh`](eng/release-notes.sh) — that page drops the
 commit and pull request links, which point at a repository its readers cannot see.
 
+## [0.16.0](https://github.com/autom3tion/precept/compare/v0.15.2...v0.16.0) — 2026-12-22
+
+### Features
+
+- run variables from a file or the dashboard, and precept_explain_secrets (#39) ([`90637b7`](https://github.com/autom3tion/precept/commit/90637b7))
+
 ## [0.15.2](https://github.com/autom3tion/precept/compare/v0.15.1...v0.15.2) — 2026-12-17
 
 ### Fixes

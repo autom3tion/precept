@@ -17,6 +17,14 @@ went into each release rather than prose written afterwards.
 
 <!-- generated: releases -->
 
+## 0.16.0 {#v0-16-0}
+
+Released 2026-12-22.
+
+### Features
+
+- run variables from a file or the dashboard, and precept_explain_secrets
+
 ## 0.15.2 {#v0-15-2}
 
 Released 2026-12-17.
