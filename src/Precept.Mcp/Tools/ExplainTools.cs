@@ -85,6 +85,7 @@ internal static class ExplainTools
 
         text.AppendLine();
         text.AppendLine("PRECEPT_* environment variables are read last of all and override anything a file set.");
+        text.AppendLine("Secrets are normally in no settings file; precept_explain_secrets finds where they are kept.");
         text.AppendLine();
         text.AppendLine("Note: environment variables above are this server's own process, which is the same " +
                         "machine a local run would use — but not the same as a CI agent's.");
@@ -309,10 +310,13 @@ internal static class ExplainTools
 
         new(
             [".runsettings", "runsettings"],
-            ".runsettings is not read",
-            "Microsoft.Testing.Platform does not read .runsettings at all — it is VSTest-only. The file " +
-            "is ignored in full, with no warning that it was skipped.",
-            "Move run configuration into precept.json. Anything that has to be a command-line option " +
+            ".runsettings is applied by Visual Studio only, and only its environment variables",
+            "Visual Studio's Test Explorer applies the environment variables in a .runsettings file. " +
+            "`dotnet test` and `dotnet run` do so only when it is passed with --precept-variables, so a run " +
+            "from a shell is missing whatever secrets it holds. No other setting in it applies to a Precept " +
+            "run, with no warning that it was skipped.",
+            "Call precept_explain_secrets for the command that passes the file with --precept-variables. " +
+            "Move any other run configuration into precept.json. Anything that has to be a command-line option " +
             "goes in testconfig.json under \"commandLineOptions\" — that is how an IDE with nowhere to " +
             "type it supplies --precept-environment."),
 

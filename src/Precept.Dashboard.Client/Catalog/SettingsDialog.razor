@@ -1,0 +1,345 @@
+@implements IDisposable
+@inject ProjectsState Projects
+@inject ProjectPage Page
+
+@*
+    Every setting of the project on one environment, as a run started here would see it: each layer
+    side by side, the variable that sets it, and where the value a run gets comes from. Overriding a
+    setting never touches a file: it puts the variable into the environment's run variables, the same
+    set the Variables dialog edits, so it reaches the runs started from this page and nobody else's.
+*@
+<MudDialog Class="settings-dialog">
+    <DialogContent>
+        <div class="set-tools">
+            <MudSelect T="string" Label="Environment" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true" Value="@_environment" ValueChanged="ChangeEnvironment">
+                @foreach (var name in Project.Facts?.Environments ?? [])
+                {
+                    <MudSelectItem T="string" Value="@name">@name</MudSelectItem>
+                }
+            </MudSelect>
+            <input type="search" class="set-filter" placeholder="Filter by key, variable or value" aria-label="Filter settings" autocomplete="off"
+                   value="@_filter" @oninput="e => _filter = e.Value as string ?? string.Empty" />
+            <label class="set-toggle">
+                <input type="checkbox" checked="@_everySetting" @onchange="e => _everySetting = e.Value is true" />
+                <span>Every setting, not only those set</span>
+            </label>
+        </div>
+
+        <p class="faint set-intro">
+            A run applies these left to right, and the last one set wins. Read from the project folder; a build copies these files beside the
+            test app, which is where a run reads them. An override goes into the run variables for @_environment, and never into a file.
+        </p>
+
+        @if (_problem is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true">@_problem</MudAlert>
+        }
+
+        @if (_view is { } view)
+        {
+            @foreach (var note in view.Notes)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-1">@note</MudAlert>
+            }
+
+            var rows = view.Rows.Where(row => SettingsOverrides.Shows(row, _filter, _everySetting)).ToList();
+            var inherited = view.Rows.Any(row => row.Inherited is not null);
+            <div class="set-scroll">
+                <table class="set-table">
+                    <thead>
+                        <tr>
+                            <th>Setting</th>
+                            <th>Default</th>
+                            <th>@view.BaseFile</th>
+                            <th>@view.OverlayFile</th>
+                            @if (inherited)
+                            {
+                                <th title="PRECEPT_* variables the dashboard was started with; every run it starts inherits them">Dashboard's environment</th>
+                            }
+                            <th>Run variable</th>
+                            <th>A run gets</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in rows)
+                        {
+                            <tr @key="row.Key" class="@(row.Known ? "" : "unknown")">
+                                <td class="set-key">
+                                    <span class="set-name" title="@(row.Description ?? (row.Known ? null : "Not a setting this dashboard's Precept knows: a section of the project's own, or a misspelt key."))">@row.Key</span>
+                                    <code class="set-var">@row.Variable</code>
+                                    @if (!row.Known)
+                                    {
+                                        <span class="set-flag">not a Precept setting</span>
+                                    }
+                                </td>
+                                <td class="set-val faint">@Shown(row.Default)</td>
+                                <td class="set-val">@Shown(row.Base)</td>
+                                <td class="set-val">@Shown(row.Overlay)</td>
+                                @if (inherited)
+                                {
+                                    <td class="set-val">@Shown(row.Inherited)</td>
+                                }
+                                <td class="set-over">
+                                    @if (_editing == row.Key)
+                                    {
+                                        <div class="set-edit">
+                                            @if (SettingsOverrides.Choices(row) is { } choices)
+                                            {
+                                                <select class="vars-input" aria-label="@($"Value for {row.Variable}")" value="@_draft" @onchange="e => _draft = e.Value as string ?? string.Empty">
+                                                    @foreach (var choice in choices)
+                                                    {
+                                                        <option value="@choice">@choice</option>
+                                                    }
+                                                </select>
+                                            }
+                                            else
+                                            {
+                                                <input class="vars-input" type="@(_secret ? "password" : "text")" spellcheck="false" autocomplete="off" aria-label="@($"Value for {row.Variable}")"
+                                                       value="@_draft" @oninput="e => _draft = e.Value as string ?? string.Empty" />
+                                            }
+                                            <label class="set-secret"><input type="checkbox" checked="@_secret" @onchange="e => _secret = e.Value is true" /> Secret</label>
+                                            <span class="set-edit-actions">
+                                                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Class="needs-connection"
+                                                           Disabled="Saving" OnClick="@(() => SaveOverride(row))">@(Saving ? "Saving…" : "Save")</MudButton>
+                                                <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="Saving" OnClick="CancelEdit">Cancel</MudButton>
+                                            </span>
+                                            @if (_editProblem is not null)
+                                            {
+                                                <span class="failed-text set-edit-problem">@_editProblem</span>
+                                            }
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        @if (row.Override is { } over)
+                                        {
+                                            <span class="set-val">@Shown(over)</span>
+                                            <span class="faint set-scope">@(row.OverrideForAll ? "every environment" : _environment)</span>
+                                        }
+                                        @if (row.CannotOverride is { } why)
+                                        {
+                                            <span class="faint set-cannot" title="@why">—</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="set-actions">
+                                                <button type="button" class="link-btn needs-connection" disabled="@(_editing is not null)" @onclick="() => StartEdit(row)">
+                                                    @(row.Override is not null && !row.OverrideForAll ? "Change" : "Override")
+                                                </button>
+                                                @if (row.Override is not null && !row.OverrideForAll)
+                                                {
+                                                    <button type="button" class="link-btn needs-connection" disabled="@(_editing is not null)" @onclick="() => RemoveOverride(row)">Remove</button>
+                                                }
+                                            </span>
+                                        }
+                                    }
+                                </td>
+                                <td class="set-val set-effective">
+                                    <span class="@(row.Effective is null ? "faint" : "")">@(row.Effective is null ? "not set" : Shown(row.Effective))</span>
+                                    @if (row.Source is { } source)
+                                    {
+                                        <span class="set-source @source">@SourceLabel(view, source)</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                        @if (rows.Count == 0)
+                        {
+                            <tr><td colspan="7" class="faint set-empty">@(_everySetting || _filter.Length > 0 ? "No setting matches." : "Nothing is set. Tick Every setting to override one the files leave at its default.")</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        else if (_problem is null)
+        {
+            <MudProgressLinear Indeterminate="true" aria-label="Reading the settings" />
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => Dialog.Close())">Close</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private string _environment = "";
+    private string _filter = "";
+    private bool _everySetting;
+    private SettingsView? _view;
+    private string? _problem;
+    private int _sequence;
+
+    private string? _editing;
+    private string _draft = "";
+    private bool _secret;
+    private VariableSave _save = null!;
+    private string? _editProblem;
+
+    // A removal is a save too, and has no editor open to show it.
+    private bool Saving => _save.Pending && _editing is not null;
+
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public ProjectView Project { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public string Environment { get; set; } = "";
+
+    protected override void OnInitialized()
+    {
+        _environment = Environment;
+        _save = new VariableSave(Page);
+        Projects.SettingsArrived += OnSettings;
+        Projects.VariablesSaved += OnVariablesSaved;
+        Projects.VariablesRefused += OnRefused;
+        Projects.Dropped += OnDropped;
+        Request();
+    }
+
+    public void Dispose()
+    {
+        Projects.SettingsArrived -= OnSettings;
+        Projects.VariablesSaved -= OnVariablesSaved;
+        Projects.VariablesRefused -= OnRefused;
+        Projects.Dropped -= OnDropped;
+    }
+
+    private static string SourceLabel(SettingsView view, string source) => source switch
+    {
+        "default" => "default",
+        "base" => view.BaseFile,
+        "overlay" => view.OverlayFile,
+        "inherited" => "dashboard's environment",
+        "override" => "run variable",
+        _ => source,
+    };
+
+    // An empty value is still a value, and overrides whatever came before it: shown, not left blank.
+    private static string Shown(string? value) => value is null ? "" : value.Length == 0 ? "\"\"" : value;
+
+    private string RequestId => $"settings-{_sequence}";
+
+    // Each request has its own id, so an answer for an environment the reader has since left is ignored.
+    private void Request()
+    {
+        _sequence++;
+        if (!Page.RequestSettings(Project.Id, _environment, RequestId))
+        {
+            _problem = "The dashboard is not connected.";
+        }
+    }
+
+    private void ChangeEnvironment(string environment)
+    {
+        _environment = environment;
+        _view = null;
+        _problem = null;
+        CancelEdit();
+        Request();
+    }
+
+    private void OnSettings(ProjectSettingsMessage m)
+    {
+        if (m.RequestId != RequestId || m.Id != Project.Id)
+        {
+            return;
+        }
+
+        _view = m.Settings;
+        _problem = m.Problem;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    // Saved here or by another page: either way the layers are asked for again, and an edit this
+    // dialog was saving is done.
+    private void OnVariablesSaved(string projectId, string? requestId)
+    {
+        if (projectId != Project.Id)
+        {
+            return;
+        }
+
+        if (_save.Answered(requestId))
+        {
+            _editing = null;
+        }
+
+        Request();
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void OnRefused(string projectId, string? environment, string reason)
+    {
+        if (projectId != Project.Id || environment != _environment)
+        {
+            return;
+        }
+
+        NotSaved(reason);
+    }
+
+    private void OnDropped()
+    {
+        if (_save.Pending)
+        {
+            NotSaved(VariableSave.Unconfirmed);
+        }
+    }
+
+    // An edit says why beside the value; a removal, above the table.
+    private void NotSaved(string reason)
+    {
+        if (Saving)
+        {
+            _editProblem = reason;
+        }
+        else
+        {
+            _problem = reason;
+        }
+
+        _save.End();
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void StartEdit(SettingRow row)
+    {
+        // A removal still in flight is not this edit's to wait for, nor to be closed by.
+        _save.End();
+        _editing = row.Key;
+        _secret = row.Hidden;
+        _editProblem = null;
+        var choices = SettingsOverrides.Choices(row);
+
+        // Starts from what a run gets now, unless that is hidden, which the page was never sent.
+        _draft = row.Hidden ? "" : row.Effective ?? "";
+        if (choices is not null && !choices.Contains(_draft, StringComparer.OrdinalIgnoreCase))
+        {
+            _draft = choices[0];
+        }
+    }
+
+    private void CancelEdit()
+    {
+        _editing = null;
+        _save.End();
+        _editProblem = null;
+    }
+
+    private void SaveOverride(SettingRow row)
+    {
+        var set = Projects.Variables(Project.Id, _environment);
+        Send(SettingsOverrides.With(set, row.Variable, _draft, _secret));
+    }
+
+    private void RemoveOverride(SettingRow row) =>
+        Send(SettingsOverrides.Without(Projects.Variables(Project.Id, _environment), row.Variable));
+
+    private void Send(IReadOnlyList<VariableEdit> set)
+    {
+        _editProblem = null;
+        _problem = _save.Start(Project.Id, _environment, set);
+    }
+}

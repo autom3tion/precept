@@ -1,0 +1,493 @@
+@using Microsoft.AspNetCore.Components.Forms
+@implements IDisposable
+@inject ProjectsState Projects
+@inject ProjectPage Page
+@inject VariablesUpload Upload
+@inject SharedStrings Shared
+@inject BrowserPage Browser
+
+@*
+    The environment variables the dashboard hands this project's runs. One set per environment, and
+    one every environment gets underneath it. Nothing here touches a settings file: a variable is
+    handed to the test app when it starts, so PRECEPT_WEB__HEADLESS=false overrides Web:Headless for
+    the runs started from this page and for nobody else. A secret is never shown again once saved.
+*@
+<MudDialog Class="variables-dialog">
+    <DialogContent>
+        <div class="vars-scope">
+            <MudSelect T="string" Label="Variables for" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true"
+                       Value="@ScopeKey" ValueChanged="ChangeScope" Disabled="@(_editor.IsDirty || _save.Pending)">
+                <MudSelectItem T="string" Value="@AllKey">Every environment</MudSelectItem>
+                @foreach (var name in Project.Facts?.Environments ?? [])
+                {
+                    <MudSelectItem T="string" Value="@name">@name</MudSelectItem>
+                }
+            </MudSelect>
+            @if (_editor.IsDirty)
+            {
+                <span class="faint vars-hint">Save or discard your changes to pick another set.</span>
+            }
+        </div>
+
+        <p class="faint vars-intro">
+            Handed to the test app when a run starts here, never written into a settings file. A setting is
+            <code>PRECEPT_</code> and its key, with each <code>:</code> written as <code>__</code>:
+            <code>PRECEPT_WEB__HEADLESS</code> overrides <code>Web:Headless</code>.
+        </p>
+
+        @if (_environment is not null && Inherited() is { Count: > 0 } inherited)
+        {
+            <div class="vars-inherited">
+                <span class="faint">From every environment:</span>
+                @foreach (var variable in inherited)
+                {
+                    <span class="chip" title="@(variable.Secret ? "Secret" : variable.Value)">@variable.Name</span>
+                }
+            </div>
+        }
+
+        @if (_share is Share.Import)
+        {
+            <div class="vars-import vars-share" role="region" aria-label="Import shared string">
+                <label>
+                    Shared string
+                    <textarea class="vars-input" spellcheck="false" autocomplete="off" placeholder="precept-env:v1:…"
+                              value="@_sharedText" @oninput="e => _sharedText = e.Value as string ?? string.Empty"></textarea>
+                </label>
+                @if (SharedStringHeader.Read(_sharedText) is { } header)
+                {
+                    <p>
+                        <strong>@header.Project</strong>
+                        <span class="faint">@(header.Environment.Length == 0 ? "no environment" : header.Environment) · @(header.Count == 1 ? "1 variable" : $"{header.Count} variables")</span>
+                    </p>
+                    @if (Project.Facts is { } facts && SharedStrings.Mismatch(header, facts.Name, _environment) is { } mismatch)
+                    {
+                        <p class="vars-share-warn">@mismatch</p>
+                    }
+                }
+                else if (_sharedText.Trim().Length > 0)
+                {
+                    <p class="vars-share-warn">This is not a shared string. Copy it whole, from precept-env:v1: on.</p>
+                }
+                <label>
+                    Passphrase it was made with
+                    <input class="vars-input" type="password" autocomplete="off" value="@_passphrase" @oninput="e => _passphrase = e.Value as string ?? string.Empty" />
+                </label>
+                @if (_shareProblem is not null)
+                {
+                    <p class="vars-share-warn" role="alert">@_shareProblem</p>
+                }
+                <div class="vars-import-actions">
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" Class="needs-connection"
+                               Disabled="@(_sharing || _passphrase.Length == 0 || SharedStringHeader.Read(_sharedText) is null)" OnClick="OpenSharedAsync">@(_sharing ? "Decrypting…" : "Decrypt")</MudButton>
+                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="CloseShare">Cancel</MudButton>
+                </div>
+            </div>
+        }
+        else if (_share is Share.Export)
+        {
+            <div class="vars-import vars-share" role="region" aria-label="Share as encrypted string">
+                @if (_made is { } made)
+                {
+                    <label>
+                        Shared string
+                        <textarea class="vars-input" readonly spellcheck="false" value="@made"></textarea>
+                    </label>
+                    <p>@(_copied ? "Copied. " : "")Send the passphrase another way than the string.</p>
+                    <div class="vars-import-actions">
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="CopyMadeAsync">Copy</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="CloseShare">Close</MudButton>
+                    </div>
+                }
+                else
+                {
+                    <p>
+                        Encrypts @(_environment is null ? "the variables every environment gets" : $"every variable a run on {_environment} gets"), secrets included.
+                        Whoever has the string and the passphrase can read them.
+                    </p>
+                    <label>
+                        Passphrase, at least @SharedStringHeader.MinPassphraseLength characters
+                        <input class="vars-input" type="password" autocomplete="new-password" value="@_passphrase" @oninput="e => _passphrase = e.Value as string ?? string.Empty" />
+                    </label>
+                    <label>
+                        Passphrase again
+                        <input class="vars-input" type="password" autocomplete="new-password" value="@_confirmation" @oninput="e => _confirmation = e.Value as string ?? string.Empty" />
+                    </label>
+                    @if (_shareProblem is not null)
+                    {
+                        <p class="vars-share-warn" role="alert">@_shareProblem</p>
+                    }
+                    else if (_confirmation.Length > 0 && _confirmation != _passphrase)
+                    {
+                        <p class="vars-share-warn">The passphrases do not match.</p>
+                    }
+                    <div class="vars-import-actions">
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" Class="needs-connection"
+                                   Disabled="@(_sharing || _passphrase.Length < SharedStringHeader.MinPassphraseLength || _confirmation != _passphrase)" OnClick="MakeSharedAsync">@(_sharing ? "Encrypting…" : "Make string")</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="CloseShare">Cancel</MudButton>
+                    </div>
+                }
+            </div>
+        }
+
+        @if (_import is { } found)
+        {
+            <div class="vars-import" role="region" aria-label="Import">
+                @if (found.Problem is { } problem)
+                {
+                    <MudAlert Severity="@(found.Variables.Count == 0 ? Severity.Error : Severity.Warning)" Dense="true">@_importName: @problem</MudAlert>
+                }
+                else
+                {
+                    <div class="vars-import-head">
+                        <strong>@_importName</strong>
+                        <span class="faint">@(found.Variables.Count == 1 ? "1 variable" : $"{found.Variables.Count} variables")@(found.Skipped.Count > 0 ? $" · {found.Skipped.Count} not taken" : "")</span>
+                    </div>
+                }
+                @if (found.Skipped.Count > 0)
+                {
+                    <ul class="vars-skipped">
+                        @foreach (var skipped in found.Skipped)
+                        {
+                            <li><code>@skipped.Name</code> <span class="faint">@skipped.Reason</span></li>
+                        }
+                    </ul>
+                }
+                <div class="vars-import-actions">
+                    @if (found.Variables.Count > 0)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" OnClick="@(() => ApplyImport(replace: false))">Merge into this set</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => ApplyImport(replace: true))">Replace this set</MudButton>
+                    }
+                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => _import = null)">@(found.Variables.Count > 0 ? "Cancel" : "Close")</MudButton>
+                </div>
+            </div>
+        }
+
+        <table class="vars-table">
+            <thead>
+                <tr><th>Name</th><th>Value</th><th>Secret</th><th><span class="visually-hidden">Remove</span></th></tr>
+            </thead>
+            <tbody>
+                @foreach (var row in _editor.Rows)
+                {
+                    <tr @key="row">
+                        <td>
+                            <input class="vars-input vars-name" type="text" spellcheck="false" autocomplete="off" aria-label="Name"
+                                   placeholder="PRECEPT_SECTION__KEY" value="@row.Name" @oninput="e => row.Name = e.Value as string ?? string.Empty" />
+                            @* What Save would do, once the reader has done something: the preview of an import, and of a hand edit. *@
+                            @if (_editor.IsDirty && row.Name.Trim().Length > 0 && _editor.ChangeOf(row) is var change and not RowChange.Unchanged)
+                            {
+                                <span class="vars-change @(change == RowChange.Added ? "added" : "changed")">@(change == RowChange.Added ? "new" : "changed")</span>
+                            }
+                            @if (row.Origin is { } origin)
+                            {
+                                <span class="vars-origin faint" title="Imported from @origin">from @origin</span>
+                            }
+                        </td>
+                        <td>
+                            <input class="vars-input" type="@(row.Secret ? "password" : "text")" spellcheck="false" autocomplete="off" aria-label="Value"
+                                   placeholder="@(row.KeepsStoredValue ? "Set · type to replace" : "")"
+                                   value="@(row.KeepsStoredValue ? "" : row.Value)" @oninput="e => row.Value = e.Value as string ?? string.Empty" />
+                        </td>
+                        <td class="vars-secret">
+                            <input type="checkbox" aria-label="Secret" checked="@row.Secret" @onchange="e => row.Secret = e.Value is true" />
+                        </td>
+                        <td>
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" aria-label="@($"Remove {row.Name}")" OnClick="@(() => _editor.Remove(row))" />
+                        </td>
+                    </tr>
+                }
+                @if (_editor.Rows.Count == 0)
+                {
+                    <tr><td colspan="4" class="faint vars-empty">No variables in this set.</td></tr>
+                }
+            </tbody>
+        </table>
+
+        @if (_editor.Removed is { Count: > 0 } removed)
+        {
+            <p class="vars-removed">Save removes: @string.Join(", ", removed)</p>
+        }
+
+        <div class="vars-add">
+            <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => _editor.Add())">Add variable</MudButton>
+            @* A label around the file input, so the button is the browser's own file picker and needs no script.
+               No accept filter: the extension of .env.stage is .stage, and a filter would grey the file out. *@
+            <label class="vars-import-btn @(_reading ? "busy" : "")" title="A .runsettings or .env file">
+                <MudIcon Icon="@Icons.Material.Filled.UploadFile" Size="Size.Small" />
+                <span>@(_reading ? "Reading…" : "Import file")</span>
+                <InputFile class="visually-hidden" disabled="@_reading" OnChange="ImportAsync" />
+            </label>
+            <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.LockOpen" OnClick="@(() => ShowShare(Share.Import))">Import shared string</MudButton>
+            @* Of what is saved, so not offered while the rows say something else. *@
+            <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Lock" Disabled="@(_editor.IsDirty || !HasSaved)"
+                       title="@(_editor.IsDirty ? "Save or discard your changes first" : null)" OnClick="@(() => ShowShare(Share.Export))">Share</MudButton>
+        </div>
+
+        @if (_problem is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mt-2">@_problem</MudAlert>
+        }
+        else if (_saved)
+        {
+            <MudAlert Severity="Severity.Success" Dense="true" Class="mt-2">Saved. The next run gets these.</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => Dialog.Cancel())">Close</MudButton>
+        <MudButton Disabled="@(!_editor.IsDirty || _save.Pending)" OnClick="Discard">Discard</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" DropShadow="false" Class="needs-connection"
+                   Disabled="@(!_editor.IsDirty || _save.Pending)" aria-busy="@(_save.Pending ? "true" : "false")" OnClick="Save">@(_save.Pending ? "Saving…" : "Save")</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    // MudSelect cannot hold a null value as an item, so the every-environment set has a key of its own.
+    // An environment is a file name, and no file is called this.
+    private const string AllKey = "\u0000all";
+
+    private readonly VariablesEditor _editor = new();
+    private string? _environment;
+    private VariableSave _save = null!;
+    private bool _saved;
+    private string? _problem;
+    private VariablesImport? _import;
+    private string _importName = "";
+    private bool _reading;
+
+    private enum Share
+    {
+        None,
+        Import,
+        Export,
+    }
+
+    private Share _share;
+    private bool _sharing;
+    private string _sharedText = "";
+    private string _passphrase = "";
+    private string _confirmation = "";
+    private string? _shareProblem;
+    private string? _made;
+    private bool _copied;
+
+    [CascadingParameter]
+    private IMudDialogInstance Dialog { get; set; } = null!;
+
+    [Parameter, EditorRequired]
+    public ProjectView Project { get; set; } = null!;
+
+    /// <summary>The set the dialog opens on; null for the one every environment gets.</summary>
+    [Parameter]
+    public string? Environment { get; set; }
+
+    private string ScopeKey => _environment ?? AllKey;
+
+    protected override void OnInitialized()
+    {
+        _environment = Environment;
+        _save = new VariableSave(Page);
+        _editor.Load(Projects.Variables(Project.Id, _environment));
+        Projects.VariablesSaved += OnSaved;
+        Projects.VariablesRefused += OnRefused;
+        Projects.Dropped += OnDropped;
+    }
+
+    public void Dispose()
+    {
+        Projects.VariablesSaved -= OnSaved;
+        Projects.VariablesRefused -= OnRefused;
+        Projects.Dropped -= OnDropped;
+    }
+
+    private IReadOnlyList<VariableView> Inherited()
+    {
+        var own = _editor.Rows.Select(row => row.Name.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return [.. Projects.Variables(Project.Id, null).Where(v => !own.Contains(v.Name))];
+    }
+
+    private bool HasSaved =>
+        Projects.Variables(Project.Id, _environment).Count > 0 || Projects.Variables(Project.Id, null).Count > 0;
+
+    private void ShowShare(Share share)
+    {
+        CloseShare();
+        _import = null;
+        _share = share;
+    }
+
+    // Everything typed goes with the panel: a passphrase has no reason to outlive its one use.
+    private void CloseShare()
+    {
+        _share = Share.None;
+        _sharedText = _passphrase = _confirmation = "";
+        _shareProblem = _made = null;
+        _copied = false;
+    }
+
+    private async Task OpenSharedAsync()
+    {
+        _sharing = true;
+        _shareProblem = null;
+        try
+        {
+            var read = await Shared.OpenAsync(_sharedText, _passphrase);
+            if (_share is not Share.Import)
+            {
+                return;
+            }
+
+            if (read.Problem is { } problem)
+            {
+                _shareProblem = problem;
+                return;
+            }
+
+            CloseShare();
+            _saved = false;
+            _importName = "shared string";
+            _import = read;
+        }
+        finally
+        {
+            _sharing = false;
+        }
+    }
+
+    private async Task MakeSharedAsync()
+    {
+        _sharing = true;
+        _shareProblem = null;
+        var environment = _environment;
+        try
+        {
+            var answer = await Shared.MakeAsync(Project.Id, environment, _passphrase);
+
+            // The reader may have closed the panel or picked another set, whose string this is not.
+            if (_share is not Share.Export || environment != _environment)
+            {
+                return;
+            }
+
+            _shareProblem = answer.Problem;
+            _made = answer.Text;
+            _passphrase = _confirmation = "";
+        }
+        finally
+        {
+            _sharing = false;
+        }
+
+        if (_made is not null)
+        {
+            await CopyMadeAsync();
+        }
+    }
+
+    private async Task CopyMadeAsync() => _copied = _made is { } made && await Browser.CopyAsync(made);
+
+    private void ChangeScope(string key)
+    {
+        // An import keeps its string, because picking another set is what its warning suggests.
+        if (_share is Share.Export)
+        {
+            CloseShare();
+        }
+
+        _import = null;
+        _environment = key == AllKey ? null : key;
+        _editor.Load(Projects.Variables(Project.Id, _environment));
+        _problem = null;
+        _saved = false;
+    }
+
+    private async Task ImportAsync(InputFileChangeEventArgs e)
+    {
+        CloseShare();
+        _importName = e.File.Name;
+        _saved = false;
+        if (e.File.Size > VariablesUpload.MaxBytes)
+        {
+            _import = new VariablesImport([], [], $"The file is larger than {VariablesUpload.MaxBytes / 1024} KB, which no variables file is.");
+            return;
+        }
+
+        _reading = true;
+        try
+        {
+            await using var stream = e.File.OpenReadStream(VariablesUpload.MaxBytes);
+            _import = await Upload.ReadAsync(stream);
+        }
+        finally
+        {
+            _reading = false;
+        }
+    }
+
+    // Into the rows, not into the store: the rows then show what Save would do, and Discard undoes it.
+    private void ApplyImport(bool replace)
+    {
+        if (_import is { } found)
+        {
+            _editor.Import(found.Variables, _importName, replace);
+        }
+
+        _import = null;
+        _problem = null;
+    }
+
+    private void Discard()
+    {
+        _editor.Load(Projects.Variables(Project.Id, _environment));
+        _problem = null;
+    }
+
+    private void Save()
+    {
+        _saved = false;
+        _problem = _save.Start(Project.Id, _environment, _editor.Edits());
+    }
+
+    // Any page's save sends every page the sets: this dialog reloads only once its own has landed,
+    // so another tab's save does not wipe what the reader is typing here.
+    private void OnSaved(string projectId, string? requestId)
+    {
+        if (projectId != Project.Id)
+        {
+            return;
+        }
+
+        var mine = _save.Answered(requestId);
+        if (!mine && _editor.IsDirty)
+        {
+            return;
+        }
+
+        _saved = mine;
+        _editor.Load(Projects.Variables(Project.Id, _environment));
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void OnRefused(string projectId, string? environment, string reason)
+    {
+        if (projectId != Project.Id || environment != _environment)
+        {
+            return;
+        }
+
+        _save.End();
+        _problem = reason;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    // The rows stay as typed: whether the dashboard stored them is not known, and saving again settles it.
+    private void OnDropped()
+    {
+        if (_save.End())
+        {
+            _problem = VariableSave.Unconfirmed;
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+}

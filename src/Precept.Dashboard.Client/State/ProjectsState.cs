@@ -29,6 +29,7 @@ internal sealed class ProjectsState(Func<DateTimeOffset>? clock = null)
     private readonly List<string> _problems = [];
     private readonly HashSet<string> _seen = [];
     private readonly Dictionary<string, DateTimeOffset> _arrived = [];
+    private readonly Dictionary<string, IReadOnlyList<VariableSetView>> _variables = [];
 
     // Run id -> the project and scope it was launched with. Remembered per run from every launch
     // message: the dashboard keeps only each project's latest launch, so a suite run straight after
@@ -42,6 +43,21 @@ internal sealed class ProjectsState(Func<DateTimeOffset>? clock = null)
 
     /// <summary>A run request was refused: the project, and why.</summary>
     public event Action<string, string>? Refused;
+
+    /// <summary>
+    /// A project's variable sets arrived: someone saved one, or the page connected again. With the
+    /// project, the save it answers, if it answers one.
+    /// </summary>
+    public event Action<string, string?>? VariablesSaved;
+
+    /// <summary>The connection dropped: an answer that has not come will not.</summary>
+    public event Action? Dropped;
+
+    /// <summary>A set this page asked to save was refused: the project, the set's environment, and why.</summary>
+    public event Action<string, string?, string>? VariablesRefused;
+
+    /// <summary>The answer to this page's request for a project's settings.</summary>
+    public event Action<ProjectSettingsMessage>? SettingsArrived;
 
     /// <summary>A listing arrived: the project, and whether this page saw it being built rather than replayed.</summary>
     public event Action<string, TestListing?, bool>? Listed;
@@ -97,6 +113,25 @@ internal sealed class ProjectsState(Func<DateTimeOffset>? clock = null)
 
     public static bool IsActive(LaunchView? launch) => launch?.IsActive == true;
 
+    /// <summary>One of a project's sets: null for the one every environment gets.</summary>
+    public IReadOnlyList<VariableView> Variables(string id, string? environment) =>
+        _variables.GetValueOrDefault(id)?.FirstOrDefault(set => set.Environment == environment)?.Variables ?? [];
+
+    /// <summary>
+    /// What a run on <paramref name="environment"/> is handed, as the dashboard merges it: the
+    /// every-environment set, with the environment's own on top, names compared without case.
+    /// </summary>
+    public IReadOnlyList<VariableView> EffectiveVariables(string id, string environment)
+    {
+        var merged = new Dictionary<string, VariableView>(StringComparer.OrdinalIgnoreCase);
+        foreach (var variable in Variables(id, null).Concat(Variables(id, environment)))
+        {
+            merged[variable.Name] = variable;
+        }
+
+        return [.. merged.Values.OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase)];
+    }
+
     public void Apply(UiMessage message)
     {
         switch (message)
@@ -111,6 +146,7 @@ internal sealed class ProjectsState(Func<DateTimeOffset>? clock = null)
                 break;
             case ProjectRemovedMessage m:
                 _projects.Remove(m.Id);
+                _variables.Remove(m.Id);
                 _seen.Remove(m.Id);
                 _arrived.Remove(m.Id);
                 break;
@@ -142,6 +178,16 @@ internal sealed class ProjectsState(Func<DateTimeOffset>? clock = null)
                 break;
             case RemovedMessage m:
                 _launchedFrom.Remove(m.Id);
+                break;
+            case VariablesMessage m:
+                _variables[m.Id] = m.Sets;
+                VariablesSaved?.Invoke(m.Id, m.RequestId);
+                break;
+            case VariablesRefusedMessage m:
+                VariablesRefused?.Invoke(m.Id, m.Environment, m.Reason);
+                break;
+            case ProjectSettingsMessage m:
+                SettingsArrived?.Invoke(m);
                 break;
             case ReplayedMessage:
                 Replayed = true;
@@ -194,6 +240,7 @@ internal sealed class ProjectsState(Func<DateTimeOffset>? clock = null)
         _problems.Clear();
         _launchedFrom.Clear();
         _arrived.Clear();
+        _variables.Clear();
         foreach (var id in _outputGeneration.Keys.ToList())
         {
             _outputGeneration[id]++;
@@ -203,6 +250,7 @@ internal sealed class ProjectsState(Func<DateTimeOffset>? clock = null)
         Note = null;
         Home = null;
         Replayed = false;
+        Dropped?.Invoke();
         Changed?.Invoke();
     }
 

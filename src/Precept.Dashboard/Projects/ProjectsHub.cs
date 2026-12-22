@@ -26,6 +26,10 @@ internal sealed class ProjectsHub
     private readonly TestLister _lister;
     private readonly Lock _gate;
     private readonly RunLauncher _launcher;
+    private readonly VariableStore _variables;
+
+    // The projects the pages have been told of. Guarded by _gate.
+    private readonly HashSet<string> _announced = new(StringComparer.Ordinal);
 
     // A folder search reports progress on every folder it reads, which while a big tree scans would
     // redraw the page faster than it can paint. Guards the throttle state below, and every send of a
@@ -55,9 +59,11 @@ internal sealed class ProjectsHub
 
     private readonly CancellationToken _stopping;
 
-    public ProjectsHub(ProjectCatalog catalog, Action<byte[]> broadcast, TestLister lister, Lock gate, IProcessRunner runner, CancellationToken stopping)
+    // variables: what runs are handed; held in memory only when not given.
+    public ProjectsHub(ProjectCatalog catalog, Action<byte[]> broadcast, TestLister lister, Lock gate, IProcessRunner runner, CancellationToken stopping, VariableStore? variables = null)
     {
         _catalog = catalog;
+        _variables = variables ?? new VariableStore(null);
         _broadcast = broadcast;
         _lister = lister;
         _gate = gate;
@@ -66,8 +72,18 @@ internal sealed class ProjectsHub
         // Elapsed-since-last-send starts past the throttle window, so the very first progress report
         // goes out at once rather than waiting out a window that never really started.
         _foldersSentAt = Environment.TickCount64 - (long)FoldersInterval.TotalMilliseconds;
-        _launcher = new RunLauncher(runner, catalog.Find, ListingFor, LaunchChanged, AppendOutput, folder => RunStarting?.Invoke(folder));
+        _launcher = new RunLauncher(runner, catalog.Find, ListingFor, LaunchChanged, AppendOutput, folder => RunStarting?.Invoke(folder), _variables.Resolve);
     }
+
+    /// <summary>
+    /// The variables the dashboard holds, which every run it starts inherits; its own process's by
+    /// default. A test sets it, because the machine running the suite has variables of its own.
+    /// </summary>
+    public Func<IReadOnlyDictionary<string, string>> InheritedVariables { get; set; } = ProcessVariables;
+
+    private static IReadOnlyDictionary<string, string> ProcessVariables() =>
+        Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>()
+            .ToDictionary(e => (string)e.Key, e => e.Value as string ?? "", StringComparer.Ordinal);
 
     /// <summary>Told the run folder of an app about to start. Set once, by whoever watches for runs.</summary>
     public Action<string>? RunStarting { get; set; }
@@ -92,6 +108,17 @@ internal sealed class ProjectsHub
         foreach (var payload in ListingReplay(projects))
         {
             yield return payload;
+        }
+
+        // Only the projects that have any: a page takes a project it is told nothing about as having none.
+        foreach (var project in projects.Where(project => _variables.Has(project.Path)))
+        {
+            yield return UiMessages.Variables(project.Id, _variables.View(project.Path));
+        }
+
+        if (_variables.LoadProblem is { } variablesProblem)
+        {
+            yield return UiMessages.CatalogProblem(variablesProblem);
         }
 
         if (_catalog.LoadProblem is { } loadProblem)
@@ -220,6 +247,64 @@ internal sealed class ProjectsHub
             case "stop" when !string.IsNullOrEmpty(command.Id):
                 _launcher.Stop(command.Id);
                 break;
+
+            case "setVariables" when !string.IsNullOrEmpty(command.Id) && command.Variables is not null:
+                SaveVariables(page, command.Id, command.Environment, command.Variables, command.RequestId);
+                break;
+
+            case "projectSettings" when !string.IsNullOrEmpty(command.Id) && !string.IsNullOrEmpty(command.RequestId):
+                page.Send(Settings(command.RequestId, command.Id, command.Environment));
+                break;
+        }
+    }
+
+    /// <summary>
+    /// A project's settings on one of its environments, every layer of every key, for the page that
+    /// asked. The environment must be one the project has, so the only files read are its own.
+    /// </summary>
+    private byte[] Settings(string requestId, string id, string? environment)
+    {
+        if (_catalog.Find(id) is not { Facts: { } facts } project)
+        {
+            return UiMessages.ProjectSettings(requestId, id, null, "The project is not ready.");
+        }
+
+        var picked = environment ?? facts.DefaultEnvironment;
+        if (!facts.Environments.Contains(picked, StringComparer.Ordinal))
+        {
+            return UiMessages.ProjectSettings(requestId, id, null, "The project has no such environment.");
+        }
+
+        var view = ProjectSettings.Build(Path.GetDirectoryName(project.Path)!, picked, SettingsSchema.Default, InheritedVariables(), _variables.Layered(project.Path, picked));
+        return UiMessages.ProjectSettings(requestId, id, view, null);
+    }
+
+    /// <summary>
+    /// Saves one set of a project's variables and sends every page the project's sets as they now are,
+    /// or tells the asking page why not. Only an environment the project has can be given a set, so a
+    /// set never waits, unseen, for an overlay file that may never appear.
+    /// </summary>
+    private void SaveVariables(UiPage page, string id, string? environment, IReadOnlyList<VariableEdit> edits, string? requestId)
+    {
+        if (_catalog.Find(id) is not { Facts: { } facts } project)
+        {
+            page.Send(UiMessages.VariablesRefused(id, environment, "The project is not ready."));
+            return;
+        }
+
+        var refused = environment is not null && !facts.Environments.Contains(environment, StringComparer.Ordinal)
+            ? "The project has no such environment."
+            : _variables.Save(project.Path, environment, edits);
+
+        if (refused is not null)
+        {
+            page.Send(UiMessages.VariablesRefused(id, environment, refused));
+            return;
+        }
+
+        lock (_gate)
+        {
+            _broadcast(UiMessages.Variables(id, _variables.View(project.Path), requestId));
         }
     }
 
@@ -565,13 +650,34 @@ internal sealed class ProjectsHub
     }
 
     /// <summary>
+    /// A project appeared, or what is known of it changed. One that appears brings its saved
+    /// variables: they outlive its removal, and a page not told of them shows an empty set, which its
+    /// next save would put in their place.
+    /// </summary>
+    public void ProjectChanged(ProjectView view)
+    {
+        lock (_gate)
+        {
+            _broadcast(UiMessages.Project(view));
+            if (_announced.Add(view.Id) && _variables.Has(view.Path))
+            {
+                _broadcast(UiMessages.Variables(view.Id, _variables.View(view.Path)));
+            }
+        }
+    }
+
+    /// <summary>
     /// The catalog dropped a project: the user removed it or its folder, or its project file is gone.
     /// Its launch is stopped with it, because the card that held the Stop button is gone from the page.
     /// </summary>
     public void ProjectRemoved(string id)
     {
         _launcher.Stop(id);
-        _broadcast(UiMessages.ProjectRemoved(id));
+        lock (_gate)
+        {
+            _announced.Remove(id);
+            _broadcast(UiMessages.ProjectRemoved(id));
+        }
     }
 
     /// <summary>What the project card's "last run" shows next.</summary>

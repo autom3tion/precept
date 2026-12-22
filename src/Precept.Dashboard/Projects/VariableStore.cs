@@ -1,0 +1,252 @@
+using System.Text.Json;
+
+namespace Precept.Dashboard.Projects;
+
+/// <summary>What a run is handed: the merged variables, or why the launch must not start.</summary>
+internal sealed record ResolvedVariables(IReadOnlyDictionary<string, string> Variables, string? Problem)
+{
+    public static ResolvedVariables None { get; } = new(new Dictionary<string, string>(), null);
+}
+
+/// <summary>
+/// The environment variables the dashboard hands the test apps it launches, per project and environment.
+/// </summary>
+/// <remarks>
+/// <para>
+/// A file of its own rather than part of <see cref="CatalogData"/>: these values are secrets, the
+/// project list is the file people paste into a bug report, and a variables file that will not parse
+/// must not take the project list aside with it.
+/// </para>
+/// <para>
+/// Owner-only plaintext, the same protection the page key and the history database rely on. A secret
+/// goes into the page and never comes back out: <see cref="View"/> leaves its value out, and an edit
+/// that sends no value keeps the one stored.
+/// </para>
+/// </remarks>
+internal sealed class VariableStore
+{
+
+    private readonly string? _path;
+    private readonly Lock _gate = new();
+    private VariablesData _data;
+
+    // False when the file exists but could not be opened: saving now would overwrite variables the
+    // user set and the dashboard only failed to read this time.
+    private readonly bool _writable;
+
+    /// <param name="path">The file; null keeps the variables in memory only, for a hub built without one.</param>
+    public VariableStore(string? path)
+    {
+        _path = path;
+        if (path is null)
+        {
+            _data = VariablesData.Empty;
+            _writable = true;
+            return;
+        }
+
+        _data = Read(path, out var problem, out _writable);
+        LoadProblem = problem;
+    }
+
+
+    /// <summary>Why the saved variables could not be read when the dashboard started, if they could not.</summary>
+    public string? LoadProblem { get; }
+
+    /// <summary>Every set the project has, with secrets' values left out. Empty sets are not kept.</summary>
+    public IReadOnlyList<VariableSetView> View(string projectPath)
+    {
+        lock (_gate)
+        {
+            return [.. SetsOf(projectPath).Select(set => new VariableSetView(
+                set.Environment,
+                [.. set.Variables.Select(v => new VariableView(v.Name, v.Secret ? null : v.Value, v.Secret) { Origin = v.Origin })]))];
+        }
+    }
+
+    /// <summary>Whether the project has any variables at all; a page is replayed only the projects that do.</summary>
+    public bool Has(string projectPath)
+    {
+        lock (_gate)
+        {
+            return SetsOf(projectPath).Count > 0;
+        }
+    }
+
+    /// <summary>
+    /// Replaces one set of the project's variables with <paramref name="edits"/>, and returns null, or
+    /// returns why it was refused and changes nothing.
+    /// </summary>
+    public string? Save(string projectPath, string? environment, IReadOnlyList<VariableEdit> edits)
+    {
+        lock (_gate)
+        {
+            if (!_writable)
+            {
+                return "The saved variables could not be read when the dashboard started, so changes are not saved until it restarts.";
+            }
+
+            var existing = SetsOf(projectPath).FirstOrDefault(set => set.Environment == environment)?.Variables ?? [];
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            List<StoredVariable> variables = [];
+            foreach (var edit in edits)
+            {
+                var name = edit.Name?.Trim() ?? "";
+                if (VariableNames.Problem(name) is { } problem)
+                {
+                    return problem;
+                }
+
+                if (!seen.Add(name))
+                {
+                    return $"{name} is in the list twice.";
+                }
+
+                string value;
+                if (edit.Value is { } given)
+                {
+                    value = given;
+                }
+                else if (existing.FirstOrDefault(v => string.Equals(v.Name, name, StringComparison.OrdinalIgnoreCase)) is { } kept)
+                {
+                    // Otherwise unticking Secret would be a way to read one: the next view sends what is no longer secret.
+                    if (kept.Secret && !edit.Secret)
+                    {
+                        return $"To stop keeping {name} secret, type its value again.";
+                    }
+
+                    value = kept.Value;
+                }
+                else
+                {
+                    return $"{name} has no value.";
+                }
+
+                // A NUL ends the variable at the operating system, so the run would get part of it.
+                if (value.Contains('\0', StringComparison.Ordinal))
+                {
+                    return $"The value of {name} has a NUL character in it.";
+                }
+
+                // A stored secret was checked when it was saved; one being kept is not checked again.
+                if (edit.Value is not null && SettingsSchema.Default.ValueProblem(name, value) is { } wrong)
+                {
+                    return wrong;
+                }
+
+                variables.Add(new StoredVariable(name, value, edit.Secret) { Origin = OriginOf(edit.Origin) });
+            }
+
+            var full = Path.GetFullPath(projectPath);
+            var others = SetsOf(projectPath).Where(set => set.Environment != environment);
+            IReadOnlyList<StoredVariableSet> sets = variables.Count == 0
+                ? [.. others]
+                : [.. others, new StoredVariableSet(environment, variables)];
+            sets = [.. sets.OrderBy(set => set.Environment is not null).ThenBy(set => set.Environment, StringComparer.Ordinal)];
+
+            var projects = _data.Projects.Where(p => !DashboardVariables.SamePath(p.Path, full));
+            var next = new VariablesData(sets.Count == 0 ? [.. projects] : [.. projects, new StoredProjectVariables(full, sets)]);
+
+            if (_path is not null)
+            {
+                try
+                {
+                    OwnerOnlyFile.Write(_path, stream => JsonSerializer.Serialize(stream, next, DashboardProtocol.Json));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    return $"The variables could not be saved ({ex.Message}).";
+                }
+            }
+
+            _data = next;
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// What a run of the project on <paramref name="environment"/> is handed: the every-environment
+    /// set, with the environment's own set on top of it. Names are checked again here, because the
+    /// file is one anyone with the user's account can edit by hand.
+    /// </summary>
+    /// <param name="projectPath">The project file.</param>
+    /// <param name="environment">The environment, or null for the every-environment set alone.</param>
+    public ResolvedVariables Resolve(string projectPath, string? environment)
+    {
+        lock (_gate)
+        {
+            var sets = SetsOf(projectPath);
+            if (sets.Count == 0)
+            {
+                return ResolvedVariables.None;
+            }
+
+            var merged = DashboardVariables.Merge(sets, environment);
+            return merged.Select(v => VariableNames.Problem(v.Variable.Name)).FirstOrDefault(p => p is not null) is { } problem
+                ? new ResolvedVariables(new Dictionary<string, string>(), problem)
+                : new ResolvedVariables(merged.ToDictionary(v => v.Variable.Name, v => v.Variable.Value, StringComparer.Ordinal), null);
+        }
+    }
+
+    /// <summary>
+    /// The variables a run on <paramref name="environment"/> gets, each with whether it came from the
+    /// every-environment set: <see cref="Resolve"/>'s answer, for the settings view, values and all.
+    /// The values never leave the dashboard for a secret; the view masks them.
+    /// </summary>
+    public IReadOnlyList<(StoredVariable Variable, bool ForAll)> Layered(string projectPath, string environment)
+    {
+        lock (_gate)
+        {
+            return DashboardVariables.Merge(SetsOf(projectPath), environment);
+        }
+    }
+
+    // A file name, for display: anything longer or stranger is not one, and is dropped rather than refused.
+    private static string? OriginOf(string? origin) =>
+        origin is { Length: > 0 and <= 260 } && !origin.Any(char.IsControl) ? origin : null;
+
+    // Called with the gate held.
+    private IReadOnlyList<StoredVariableSet> SetsOf(string projectPath) => DashboardVariables.SetsOf(_data, projectPath);
+
+    /// <summary>
+    /// The saved variables, or none. A file that will not parse is moved aside rather than overwritten
+    /// by the next save, as the project list is.
+    /// </summary>
+    private static VariablesData Read(string path, out string? problem, out bool writable)
+    {
+        problem = null;
+        writable = true;
+
+        if (!File.Exists(path))
+        {
+            return VariablesData.Empty;
+        }
+
+        try
+        {
+            return DashboardVariables.Load(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            writable = false;
+            problem = $"The run variables in {path} could not be read ({ex.Message}). Runs start without them until the dashboard restarts.";
+            return VariablesData.Empty;
+        }
+        catch (JsonException ex)
+        {
+            var backup = path + ".bak";
+            try
+            {
+                File.Move(path, backup, overwrite: true);
+                problem = $"The run variables in {path} could not be read ({ex.Message}). They were kept as {backup}, and runs start without them.";
+            }
+            catch (Exception move) when (move is IOException or UnauthorizedAccessException)
+            {
+                writable = false;
+                problem = $"The run variables in {path} could not be read ({ex.Message}), and could not be moved aside ({move.Message}). Runs start without them until the dashboard restarts.";
+            }
+
+            return VariablesData.Empty;
+        }
+    }
+}

@@ -845,3 +845,71 @@ pre .ln { display: block; }
 .grid-bar { flex-wrap: wrap; gap: 8px 12px; }
 .grid-run { flex: 0 1 220px; min-width: 160px; }
 .gf-content { display: flex; flex-direction: column; gap: 8px; min-height: 60vh; }
+
+/* Run variables */
+.vars-scope { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.vars-scope .mud-select { min-width: 200px; max-width: 280px; }
+.vars-hint { font-size: 12px; }
+.vars-intro { font-size: 13px; margin: 8px 0; }
+.vars-inherited { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 13px; }
+.vars-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.vars-table th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 4px; }
+.vars-table th:nth-child(3), .vars-table th:nth-child(4) { width: 64px; }
+.vars-table th:nth-child(3) { text-align: center; }
+/* From the top, with every control one height: the name's cell grows by a label under its input. */
+.vars-table td { padding: 2px 4px; vertical-align: top; }
+.vars-table .vars-input { height: 30px; }
+.vars-table td .mud-icon-button { width: 30px; height: 30px; }
+.vars-input { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; font-family: var(--mono, monospace); padding: 4px 6px; border: 1px solid var(--line-2); border-radius: var(--r-control); background: var(--bg-2); color: inherit; }
+.vars-secret input { display: block; width: 16px; height: 16px; margin: 7px auto; }
+.vars-empty { padding: 8px 4px; }
+.rb-vars { flex: none; }
+.vars-add { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.vars-import-btn { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; padding: 4px 8px; border-radius: var(--r-control); cursor: pointer; color: var(--accent); }
+.vars-import-btn:hover { background: var(--accent-soft); }
+.vars-import-btn:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.vars-import-btn.busy { opacity: .6; cursor: progress; }
+.vars-import { border: 1px solid var(--line-2); border-radius: var(--r-control); padding: 8px 10px; margin-bottom: 8px; background: var(--bg-2); }
+.vars-import-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
+.vars-skipped { margin: 6px 0 0; padding-left: 18px; font-size: 12px; }
+.vars-skipped li { margin: 2px 0; overflow-wrap: anywhere; }
+.vars-import-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.vars-share { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.vars-share label { display: flex; flex-direction: column; gap: 4px; }
+.vars-share p { margin: 0; overflow-wrap: anywhere; }
+.vars-share textarea { resize: vertical; min-height: 64px; overflow-wrap: anywhere; }
+.vars-share-warn { color: var(--fail); }
+.vars-change { display: inline-block; font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 999px; margin: 2px 4px 0 0; }
+.vars-change.added { color: var(--pass); background: color-mix(in srgb, var(--pass) 12%, transparent); }
+.vars-change.changed { color: var(--accent); background: var(--accent-soft); }
+.vars-origin { font-size: 11px; overflow-wrap: anywhere; }
+.vars-removed { font-size: 12px; color: var(--fail); margin: 6px 0 0; overflow-wrap: anywhere; }
+
+/* Settings */
+.set-tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.set-tools .mud-select { min-width: 160px; max-width: 240px; flex: none; }
+.set-filter { flex: 1 1 220px; min-width: 0; font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--line-2); border-radius: var(--r-control); background: var(--bg-2); color: inherit; }
+.set-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.set-intro { font-size: 13px; margin: 8px 0; }
+.set-scroll { overflow: auto; max-height: 62vh; border: 1px solid var(--line-2); border-radius: var(--r-control); }
+.set-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.set-table th { position: sticky; top: 0; z-index: 1; background: var(--bg-2); text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--line-2); white-space: nowrap; }
+.set-table td { padding: 6px 8px; vertical-align: top; border-bottom: 1px solid var(--line-2); }
+.set-key { min-width: 220px; }
+.set-name { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.set-var { display: block; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.set-flag { display: inline-block; font-size: 11px; color: var(--skip); margin-top: 2px; }
+tr.unknown .set-name { font-style: italic; }
+.set-val { font-family: var(--mono, monospace); font-size: 12px; overflow-wrap: anywhere; max-width: 260px; }
+.set-over { min-width: 140px; }
+.set-scope { display: block; font-size: 11px; }
+.set-actions { display: flex; gap: 10px; margin-top: 2px; }
+.set-edit { display: flex; flex-direction: column; gap: 6px; min-width: 220px; }
+.set-secret { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+.set-edit-actions { display: flex; gap: 6px; }
+.set-edit-problem { font-size: 12px; }
+.set-effective { font-weight: 600; }
+.set-source { display: block; font-family: inherit; font-weight: 400; font-size: 11px; color: var(--muted); }
+.set-source.override { color: var(--accent); }
+.set-source.inherited { color: var(--skip); }
+.set-empty { padding: 12px 8px; }

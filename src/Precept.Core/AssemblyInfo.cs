@@ -8,3 +8,6 @@ using System.Runtime.CompilerServices;
 // The dashboard tool compiles against the same protocol records as the runner, so the two cannot
 // drift apart; the protocol is not part of the API a test author sees.
 [assembly: InternalsVisibleTo("Precept.Dashboard")]
+
+// The MCP server says which variables a file holds, and has to read it exactly as the runner will.
+[assembly: InternalsVisibleTo("Precept.Mcp")]

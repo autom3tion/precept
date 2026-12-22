@@ -23,6 +23,7 @@ It is the reference a pipeline is written against.
 - [Test data values: a second namespace](#test-data-values-a-second-namespace)
 - [Variables Precept reads but does not own](#variables-precept-reads-but-does-not-own)
 - [What has no variable](#what-has-no-variable)
+- [Variables from a file](#variables-from-a-file)
 - [Working with them](#working-with-them)
 
 ## The rule
@@ -379,8 +380,68 @@ command-line options from a file:
 { "commandLineOptions": { "precept-environment": "stage" } }
 ```
 
-`.runsettings` does nothing here at all. It is VSTest-only, and Precept runs on
-Microsoft.Testing.Platform.
+`dotnet test` and `dotnet run` do not read a `.runsettings` file by themselves. Its environment
+variables can be passed to a run, as the next section shows. Nothing else in it applies.
+The dashboard can also import them for the runs it starts: see
+[Importing a .runsettings file](dashboard.md#importing-a-runsettings-file).
+
+## Variables from a file
+
+Secrets are often kept as environment variables in a file outside source control: a `.runsettings`
+file for Visual Studio, or a `.env` file. `--precept-variables` sets a run's variables from either:
+
+```bash
+dotnet run --project tests/Acme.Tests -- --precept-variables stage.runsettings
+dotnet run --project tests/Acme.Tests -- --precept-variables .env.stage
+```
+
+The content decides the format, so the file can have any name. A file that starts with `<` is read as
+`.runsettings`, and only its `EnvironmentVariables` section is used:
+
+```xml
+<RunSettings>
+  <RunConfiguration>
+    <EnvironmentVariables>
+      <PRECEPT_ENVIRONMENT>stage</PRECEPT_ENVIRONMENT>
+      <PRECEPT_AUTH__CLIENTSECRET>…</PRECEPT_AUTH__CLIENTSECRET>
+    </EnvironmentVariables>
+  </RunConfiguration>
+</RunSettings>
+```
+
+Anything else is read as `KEY=VALUE` lines, with `#` comments, an optional `export`, and quotes
+around a value that needs them. `$NAME` is not expanded:
+
+```bash
+PRECEPT_ENVIRONMENT=stage
+PRECEPT_AUTH__CLIENTSECRET='…'
+```
+
+Variables saved in the dashboard can be used too, for the environment the run is against. Put the
+project file after `dashboard:`. See
+[Using them outside the dashboard](dashboard.md#run-variables-outside-the-dashboard).
+
+```bash
+dotnet run --project tests/Acme.Tests -- --precept-variables dashboard:tests/Acme.Tests/Acme.Tests.csproj
+```
+
+The option is optional. Without it Precept looks for no file, even when one is beside the project.
+
+- **They are set first.** The environment, `PRECEPT_*` settings, `{{env:NAME}}` in test data and your
+  own `Environment.GetEnvironmentVariable` calls all see them. Variables that .NET reads as the
+  process starts, such as many of the `DOTNET_*` ones, come too late.
+- **A variable that is already set wins.** A build agent, or a variable typed before the command, stays
+  in charge. The run lists the names it did not take from the file. The names of settings, which start
+  `PRECEPT_`, are compared without case.
+- **A different environment is pointed out.** The run warns when the file sets `PRECEPT_ENVIRONMENT`
+  to one environment and the run is against another.
+- **A file that cannot be read stops the run**, before any test starts.
+- **Values are never printed.** The run prints names only.
+- **The file is UTF-8**, or UTF-16 with a byte order mark. It can also be a pipe, for secrets that
+  another command decrypts: `--precept-variables <(sops -d stage.env)`.
+
+A relative path is resolved from the folder the command is run in. List every file that holds a
+secret in `.gitignore`.
 
 ## Working with them
 
@@ -402,6 +463,11 @@ visible in the first line of output:
 The unit is `classes` or `tests` depending on `ParallelScope`, the filter clause appears only when
 the configuration filter actually removed something, and the missing-overlay warning is suppressed
 for `local` — which has no overlay by design.
+
+For runs you start from the dashboard, set them once per project and environment under
+**Variables** rather than in your shell. See [Run variables](dashboard.md#run-variables).
+**Project settings** lists every setting of a project with the variable that sets it, and where
+the value a run gets comes from. See [Project settings](dashboard.md#project-settings).
 
 On CI, keep endpoints and project names in `precept.json` where they can be reviewed, and pass only
 the credentials — the four marked **Credential** above, plus `ConnectionStrings` — from the build's

@@ -31,7 +31,8 @@ public static class PreceptTestApplicationBuilderExtensions
             ?? throw new InvalidOperationException(
                 "Precept could not determine the test assembly. Pass it explicitly to AddPrecept().");
 
-        builder.CommandLine.AddProvider(() => new PreceptCommandLineProvider());
+        var commandLine = new PreceptCommandLineProvider();
+        builder.CommandLine.AddProvider(() => commandLine);
 
         // Settings and the run's container are built inside the factory rather than here, because
         // --precept-environment decides which precept.{environment}.json is loaded and the command
@@ -43,9 +44,15 @@ public static class PreceptTestApplicationBuilderExtensions
             {
                 var options = platformServices.GetCommandLineOptions();
 
-                var settings = PreceptSettings.Load(
-                    Path.GetDirectoryName(assembly.Location),
-                    PreceptCommandLineProvider.ReadEnvironment(options));
+                // First of all, because PRECEPT_ENVIRONMENT may be in the file, and everything read
+                // after this — settings, test data, the project's own startup — reads the process.
+                var basePath = Path.GetDirectoryName(assembly.Location);
+                var requested = PreceptCommandLineProvider.ReadEnvironment(options);
+                var variables = commandLine.ReadVariables(options, () => PreceptSettings.ResolveEnvironment(basePath, requested)) is { } file
+                    ? RunVariables.Apply(file.Path, file.Content, Environment.GetEnvironmentVariables().Keys.Cast<string>(), Environment.SetEnvironmentVariable)
+                    : null;
+
+                var settings = PreceptSettings.Load(basePath, requested);
 
                 var startup = CreateStartup(assembly);
 
@@ -74,7 +81,8 @@ public static class PreceptTestApplicationBuilderExtensions
                     PreceptCommandLineProvider.ReadListTestsJson(options),
                     PreceptCommandLineProvider.ReadTestsFile(options),
                     capabilities.Capabilities.OfType<PreceptTrxReportCapability>().SingleOrDefault(),
-                    platformServices.GetOutputDevice());
+                    platformServices.GetOutputDevice(),
+                    variables);
             });
 
         return builder;

@@ -66,11 +66,12 @@ and the two never overwrite each other's output. Add the configurations to the s
 An environment variable or `--precept-environment` still overrides the build configuration, which
 keeps CI in charge of its own runs.
 
-> `.runsettings` does **not** work here. It is a VSTest concept, and Precept is a
-> Microsoft.Testing.Platform framework with no VSTest bridge: `dotnet test --settings …` runs zero
-> tests and exits 5. The platform has no `--settings` option at all. Its replacement is
-> `testconfig.json` in the project directory, which sets any runner option and is copied to the
-> output as `{AssemblyName}.testconfig.json`:
+> `dotnet test` and `dotnet run` do **not** read `.runsettings` by themselves. It is a VSTest concept,
+> and Precept is a Microsoft.Testing.Platform framework with no VSTest bridge: `dotnet test
+> --settings …` runs zero tests and exits 5. The environment variables in one can be passed to a run
+> with [`--precept-variables`](environment-variables.md#variables-from-a-file). For everything else
+> the replacement is `testconfig.json` in the project directory, which sets any runner option and is
+> copied to the output as `{AssemblyName}.testconfig.json`:
 >
 > ```json
 > { "commandLineOptions": { "precept-environment": "stage" } }

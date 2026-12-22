@@ -72,6 +72,7 @@ public class McpToolTests
 
         Check.Contains($"Resolves to **{PreceptSettings.DefaultEnvironment}**", answer, "nothing else supplied one");
         Check.Contains("normal case for the default environment", answer, "and a missing overlay is not a fault there");
+        Check.Contains("precept_explain_secrets", answer, "secrets are in no overlay, and this is the tool that finds them");
     }
 
     [Test("precept.json is consulted, and its overlay reported as present")]
@@ -514,6 +515,15 @@ public class McpToolTests
 
         Check.Contains("No known Precept failure mode matches", answer, "inventing a configuration cause here would mislead");
         Check.Contains("precept_diagnose_project", answer, "and the answer points at the check that would settle it");
+    }
+
+    [Test("A .runsettings symptom is answered with the option that takes its variables")]
+    public void FailureLookupExplainsRunSettings()
+    {
+        var answer = ExplainTools.ExplainFailure("my .runsettings file seems to be ignored");
+
+        Check.Contains("--precept-variables", answer, "its environment variables can be used");
+        Check.Contains("testconfig.json", answer, "and everything else in it has a replacement");
     }
 
     [Test("An empty symptom asks for one rather than matching everything")]

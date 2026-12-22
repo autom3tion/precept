@@ -19,7 +19,7 @@ internal sealed class UiHub(SessionStore store, CancellationToken stopping)
     /// A page's own commands are small; anything past this is a broken page, closed to reconnect. The
     /// largest is a run of picked tests, whose ids are full method names and can run to a few hundred each.
     /// </summary>
-    public const int MaxCommandBytes = 64 * 1024;
+    public const int MaxCommandBytes = UiCommand.MaxBytes;
 
     private readonly ConcurrentDictionary<Guid, UiClient> _clients = new();
     private readonly WatchBoard _board = new();

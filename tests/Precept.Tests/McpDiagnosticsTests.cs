@@ -1,4 +1,5 @@
 using Precept.Mcp.Diagnostics;
+using Precept.Mcp.Projects;
 using Precept.Tooling.Projects;
 
 namespace Precept.Tests;
@@ -330,17 +331,82 @@ public class McpDiagnosticsTests
 
     // PMCP005
 
-    [Test("A .runsettings file is reported as read by nothing")]
-    public async Task RunSettingsIsIgnoredHere()
+    private const string OnlyVariables =
+        "<RunSettings><RunConfiguration><EnvironmentVariables><TOKEN>hunter2</TOKEN></EnvironmentVariables></RunConfiguration></RunSettings>";
+
+    [Test("A .runsettings file with only variables is a note")]
+    public async Task RunSettingsWithVariables()
     {
-        using var project = new McpProject().File("ci.runsettings", "<RunSettings />");
+        using var project = new McpProject().File("local.runsettings", OnlyVariables);
 
         var finding = Reported(
             ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
             "PMCP005",
-            "Microsoft.Testing.Platform does not read .runsettings at all");
+            "a run from a shell does not get these");
 
+        Check.Contains("Visual Studio", finding.Detail, "who does apply the file");
+        Check.Equal(Severity.Info, finding.Severity, "it is how Visual Studio gets its secrets, and nothing is wrong");
+        Check.Contains("--precept-variables", finding.Fix!, "how any other run gets them");
+    }
+
+    [Test("A .runsettings file with other settings is a warning")]
+    public async Task RunSettingsWithOtherSettings()
+    {
+        using var project = new McpProject()
+            .File("ci.runsettings", "<RunSettings><MSTest /></RunSettings>")
+            .File("local.runsettings", OnlyVariables);
+
+        var finding = Reported(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP005",
+            "the settings are ignored");
+
+        Check.Contains("ci.runsettings", finding.Detail, "the file at fault");
+        Check.Contains("local.runsettings", finding.Detail, "and the other one, in the same finding");
+        Check.Equal(Severity.Warning, finding.Severity, "those settings are not in effect, and nothing else says so");
         Check.Contains("testconfig.json", finding.Fix!, "the fix names the replacement");
+    }
+
+    [Test("A diagnosis reads no .env file")]
+    public async Task DotEnvIsNotRead()
+    {
+        // Unreadable content would be no proof, since only .runsettings files are reported; the source list is.
+        using var project = new McpProject().File(".env", "TOKEN=hunter2").File("local.runsettings", OnlyVariables);
+
+        var read = VariableSources.Find(await project.LoadAsync(), requested: null, ".runsettings");
+
+        Check.Equal("local.runsettings", Path.GetFileName(read.Single().Path), "it has no use for the other, which holds secrets");
+    }
+
+    [Test("A malformed .runsettings file is a warning without its content")]
+    public async Task RunSettingsMalformed()
+    {
+        using var project = new McpProject().File("local.runsettings", "<RunSettings><hunter2></RunSettings>");
+
+        var finding = Reported(
+            ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()),
+            "PMCP005",
+            "the file cannot be read");
+
+        Check.Contains("not valid XML", finding.Detail, "what is wrong with it");
+        Check.Equal(Severity.Warning, finding.Severity, "no run can use it");
+        Check.False(finding.Detail.Contains("hunter2", StringComparison.Ordinal), "and the file may hold secrets");
+    }
+
+    [Test("A .runsettings file beside the solution is found")]
+    public async Task RunSettingsBesideTheSolution()
+    {
+        using var project = new McpProject().Above("App.slnx").Above("local.runsettings", OnlyVariables);
+
+        Reported(ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()), "PMCP005", "Visual Studio selects one per solution");
+    }
+
+    [Test("A .env file is not a .runsettings finding")]
+    public async Task DotEnvIsNotRunSettings()
+    {
+        using var project = new McpProject().File(".env", "TOKEN=hunter2");
+
+        Silent(ProjectDiagnostics.Run(await project.LoadAsync(), McpProject.Machine()), "PMCP005", "nobody expects a tool to read .env by itself");
     }
 
     [Test("A project with no .runsettings is not told about them")]
@@ -680,7 +746,7 @@ public class McpDiagnosticsTests
         using var project = new McpProject()
             .File("global.json", """{ "test": { "runner": "Microsoft.Testing.Platform" } }""")
             .File("Checkout.feature", "Feature: Checkout")
-            .File("ci.runsettings", "<RunSettings />")
+            .File("ci.runsettings", "<RunSettings><MSTest /></RunSettings>")
             .File("precept.json", """{ "Reporting": { "Teams": { "WebhookUrl": "https://example.com" } } }""");
 
         var context = await project.LoadAsync();

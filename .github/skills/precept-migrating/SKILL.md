@@ -12,7 +12,7 @@ description: "Use when moving an existing .NET test suite to Precept — migrate
 3. **Map constructs** with the table below, one class or feature at a time, writing each test by `precept-writing-tests`. Keep the old test's name and category so the inventory can be matched back.
 4. **Replace waits with assertions.** Every `Thread.Sleep`, `WebDriverWait`, polling loop and `Task.Delay` becomes `Assert.Eventually(() => …)` or a web-first assertion on a locator.
 5. **Decide parallelism deliberately.** Precept runs classes in parallel by default. A fixture that relied on ordering, shared static state or a single database row gets `[NonParallelizable]` or a rewrite; do not lower `MaxParallelism` for the whole suite to hide it.
-6. **Move configuration.** `.runsettings` is not read by the platform at all; `app.config` and `appsettings.json` keys go into `precept.json` sections — Precept's for the modules, a section of your own bound with `AddPreceptSettings<T>()` for the rest — and secrets into `PRECEPT_*` variables.
+6. **Move configuration.** From a `.runsettings` file only the environment variables can be kept, passed to a run with `--precept-variables`; move its other settings. `app.config` and `appsettings.json` keys go into `precept.json` sections — Precept's for the modules, a section of your own bound with `AddPreceptSettings<T>()` for the rest — and secrets into `PRECEPT_*` variables.
 7. **Account for every entry in the inventory**: migrated, merged into another test, or dropped with a written reason. `--list-tests` on the new project must show the migrated count, and a run must be green or every failure classified as product, environment or migration.
 
 ## Mapping
@@ -38,4 +38,4 @@ description: "Use when moving an existing .NET test suite to Precept — migrate
 | RestSharp/`HttpClient` request and `JsonConvert.DeserializeObject<T>` | `Rest.Get("/path").SendAsync()`, `Assert.That(response).Json<T>()` / `JsonAt("field")` |
 | `.runsettings`, `appsettings.json`, `Environment.GetEnvironmentVariable` | `precept.json` and overlays, a bound settings class, `PRECEPT_*` and `{{env:NAME}}` in test data |
 
-Done when every inventory line has an outcome, `--list-tests` on the new project matches the migrated count, the suite runs without a sleep in it, and no `.runsettings` or `specflow.json` is left behind to suggest it is still read.
+Done when every inventory line has an outcome, `--list-tests` on the new project matches the migrated count, the suite runs without a sleep in it, and no `specflow.json`, or `.runsettings` holding more than environment variables, is left behind to suggest it is still read.

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Precept.Dashboard.Projects;
 
 namespace Precept.Dashboard.Client.Wire;
 
@@ -16,4 +17,8 @@ namespace Precept.Dashboard.Client.Wire;
 [JsonSerializable(typeof(RunMessage))]
 [JsonSerializable(typeof(UiCommand))]
 [JsonSerializable(typeof(FrameMeta))]
+[JsonSerializable(typeof(VariablesImport))]
+[JsonSerializable(typeof(SharedStringOpen))]
+[JsonSerializable(typeof(SharedStringMake))]
+[JsonSerializable(typeof(SharedStringAnswer))]
 internal sealed partial class WireJson : JsonSerializerContext;

@@ -98,6 +98,11 @@
 
   <ItemGroup>
     <!-- Linked at the repository's assets, not copied into wwwroot, so the logo has one source. -->
+    <!--
+      The settings view's keys, types and defaults: the committed schema eng/schema.sh writes from the
+      settings types themselves, so the dashboard needs no reference to the modules to know them.
+    -->
+    <EmbeddedResource Include="../../docs/site/precept.schema.json" LogicalName="precept.schema.json" />
     <EmbeddedResource Include="../../assets/precept-icon.svg" LogicalName="wwwroot/icon.svg" />
     <EmbeddedResource Include="../../assets/precept-icon.png" LogicalName="wwwroot/icon.png" />
     <EmbeddedResource Include="$(PkgMicrosoft_Playwright)/.playwright/package/lib/vite/traceViewer/**" LogicalName="traceviewer/%(RecursiveDir)%(Filename)%(Extension)" />

@@ -581,7 +581,8 @@ internal static class ModuleTools
             """,
             "`dotnet test` needs the platform runner declared — a global.json with " +
             "{\"test\": {\"runner\": \"Microsoft.Testing.Platform\"}} — or it fails outright on the .NET 10 " +
-            "SDK. `.runsettings` is VSTest-only and is read by nothing here. precept_diagnose_project " +
+            "SDK. From a `.runsettings` file only the environment variables can be used, by passing it with " +
+            "--precept-variables. precept_diagnose_project " +
             "checks both.",
             $"{Home}#running"),
 

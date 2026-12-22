@@ -73,14 +73,16 @@ public class RunLauncherTests
          new("t3", "Signs in", "Login", "Acme.Login", [], null, null, 1)],
         "0.13.0", false, false, null, DateTimeOffset.UtcNow);
 
-    private static (RunLauncher Launcher, HeldRunner Runner, List<LaunchView> Changes) Launcher(ProjectView? project = null, TestListing? listing = null, List<string>? folders = null)
+    private static (RunLauncher Launcher, HeldRunner Runner, List<LaunchView> Changes) Launcher(ProjectView? project = null, TestListing? listing = null, List<string>? folders = null,
+        Func<string, string, ResolvedVariables>? variables = null)
     {
         var runner = new HeldRunner();
         var changes = new List<LaunchView>();
         var launcher = new RunLauncher(runner,
             id => id == "p1" ? project ?? Ready : null, id => id == "p1" ? listing ?? Listing : null,
             v => { lock (changes) { changes.Add(v); } }, (_, _, _) => { },
-            folder => { if (folders is not null) { lock (folders) { folders.Add(folder); } } });
+            folder => { if (folders is not null) { lock (folders) { folders.Add(folder); } } },
+            variables);
         return (launcher, runner, changes);
     }
 
@@ -110,6 +112,52 @@ public class RunLauncherTests
         Check.Equal(0, app.Environment.Count, "nothing about the dashboard is handed to the run");
         Check.Equal(ProjectBuild.Folder(Ready.Path), app.WorkingDirectory, "in the project folder");
         await Eventually.Until(() => Saw(changes, c => c.State == LaunchState.Running), "the page is told it runs");
+    }
+
+    [Test("The app is handed the environment's variables and the build none; the page is told their names only")]
+    public async Task VariablesReachTheAppOnly()
+    {
+        var asked = new List<(string Project, string Environment)>();
+        var (launcher, runner, _) = Launcher(variables: (path, environment) =>
+        {
+            asked.Add((path, environment));
+            return new ResolvedVariables(new Dictionary<string, string> { ["PRECEPT_API__TOKEN"] = "s3cret", ["PRECEPT_WEB__HEADLESS"] = "false" }, null);
+        });
+
+        Check.True(launcher.Start(new RunRequest("p1", null, "all", null, null)) is null, "accepted");
+        Check.Equal(("/src/Acme/Acme.Tests.csproj", "local"), asked.Single(), "asked once, for the default environment by name");
+        Check.Equal("PRECEPT_API__TOKEN,PRECEPT_WEB__HEADLESS", string.Join(",", launcher.Current("p1")!.Variables!), "the launch names them");
+        Check.False(JsonSerializer.Serialize(launcher.Current("p1")!, DashboardProtocol.Json).Contains("s3cret", StringComparison.Ordinal), "and never says what they hold");
+
+        await Eventually.Until(() => runner.Started.Count == 1, "building");
+        Check.Equal(0, runner.Started[0].Spec.Environment.Count, "the build gets none");
+        runner.Started[0].Process.Exit(0);
+        await Eventually.Until(() => runner.Started.Count == 2, "the app started");
+        Check.Equal("s3cret", runner.Started[1].Spec.Environment["PRECEPT_API__TOKEN"], "the app gets them");
+        Check.Equal(1, asked.Count, "read once, at the press of Run");
+    }
+
+    [Test("A run handed variables is told the environment they are for, even the default")]
+    public async Task VariablesNameTheirEnvironment()
+    {
+        var (launcher, runner, _) = Launcher(variables: (_, _) => new ResolvedVariables(new Dictionary<string, string> { ["TOKEN"] = "s3cret" }, null));
+
+        Check.True(launcher.Start(new RunRequest("p1", null, "all", null, null)) is null, "accepted");
+        await Eventually.Until(() => runner.Started.Count == 1, "building");
+        runner.Started[0].Process.Exit(0);
+        await Eventually.Until(() => runner.Started.Count == 2, "the app started");
+
+        Check.True(Pair(runner.Started[1].Spec, "--precept-environment", "local"), "precept.json may have changed since, and these are local's credentials");
+    }
+
+    [Test("A launch whose variables cannot be handed over does not start")]
+    public void VariablesRefuseLaunch()
+    {
+        var (launcher, runner, _) = Launcher(variables: (_, _) => new ResolvedVariables(new Dictionary<string, string>(), "DOTNET_STARTUP_HOOKS cannot be set here."));
+
+        Check.Equal("DOTNET_STARTUP_HOOKS cannot be set here.", launcher.Start(new RunRequest("p1", "staging", "all", null, null)), "refused with the reason");
+        Check.True(launcher.Current("p1") is null, "no launch");
+        Check.Equal(0, runner.Started.Count, "nothing built");
     }
 
     [Test("A launch names what it was asked to run, so a page that did not click Run can say it too")]

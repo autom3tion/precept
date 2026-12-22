@@ -134,14 +134,20 @@ internal sealed class DashboardServer : IAsyncDisposable
             (projectPath, ct) => ProjectInspector.InspectAsync(projectPath, ct),
             changed: view =>
             {
-                broadcastProjects(UiMessages.Project(view));
+                projects!.ProjectChanged(view);
                 watcher?.ProjectsChanged();
             },
             removed: id => projects!.ProjectRemoved(id),
             foldersChanged: () => projects!.FoldersChanged(),
             latestRun: history is null ? null : history.LatestOf);
         var lister = new TestLister(new ProcessRunner(), () => Path.Combine(Path.GetTempPath(), $"precept-tests-{Guid.NewGuid():N}.json"));
-        projects = new ProjectsHub(catalog, broadcastProjects, lister, store.Gate, new ProcessRunner(), stopping);
+        var variables = new VariableStore(DashboardVariables.PathBeside(addressFile));
+        if (variables.LoadProblem is { } variablesProblem)
+        {
+            await Console.Error.WriteLineAsync($"[Precept] {variablesProblem}").ConfigureAwait(false);
+        }
+
+        projects = new ProjectsHub(catalog, broadcastProjects, lister, store.Gate, new ProcessRunner(), stopping, variables);
         hub.Projects = projects;
         var historyHub = new HistoryHub(history, historyProblem, id => catalog.Find(id)?.Path, broadcastProjects);
         hub.History = historyHub;
@@ -248,6 +254,13 @@ internal sealed class DashboardServer : IAsyncDisposable
             ArtifactEndpoint.Serve(context, store, history, run, path));
         app.MapPost("/api/trace", (string? run, string? path) =>
             ArtifactEndpoint.IssueTrace(store, history, viewer, viewerPort, run, path));
+
+        // The key is checked above like every other /api route. Over HTTP rather than the page's
+        // socket: a command there is capped at UiHub.MaxCommandBytes, and JSON writes every '<' of an
+        // XML file as six characters. Reading a file saves nothing, so a stray request changes nothing.
+        app.MapPost("/api/variables-file", VariablesImportEndpoint.HandleAsync);
+        app.MapPost("/api/shared-string/open", SharedStringEndpoint.OpenAsync);
+        app.MapPost("/api/shared-string/make", context => SharedStringEndpoint.MakeAsync(context, catalog.Find, variables));
 
         StaticAssets.Map(app);
 
