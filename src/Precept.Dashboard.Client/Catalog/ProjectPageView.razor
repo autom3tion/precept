@@ -7,6 +7,7 @@
 @inject BrowserPage Browser
 @inject Preferences Preferences
 @inject RenderSchedule Schedule
+@inject IDialogService Dialogs
 
 @if (Projects.Project(ProjectId) is not { } project)
 {
@@ -35,6 +36,12 @@ else
                 </span>
                 <div class="pv-actions">
                     <EnvironmentPicker Project="project" />
+                    @{ var handed = Projects.EffectiveVariables(ProjectId, Page.EnvironmentOf(project)).Count; }
+                    @* Beside the environment, because a set belongs to one: the count is what the picked environment's runs get. *@
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Key" Disabled="@(project.Facts is null)"
+                               title="Environment variables handed to this project's runs" OnClick="@(() => OpenVariablesAsync(project))">@(handed > 0 ? $"Variables · {handed}" : "Variables")</MudButton>
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Tune" Disabled="@(project.Facts is null)"
+                               title="Every setting on the picked environment, where each value comes from, and an override for any of them" OnClick="@(() => OpenSettingsAsync(project))">Project settings</MudButton>
                     @* The dashboard skips a listing while the project's tests run, and cannot build a project it could not inspect. *@
                     <MudButton Variant="Variant.Outlined" Size="Size.Small" Class="needs-connection" StartIcon="@Icons.Material.Filled.Refresh"
                                Disabled="@(project.Facts is null || active || Page.IsRefreshing(ProjectId))" aria-busy="@(Page.IsRefreshing(ProjectId) ? "true" : "false")"
@@ -158,6 +165,21 @@ else
     }
 
     private void ShowSub(string sub) => _tests?.ShowSection(sub);
+
+    private async Task OpenSettingsAsync(ProjectView project)
+    {
+        var parameters = new DialogParameters<SettingsDialog> { { d => d.Project, project }, { d => d.Environment, Page.EnvironmentOf(project) } };
+        await Dialogs.ShowAsync<SettingsDialog>($"Project settings · {CatalogText.NameOf(project)}", parameters,
+            new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.ExtraLarge, FullWidth = true });
+    }
+
+    // Opens on the environment picked for the next run, which is the set a reader most likely came to change.
+    private async Task OpenVariablesAsync(ProjectView project)
+    {
+        var parameters = new DialogParameters<VariablesDialog> { { d => d.Project, project }, { d => d.Environment, Page.EnvironmentOf(project) is { Length: > 0 } env ? env : null } };
+        await Dialogs.ShowAsync<VariablesDialog>($"Run variables · {CatalogText.NameOf(project)}", parameters,
+            new DialogOptions { CloseOnEscapeKey = true, MaxWidth = MaxWidth.Medium, FullWidth = true });
+    }
 
     // The output is drawn again when it was replaced or trimmed, or when it grew.
     private long OutputVersion(IReadOnlyList<string> output) => ((long)Projects.OutputGeneration(ProjectId) << 32) | (uint)output.Count;

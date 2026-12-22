@@ -43,7 +43,10 @@ public class DashboardUiMessagesTests
         yield return ("tests, busy", UiMessages.Tests("p1", listing, busy: true));
         yield return ("output", UiMessages.Output("p1", ["Build succeeded."], reset: true));
         yield return ("launch", UiMessages.Launch("p1", new LaunchView("l1", "p1", LaunchState.Running, "r1", null, null, At, "All tests")));
+        yield return ("launch, with variables", UiMessages.Launch("p1", new LaunchView("l1", "p1", LaunchState.Running, "r1", null, null, At, "All tests") { Variables = ["PRECEPT_API__TOKEN"] }));
         yield return ("launchRefused", UiMessages.LaunchRefused("p1", "A run is already going."));
+        yield return ("variables", UiMessages.Variables("p1", [new VariableSetView(null, [new VariableView("SHARED", "1", false)]), new VariableSetView("ci", [new VariableView("PRECEPT_API__TOKEN", null, true)])]));
+        yield return ("variablesRefused", UiMessages.VariablesRefused("p1", "ci", "FOO is in the list twice."));
         yield return ("replayed", UiMessages.Replayed());
         yield return ("message", UiMessages.Message("r1", Encoding.UTF8.GetBytes("""{"type":"dropped","count":2}""")));
     }
@@ -75,7 +78,10 @@ public class DashboardUiMessagesTests
         ["tests, busy"] = """{"kind":"tests","id":"p1","busy":true}""",
         ["output"] = """{"kind":"output","id":"p1","lines":["Build succeeded."],"reset":true}""",
         ["launch"] = """{"kind":"launch","id":"p1","launch":{"id":"l1","projectId":"p1","state":"running","runId":"r1","startedAt":"2026-09-24T10:30:00+00:00","scope":"All tests"}}""",
+        ["launch, with variables"] = """{"kind":"launch","id":"p1","launch":{"id":"l1","projectId":"p1","state":"running","runId":"r1","startedAt":"2026-09-24T10:30:00+00:00","scope":"All tests","variables":["PRECEPT_API__TOKEN"]}}""",
         ["launchRefused"] = """{"kind":"launchRefused","id":"p1","reason":"A run is already going."}""",
+        ["variables"] = """{"kind":"variables","id":"p1","sets":[{"variables":[{"name":"SHARED","value":"1","secret":false}]},{"environment":"ci","variables":[{"name":"PRECEPT_API__TOKEN","secret":true}]}]}""",
+        ["variablesRefused"] = """{"kind":"variablesRefused","id":"p1","environment":"ci","reason":"FOO is in the list twice."}""",
         ["replayed"] = """{"kind":"replayed"}""",
         ["message"] = """{"kind":"message","session":"r1","message":{"type":"dropped","count":2}}""",
     };

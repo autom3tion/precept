@@ -1,10 +1,18 @@
+using Precept.Dashboard.Projects;
+
 namespace Precept.Dashboard;
 
 /// <summary>One page command, over the wire. Not every field applies to every <see cref="Kind"/>.</summary>
 public sealed record UiCommand(string? Kind, string? Run, string? TestId, string? Name, string? Mode, string? Path, string? Id)
 {
-    /// <summary>A run's environment; null for the project's default.</summary>
+    /// <summary>
+    /// A run's environment; null for the project's default. For <c>setVariables</c>, the set's
+    /// environment; null for the set every environment gets.
+    /// </summary>
     public string? Environment { get; init; }
+
+    /// <summary>For <c>setVariables</c>: the whole set, replacing what was saved.</summary>
+    public IReadOnlyList<VariableEdit>? Variables { get; init; }
 
     /// <summary>A run's scope: "all", "suite", "tag" or "tests".</summary>
     public string? Scope { get; init; }

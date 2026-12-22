@@ -18,6 +18,12 @@ public enum LaunchState
 /// </summary>
 public sealed record LaunchView(string Id, string ProjectId, LaunchState State, string? RunId, int? ExitCode, string? Reason, DateTimeOffset StartedAt, string Scope)
 {
+    /// <summary>
+    /// The names of the variables the dashboard handed the run, never their values. Null for a launch
+    /// with none, so a launch message reads as it always did.
+    /// </summary>
+    public IReadOnlyList<string>? Variables { get; init; }
+
     /// <summary>Building or running: the launch still holds the project, and a second one is refused.</summary>
     [JsonIgnore]
     public bool IsActive => State is LaunchState.Building or LaunchState.Running;

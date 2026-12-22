@@ -382,6 +382,8 @@ command-line options from a file:
 
 `dotnet test` and `dotnet run` do not read a `.runsettings` file by themselves. Its environment
 variables can be passed to a run, as the next section shows. Nothing else in it applies.
+The dashboard can also import them for the runs it starts: see
+[Importing a .runsettings file](dashboard.md#importing-a-runsettings-file).
 
 ## Variables from a file
 
@@ -452,6 +454,11 @@ visible in the first line of output:
 The unit is `classes` or `tests` depending on `ParallelScope`, the filter clause appears only when
 the configuration filter actually removed something, and the missing-overlay warning is suppressed
 for `local` — which has no overlay by design.
+
+For runs you start from the dashboard, set them once per project and environment under
+**Variables** rather than in your shell. See [Run variables](dashboard.md#run-variables).
+**Project settings** lists every setting of a project with the variable that sets it, and where
+the value a run gets comes from. See [Project settings](dashboard.md#project-settings).
 
 On CI, keep endpoints and project names in `precept.json` where they can be reviewed, and pass only
 the credentials — the four marked **Credential** above, plus `ConnectionStrings` — from the build's

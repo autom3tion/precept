@@ -17,6 +17,8 @@ internal sealed record RunRequest(string ProjectId, string? Environment, string 
 /// Builds a project and runs its tests, one launch per project at a time. Every argument comes from
 /// the catalog's facts or the project's listing, never from the page: a request only picks among them.
 /// <c>changed</c> and <c>output</c> are raised outside the launcher's lock, so a handler may call back in.
+/// <c>variablesFor</c> is asked for the variables a run of a project file on an environment is
+/// handed; none when it is not given.
 /// </summary>
 internal sealed class RunLauncher(
     IProcessRunner runner,
@@ -24,10 +26,9 @@ internal sealed class RunLauncher(
     Func<string, TestListing?> listingFor,
     Action<LaunchView> changed,
     Action<string, IReadOnlyList<string>, bool> output,
-    Action<string> runStarting)
+    Action<string> runStarting,
+    Func<string, string, ResolvedVariables>? variablesFor = null)
 {
-    private static readonly IReadOnlyDictionary<string, string> NoVariables = new Dictionary<string, string>();
-
     // The run stamps its start with its own clock reading, a moment after the process began.
     private static readonly TimeSpan StartSlack = TimeSpan.FromSeconds(5);
 
@@ -140,6 +141,13 @@ internal sealed class RunLauncher(
                 return "Unknown run scope.";
         }
 
+        // Read once, at the press of Run: a set edited while the project builds is the next run's, not this one's.
+        var variables = variablesFor?.Invoke(project.Path, request.Environment ?? facts.DefaultEnvironment) ?? ResolvedVariables.None;
+        if (variables.Problem is { } problem)
+        {
+            return problem;
+        }
+
         Launch launch;
         lock (_gate)
         {
@@ -165,7 +173,8 @@ internal sealed class RunLauncher(
                 filter,
                 testIds,
                 scope,
-                DateTimeOffset.UtcNow);
+                DateTimeOffset.UtcNow,
+                variables.Variables);
             _launches[request.ProjectId] = launch;
         }
 
@@ -342,7 +351,9 @@ internal sealed class RunLauncher(
             runStarting(Path.Combine(Path.GetDirectoryName(app)!, RunRecord.FolderName));
 
             // No limit of the dashboard's own: the run has its RunTimeoutMinutes, and a long suite is not a hang.
-            var code = await StepAsync(launch, new ProcessSpec("dotnet", arguments, folder, NoVariables), limit: null, collect: null, becomes: LaunchState.Running, isApp: true);
+            // The variables go to the app alone. The build gets none, so a secret never reaches MSBuild,
+            // a binary log or a build server that outlives the launch.
+            var code = await StepAsync(launch, new ProcessSpec("dotnet", arguments, folder, launch.Variables), limit: null, collect: null, becomes: LaunchState.Running, isApp: true);
 
             // Gone before the page hears the launch ended, so an ended launch never has a file left behind.
             DeleteIdsFile();
@@ -538,9 +549,12 @@ internal sealed class RunLauncher(
         string? filter,
         IReadOnlyList<string>? testIds,
         string scope,
-        DateTimeOffset startedAt)
+        DateTimeOffset startedAt,
+        IReadOnlyDictionary<string, string> variables)
     {
         private readonly List<string> _pending = [];
+
+        public IReadOnlyDictionary<string, string> Variables { get; } = variables;
 
         public string Id { get; } = id;
 
@@ -595,6 +609,10 @@ internal sealed class RunLauncher(
             }
         }
 
-        public LaunchView View() => new(Id, ProjectId, State, RunId, ExitCode, Reason, startedAt, scope);
+        // The names only: the page shows that a run had variables, never what they held.
+        public LaunchView View() => new(Id, ProjectId, State, RunId, ExitCode, Reason, startedAt, scope)
+        {
+            Variables = Variables.Count == 0 ? null : [.. Variables.Keys.Order(StringComparer.OrdinalIgnoreCase)],
+        };
     }
 }
