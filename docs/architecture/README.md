@@ -12,7 +12,7 @@ Read the file for the area before changing it, and update it in the same change.
 | [reqnroll.md](reqnroll.md) | The two plugins, their packaging and settings, the step trace | `src/Precept.Reqnroll.*`, any `build/*.targets` |
 | [settings.md](settings.md) | Environment selection, variables files, the generated schema | Any settings class, `eng/schema.sh` |
 | [assertions.md](assertions.md) | The assertion engine | `src/Precept.Core/Assertions`, a module's assertions |
-| [mcp-server.md](mcp-server.md) | Why the server references every module, how a failure is matched to a cause, and where results are read from | `src/Precept.Mcp`, or adding a module |
+| [mcp-server.md](mcp-server.md) | Why the server references every module, how a failure is matched to a cause, where results are read from, and how filters and steps are matched without running the project | `src/Precept.Mcp`, or adding a module |
 | [conventions.md](conventions.md) | Where types and settings live, usings, packages, documentation, comments | Anything |
 | [building-and-testing.md](building-and-testing.md) | Traps in building, and how the framework tests itself | `tests`, `samples`, `eng/package-tests` |
 | [releasing.md](releasing.md) | Versions, publishing, release candidates | `.github`, `eng/*.sh` |

@@ -1,6 +1,6 @@
 # The MCP server
 
-Why the server references every module and what that costs its project file, how a failure is matched to a cause, where a run's results are read from, and what a filter is matched against.
+Why the server references every module and what that costs its project file, how a failure is matched to a cause, where a run's results are read from, what a filter is matched against, and how steps are found without running the project.
 
 ## The MCP server answers out of the real code, so it references every module
 
@@ -19,3 +19,15 @@ Why the server references every module and what that costs its project file, how
 ## A filter is matched against recorded tests, because listing them runs the project
 
 `precept_validate_filter` takes the project as an option, and matches against what `PreceptRuns` recorded: `--list-tests` would be exact, but it executes the project's code. It takes every run on disk and each test's newest result, because the newest run is often a filtered one. The answer says what that leaves out, and with no run it says the matches are not known, never that there are none. The count alone does not show the usual mistake: `smoke and not slwo` selects a believable number of tests and excludes nothing. So each operand is also tried by itself, through `TestFilterExpression.OperandsMatchingNone`, which is internal because only this tool needs it.
+
+## Steps are read as metadata and matched by Reqnroll
+
+`precept_find_steps` must not run the project and must not have matching rules of its own: a cucumber expression, a method name or an enum parameter that it read differently from Reqnroll would be a wrong answer given with confidence. Both hold because Reqnroll's `BindingSourceProcessor` takes a description of types, methods and attributes, not reflection objects (its IDE extension needs the same). `StepBindings` fills that description from a `MetadataLoadContext`, which loads no code, so not even an attribute's constructor runs, and hands the result to Reqnroll's `StepDefinitionMatchService`. The constraints behind the details:
+
+- A type read as metadata is not equal to `typeof(int)`, and Reqnroll compares with that. `Map` gives it the runtime's own type for the framework's and Reqnroll's types, and never looks up any other, because that would load the project.
+- A project's enum stays a `RuntimeBindingType`, which is where Reqnroll looks for the enums an expression may name. Converting to one needs a loaded type, so `Converter` answers for enums itself, and believes a `[TypeConverter]`.
+- An attribute derived from `[Given]` passes its sentence to the base in code. It is reported as not read, never skipped in silence.
+- `GetBestMatch` calls a lone candidate a match even when its arguments do not fit, because a run leaves that to the call. `Match` asks again for that one definition.
+- One file is offered for each assembly name. ASP.NET Core assemblies are often both beside the app and in the shared framework, and the context refuses the second.
+
+The assembly is the newest build in any configuration, and a source file newer than it is a warning: a step written since the build would otherwise be reported as missing, and written twice.

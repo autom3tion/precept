@@ -42,6 +42,13 @@ when the two runs used different environments or when one did not finish.
 tests from earlier runs that the filter matches, and names a term that matches none, which is usually
 a misspelled tag.
 
+In a Gherkin suite, `precept_find_steps` tells the agent whether a sentence already has a step
+definition, so that it does not write a second one. It answers with the method and its source line, or
+with the definitions that are worded most like it. Without a sentence it lists every definition and
+checks the feature files for steps that are undefined, ambiguous or outside their scope. It reads the
+built assembly, so build the project first. Two things it cannot see are a definition the project
+registers in code, and the sentence of an attribute of your own that derives from `[Given]`.
+
 Nothing has to be installed first. The server only reads. It reports what it finds with the edit that
 would fix it, and leaves the edit to you or your agent.
 
@@ -73,6 +80,8 @@ https://autom3tion.github.io/precept-docs/llms.txt
   browser or connection.
 - List tests with `dotnet run --project <dir> -- --list-tests`. Run some of them with
   `--precept-filter "smoke and not wip"`. A filter must not start with `@`.
+- Before writing a Gherkin step or its definition, build, and look the sentence up with
+  `precept_find_steps`. Use an existing step when it means the same.
 - If a run needs credentials, call `precept_explain_secrets` and use the command it gives. Do not
   open the file and do not ask for the values.
 - After a run, call `precept_read_results` for what failed, and again with a test's name for its log.
