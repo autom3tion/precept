@@ -25,6 +25,7 @@ builder.Services.AddSingleton(_ => new Toasts());
 builder.Services.AddSingleton<PageKey>();
 builder.Services.AddSingleton<ArtifactFiles>();
 builder.Services.AddSingleton<VariablesUpload>();
+builder.Services.AddSingleton<SharedStrings>();
 builder.Services.AddSingleton<DashboardConnection>();
 builder.Services.AddSingleton<ICommandChannel>(services => services.GetRequiredService<DashboardConnection>());
 builder.Services.AddSingleton(_ => new RunsState());

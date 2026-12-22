@@ -870,6 +870,11 @@ pre .ln { display: block; }
 .vars-skipped { margin: 6px 0 0; padding-left: 18px; font-size: 12px; }
 .vars-skipped li { margin: 2px 0; overflow-wrap: anywhere; }
 .vars-import-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.vars-share { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.vars-share label { display: flex; flex-direction: column; gap: 4px; }
+.vars-share p { margin: 0; overflow-wrap: anywhere; }
+.vars-share textarea { resize: vertical; min-height: 64px; overflow-wrap: anywhere; }
+.vars-share-warn { color: var(--fail); }
 .vars-change { display: inline-block; font-size: 11px; line-height: 16px; padding: 0 6px; border-radius: 999px; margin: 2px 4px 0 0; }
 .vars-change.added { color: var(--pass); background: color-mix(in srgb, var(--pass) 12%, transparent); }
 .vars-change.changed { color: var(--accent); background: var(--accent-soft); }

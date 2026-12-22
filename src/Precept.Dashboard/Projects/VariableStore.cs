@@ -169,7 +169,9 @@ internal sealed class VariableStore
     /// set, with the environment's own set on top of it. Names are checked again here, because the
     /// file is one anyone with the user's account can edit by hand.
     /// </summary>
-    public ResolvedVariables Resolve(string projectPath, string environment)
+    /// <param name="projectPath">The project file.</param>
+    /// <param name="environment">The environment, or null for the every-environment set alone.</param>
+    public ResolvedVariables Resolve(string projectPath, string? environment)
     {
         lock (_gate)
         {

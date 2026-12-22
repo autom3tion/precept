@@ -10,21 +10,7 @@ internal static class VariablesImportEndpoint
 
     internal static async Task<IResult> ReadAsync(HttpContext context)
     {
-        if (context.Request.ContentLength > VariablesImportReader.MaxBytes)
-        {
-            return TooBig();
-        }
-
-        // Read to one byte past the limit, so a body sent without a length is refused all the same.
-        var buffer = new byte[VariablesImportReader.MaxBytes + 1];
-        var length = 0;
-        int read;
-        while (length < buffer.Length && (read = await context.Request.Body.ReadAsync(buffer.AsMemory(length), context.RequestAborted)) > 0)
-        {
-            length += read;
-        }
-
-        if (length > VariablesImportReader.MaxBytes)
+        if (await RequestBody.ReadAsync(context, VariablesImportReader.MaxBytes) is not { } body)
         {
             return TooBig();
         }
@@ -32,7 +18,7 @@ internal static class VariablesImportEndpoint
         string text;
         try
         {
-            text = VariablesFile.Decode(new MemoryStream(buffer, 0, length));
+            text = VariablesFile.Decode(new MemoryStream(body));
         }
         catch (DecoderFallbackException)
         {

@@ -259,6 +259,8 @@ internal sealed class DashboardServer : IAsyncDisposable
         // socket: a command there is capped at UiHub.MaxCommandBytes, and JSON writes every '<' of an
         // XML file as six characters. Reading a file saves nothing, so a stray request changes nothing.
         app.MapPost("/api/variables-file", VariablesImportEndpoint.HandleAsync);
+        app.MapPost("/api/shared-string/open", SharedStringEndpoint.OpenAsync);
+        app.MapPost("/api/shared-string/make", context => SharedStringEndpoint.MakeAsync(context, catalog.Find, variables));
 
         StaticAssets.Map(app);
 

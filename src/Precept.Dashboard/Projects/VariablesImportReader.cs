@@ -36,9 +36,18 @@ internal static class VariablesImportReader
             return new VariablesImport([], [], $"The file could not be read, {error}");
         }
 
+        return Take(file.Variables, VariableNames.LooksSecret, NoVariables);
+    }
+
+    /// <summary>The variables the dashboard can hold, and why it cannot hold the others.</summary>
+    /// <param name="found">What was read.</param>
+    /// <param name="secret">Whether a name starts out secret.</param>
+    /// <param name="none">What to say when nothing was read.</param>
+    public static VariablesImport Take(IReadOnlyDictionary<string, string> found, Func<string, bool> secret, string none)
+    {
         List<ImportedVariable> variables = [];
         List<SkippedSetting> skipped = [];
-        foreach (var (name, value) in file.Variables)
+        foreach (var (name, value) in found)
         {
             if (VariableNames.Problem(name) is { } problem)
             {
@@ -47,19 +56,21 @@ internal static class VariablesImportReader
             else if (variables.Any(v => string.Equals(v.Name, name, StringComparison.OrdinalIgnoreCase)))
             {
                 // Two variables to a run on Unix, and one to the dashboard, which compares without case.
-                skipped.Add(new SkippedSetting(name, "It is in the file more than once; the first is taken."));
+                skipped.Add(new SkippedSetting(name, "It is there more than once, in different case; the first is taken."));
             }
             else
             {
-                variables.Add(new ImportedVariable(name, value, VariableNames.LooksSecret(name)));
+                variables.Add(new ImportedVariable(name, value, secret(name)));
             }
         }
 
-        return Imported(variables, skipped);
+        return Imported(variables, skipped, none);
     }
 
-    private static VariablesImport Imported(List<ImportedVariable> variables, List<SkippedSetting> skipped) =>
-        new(variables, skipped, variables.Count == 0 && skipped.Count == 0 ? "The file sets no environment variables." : null);
+    private const string NoVariables = "The file sets no environment variables.";
+
+    private static VariablesImport Imported(List<ImportedVariable> variables, List<SkippedSetting> skipped, string none) =>
+        new(variables, skipped, variables.Count == 0 && skipped.Count == 0 ? none : null);
 
     private static VariablesImport ReadRunSettings(string text)
     {
@@ -122,6 +133,6 @@ internal static class VariablesImportReader
                 "A test run parameter, not an environment variable. Add it by hand under the variable name your code reads."));
         }
 
-        return Imported(variables, skipped);
+        return Imported(variables, skipped, NoVariables);
     }
 }

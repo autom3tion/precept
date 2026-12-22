@@ -599,6 +599,34 @@ The file goes to the dashboard to be read, behind the page key, and is not kept.
 256 KB, and is UTF-8 or UTF-16 with a byte order mark. A file with a `<!DOCTYPE>` is refused, so the file cannot pull in another file while it is
 read.
 
+#### Sharing variables as an encrypted string {#sharing-variables}
+
+A set can be sent to a teammate as a string that starts `precept-env:v1:`, encrypted with a passphrase
+you choose. The Precept Test Explorer for VS Code makes and reads the same strings, so either of you
+can use either tool.
+
+**To share**, pick the set under **Variables** and press **Share**. Type a passphrase of at least 8
+characters, twice, and press **Make string**. Send the passphrase another way than the string.
+
+- The string for one environment holds everything a run on it gets, so the variables for every
+  environment are in it too.
+- Only what is saved is shared. Save or discard your changes first.
+
+**To import**, pick the set to import into, press **Import shared string**, paste the string and type
+its passphrase. The dialog shows which project and environment the string was made for as soon as you
+paste it, and warns when that is not the set you have open. After **Decrypt** it works like a file:
+merge or replace, check the rows, and press **Save**.
+
+- Every variable starts with **Secret** ticked, because the string does not say which ones are.
+- A string made in VS Code from the base configuration names no environment. Importing it into
+  **Every environment** gives its variables to all of them. Pick one environment if that is not what
+  you want.
+
+The values are encrypted with AES-256-GCM, with a key made from the passphrase by scrypt. The project,
+the environment and the number of variables can be read without it. The passphrase goes to the
+dashboard to do the work and is not kept. A weak passphrase can be guessed by anyone who has the
+string, so treat a string that got out as you would a leaked secret.
+
 Some names are refused, because the dashboard decides them itself or they change how .NET runs
 rather than how the tests run:
 
@@ -722,7 +750,9 @@ port and the page key to `~/.precept/dashboard.json`, which only you can read.
 - **History** is one file, `~/.precept/dashboard.db`, readable only by you. It holds what your
   tests logged.
 - **Run variables** are one file, `~/.precept/dashboard-variables.json`, readable only by you. The
-  page can save a secret but is never sent one, and the build never gets them. See
+  page can save a secret but is never sent one in readable form, and the build never gets them.
+  Anyone with the page key can make an encrypted string of them under a passphrase of their own, so
+  treat the key as you would the secrets. See
   [Run variables](#run-variables).
 - **The page** needs the key. The link the dashboard prints carries it once. The page stores the
   key in the browser for this address and port only, and takes it out of the address bar. Other

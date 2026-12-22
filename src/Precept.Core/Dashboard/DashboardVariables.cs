@@ -118,7 +118,7 @@ internal static class DashboardVariables
     /// The every-environment set with the environment's own on top of it, each variable with whether
     /// it came from the former.
     /// </summary>
-    public static IReadOnlyList<(StoredVariable Variable, bool ForAll)> Merge(IReadOnlyList<StoredVariableSet> sets, string environment)
+    public static IReadOnlyList<(StoredVariable Variable, bool ForAll)> Merge(IReadOnlyList<StoredVariableSet> sets, string? environment)
     {
         // Case-insensitive, as Windows and the settings binder both are: PRECEPT_WEB__HEADLESS in
         // the environment's set replaces Precept_Web__Headless from the every-environment set.

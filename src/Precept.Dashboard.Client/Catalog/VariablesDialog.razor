@@ -3,6 +3,8 @@
 @inject ProjectsState Projects
 @inject ProjectPage Page
 @inject VariablesUpload Upload
+@inject SharedStrings Shared
+@inject BrowserPage Browser
 
 @*
     The environment variables the dashboard hands this project's runs. One set per environment, and
@@ -40,6 +42,90 @@
                 @foreach (var variable in inherited)
                 {
                     <span class="chip" title="@(variable.Secret ? "Secret" : variable.Value)">@variable.Name</span>
+                }
+            </div>
+        }
+
+        @if (_share is Share.Import)
+        {
+            <div class="vars-import vars-share" role="region" aria-label="Import shared string">
+                <label>
+                    Shared string
+                    <textarea class="vars-input" spellcheck="false" autocomplete="off" placeholder="precept-env:v1:…"
+                              value="@_sharedText" @oninput="e => _sharedText = e.Value as string ?? string.Empty"></textarea>
+                </label>
+                @if (SharedStringHeader.Read(_sharedText) is { } header)
+                {
+                    <p>
+                        <strong>@header.Project</strong>
+                        <span class="faint">@(header.Environment.Length == 0 ? "no environment" : header.Environment) · @(header.Count == 1 ? "1 variable" : $"{header.Count} variables")</span>
+                    </p>
+                    @if (Project.Facts is { } facts && SharedStrings.Mismatch(header, facts.Name, _environment) is { } mismatch)
+                    {
+                        <p class="vars-share-warn">@mismatch</p>
+                    }
+                }
+                else if (_sharedText.Trim().Length > 0)
+                {
+                    <p class="vars-share-warn">This is not a shared string. Copy it whole, from precept-env:v1: on.</p>
+                }
+                <label>
+                    Passphrase it was made with
+                    <input class="vars-input" type="password" autocomplete="off" value="@_passphrase" @oninput="e => _passphrase = e.Value as string ?? string.Empty" />
+                </label>
+                @if (_shareProblem is not null)
+                {
+                    <p class="vars-share-warn" role="alert">@_shareProblem</p>
+                }
+                <div class="vars-import-actions">
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" Class="needs-connection"
+                               Disabled="@(_sharing || _passphrase.Length == 0 || SharedStringHeader.Read(_sharedText) is null)" OnClick="OpenSharedAsync">@(_sharing ? "Decrypting…" : "Decrypt")</MudButton>
+                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="CloseShare">Cancel</MudButton>
+                </div>
+            </div>
+        }
+        else if (_share is Share.Export)
+        {
+            <div class="vars-import vars-share" role="region" aria-label="Share as encrypted string">
+                @if (_made is { } made)
+                {
+                    <label>
+                        Shared string
+                        <textarea class="vars-input" readonly spellcheck="false" value="@made"></textarea>
+                    </label>
+                    <p>@(_copied ? "Copied. " : "")Send the passphrase another way than the string.</p>
+                    <div class="vars-import-actions">
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="CopyMadeAsync">Copy</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="CloseShare">Close</MudButton>
+                    </div>
+                }
+                else
+                {
+                    <p>
+                        Encrypts @(_environment is null ? "the variables every environment gets" : $"every variable a run on {_environment} gets"), secrets included.
+                        Whoever has the string and the passphrase can read them.
+                    </p>
+                    <label>
+                        Passphrase, at least @SharedStringHeader.MinPassphraseLength characters
+                        <input class="vars-input" type="password" autocomplete="new-password" value="@_passphrase" @oninput="e => _passphrase = e.Value as string ?? string.Empty" />
+                    </label>
+                    <label>
+                        Passphrase again
+                        <input class="vars-input" type="password" autocomplete="new-password" value="@_confirmation" @oninput="e => _confirmation = e.Value as string ?? string.Empty" />
+                    </label>
+                    @if (_shareProblem is not null)
+                    {
+                        <p class="vars-share-warn" role="alert">@_shareProblem</p>
+                    }
+                    else if (_confirmation.Length > 0 && _confirmation != _passphrase)
+                    {
+                        <p class="vars-share-warn">The passphrases do not match.</p>
+                    }
+                    <div class="vars-import-actions">
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" Class="needs-connection"
+                                   Disabled="@(_sharing || _passphrase.Length < SharedStringHeader.MinPassphraseLength || _confirmation != _passphrase)" OnClick="MakeSharedAsync">@(_sharing ? "Encrypting…" : "Make string")</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="CloseShare">Cancel</MudButton>
+                    </div>
                 }
             </div>
         }
@@ -133,6 +219,10 @@
                 <span>@(_reading ? "Reading…" : "Import file")</span>
                 <InputFile class="visually-hidden" disabled="@_reading" OnChange="ImportAsync" />
             </label>
+            <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.LockOpen" OnClick="@(() => ShowShare(Share.Import))">Import shared string</MudButton>
+            @* Of what is saved, so not offered while the rows say something else. *@
+            <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Lock" Disabled="@(_editor.IsDirty || !HasSaved)"
+                       title="@(_editor.IsDirty ? "Save or discard your changes first" : null)" OnClick="@(() => ShowShare(Share.Export))">Share</MudButton>
         </div>
 
         @if (_problem is not null)
@@ -166,6 +256,22 @@
     private string _importName = "";
     private bool _reading;
 
+    private enum Share
+    {
+        None,
+        Import,
+        Export,
+    }
+
+    private Share _share;
+    private bool _sharing;
+    private string _sharedText = "";
+    private string _passphrase = "";
+    private string _confirmation = "";
+    private string? _shareProblem;
+    private string? _made;
+    private bool _copied;
+
     [CascadingParameter]
     private IMudDialogInstance Dialog { get; set; } = null!;
 
@@ -198,8 +304,94 @@
         return [.. Projects.Variables(Project.Id, null).Where(v => !own.Contains(v.Name))];
     }
 
+    private bool HasSaved =>
+        Projects.Variables(Project.Id, _environment).Count > 0 || Projects.Variables(Project.Id, null).Count > 0;
+
+    private void ShowShare(Share share)
+    {
+        CloseShare();
+        _import = null;
+        _share = share;
+    }
+
+    // Everything typed goes with the panel: a passphrase has no reason to outlive its one use.
+    private void CloseShare()
+    {
+        _share = Share.None;
+        _sharedText = _passphrase = _confirmation = "";
+        _shareProblem = _made = null;
+        _copied = false;
+    }
+
+    private async Task OpenSharedAsync()
+    {
+        _sharing = true;
+        _shareProblem = null;
+        try
+        {
+            var read = await Shared.OpenAsync(_sharedText, _passphrase);
+            if (_share is not Share.Import)
+            {
+                return;
+            }
+
+            if (read.Problem is { } problem)
+            {
+                _shareProblem = problem;
+                return;
+            }
+
+            CloseShare();
+            _saved = false;
+            _importName = "shared string";
+            _import = read;
+        }
+        finally
+        {
+            _sharing = false;
+        }
+    }
+
+    private async Task MakeSharedAsync()
+    {
+        _sharing = true;
+        _shareProblem = null;
+        var environment = _environment;
+        try
+        {
+            var answer = await Shared.MakeAsync(Project.Id, environment, _passphrase);
+
+            // The reader may have closed the panel or picked another set, whose string this is not.
+            if (_share is not Share.Export || environment != _environment)
+            {
+                return;
+            }
+
+            _shareProblem = answer.Problem;
+            _made = answer.Text;
+            _passphrase = _confirmation = "";
+        }
+        finally
+        {
+            _sharing = false;
+        }
+
+        if (_made is not null)
+        {
+            await CopyMadeAsync();
+        }
+    }
+
+    private async Task CopyMadeAsync() => _copied = _made is { } made && await Browser.CopyAsync(made);
+
     private void ChangeScope(string key)
     {
+        // An import keeps its string, because picking another set is what its warning suggests.
+        if (_share is Share.Export)
+        {
+            CloseShare();
+        }
+
         _import = null;
         _environment = key == AllKey ? null : key;
         _editor.Load(Projects.Variables(Project.Id, _environment));
@@ -209,6 +401,7 @@
 
     private async Task ImportAsync(InputFileChangeEventArgs e)
     {
+        CloseShare();
         _importName = e.File.Name;
         _saved = false;
         if (e.File.Size > VariablesUpload.MaxBytes)
