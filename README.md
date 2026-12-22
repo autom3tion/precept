@@ -111,7 +111,6 @@ is [`docs/site`](docs/site) in this repository, so every page below is also read
 - [Running](docs/site/running.md) — `dotnet test`, or the platform's own CLI
 - [Working with a coding agent](docs/site/coding-agents.md) — the MCP server, `llms.txt` and an `AGENTS.md` to copy
 - [Upgrading](docs/site/upgrading.md) — what to check after moving to a newer version
-- [Watching a run](docs/site/dashboard.md) — `precept-dashboard`: live runs, browser views, and running tests from it
 
 **Writing tests**
 
@@ -132,7 +131,10 @@ is [`docs/site`](docs/site) in this repository, so every page below is also read
 
 - [Test data](docs/site/test-data.md) — per environment, dynamic values, factories, pools
 - [Files](docs/site/files.md) — Excel, CSV, JSON and XML
-- [Browsers](docs/site/browsers.md) — installing Playwright's browsers, sessions, what a context is opened with
+- [Browsers](docs/site/browsers.md) — a first browser test, choosing the browser, what a failure leaves behind
+  - [Several users and signing in](docs/site/browser-sessions.md)
+  - [Screenshots, traces and logs](docs/site/browser-recordings.md)
+  - [Browser settings](docs/site/browser-settings.md)
 - [Containers](docs/site/containers.md) — Docker dependencies for a run
 
 **Execution and results**
@@ -140,7 +142,14 @@ is [`docs/site`](docs/site) in this repository, so every page below is also read
 - [Execution model](docs/site/execution-model.md) — grouping, parallelism, retries and timeouts
 - [Filtering](docs/site/filtering.md) — the two filters, and the expression language
 - [Artifacts and logging](docs/site/artifacts-and-logging.md) — log lines, attachments, TRX
-- [Reporting](docs/site/reporting.md) — ReportPortal, Teams, Azure DevOps test cases
+- [Watching a run](docs/site/dashboard.md) — `precept-dashboard`: live runs, history, and running tests from it
+  - [Runs and history](docs/site/dashboard-runs.md)
+  - [Running tests](docs/site/dashboard-projects.md)
+  - [Variables and settings](docs/site/dashboard-variables.md)
+  - [Security and background use](docs/site/dashboard-security.md)
+- [Reporting](docs/site/reporting.md) — ReportPortal, Teams, Azure DevOps
+  - [Azure DevOps test cases](docs/site/test-cases.md)
+  - [Writing a reporter](docs/site/writing-a-reporter.md)
 - [Running a suite on CI](docs/site/azure-devops.md) — a complete Azure Pipelines example
 - [Not yet built](docs/site/roadmap.md)
 

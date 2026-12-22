@@ -1,5 +1,8 @@
 # Execution model
 
+This page explains what runs at the same time in a run, in which order, and what happens when a test fails
+or never ends. Read it when a run is slower than you expect, or when tests disturb each other.
+
 Tests are grouped by their declaring class. `MaxParallelism` bounds how many units of work run at
 once, and `ParallelScope` decides what a unit is:
 
@@ -70,9 +73,9 @@ retried past, which is what a flaky test has to show.
 
 ### Timeouts
 
-**A single test has no time limit by default.** An end-to-end test takes as long as the system
-under test makes it take, and a limit chosen in advance for every test is either too short for the
-slowest test or too long to mean anything.
+**A single test has no time limit by default.** An end-to-end test takes as long as the system under
+test makes it take. One limit for every test is either too short for the slowest or too long to mean
+anything.
 
 What a run needs protecting from is never ending: a step waiting on a socket that will not answer,
 a loop that never exits. One ceiling on the whole run is enough for that. `"RunTimeoutMinutes"` in

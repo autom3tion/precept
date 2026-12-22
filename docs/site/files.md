@@ -93,12 +93,13 @@ var path = await workbook.SaveAsync("import.xlsx");
   to right.
 - `ToBytes()` returns the workbook as `.xlsx` bytes, for a request body that never needs a file.
 
-Every cell of a Gherkin table is a string, and a sheet of text-typed numbers is what an importer
-rejects. So a text cell that unambiguously spells a number, a date or a boolean is written as one:
-`42`, `-1.5`, `true`, `2026-03-01`, `2026-03-01T09:30:00`. The rule is deliberately narrow. `007`
-stays text, because an identifier that happens to be digits must. So do `1,000`, `1e5` and any date
-not written ISO-style. `Files:InferCellTypes` turns this off for a suite whose importer wants text.
-A value that is already typed, such as a `decimal` from a query or a `DateTime` on an object, is
+Every cell of a Gherkin table is a string, but an importer rejects a sheet whose numbers are text. So a
+text cell that clearly spells a number, a date or a boolean is written as one: `42`, `-1.5`, `true`,
+`2026-03-01`, `2026-03-01T09:30:00`.
+
+The rule is deliberately narrow. `007` stays text, because it may be an identifier. So do `1,000`, `1e5`
+and any date not written ISO-style. `Files:InferCellTypes` turns this off for a suite whose importer
+wants text. A value that is already typed, such as a `decimal` from a query or a `DateTime` on an object, is
 written as what it is.
 
 ### Appending
@@ -157,7 +158,9 @@ await Assert.That(sheet).ToContainRowsAsync(table.Rows);
 
 Cells are compared by the text each would show, the way a data table compares them. A cell the
 sheet holds as the number `3` matches the `| 3 |` a scenario wrote, `12.50` matches `12.5`, and a
-date matches its ISO spelling. `ToContainRowAsync` compares only the columns the expected row names.
+date matches its ISO spelling.
+
+`ToContainRowAsync` compares only the columns the expected row names.
 `ToContainRowsAsync` allows rows beyond the ones expected, so pair it with `ToHaveRowCountAsync`
 when the sheet must hold exactly those. A failure lists the rows that were missing and the rows the
 sheet had.
@@ -181,8 +184,9 @@ await Assert.That(file).ToContainRowsAsync(table.Rows);
 ```
 
 Reading and writing follow RFC 4180. A field holding the delimiter, a quote or a line break is
-quoted, a quote inside one is doubled, and both are undone on the way back in. Records end in CRLF.
-A byte-order mark, either line ending and a ragged record are all read. The delimiter is
+quoted, a quote inside one is doubled, and both are undone on the way back in. Records end in CRLF. A byte-order mark, either line ending and a ragged record are all read.
+
+The delimiter is
 `Files:CsvDelimiter`, a comma, unless the call names one, so a suite in a locale whose exports use a
 semicolon changes it once. `Csv.New()`, `Csv.Parse(text)` and `Csv.Open(stream)` cover a file that is
 built up or arrives as a download.
@@ -203,7 +207,9 @@ var path = await order.SaveAsync("order.json");
 
 `Json.Array(rows)` is the data-table shape: one object per row, property names as the columns are.
 A row's cells are text, so they are the one place text is inferred into a number, a boolean or a
-date, under the same rule as a [sheet's](#writing). `Set("id", "42")` writes the string it was
+date, under the same rule as a [sheet's](#writing).
+
+`Set("id", "42")` writes the string it was
 given, and `Set("id", 42)` writes a number. `Json.From(value)` makes a document from an object,
 serialised with the web defaults (`camelCase`, as `Precept.Api` sends one), from a dictionary, or
 from rows. A `JsonNode` built by hand goes anywhere a value does.

@@ -1,5 +1,8 @@
 # Not yet built
 
+This page lists what Precept does not do yet, so you can tell a gap from something you have not found.
+Nothing here has a date.
+
 - **Broker transports.** `Precept.Grpc` covers gRPC. Kafka, RabbitMQ and Azure Service Bus would
   land as a `Precept.Messaging` package on the same `Precept.Containers` foundation.
 - **Assertions over gRPC and the database.** [Assertions](assertions.md#assertions) cover values,

@@ -1,5 +1,8 @@
 # Assertions
 
+An assertion says what a test expects. In Precept every one has the same shape, whether it checks a number,
+a response or an element that is still loading:
+
 ```csharp
 await Assert.That(order.Total).ToBeEqualAsync(42.00m);
 ```

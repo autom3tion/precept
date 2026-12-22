@@ -49,6 +49,9 @@ mistake. The key stops doing anything, and the suite keeps passing without it.
 
 **Defaults.** If the suite depends on a default, write the value into `precept.json`.
 
+**`testconfig.json`.** If you keep [one](environments.md#switching-environments-from-an-ide), check it by
+hand. It holds options of the runner, not settings, so the schema does not cover it.
+
 Then run `precept_diagnose_project` from the [MCP server](Precept.Mcp.md), if you use it, and run the
 suite. The server reports `PMCP008` when its own version could disagree with the project's.
 

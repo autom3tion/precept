@@ -1,5 +1,8 @@
 # Running
 
+A Precept suite runs like any other .NET test project: with `dotnet test`, from an IDE's test explorer, or
+as a program of its own. To run the whole suite:
+
 ```bash
 dotnet test --project Checkout.Tests/Checkout.Tests.csproj
 ```

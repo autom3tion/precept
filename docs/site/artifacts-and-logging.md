@@ -1,5 +1,8 @@
 # Artifacts and logging
 
+When a test fails on a build agent, its log and its files are all you have. This page says how to write
+both from a test, and where they end up.
+
 `PreceptTestContext.Current` is the running test's context. It is ambient and flows across `await`, so any code the test calls can reach it. It has three jobs:
 
 - `Log(...)` writes a line to the test's output.
@@ -40,13 +43,20 @@ passed Adding two numbers (105ms)
     -> done: CalculatorSteps.WhenIPressAdd() (0.0s)
 ```
 
-Anything a step logs itself lands in the right place in that sequence. Under `dotnet test` the same flags work for failing and skipped tests, but the SDK's own logger never lists passing ones, so a passing scenario's steps are only in the TRX and the reporters. Whether successful steps are traced at all is Reqnroll's setting, `TraceSuccessfulSteps` in the `Reqnroll` section of `precept.json`.
+Anything a step logs itself lands in the right place in that sequence.
+
+Under `dotnet test` the same flags work for failing and skipped tests. The SDK's own logger never lists
+passing ones, so a passing scenario's steps are only in the TRX and the reporters. Whether successful steps are traced at all is Reqnroll's setting, `TraceSuccessfulSteps` in the `Reqnroll` section of `precept.json`.
 
 ## Where files go
 
 Each test writes into its own directory under `ArtifactDirectory`. The directory is named after the test but kept short on purpose: Windows caps a full path at 260 characters, and past that an artifact is still written but the TRX writer's copy of it fails with "attachment not found".
 
-The directory is created the first time something asks for a path inside it. A module that records on failure does that before the test runs, so a passing test is left with an empty directory, and that is removed once the test is over. What survives a run is one directory per test that produced a file, which is what a pipeline publishing the root should ship. A [retried](execution-model.md#retries-timeouts-and-reporting) test's reruns write into `attempt-2`, `attempt-3` and so on under the test's directory, so the first attempt's files survive.
+The directory is created the first time something asks for a path inside it. A module that records on failure does that before the test runs. A passing test is then left with an
+empty directory, which is removed once the test is over. What survives a run is one directory per test
+that produced a file, so a pipeline can publish the root as it is.
+
+A [retried](execution-model.md#retries-timeouts-and-reporting) test's reruns write into `attempt-2`, `attempt-3` and so on under the test's directory, so the first attempt's files survive.
 
 ## What reaches the TRX
 
@@ -60,7 +70,12 @@ Recorded files are reported to the platform as file artifacts of the test that p
     publishRunAttachments: true
 ```
 
-Precept implements the platform's `ITrxReportCapability`, so a TRX also carries the declaring class name, the test's categories as `<TestCategory>` entries, the lines it logged as `<StdOut>`, and its failure split into `<ErrorInfo><Message>` and `<StackTrace>`.
+Precept implements the platform's `ITrxReportCapability`, so a TRX also carries:
+
+- the declaring class name
+- the test's categories, as `<TestCategory>` entries
+- the lines it logged, as `<StdOut>`
+- its failure, split into `<ErrorInfo><Message>` and `<StackTrace>`
 
 ## The run record
 

@@ -74,9 +74,9 @@ An ability is the only place an interaction touches the outside world. That is w
 interactions themselves free of any module: `Click.On(…)` is a sentence about intent, and
 `actor.Using<BrowseTheWeb>()` is where it becomes Playwright.
 
-`BrowseTheWeb` is backed by a [browser session](browsers.md) named after the actor, so `alice` and
-`bob` are two isolated identities, with their own cookies and their own storage, without the
-scenario arranging anything. An actor also starts from whatever storage state was last saved under
+`BrowseTheWeb` is backed by a [browser session](browsers.md) named after the actor. `alice` and
+`bob` are therefore two isolated identities, with their own cookies and their own storage, and the
+scenario arranges nothing. An actor also starts from whatever storage state was last saved under
 their name, so a suite that signs its users in once gets that for free.
 
 ```csharp
@@ -86,7 +86,7 @@ Actor.Named("auditor").WhoCan(BrowseTheWeb.In("admin"));  // an identity that is
 ```
 
 Asking an actor for an ability they were never granted fails with the actor's name, what they could
-not do, and what they *can* do, because the usual cause is a hook that equipped somebody else.
+not do, and what they *can* do. The usual cause is a hook that equipped somebody else.
 
 ## Targets
 
@@ -142,7 +142,9 @@ credential: a test's log is published as standard output and forwarded to every
 ReportPortal.
 
 There is deliberately no wait for a fixed length of time. A sleep long enough to be reliable is
-longer than the suite can afford across a thousand steps. `Wait` itself is needed less often than
+longer than the suite can afford across a thousand steps.
+
+`Wait` itself is needed less often than
 it looks, because Playwright waits for an element before acting on it and a
 [web assertion](assertions.md#on-a-page) waits for the state it asserts. What is left is waiting for
 something nothing is about to act on, such as a spinner going away before a value is read.
