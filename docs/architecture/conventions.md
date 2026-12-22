@@ -46,6 +46,8 @@ The reasons, and the exceptions, are below.
 - **On repo-wide:** `TreatWarningsAsErrors`, `Nullable`, `EnforceCodeStyleInBuild` and `GenerateDocumentationFile`.
 - **A packable project opts in** with `<IsPackable>true</IsPackable>`, a `PackageId` and a `Description`.
 
+`ArchitectureTests` checks direct dependencies between libraries. Core stands alone. The runner, modules and reporters can reference Core. Screenplay also uses Web. The analyzer and Reqnroll generator are build dependencies with `ReferenceOutputAssembly="false"`.
+
 ### Assertions
 
 **An assertion is `await Assert.That(x).ToBeSomethingAsync(y)`.** There is no synchronous overload "for convenience": the awaited shape is what lets a waiting assertion and an immediate one read the same.

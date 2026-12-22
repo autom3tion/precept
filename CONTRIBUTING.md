@@ -36,6 +36,9 @@ The full picture is in [Releasing](README.md#releasing).
 
 ## Building and testing
 
+Install a stable .NET 10 SDK. The repository's `global.json` selects the newest installed 10.0
+feature band and patch from 10.0.100 onwards. Run `dotnet --version` from the root to check it.
+
 ```bash
 dotnet build Precept.slnx
 dotnet test --project tests/Precept.Tests/Precept.Tests.csproj

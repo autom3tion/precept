@@ -77,6 +77,10 @@ public sealed class DashboardReporter(PreceptRunLinks links) : IPreceptReporter
 
 ## When a reporter runs
 
+Keep constructors and the `IsEnabled` and `CiOnly` getters simple. If any of them throws while
+Precept selects reporters, the tests continue with reporting disabled for the entire run.
+Check credentials in `OnRunStartingAsync` so a failure disables only your reporter.
+
 Three more members shape when a reporter runs:
 
 - Return `IsEnabled => false` when a reporter has nothing to do. It is then never given a queue.

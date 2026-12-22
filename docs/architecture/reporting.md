@@ -55,7 +55,7 @@ A reporter's trouble is named on the console, and never fails a test.
 
 | What happens | What the dispatcher does |
 | --- | --- |
-| The reporters cannot be created | Reporting is off for the run |
+| A constructor, `IsEnabled` or `CiOnly` throws during selection | One error is reported and reporting is off for the whole run, even for healthy reporters |
 | `OnRunStartingAsync` throws | That reporter is off for the run |
 | It throws later | It is off after `MaxFailures` throws |
 | Its channel is full | The event is dropped, and the drops are counted and reported at the end |

@@ -44,6 +44,8 @@ The tests, the fixtures and the sample reference `src` as projects. `Precept.Pac
 
 ### Building
 
+The root `global.json` sets 10.0.100 as the SDK floor. `latestFeature` selects the newest installed stable 10.0 SDK, matching CI's `10.0.x`. Installing a preview or a newer major SDK leaves this checkout on .NET 10. The templates keep the consumer's choice of SDK.
+
 - **After changing the generator plugin, delete `**/*.feature.cs`.** Reqnroll's code-behind cache keys on the feature file, so a changed plugin regenerates nothing by itself. The files are gitignored.
 - **The MCP server builds into `bin/Mcp`**, because `.mcp.json` runs it with `-c Mcp`, a configuration of its own. Under Debug it ran out of the folder every solution build copies into, and on Windows a running server's locked DLLs failed every build (MSB3021 on `Precept.Tooling.dll`). A change to the server's code reaches it when the session restarts.
 
@@ -74,6 +76,8 @@ Two simpler ways do not work:
 **Its subjects must never be discovered as tests themselves.** They carry real attributes and fail on purpose, so they live in `tests/Precept.Tests.Fixtures`, a plain library with `<IsTestingPlatformApplication>false</IsTestingPlatformApplication>`.
 
 ### The MCP server's checks
+
+`ArchitectureTests` reads the direct project declarations under `src/*/*.csproj`. Packable libraries supply the expected MCP catalogue, including the runner and Core. Tools and templates have their own installation checks. If project references or packaging properties move into imports, update discovery too.
 
 **They are tested against real directories, never a real MSBuild.** `McpProject` writes a throwaway consumer project: feature files, settings, a stray `.feature` under `bin`. Running `dotnet msbuild` per case would be seconds apiece, and would need every fixture to be restorable.
 

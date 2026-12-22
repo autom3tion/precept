@@ -48,6 +48,8 @@ The server has a `ProjectReference` to every module, and reads its answers from 
 
 A list restated by hand goes stale on the release that changes one of them, confidently. **Adding a module means adding it here too.**
 
+`ArchitectureTests.ModuleCatalogue` checks both the server's project references and the headings returned by `precept_explain_module` against the packable libraries in `src`. It reads each project's `PackageId` because the Reqnroll project's name differs from the name a consumer installs.
+
 The server's copy is not necessarily the project's, so an answer about a project names the version behind it, through `PreceptVersions.Provenance`. `precept_validate_filter` names only the server's version, and `precept_read_results` and `precept_explain_failure` name none.
 
 ### What that costs `Precept.Mcp.csproj`

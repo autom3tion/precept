@@ -110,6 +110,8 @@ A pipe differs from a WebSocket in ways the code has to make up for:
 
 ## Finding runs
 
+The Projects tab searches for project files separately from run discovery. `ProjectCatalog` checks membership and reserves a folder search under the same lock for add, rescan and refresh. A refresh skips busy folders. An add restores the folder's removed projects even when its search is refused. Progress and completion belong to the folder state captured at admission, so removing and adding the same path again cannot let an old scan clear the new search. The scan merges projects before reporting completion and releases its reservation even on cancellation.
+
 `RunWatcher` scans `PreceptRuns` folders every two seconds:
 
 - **A live process with a pipe** is followed.

@@ -306,25 +306,43 @@ public class ReportPipelineTests
         Check.True(pipeline.Dispatcher is null, "the common case stays free");
     }
 
-    [Test("A reporter the container cannot build loses its reporting, not the run")]
-    public async Task AnUnbuildableReporterDoesNotFailTheRun()
+    [Test("A failure while selecting reporters disables reporting for the whole run")]
+    [TestCase("construction")]
+    [TestCase(nameof(IPreceptReporter.IsEnabled))]
+    [TestCase(nameof(IPreceptReporter.CiOnly))]
+    public async Task ReporterSelectionFailed(string stage)
     {
-        var diagnostics = new List<string>();
-        var services = new ServiceCollection()
-            .AddSingleton<IPreceptReporter>(_ => throw new InvalidOperationException("no credentials"))
+        var diagnostics = new List<(string Message, PreceptReportSeverity Severity)>();
+        using var services = new ServiceCollection()
+            .AddSingleton<IPreceptReporter>(new RecordingReporter())
+            .AddSingleton<IPreceptReporter>(_ => stage == "construction"
+                ? throw new InvalidOperationException("failed during construction")
+                : new FaultySettingsReporter(stage))
             .BuildServiceProvider();
 
         var dispatcher = await PreceptReportDispatcher.CreateAsync(
             services,
-            new PreceptSettings(),
+            new PreceptSettings { IsContinuousIntegration = false },
             "Acme.Tests",
-            Collect(diagnostics),
+            (message, severity, _) =>
+            {
+                diagnostics.Add((message, severity));
+                return Task.CompletedTask;
+            },
             CancellationToken.None);
 
-        Check.True(dispatcher is null, "the run goes ahead without reporting");
-        Check.True(
-            diagnostics.Any(d => d.Contains("no credentials", StringComparison.Ordinal)),
-            $"and says why: {string.Join(" | ", diagnostics)}");
+        Check.True(dispatcher is null, "even a healthy reporter has no queue when selection fails");
+        Check.Equal(1, diagnostics.Count, "the run reports the failure once");
+        Check.Equal(PreceptReportSeverity.Error, diagnostics[0].Severity, "selection failed");
+        Check.Contains("Reporting is off for this run", diagnostics[0].Message, "the scope of the failure");
+        Check.Contains($"failed during {stage}", diagnostics[0].Message, "the original cause");
+    }
+
+    private sealed class FaultySettingsReporter(string stage) : IPreceptReporter
+    {
+        public bool IsEnabled => stage == nameof(IsEnabled) ? throw new InvalidOperationException("failed during IsEnabled") : true;
+
+        public bool CiOnly => throw new InvalidOperationException("failed during CiOnly");
     }
 
     [Test("A finished test reaches a reporter with everything it knows about itself")]

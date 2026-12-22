@@ -64,6 +64,11 @@ appear.
 **Manage folders** lists the folders you added. Each row shows its path, how many projects it holds
 and when it was last searched.
 
+Only one search runs for each listed folder. If you ask to search it again while a search is
+running, the dashboard says “Already searching this folder.” Refresh skips that folder and
+continues with the others. Adding a folder again brings back the projects you removed from the list,
+even while it is being searched.
+
 | Button | What it does |
 | --- | --- |
 | **↻** | Searches the folder again. The row shows how many folders it has looked at and how many projects it has found so far. |

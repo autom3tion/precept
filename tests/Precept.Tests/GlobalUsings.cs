@@ -20,6 +20,7 @@ global using System.Text.Json.Nodes;
 global using System.Text.RegularExpressions;
 global using System.Threading.Channels;
 global using System.Xml;
+global using System.Xml.Linq;
 global using Microsoft.AspNetCore.Components;
 global using Microsoft.Data.Sqlite;
 global using Microsoft.Extensions.Configuration;

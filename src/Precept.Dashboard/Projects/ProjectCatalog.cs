@@ -24,7 +24,13 @@ internal sealed class ProjectCatalog(
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
 
     // Keyed by full folder path, under _gate like everything else a page's folder chip reads.
-    private readonly Dictionary<string, (DateTimeOffset? SearchedAt, FolderSearch? Searching)> _folderState = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, FolderState> _folderState = new(StringComparer.Ordinal);
+
+    private sealed class FolderState
+    {
+        public DateTimeOffset? SearchedAt { get; set; }
+        public FolderSearch? Searching { get; set; }
+    }
 
     // Inspections outlive the request that started them, so they run under the dashboard's lifetime.
     private CancellationToken _lifetime;
@@ -54,8 +60,8 @@ internal sealed class ProjectCatalog(
                 return [.. _folders.Select(folder =>
                 {
                     var count = _entries.Values.Count(e => e.Listed && e.Source == ProjectSource.Folder && IsUnder(e.Path, folder));
-                    var (searchedAt, searching) = _folderState.TryGetValue(folder, out var state) ? state : default;
-                    return new FolderView(folder, count, searchedAt, searching);
+                    _folderState.TryGetValue(folder, out var state);
+                    return new FolderView(folder, count, state?.SearchedAt, state?.Searching);
                 })];
             }
         }
@@ -138,7 +144,8 @@ internal sealed class ProjectCatalog(
 
     /// <summary>
     /// Stores the folder and lists the projects under it, including any the user removed from the list
-    /// before: adding the folder is asking for its projects, and nothing else can bring one back.
+    /// before: adding the folder is asking for its projects, and nothing else can bring one back. That
+    /// holds while the folder is already being searched, though no second search starts.
     /// Returns why the folder was refused, or a note about the scan (such as reaching the project
     /// limit) for a folder that was stored all the same.
     /// </summary>
@@ -156,58 +163,15 @@ internal sealed class ProjectCatalog(
             return $"The folder {full} does not exist.";
         }
 
-        lock (_gate)
-        {
-            if (!_folders.Contains(full, StringComparer.Ordinal))
-            {
-                _folders.Add(full);
-            }
-
-            foreach (var entry in _entries.Values.Where(e => e.Removed && IsUnder(e.Path, full)))
-            {
-                entry.Removed = false;
-
-                // Its last inspection may be from before it was removed; Merge looks again at no stamp.
-                entry.Stamp = null;
-            }
-        }
-
-        Save();
-
-        var scan = await ScanTrackedAsync(full, ct);
+        var scan = await ScanTrackedAsync(full, ct, add: true);
 
         return scan.Note;
     }
 
-    /// <summary>
-    /// Searches one already-listed folder again, the way <see cref="AddFolderAsync"/> does for a folder
-    /// it already knows, so a project added since is picked up without touching every other folder. A
-    /// folder already being searched - by this call, an <see cref="AddFolderAsync"/> just made, or a
-    /// <see cref="RefreshAsync"/> in flight - is refused rather than started a second time, which would
-    /// have the two scans' progress overwrite each other.
-    /// </summary>
+    /// <summary>Searches one listed folder without touching every other folder.</summary>
     public async Task<string?> RescanFolderAsync(string path, CancellationToken ct)
     {
         var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(ExpandHome(path)));
-
-        bool listed;
-        bool alreadySearching;
-        lock (_gate)
-        {
-            listed = _folders.Contains(full, StringComparer.Ordinal);
-            alreadySearching = listed && _folderState.TryGetValue(full, out var state) && state.Searching is not null;
-        }
-
-        if (!listed)
-        {
-            return "This folder is not on the list.";
-        }
-
-        if (alreadySearching)
-        {
-            return "Already searching this folder.";
-        }
-
         var scan = await ScanTrackedAsync(full, ct);
 
         return scan.Note;
@@ -368,20 +332,39 @@ internal sealed class ProjectCatalog(
     /// is over reads its project count right then, and a count that still excludes what the search just
     /// found would be a wrong answer dressed as a right one.
     /// </summary>
-    private async Task<ScanResult> ScanTrackedAsync(string folder, CancellationToken ct)
+    private async Task<ScanResult> ScanTrackedAsync(string folder, CancellationToken ct, bool add = false)
     {
-        StartSearch(folder);
+        var state = ReserveSearch(folder, add, out var refusal);
+        if (state is null)
+        {
+            if (add)
+            {
+                // The running scan may already be past its merge, so the projects this add brought
+                // back are saved and inspected here rather than left for it.
+                Save();
+                FoldersChanged();
+                Merge([]);
+            }
+
+            return new ScanResult([], refusal);
+        }
 
         try
         {
+            if (add)
+            {
+                Save();
+            }
+
+            FoldersChanged();
             var scan = await Task.Run(() =>
             {
                 SearchStartedHook?.Invoke(folder, ct);
                 return ProjectScanner.Scan(
                     folder,
                     ct,
-                    onFolder: looked => Progress(folder, looked, null),
-                    onFound: _ => Progress(folder, null, 1));
+                    onFolder: looked => Progress(folder, state, looked, null),
+                    onFound: _ => Progress(folder, state, null, 1));
             }, ct);
 
             Merge(scan.Projects);
@@ -389,56 +372,79 @@ internal sealed class ProjectCatalog(
         }
         finally
         {
-            FinishSearch(folder);
+            FinishSearch(folder, state);
         }
     }
 
-    // StartSearch, Progress and FinishSearch all write only while the folder is still on the list: a
-    // scan started before RemoveFolder ran must not resurrect the state RemoveFolder already dropped.
-    private void StartSearch(string folder)
+    private FolderState? ReserveSearch(string folder, bool add, out string? refusal)
     {
         lock (_gate)
         {
             if (!_folders.Contains(folder, StringComparer.Ordinal))
             {
+                if (!add)
+                {
+                    refusal = "This folder is not on the list.";
+                    return null;
+                }
+
+                _folders.Add(folder);
+            }
+
+            // Before the refusal below: adding a folder brings its removed projects back even when a
+            // search of it is already running.
+            if (add)
+            {
+                foreach (var entry in _entries.Values.Where(e => e.Removed && IsUnder(e.Path, folder)))
+                {
+                    entry.Removed = false;
+                    // Its last inspection may predate removal. A missing stamp forces another look.
+                    entry.Stamp = null;
+                }
+            }
+
+            // Reserve the search before releasing the lock, including for a refresh or a repeated add.
+            var state = _folderState.GetValueOrDefault(folder) ?? new FolderState();
+            if (state.Searching is not null)
+            {
+                refusal = "Already searching this folder.";
+                return null;
+            }
+
+            state.Searching = new FolderSearch(0, 0);
+            _folderState[folder] = state;
+            refusal = null;
+            return state;
+        }
+    }
+
+    // Removing and re-adding the same path gives it a new state. An older scan cannot update it.
+    private void Progress(string folder, FolderState state, int? looked, int? foundDelta)
+    {
+        lock (_gate)
+        {
+            if (_folderState.GetValueOrDefault(folder) != state || state.Searching is not { } searching)
+            {
                 return;
             }
 
-            var previous = _folderState.TryGetValue(folder, out var state) ? state.SearchedAt : null;
-            _folderState[folder] = (previous, new FolderSearch(0, 0));
+            state.Searching = new FolderSearch(looked ?? searching.Looked, searching.Found + (foundDelta ?? 0));
         }
 
         FoldersChanged();
     }
 
-    /// <summary>Updates one folder's in-progress search tuple and raises <see cref="FoldersChanged"/>.</summary>
-    private void Progress(string folder, int? looked, int? foundDelta)
+    private void FinishSearch(string folder, FolderState state)
     {
         lock (_gate)
         {
-            if (!_folders.Contains(folder, StringComparer.Ordinal))
+            if (_folderState.GetValueOrDefault(folder) != state)
             {
                 return;
             }
 
-            var (searchedAt, searching) = _folderState.TryGetValue(folder, out var state) ? state : default;
-            searching ??= new FolderSearch(0, 0);
-            _folderState[folder] = (searchedAt, new FolderSearch(looked ?? searching.Looked, searching.Found + (foundDelta ?? 0)));
-        }
-
-        FoldersChanged();
-    }
-
-    private void FinishSearch(string folder)
-    {
-        lock (_gate)
-        {
-            if (!_folders.Contains(folder, StringComparer.Ordinal))
-            {
-                return;
-            }
-
-            _folderState[folder] = (DateTimeOffset.UtcNow, null);
+            state.SearchedAt = DateTimeOffset.UtcNow;
+            state.Searching = null;
         }
 
         FoldersChanged();

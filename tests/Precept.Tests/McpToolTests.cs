@@ -360,19 +360,6 @@ public class McpToolTests
     // assemblies rather than out of a list someone kept up to date by hand — so what is asserted is
     // that the reflected parts are really reflected, not that a particular sentence was written.
 
-    [Test("Every module is listed when none is named")]
-    public void ModulesAreListed()
-    {
-        var answer = ModuleTools.Render(module: null, context: null);
-
-        foreach (var package in (string[])["Precept.Api", "Precept.Web", "Precept.Data", "Precept.Grpc",
-                     "Precept.Containers", "Precept.TestData", "Precept.Files", "Precept.Screenplay", "Precept.Reporting.Teams",
-                     "Precept.Reqnroll"])
-        {
-            Check.Contains(package, answer, "a module the server cannot name is one an agent will not use");
-        }
-    }
-
     [Test("A module's settings keys and defaults are read from the settings type")]
     public void ModuleSettingsComeFromTheType()
     {
