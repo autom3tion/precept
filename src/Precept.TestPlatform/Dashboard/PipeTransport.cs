@@ -72,6 +72,6 @@ internal sealed class PipeTransport(Stream stream) : IDashboardTransport
             // The tool stopped reading or is gone. The run's end waits no longer for it than this.
         }
 
-        await stream.DisposeAsync().ConfigureAwait(false);
+        await PipeEnd.CloseAsync(stream).ConfigureAwait(false);
     }
 }

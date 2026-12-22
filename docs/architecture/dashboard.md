@@ -104,6 +104,7 @@ A pipe differs from a WebSocket in ways the code has to make up for:
 | --- | --- |
 | A pipe has no message boundaries and no text-or-binary | `PipeFrames`, in `Precept.Core`, adds both. A frame it cannot accept reads as a closed stream. |
 | A pipe has no close frame | Closing is disposing. On Windows `PipeTransport` waits for the pipe to drain first, or the run's last message goes with its own goodbye. |
+| On Unix the other end reads the end of the stream only once every copy of the socket is closed, and on macOS a process started while the socket was being made can hold one | Both ends close through `PipeEnd`, which shuts the socket down first. With only a dispose, the dashboard kept following a finished run until that process exited. |
 | .NET puts a pipe at `<temp>/CoreFxPipe_<name>`. macOS allows 104 characters for that path, and its per-user temp folder takes 49. | `RunPipe` names its pipe `precept-` plus sixteen hex characters, never the run id. |
 | A connect to a dead run is not refused, it waits | The watcher checks the process id first, and connects with a one-second timeout. |
 

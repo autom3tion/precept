@@ -116,6 +116,48 @@ public class RunPipeTests
         Check.True(await PipeFrames.ReadAsync(client, DashboardProtocol.MaxMessageBytes, None).WaitAsync(Soon) is null, "and then the stream ends");
     }
 
+    [Test("The run closing its end is the end even while another process holds a copy of the socket")]
+    public async Task TheRunClosesForEveryHolder()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var name = "precept-" + Guid.NewGuid().ToString("N")[..16];
+        await using var server = new NamedPipeServerStream(
+            name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        await using var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        await Task.WhenAll(server.WaitForConnectionAsync(None), client.ConnectAsync(Soon, None));
+        using var inherited = Inherited(server);
+        var transport = new PipeTransport(server);
+
+        await transport.SendAsync(new RunFinishedMessage { Passed = 3 }, None);
+        await transport.CloseAsync(None);
+
+        var last = await PipeFrames.ReadAsync(client, DashboardProtocol.MaxMessageBytes, None).WaitAsync(Soon);
+        Check.True(last is not null && DashboardProtocol.Deserialize(last.Value.Bytes) is RunFinishedMessage { Passed: 3 }, "what was sent before the close still arrives");
+        Check.True(await PipeFrames.ReadAsync(client, DashboardProtocol.MaxMessageBytes, None).WaitAsync(Soon) is null, "and the end does not wait for the other holder");
+    }
+
+    [Test("The dashboard closing its end is the end even while another process holds a copy of the socket")]
+    public async Task TheDashboardClosesForEveryHolder()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        await using var pipe = Open();
+        var channel = await PipeRunChannel.ConnectAsync(pipe.Name, Soon, None) ?? throw new PreceptAssertionException("the dashboard could not connect");
+        await using var transport = await TakeAsync(pipe);
+        using var inherited = Inherited(PipeOf(channel));
+
+        await channel.CloseAsync();
+
+        Check.True(await transport.ReceiveAsync(None).WaitAsync(Soon) is null, "the end does not wait for the other holder");
+    }
+
     [Test("After one dashboard leaves, another can connect")]
     public async Task ASecondDashboardCanConnect()
     {
@@ -174,4 +216,21 @@ public class RunPipeTests
             folder.Delete(recursive: true);
         }
     }
+
+    /// <summary>
+    /// A second descriptor for the pipe's socket: what a process started at the wrong moment ends up with
+    /// on macOS, where a socket cannot be accepted and closed to children in one step.
+    /// </summary>
+    private static SafeFileHandle Inherited(PipeStream pipe)
+    {
+        var copy = Duplicate((int)pipe.SafePipeHandle.DangerousGetHandle());
+        Check.True(copy >= 0, "the socket could be duplicated");
+        return new SafeFileHandle(copy, ownsHandle: true);
+    }
+
+    [DllImport("libc", EntryPoint = "dup")]
+    private static extern int Duplicate(int descriptor);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_pipe")]
+    private static extern ref NamedPipeClientStream PipeOf(PipeRunChannel channel);
 }
