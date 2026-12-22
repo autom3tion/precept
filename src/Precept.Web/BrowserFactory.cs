@@ -95,8 +95,8 @@ public sealed class BrowserFactory : IAsyncDisposable
 
             SeedStorageState();
 
-            // A browser somewhere else is connected to rather than launched, so nothing about
-            // starting a process applies — including installing one this machine will never run.
+            // A browser somewhere else is connected to rather than launched, so nothing is installed
+            // here. How it is launched is still the suite's to say, to a server that asks.
             if (!string.IsNullOrWhiteSpace(_settings.WsEndpoint))
             {
                 _browser = await browserType.ConnectAsync(
@@ -105,6 +105,7 @@ public sealed class BrowserFactory : IAsyncDisposable
                     {
                         Timeout = options.Timeout,
                         SlowMo = options.SlowMo,
+                        LaunchOptions = RemoteLaunchOptions(options),
                     }).ConfigureAwait(false);
 
                 return _browser;
@@ -137,6 +138,22 @@ public sealed class BrowserFactory : IAsyncDisposable
             _gate.Release();
         }
     }
+
+    /// <summary>
+    /// The launch settings as a server that launches a browser for each connection takes them. One
+    /// that shares a running browser ignores them, and any server drops what it does not allow.
+    /// </summary>
+    /// <remarks>
+    /// Without <c>SlowMo</c>: the connection already carries it, and a second one would slow every
+    /// action twice.
+    /// </remarks>
+    internal static ConnectLaunchOptions RemoteLaunchOptions(BrowserTypeLaunchOptions options) => new()
+    {
+        Headless = options.Headless,
+        Channel = options.Channel,
+        Proxy = options.Proxy,
+        Args = options.Args,
+    };
 
     /// <summary>
     /// Fresh context options carrying the configured <see cref="PreceptWebSettings.Device"/>'s

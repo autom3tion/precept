@@ -281,11 +281,11 @@ public sealed class PreceptWebSettings
     /// this way.
     /// </summary>
     /// <remarks>
-    /// The connection replaces the launch, so everything about launching a browser stops applying:
-    /// <see cref="Headless"/>, <see cref="Args"/>, <see cref="Channel"/>, <see cref="Proxy"/> and
-    /// <see cref="InstallBrowsers"/> all describe a process this machine is no longer starting. What
-    /// a context is opened with still applies, because the context is still this suite's to
-    /// describe.
+    /// <see cref="Headless"/>, <see cref="Channel"/>, <see cref="Proxy"/> and <see cref="Args"/> are
+    /// sent to the server, which uses them when it launches a browser for each connection and drops
+    /// the ones it does not allow. A server that shares one running browser ignores them.
+    /// <see cref="InstallBrowsers"/> does not apply, because the browser is not on this machine. What
+    /// a context is opened with applies as it always does.
     /// </remarks>
     public string? WsEndpoint { get; set; }
 

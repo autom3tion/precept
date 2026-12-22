@@ -260,7 +260,22 @@ drive a browser that is already open. Prefer `WsEndpoint` where both would work,
 DevTools protocol is the browser's own rather than Playwright's and supports less of it.
 `WsEndpoint` wins when both are set.
 
-Connecting replaces launching, so everything about starting a process stops applying: `Headless`,
-`Args`, `Channel`, `Proxy` and `InstallBrowsers` all describe a browser this machine is no longer
-starting. What a context is opened with still applies, because the context is still the suite's to
-describe.
+What a context is opened with applies to a connected browser as to a launched one. The settings that
+describe the browser process depend on what is at the other end:
+
+| Setting | With `WsEndpoint` | With `CdpEndpoint` |
+| --- | --- | --- |
+| `Headless`, `Channel`, `Proxy` | Sent to the server. | Not used. |
+| `Args` | Sent to the server, but Playwright's own server ignores it unless it was started with `--unsafe`. | Not used. |
+| `InstallBrowsers` | Not used. | Not used. |
+
+A server uses them only when it launches a browser for each connection, as `playwright run-server`
+does. One that shares a browser it already started ignores them. A server also drops any setting it
+does not allow, without an error, so check that the setting took effect.
+
+A `Channel` the server does not have fails the connection, and `"Browser": "chrome"` or `"edge"`
+names a channel too. The `Proxy` is reached from the server's
+machine, not from this one, and its `Username` and `Password` are sent to the server. Use `wss://`
+outside a trusted network. When a value is meant only for browsers launched locally, clear it in
+[the overlay](environments.md#environments) that sets `WsEndpoint`, for example with
+`"Channel": ""`.

@@ -104,6 +104,9 @@ Moving to this version changes these things a suite may notice:
 - Do not block in such a handler, with `.Result`, `.Wait()` or `GetAwaiter().GetResult()` on a
   Playwright call. Use `await`. All tests share the browser's connection, so a blocked handler stops
   every one of them.
+- With `Web:WsEndpoint`, `Headless`, `Channel`, `Proxy` and `Args` are now sent to the server. They
+  used to be ignored, so a value left in `precept.json` can start to matter. See
+  [A browser somewhere else](browser-settings.md#a-browser-somewhere-else).
 - An aria snapshot now marks a required control with `[required]`, and an `<option>` or `<optgroup>`
   with a `label` attribute is named by it. A `ToMatchAriaSnapshotAsync` or a `GetByRole` with a `Name`
   can match differently.
