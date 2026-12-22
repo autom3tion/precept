@@ -18,7 +18,7 @@
 - `chore(release):` is a `chore`.
 - The API baseline is 0.16.0. Tool packages and the template package are not validated.
 - Nothing in a consumer's project changes.
-- The pull request for this plan is titled `chore: major and release commit types, and an API compatibility check`.
+- This work has no pull request of its own; it is part of the one for `feat/release_10`.
 - `--bump major` keeps its present behaviour on 0.x (a minor bump).
 
 ## Review Focus
