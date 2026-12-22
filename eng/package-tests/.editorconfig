@@ -1,0 +1,3 @@
+# Stops the search for settings here, for the reason Directory.Build.props gives: this project stands
+# in for one outside the repository, and must not be held to the repository's own code style.
+root = true

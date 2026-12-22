@@ -1,0 +1,6 @@
+<!--
+  Intentionally empty, for the reason Directory.Build.props gives. Without this file MSBuild goes on
+  up the tree and imports the repository's own Directory.Build.targets.
+-->
+<Project>
+</Project>
