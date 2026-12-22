@@ -1,29 +1,122 @@
 # The runner
 
-How a run is put together: where services are built, which tests are chosen, how they are scheduled, and where a test says it was written.
+How a run is put together: where services are built, which tests are chosen, how they are scheduled, how one test runs, and where a test says it was written.
 
-## Where the container is built
+## The shape of it
 
-`AddPrecept` (`PreceptTestApplication.cs`) does *not* build settings or services at registration time — it does so inside `RegisterTestFramework`'s factory, because `--precept-environment` decides which `precept.{env}.json` overlay is loaded and the command line has not been parsed at registration. The root provider is disposed in `CloseTestSessionAsync`, after the project's `AfterRunAsync`. `BeforeRunAsync` is *not* called at session creation: the platform opens a session for a discovery request too (`--list-tests`, every test explorer refresh), so `PreceptRunHooks` runs it on the first run request, next to where the reporting pipeline is built, and `AfterRunAsync` only if it ran. A `BeforeRunAsync` that throws must not propagate out of `ExecuteRequestAsync` — the platform treats that as a crash (exit 134, no TRX, no session close) — so every selected test is published as failed with the exception instead, the way a broken `[BeforeSuite]` fails its class.
+```mermaid
+flowchart TD
+    application["<b>PreceptTestApplication</b><br/>settings and services"]
+    discover["<b>PreceptTestDiscoverer</b><br/>minus the Filter section"]
+    listed["<b>A discovery request</b><br/>lists the tests"]
+    select["<b>A run request</b><br/>runs the tests"]
+    hooks["<b>PreceptRunHooks</b><br/>BeforeRunAsync"]
+    schedule["<b>PreceptTestSchedule</b><br/>classes, in parallel"]
+    executor["<b>PreceptTestExecutor</b><br/>one test, all its attempts"]
+    platform["<b>Microsoft.Testing.Platform</b>"]
+    observers["<b>PreceptRunObservers</b><br/>reporters, feed, record"]
 
-## Two filters, applied at different stages
+    application --> discover
+    discover --> listed
+    discover --> select
+    select --> hooks
+    hooks --> schedule
+    schedule --> executor
+    executor -->|"result"| platform
+    executor -->|"result"| observers
+```
 
-The `Filter` section of `precept.json` is applied in `PreceptTestFramework.Discover()`, so excluded tests are never published as nodes and cannot be resurrected by uid from a stale explorer tree — including their `[BeforeSuite]`/`[AfterSuite]` hooks. `--precept-filter` and MTP's own filter only select among what discovery kept. Both use the same expression language (`TestFilterExpression` in Core).
+`PreceptTestFramework` holds this together: the platform's contract, the choice of tests and the course of one run.
 
-## What `PreceptTestFramework` is
+| Class | What it does |
+| --- | --- |
+| `PreceptTestNodeFactory` | Makes the nodes the platform is sent |
+| `PreceptRunOutput` | Writes the lines about the run |
+| `PreceptRunObservers` | Holds what follows a run: the reporters, the feed and the record |
 
-The platform's contract, the choice of tests and the course of one run. `PreceptTestNodeFactory` makes the nodes, `PreceptRunOutput` writes the lines about the run, and `PreceptRunObservers` holds what follows a run: the reporters, the feed and the record. The platform takes nodes and output only from the extension it registered, so whatever is published names the framework as its producer, never one of those classes. `FrameworkRunTests` pins the order of a run's events.
+Three rules hold the design together:
+
+1. **An exception must not leave `ExecuteRequestAsync`.** The platform treats one as a crash: exit 134, no TRX, no session close.
+2. **Every selected test gets a verdict**, even when its setup failed or the run was out of time.
+3. **Only the framework publishes.** The platform takes nodes and output only from the extension it registered, so whatever is published names `PreceptTestFramework` as its producer, never one of the classes above.
+
+`FrameworkRunTests` pins the order of a run's events.
+
+## Services and the project's startup
+
+**`AddPrecept` does not build settings or services at registration time.** It does so inside `RegisterTestFramework`'s factory (`PreceptTestApplication.cs`), because `--precept-environment` decides which `precept.{env}.json` overlay is loaded, and the command line has not been parsed at registration.
+
+| Step | When | Why |
+| --- | --- | --- |
+| `BeforeRunAsync` | On the first run request, through `PreceptRunHooks`, next to where the reporting pipeline is built | Not at session creation: the platform opens a session for a discovery request too, on `--list-tests` and every test explorer refresh |
+| `AfterRunAsync` | When the session closes, and only if `BeforeRunAsync` ran | A session that only discovered tests owes no teardown |
+| The root provider is disposed | In `CloseTestSessionAsync`, after `AfterRunAsync` | The project's teardown may still use it |
+
+**A `BeforeRunAsync` that throws fails every selected test** with its exception, the way a broken `[BeforeSuite]` fails its class. It must not propagate, by the first rule above.
+
+## Two filters
+
+Both use the same expression language, `TestFilterExpression` in Core, but at different stages:
+
+| Filter | Applied in | Effect |
+| --- | --- | --- |
+| The `Filter` section of `precept.json` | `PreceptTestFramework.Discover()` | The tests are absent. They are never published as nodes, a stale explorer tree cannot bring them back by uid, and their `[BeforeSuite]` and `[AfterSuite]` hooks do not run. |
+| `--precept-filter`, and MTP's own filter | Each request | Selects among what discovery kept |
 
 ## Scheduling
 
-`PreceptTestSchedule` owns it, kept out of `PreceptTestFramework` so the rules are testable without platform types. Tests are grouped by declaring class; `MaxParallelism` bounds units in flight and `ParallelScope` says whether a unit is a class (default, tests inside run sequentially) or a single test. Anything `[NonParallelizable]` runs afterwards alone. The default matters more than it looks: Reqnroll emits one class per `.feature`, so a two-feature suite has two units however high the limit — which is why the runner reports the effective width at startup. Each test gets its own DI scope, and so does each retry attempt — and its own `PreceptTestContext`, which is why `PreceptTestExecutor` merges the attempts' logs at the end under `[Attempt n of m]` headers: without that only the last attempt's messages reach the result, and a scenario that failed twice and passed on the third reported one clean green run. Artifacts get the same treatment: a rerun's `ArtifactDirectory` is `attempt-n` under the test's own, because every module writes the same file names each time, and the result carries every attempt's files labelled by attempt. `[Retry(n)]` and `DefaultRetries` count reruns, not runs — 0 means no rerun — and the discoverer turns them into `PreceptTestCase.MaxAttempts` by adding the one run every test makes. Attempts, not retries, is what the executor, the banner and `PreceptTestReport.Attempts` speak in, because a report of how many times a test ran should not need arithmetic to read. A timeout cancels the test's token *and* races the body against it (`WithinTimeoutAsync`): a Reqnroll step never sees the token, so cancellation alone left a hung step holding the run open until the agent killed it. The abandoned body runs on until disposal fails it; the after hook, verifications and disposal still run so a failure's diagnostics are captured. **The default limit is on the run, not the test**: `RunTimeoutMinutes` (12 h) becomes a `PreceptRunDeadline` whose token every test runs under, and `DefaultTimeoutMilliseconds` is 0 — a 30 s default shipped in the templates once, harmless while the timeout only cancelled a token nobody read, and the day the body was raced against it every long browser scenario was cut off and its browser disposed under it. When the run's limit fires, in-flight tests fail with the reason, the schedule stops starting class hooks but still passes every remaining test to the executor so each is published as not run, and the request completes normally. No limit of any kind is enforced while `Debugger.IsAttached` — the clock keeps running at a breakpoint — which the executor takes as a `Func<bool>` so the rule is testable.
+`PreceptTestSchedule` owns it, kept out of `PreceptTestFramework` so the rules are testable without platform types.
 
-## The verdict
+- **Tests are grouped by declaring class.** `ParallelScope` says whether a unit is a class (the default, its tests run in sequence) or a single test.
+- **`MaxParallelism` bounds the units in flight.**
+- **Anything `[NonParallelizable]` runs afterwards, alone.** One such test takes its whole class with it, so the class's hooks still run once.
 
-During an attempt the verdict lives on `PreceptTestContext` (`Outcome`, `Failure`) and nowhere else. The after-hook, the verifications and disposal can each read it or make it worse, and a module decides at disposal what to keep: `Precept.Web` reads it for the failure screenshot and the trace. `PreceptTestExecutor` once kept a local copy as well, and a failing `[AfterTest]` reached the result but not the context, so the browser threw its diagnostics away.
+The default scope matters more than it looks. Reqnroll emits one class per `.feature`, so a two-feature suite has two units however high the limit. That is why the runner reports the effective width at startup.
 
-`PreceptTestExecutor.RunAsync` returns a result and does not throw when the run ends, a retry delay included: the test keeps the failure of the attempt it was waiting to repeat. An exception from it would leave `ExecuteRequestAsync`, which the platform treats as a crash.
+## One test: attempts and retries
+
+**The code counts attempts, not reruns.** `[Retry(n)]` and `DefaultRetries` count reruns, and 0 means none. The discoverer turns them into `PreceptTestCase.MaxAttempts` by adding the one run every test makes. The executor, the banner and `PreceptTestReport.Attempts` all speak in attempts, because a report of how many times a test ran should not need arithmetic to read.
+
+Each attempt gets its own DI scope, context and artifact folder. `PreceptTestExecutor` merges the last two at the end:
+
+| Each attempt gets its own | What the result carries |
+| --- | --- |
+| `PreceptTestContext`, with its log | Every attempt's log, under `[Attempt n of m]` headers. Without that only the last one's messages reach the result, and a scenario that failed twice and passed on the third reported one clean green run. |
+| `ArtifactDirectory`: a rerun's is `attempt-n` under the test's own, because every module writes the same file names each time | Every attempt's files, labelled by attempt |
+
+### The verdict
+
+**During an attempt the verdict lives on `PreceptTestContext`** (`Outcome`, `Failure`) and nowhere else. What runs after the body can read it or make it worse, in this order:
+
+1. The after hook
+2. The verifications
+3. Disposal, where a module decides what to keep. `Precept.Web` reads the verdict for the failure screenshot and the trace.
+
+`PreceptTestExecutor` once kept a local copy as well. A failing `[AfterTest]` reached the result but not the context, so the browser threw its diagnostics away.
+
+**`PreceptTestExecutor.RunAsync` returns a result and does not throw when the run ends**, a retry delay included. The test keeps the failure of the attempt it was waiting to repeat. An exception would leave `ExecuteRequestAsync`.
+
+## Time limits
+
+**The default limit is on the run, not the test.**
+
+| Setting | Default | How it is enforced |
+| --- | --- | --- |
+| `RunTimeoutMinutes` | 720 (12 hours) | A `PreceptRunDeadline`, whose token every test runs under |
+| `DefaultTimeoutMilliseconds` | 0, no limit | The test's own token |
+
+A 30-second default per test shipped in the templates once. It was harmless while the timeout only cancelled a token nobody read. The day the body was raced against it, every long browser scenario was cut off and its browser disposed under it.
+
+### When a limit fires
+
+- **The body is raced against the token**, not only cancelled (`WithinTimeoutAsync`). A Reqnroll step never sees the token, so cancellation alone left a hung step holding the run open until the agent killed it.
+- **The abandoned body runs on until disposal fails it.** The after hook, verifications and disposal still run, so a failure's diagnostics are captured.
+- **When the run's limit fires**, tests in flight fail with the reason. The schedule stops starting class hooks, but still passes every remaining test to the executor, so each is published as not run. The request completes normally.
+- **No limit of any kind is enforced while `Debugger.IsAttached`**, because the clock keeps running at a breakpoint. The executor takes it as a `Func<bool>` so the rule is testable.
 
 ## Source location
 
-`PreceptSourceLocator` reads the portable PDB and follows async/iterator state machines; `[TestSource(file, line)]` (namespace `Precept.Generated`) emitted by the Reqnroll generator takes precedence, which is what makes "Go to test" land in the `.feature` file rather than the code-behind.
+Two sources say where a test was written, and the first wins:
+
+1. `[TestSource(file, line)]`, in the namespace `Precept.Generated`, emitted by the Reqnroll generator. This is what makes "Go to test" land in the `.feature` file rather than the code-behind.
+2. `PreceptSourceLocator`, which reads the portable PDB and follows async and iterator state machines.
