@@ -2,7 +2,8 @@
 
   <!--
     A breaking change to a package's public API fails the pack. Every library package is compared
-    with the same package as it was last published at the version below; additions are allowed.
+    with the same package as it was last published at the version below; additions are allowed,
+    except to an interface whose implementers would no longer compile.
 
     In a targets file because Directory.Build.props is read before a project has said whether it is
     packable. The two tools and the templates are left out: nobody compiles against them.

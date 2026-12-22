@@ -11,7 +11,7 @@
 #
 # Exits 0 and prints nothing when the commits since the last tag are all docs/chore/ci and so on:
 # the caller treats empty output as "nothing to release". --title exits 2 for a title that is not a
-# Conventional Commit of a type listed below, which is how the pull request check rejects one.
+# Conventional Commit of a type in eng/commit-types.sh, which is how the pull request check rejects one.
 #
 # Bump levels, from the commit type:
 #
@@ -43,8 +43,7 @@ prerelease=""
 title=""
 title_given=false
 
-# Every type a title may have. The pull request check has no list of its own; it asks --title.
-types='major|release|feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert'
+source "$repo_root/eng/commit-types.sh"
 
 while [[ $# -gt 0 ]]; do
 	case "$1" in
@@ -86,7 +85,7 @@ if [[ "$title_given" == true ]]; then
 		exit 1
 	fi
 
-	if ! printf '%s' "$title" | grep -qE "^($types)(\([a-z0-9._-]+\))?!?: .+"; then
+	if ! is_conventional "$title"; then
 		echo "'$title' is not a Conventional Commit title." >&2
 		exit 2
 	fi
@@ -177,6 +176,11 @@ else
 		subject="$(printf '%s' "$subject" | tr -d '\n')"
 		[[ -z "$subject" ]] && continue
 
+		if ! is_conventional "$subject"; then
+			note "  -      $subject (not a conventional commit)"
+			continue
+		fi
+
 		breaking=false
 		# `feat!: x` and `feat(api)!: x` both mark a break, and so does a BREAKING CHANGE footer.
 		if [[ "$subject" =~ ^[a-zA-Z]+(\([^\)]*\))?! ]]; then
@@ -204,7 +208,6 @@ else
 		case "$type" in
 			feat)          raise minor; note "  minor  $subject" ;;
 			fix|perf)      raise patch; note "  patch  $subject" ;;
-			"")            note "  -      $subject (not a conventional commit)" ;;
 			*)             note "  -      $subject" ;;
 		esac
 	done

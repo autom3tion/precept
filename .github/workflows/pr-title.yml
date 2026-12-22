@@ -66,7 +66,7 @@ jobs:
             echo "> $TITLE"
             echo
             if [[ -z "$next" ]]; then
-              echo "Merging this on its own releases nothing."
+              echo "Merging this on its own releases nothing, unless a commit in it carries a \`BREAKING CHANGE:\` footer."
             else
               echo "Merging this releases **$next**. The current version is $(./eng/next-version.sh --current)."
             fi

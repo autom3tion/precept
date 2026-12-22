@@ -15,6 +15,8 @@ repo_url="https://github.com/autom3tion/precept"
 changelog="$repo_root/CHANGELOG.md"
 write=false
 
+source "$repo_root/eng/commit-types.sh"
+
 if [[ $# -lt 1 ]]; then
 	sed -n '2,9p' "${BASH_SOURCE[0]}"
 	exit 1
@@ -44,10 +46,9 @@ for commit in $commits; do
 	remainder="${commit#*$'\x1f'}"
 	subject="${remainder%%$'\x1f'*}"
 	body="${remainder#*$'\x1f'}"
-	[[ -z "$subject" ]] && continue
+	is_conventional "$subject" || continue
 
 	type="$(printf '%s' "$subject" | sed -n 's/^\([a-zA-Z]*\)\(([^)]*)\)\{0,1\}!\{0,1\}:.*/\1/p' | tr 'A-Z' 'a-z')"
-	[[ -z "$type" ]] && continue
 
 	# The scope stays, the type prefix goes: "feat(web): trace on failure" reads better under a
 	# Features heading as "**web**: trace on failure".

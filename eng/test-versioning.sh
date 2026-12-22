@@ -37,7 +37,7 @@ new_repo() {
 	cases=$((cases + 1))
 	repo="$work/$cases"
 	mkdir -p "$repo/eng"
-	cp "$repo_root/eng/next-version.sh" "$repo_root/eng/changelog.sh" "$repo/eng/"
+	cp "$repo_root/eng/next-version.sh" "$repo_root/eng/changelog.sh" "$repo_root/eng/commit-types.sh" "$repo/eng/"
 	printf '<Project><PropertyGroup>\n<VersionPrefix>%s</VersionPrefix>\n</PropertyGroup></Project>\n' "$version" \
 		> "$repo/Directory.Build.props"
 
@@ -91,6 +91,14 @@ releases 1.4.2  2.0.0  "feat!: x"
 releases 1.4.2  1.5.0  "feat: x"
 releases 1.4.2  ""     "refactor: x"
 
+# The check on a title warns and does not block, so a title it rejects can be merged all the same.
+# It must then release nothing, rather than something the check never showed.
+releases 0.16.0 ""     "Release: 1.0"
+releases 0.16.0 ""     "major:x"
+releases 0.16.0 ""     "release(My Scope): x"
+releases 0.16.0 ""     "Feat: x"
+releases 0.16.0 0.16.1 "Release: 1.0" "fix: y"
+
 new_repo 0.16.0 "release: x"
 check "release: as a candidate" "1.0.0-rc.1" "$(run next-version.sh --prerelease rc)"
 
@@ -122,6 +130,9 @@ check "changelog: a refactor is left out" "0" "$(printf '%s\n' "$entry" | grep -
 
 new_repo 0.16.0 "refactor: tidy"
 check "changelog: nothing to tell" "No user-facing changes." "$(run changelog.sh 0.17.0 | tail -n +3)"
+
+new_repo 0.16.0 "Release: 1.0"
+check "changelog: a title that does not parse" "No user-facing changes." "$(run changelog.sh 0.17.0 | tail -n +3)"
 
 echo "$passed passed, $failed failed."
 [[ "$failed" -eq 0 ]]

@@ -223,9 +223,11 @@ Assert overloads` is a breaking one. A run of merges between releases takes the 
 not `1.0.0`. The API is declared unstable until somebody says otherwise, and saying so is what
 `major:` and `release:` are for: **merging a pull request titled with either one releases the next
 major version to NuGet.org straight away**, and that is how 1.0.0 is released. Nothing is tagged by
-hand.
+hand. Forcing a `major` bump from the Actions tab is still held to a minor on 0.x, so a 1.0.0 release
+candidate needs a `major:` or `release:` commit on its branch.
 
-The rules live in [`eng/next-version.sh`](eng/next-version.sh) and nowhere else, and
+The rules live in [`eng/next-version.sh`](eng/next-version.sh), with the accepted types in
+[`eng/commit-types.sh`](eng/commit-types.sh), and
 [`eng/test-versioning.sh`](eng/test-versioning.sh) tests them.
 
 The [Check the PR title](.github/workflows/pr-title.yml) workflow fails a pull request whose title
@@ -323,7 +325,8 @@ their debugger.
 Packing compares every library package with the version named in
 [`Directory.Build.targets`](Directory.Build.targets), as it was published on nuget.org, and fails when
 a public type or member was removed or changed in a way that breaks code compiled against it.
-Additions pass. CI packs on every pull request, so a break is found there and not by whoever upgrades.
+Additions pass, except a new interface member without a default
+implementation, which breaks whoever implements that interface. CI packs on every pull request, so a break is found there and not by whoever upgrades.
 
 When the break is meant:
 
