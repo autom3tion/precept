@@ -24,7 +24,7 @@ builder.Services.AddSingleton<HashRouter>();
 builder.Services.AddSingleton(_ => new Toasts());
 builder.Services.AddSingleton<PageKey>();
 builder.Services.AddSingleton<ArtifactFiles>();
-builder.Services.AddSingleton<RunSettingsUpload>();
+builder.Services.AddSingleton<VariablesUpload>();
 builder.Services.AddSingleton<DashboardConnection>();
 builder.Services.AddSingleton<ICommandChannel>(services => services.GetRequiredService<DashboardConnection>());
 builder.Services.AddSingleton(_ => new RunsState());

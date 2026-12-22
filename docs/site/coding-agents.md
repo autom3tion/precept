@@ -30,13 +30,17 @@ are no longer in the published set.
 ## Running with secrets
 
 An agent's shell usually has none of the variables your IDE sets, so a suite that needs credentials
-fails when the agent runs it. Keep them in a `.runsettings` or `.env` file beside the project or the
-solution, outside source control. `precept_explain_secrets` finds the file for an environment and
-gives the agent a command that passes it to the run with
+fails when the agent runs it. Keep them in one of two places: under
+[Variables in the dashboard](dashboard.md#run-variables), or in a `.runsettings` or `.env` file beside
+the project or the solution, outside source control. `precept_explain_secrets` finds what an
+environment needs and gives the agent a command that passes it to the run with
 [`--precept-variables`](environment-variables.md#variables-from-a-file).
 
-The tool returns names and never values, and asks for your choice when it is not clear which file an
-environment needs. The skills tell the agent not to open the file. That is guidance and not a
+It looks in the dashboard first. When a file for the same environment holds a variable the dashboard
+does not, the agent asks you which to use. It also asks when it is not clear which environment a file
+is for.
+
+The tool returns names and never values. The skills tell the agent not to open the file. That is guidance and not a
 barrier: an agent that can run commands can read any file you can.
 
 The Precept Test Explorer for VS Code keeps its variables where only it can read them. Export them

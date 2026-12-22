@@ -14,8 +14,8 @@ dotnet run --project Checkout.Tests -- --list-tests
 reads that file from the directory the command is run in and upward, so it goes at the repository
 root, not beside the project. See [Installing](installing.md#installing).
 
-When a suite needs secrets that you keep in a `.runsettings` or `.env` file, pass the file with
-[`--precept-variables`](environment-variables.md#variables-from-a-file).
+When a suite needs secrets that you keep in a `.runsettings` or `.env` file, or in the dashboard, pass
+them with [`--precept-variables`](environment-variables.md#variables-from-a-file).
 
 For a build agent, [Running a suite on CI](azure-devops.md) is a complete Azure Pipelines example.
 It covers the environment, filters, parallelism, retries and each reporter, chosen from the

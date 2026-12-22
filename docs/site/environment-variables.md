@@ -417,6 +417,14 @@ PRECEPT_ENVIRONMENT=stage
 PRECEPT_AUTH__CLIENTSECRET='…'
 ```
 
+Variables saved in the dashboard can be used too, for the environment the run is against. Put the
+project file after `dashboard:`. See
+[Using them outside the dashboard](dashboard.md#run-variables-outside-the-dashboard).
+
+```bash
+dotnet run --project tests/Acme.Tests -- --precept-variables dashboard:tests/Acme.Tests/Acme.Tests.csproj
+```
+
 The option is optional. Without it Precept looks for no file, even when one is beside the project.
 
 - **They are set first.** The environment, `PRECEPT_*` settings, `{{env:NAME}}` in test data and your

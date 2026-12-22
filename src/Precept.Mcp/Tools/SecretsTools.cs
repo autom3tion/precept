@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Text;
 using System.Text.RegularExpressions;
 using ModelContextProtocol.Server;
+using Precept.Dashboard;
 using Precept.Mcp.Projects;
 using Precept.Tooling.Projects;
 
@@ -21,15 +22,15 @@ internal static partial class SecretsTools
 
     [McpServerTool(Name = "precept_explain_secrets")]
     [Description("""
-        Finds the .runsettings or .env file that holds a Precept project's secrets for an
-        environment, and gives the command that runs the suite with them.
+        Finds where a Precept project's secrets for an environment are kept, in the Precept dashboard or
+        in a .runsettings or .env file, and gives the command that runs the suite with them.
 
         Call this before running a suite against an environment that needs credentials, or when a run
         fails because a password, token or API key is missing. Secrets are deliberately not in
         precept.{environment}.json, so nothing in the project's settings shows that they are needed.
 
         Returns variable names, never values. Read-only. When it says to ask the user, ask: choosing
-        the wrong file sends one environment's credentials to another.
+        the wrong source sends one environment's credentials to another.
         """)]
     public static async Task<string> ExplainSecrets(
         [Description("Path to the test project's .csproj, or a directory containing exactly one.")]
@@ -69,16 +70,24 @@ internal static partial class SecretsTools
     {
         environment = string.IsNullOrWhiteSpace(environment) ? null : environment.Trim();
 
-        var sources = VariableSources.Find(context, environment);
+        // The dashboard's first: they were saved for running this project, on that environment.
+        IReadOnlyList<VariableSource> sources =
+        [
+            .. VariableSources.Saved(context, environment, IsBase(environment), variable, out var problem),
+            .. VariableSources.Find(context, environment),
+        ];
         var matches = Matching(sources, environment);
-
-        // A file nothing assigns to an environment is never recommended, even when it is the only
-        // one: a run with it would go wherever precept.json points, with nobody told.
-        var chosen = matches is [{ Content.Error: null, Scope: not VariableScope.Unknown } only] ? only : null;
+        var chosen = Choose(matches);
 
         var text = new StringBuilder();
         text.AppendLine($"# Secrets for {context.ProjectFile.Name}");
         text.AppendLine();
+
+        if (problem is not null)
+        {
+            text.AppendLine($"WARNING: {problem} It may hold what this run needs. Tell the user.");
+            text.AppendLine();
+        }
 
         if (sources.Count == 0)
         {
@@ -95,8 +104,8 @@ internal static partial class SecretsTools
         if (sources.Count > 0)
         {
             text.AppendLine(
-                "Values are withheld on purpose. Do not open the file or ask for a value in chat; pass its path " +
-                "to the run. Your shell's variables may differ from this server's.");
+                "Values are withheld on purpose. Do not open the file, or the dashboard's, or ask for a value in chat; " +
+                "pass its path to the run as shown. Your shell's variables may differ from this server's.");
             text.AppendLine();
         }
 
@@ -112,42 +121,83 @@ internal static partial class SecretsTools
     private static bool IsBase(string? environment) =>
         BaseConfiguration.Equals(environment, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The files for the environment asked for, or all of them when none was.</summary>
-    private static IReadOnlyList<VariableSource> Matching(IReadOnlyList<VariableSource> sources, string? environment) =>
-        environment is null ? sources
+    /// <summary>The one source that can be recommended without guessing, or null.</summary>
+    private static VariableSource? Choose(VariableSource[] matches)
+    {
+        // A file nothing assigns to an environment is never recommended, even when it is the only
+        // one: a run with it would go wherever precept.json points, with nobody told.
+        if (matches is [{ Content.Error: null, Scope: not VariableScope.Unknown } only])
+        {
+            return only;
+        }
+
+        return matches is [{ IsDashboard: true } saved, .. var files] &&
+               files.All(file =>
+                   file.Content.Error is null &&
+                   file.Scope == saved.Scope &&
+                   string.Equals(file.Environment, saved.Environment, StringComparison.OrdinalIgnoreCase)) &&
+               Lacking(saved, files).Count == 0
+            ? saved
+            : null;
+    }
+
+    /// <summary>
+    /// What the files hold and the dashboard does not. The dashboard also overrides ordinary
+    /// settings, so variables saved there are not by themselves a sign that the secrets are.
+    /// </summary>
+    private static IReadOnlyList<string> Lacking(VariableSource saved, IEnumerable<VariableSource> files) =>
+    [
+        .. files.SelectMany(file => file.Content.Variables.Keys)
+            // A name the dashboard refuses, such as the one that picks the environment, is not missing from it.
+            .Where(name => VariableNames.Problem(name) is null)
+            .Except(saved.Content.Variables.Keys, StringComparer.OrdinalIgnoreCase),
+    ];
+
+    /// <summary>The sources for the environment asked for, or all of them when none was.</summary>
+    private static VariableSource[] Matching(IReadOnlyList<VariableSource> sources, string? environment) =>
+        environment is null ? [.. sources]
         : IsBase(environment) ? [.. sources.Where(source => source.Scope is VariableScope.Base)]
         : [.. sources.Where(source => environment.Equals(source.Environment, StringComparison.OrdinalIgnoreCase))];
 
     /// <summary>Why no file is recommended, and what to ask.</summary>
-    private static string Question(IReadOnlyList<VariableSource> matches, string? environment)
+    private static string Question(VariableSource[] matches, string? environment)
     {
         var unreadable = matches.Count(source => source.Content.Error is not null);
 
-        if (matches.Count > 0 && unreadable == matches.Count)
+        if (matches.Length > 0 && unreadable == matches.Length)
         {
             return "No file here can be used until it is corrected. Ask the user to fix it: the reason is given above.";
         }
 
         if (environment is null)
         {
-            return matches.Count == 1
+            return matches.Length == 1
                 ? "Nothing says which environment this file is for. Ask the user, and do not guess from its name."
                 : "Ask the user which environment to run against. If that leaves more than one file, ask which to use.";
         }
 
         const string warning = "Do not pick one yourself: it may hold another environment's credentials.";
 
-        return matches.Count == 0
+        if (unreadable == 0 && matches is [{ IsDashboard: true } saved, .. { Length: > 0 } files])
+        {
+            return $"The dashboard's variables for '{environment}' are not the only ones, and it does not hold " +
+                   $"{string.Join(", ", Lacking(saved, files))}. Ask the user which source to use, or to import the file " +
+                   "under Variables in the dashboard.";
+        }
+
+        return matches.Length == 0
             ? $"No file found is for '{environment}'. Ask the user whether one of these is meant for it. {warning}"
             : unreadable > 0
                 ? $"No file is recommended, because one of the files for '{environment}' cannot be read and the other may " +
                   $"be out of date. Ask the user which to use. {warning}"
-                : $"{matches.Count} files are for '{environment}'. Ask the user which to use. {warning}";
+                : $"{matches.Length} files are for '{environment}'. Ask the user which to use. {warning}";
     }
 
     private static void RenderNoSource(StringBuilder text, ProjectContext context)
     {
-        text.AppendLine("**No known source of secrets was found.** There is no .runsettings or .env file in:");
+        text.AppendLine(
+            "**No known source of secrets was found.** The Precept dashboard has no variables saved for this project " +
+            "that can be used here, and there is no .runsettings or .env file in:");
         text.AppendLine();
         foreach (var folder in VariableSources.Folders(context))
         {
@@ -159,6 +209,8 @@ internal static partial class SecretsTools
             "If the suite needs credentials, tell the user, who can supply them in one of these ways. Do not ask " +
             "for the values in chat.");
         text.AppendLine();
+        text.AppendLine(
+            "- Run precept-dashboard, open the project, and add them under Variables. They stay on this machine.");
         text.AppendLine(
             "- The Precept Test Explorer for VS Code keeps variables where only it can read them. It can export an " +
             "environment's variables as a .runsettings or .env file.");
@@ -175,7 +227,7 @@ internal static partial class SecretsTools
         Func<string, string?> variable,
         Func<string, GitState> git)
     {
-        text.AppendLine("Files found:");
+        text.AppendLine("Found:");
         text.AppendLine();
 
         foreach (var source in sources)
@@ -187,7 +239,7 @@ internal static partial class SecretsTools
                 _ => "environment not known: neither the file nor its name says",
             };
 
-            text.AppendLine($"- {source.Path}");
+            text.AppendLine(source.IsDashboard ? $"- {source.Path} (saved in the Precept dashboard)" : $"- {source.Path}");
             text.AppendLine($"  For: {scope}");
 
             if (source.Content.Error is { } error)
@@ -219,7 +271,7 @@ internal static partial class SecretsTools
         {
             text.AppendLine(
                 "A variable marked as already set is set in this server's process. A run keeps a value it already has " +
-                "and does not take the file's.");
+                "and does not take the one found here.");
             text.AppendLine();
         }
     }
@@ -228,7 +280,7 @@ internal static partial class SecretsTools
         StringBuilder text,
         ProjectContext context,
         VariableSource? chosen,
-        IReadOnlyList<VariableSource> matches,
+        VariableSource[] matches,
         string? environment,
         Func<string, string?> variable)
     {
@@ -242,7 +294,7 @@ internal static partial class SecretsTools
         {
             text.AppendLine(
                 (chosen is null ? string.Empty : $"Use {chosen.Path}. ") +
-                $"The project is on Precept {project.Version}, and passing a file to a run needs " +
+                $"The project is on Precept {project.Version}, and passing these to a run needs " +
                 $"{MinimumRunner} or newer. Suggest the upgrade, or ask the user to run the suite where the variables are already set.");
             text.AppendLine();
             return;
@@ -253,13 +305,19 @@ internal static partial class SecretsTools
             var named = environment is not null && !IsBase(environment) && PlainName().IsMatch(environment) ? environment : "<the environment>";
             text.AppendLine(
                 $"Once the user has answered, add this to the run: --precept-variables \"<the file>\" --precept-environment {named}");
+            if (matches.Any(source => source.IsDashboard))
+            {
+                text.AppendLine($"For the dashboard's, put {DashboardVariables.Prefix}{context.ProjectFile.FullName} in place of the file.");
+            }
+
             text.AppendLine();
             return;
         }
 
         // Always stated, even when the file sets PRECEPT_ENVIRONMENT, because one already in the shell
         // would win over the file's and take these credentials somewhere else.
-        var target = environment ?? chosen.Environment;
+        // The dashboard's own spelling, because a run looks its set up by the exact name.
+        var target = chosen.IsDashboard ? chosen.Environment : environment ?? chosen.Environment;
 
         if (chosen.Scope is VariableScope.Base)
         {
@@ -275,7 +333,7 @@ internal static partial class SecretsTools
                 return;
             }
 
-            text.AppendLine($"The file names no environment. This command runs against '{target}', which is what the project resolves to ({resolved.Source}).");
+            text.AppendLine($"{(chosen.IsDashboard ? "These are for every environment" : "The file names no environment")}. This command runs against '{target}', which is what the project resolves to ({resolved.Source}).");
             text.AppendLine();
         }
 

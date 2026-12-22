@@ -113,7 +113,7 @@ public class DashboardVariablesTests
     [Test("A name the dashboard refuses, written into the file by hand, refuses the run")]
     public void HandEditedFile()
     {
-        var file = Path.Combine(TempDir().FullName, VariableStore.FileName);
+        var file = Path.Combine(TempDir().FullName, DashboardVariables.FileName);
         File.WriteAllText(file, JsonSerializer.Serialize(new VariablesData(
             [new StoredProjectVariables(Path.GetFullPath(ProjectFile), [new StoredVariableSet(null, [new StoredVariable("DOTNET_STARTUP_HOOKS", "/tmp/x.dll", false)])])]),
             DashboardProtocol.Json));
@@ -126,7 +126,7 @@ public class DashboardVariablesTests
     [Test("The variables survive a restart, in a file only the user can read")]
     public void Persists()
     {
-        var file = Path.Combine(TempDir().FullName, VariableStore.FileName);
+        var file = Path.Combine(TempDir().FullName, DashboardVariables.FileName);
         Check.True(new VariableStore(file).Save(ProjectFile, "staging", [Edit("TOKEN", "t", secret: true)]) is null, "saved");
 
         if (!OperatingSystem.IsWindows())
@@ -145,7 +145,7 @@ public class DashboardVariablesTests
     [Test("A file that will not parse is kept aside, and the dashboard starts with no variables")]
     public void BrokenFile()
     {
-        var file = Path.Combine(TempDir().FullName, VariableStore.FileName);
+        var file = Path.Combine(TempDir().FullName, DashboardVariables.FileName);
         File.WriteAllText(file, "{ not json");
 
         var store = new VariableStore(file);
@@ -175,7 +175,7 @@ public class DashboardVariablesTests
         var gate = new Lock();
         var runner = new NoRunner();
         var hub = new ProjectsHub(catalog, b => broadcast.Add(b), new TestLister(runner, () => Path.GetTempFileName()), gate, runner, CancellationToken.None,
-            new VariableStore(Path.Combine(home.FullName, VariableStore.FileName)));
+            new VariableStore(Path.Combine(home.FullName, DashboardVariables.FileName)));
         var page = new UiPage(Guid.NewGuid(), b => toPage.Add(b));
 
         UiCommand Set(string? environment, params VariableEdit[] edits) =>
@@ -249,7 +249,7 @@ public class DashboardVariablesTests
     [Test("A .runsettings file gives its environment variables, and says why each other entry is not taken")]
     public void ReadsRunSettings()
     {
-        var read = RunSettingsReader.Read(Settings);
+        var read = VariablesImportReader.Read(Settings);
         Check.True(read.Problem is null, "read cleanly");
         Check.Equal("PRECEPT_WEB__HEADLESS,API_PASSWORD,Shop.ApiKey,SPACED", string.Join(",", read.Variables.Select(v => v.Name)), "the variables, in file order");
         Check.Equal("false", read.Variables[0].Value, "a value");
@@ -274,13 +274,43 @@ public class DashboardVariablesTests
             <!DOCTYPE RunSettings [ <!ENTITY leak SYSTEM "file:///etc/passwd"> ]>
             <RunSettings><RunConfiguration><EnvironmentVariables><LEAK>&leak;</LEAK></EnvironmentVariables></RunConfiguration></RunSettings>
             """;
-        var read = RunSettingsReader.Read(external);
+        var read = VariablesImportReader.Read(external);
         Check.Equal(0, read.Variables.Count, "an entity is never expanded");
         Check.Contains("not valid XML", read.Problem ?? "", "a DTD is refused outright");
 
-        Check.Contains("root element is <Project>", RunSettingsReader.Read("<Project />").Problem ?? "", "another XML file");
-        Check.Contains("not valid XML", RunSettingsReader.Read("not xml").Problem ?? "", "not XML at all");
-        Check.Contains("sets no environment variables", RunSettingsReader.Read("<RunSettings />").Problem ?? "", "a file with nothing to take");
+        Check.Contains("root element is <Project>", VariablesImportReader.Read("<Project />").Problem ?? "", "another XML file");
+        Check.Contains("KEY=VALUE", VariablesImportReader.Read("not xml").Problem ?? "", "neither format");
+        Check.Contains("sets no environment variables", VariablesImportReader.Read("<RunSettings />").Problem ?? "", "a file with nothing to take");
+    }
+
+    [Test("A .env file is imported by the rules a run reads it with")]
+    public void ReadsDotEnv()
+    {
+        var read = VariablesImportReader.Read("""
+            # shop
+            export API_PASSWORD='hunter2 # kept'
+            PRECEPT_WEB__HEADLESS=false
+            PRECEPT_ENVIRONMENT=stage
+            """);
+
+        Check.True(read.Problem is null, "read cleanly");
+        Check.Equal("API_PASSWORD,PRECEPT_WEB__HEADLESS", string.Join(",", read.Variables.Select(v => v.Name)), "in file order");
+        Check.Equal("hunter2 # kept", read.Variables[0].Value, "quotes are read, not kept");
+        Check.True(read.Variables[0].Secret && !read.Variables[1].Secret, "a secret-looking name starts secret");
+        Check.Contains("cannot be set here", read.Skipped.Single(s => s.Name == "PRECEPT_ENVIRONMENT").Reason, "the environment is the picker's");
+
+        var broken = VariablesImportReader.Read("A=1\nB=\"hunter2");
+        Check.Contains("line 2", broken.Problem ?? "", "where it is wrong");
+        Check.False((broken.Problem ?? "").Contains("hunter2", StringComparison.Ordinal), "without the value");
+        Check.Equal(0, broken.Variables.Count, "and half a file is not taken");
+        Check.Contains("sets no environment variables", VariablesImportReader.Read("# nothing").Problem ?? "", "a file with nothing to take");
+    }
+
+    [Test("A value made only of spaces is imported as it is")]
+    public void KeepsSpaces()
+    {
+        var read = VariablesImportReader.Read("<RunSettings><RunConfiguration><EnvironmentVariables><PAD>  </PAD></EnvironmentVariables></RunConfiguration></RunSettings>");
+        Check.Equal("  ", read.Variables.Single().Value, "as a run given the file would have it");
     }
 
     [Test("The page reads a file through the dashboard behind the key, and a body past the limit is refused")]
@@ -288,7 +318,7 @@ public class DashboardVariablesTests
     {
         var file = Path.Combine(TempDir().FullName, "dashboard.json");
         await using var server = await DashboardServer.StartAsync(0, file, CancellationToken.None);
-        var url = $"http://127.0.0.1:{server.Address.Port}/api/runsettings";
+        var url = $"http://127.0.0.1:{server.Address.Port}/api/variables-file";
 
         using (var stranger = new HttpClient())
         {
@@ -299,15 +329,18 @@ public class DashboardVariablesTests
         using var http = DashboardTestPage.Http(server);
         using var answer = await http.PostAsync(url, new StringContent(Settings, Encoding.UTF8, "application/xml"));
         Check.Equal(HttpStatusCode.OK, answer.StatusCode, "read");
-        var read = JsonSerializer.Deserialize<RunSettingsImport>(await answer.Content.ReadAsStringAsync(), DashboardProtocol.Json)!;
+        var read = JsonSerializer.Deserialize<VariablesImport>(await answer.Content.ReadAsStringAsync(), DashboardProtocol.Json)!;
         Check.Equal(4, read.Variables.Count, "with its variables");
-        Check.False(File.Exists(VariableStore.PathBeside(file)), "and nothing saved");
+        Check.False(File.Exists(DashboardVariables.PathBeside(file)), "and nothing saved");
 
-        using var big = await http.PostAsync(url, new ByteArrayContent(new byte[RunSettingsReader.MaxBytes + 1]));
+        using var big = await http.PostAsync(url, new ByteArrayContent(new byte[VariablesImportReader.MaxBytes + 1]));
         Check.Equal(HttpStatusCode.RequestEntityTooLarge, big.StatusCode, "too big");
 
+        using var utf16 = await http.PostAsync(url, new ByteArrayContent([.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes("A=1")]));
+        Check.Equal("1", JsonSerializer.Deserialize<VariablesImport>(await utf16.Content.ReadAsStringAsync(), DashboardProtocol.Json)!.Variables.SingleOrDefault()?.Value, "UTF-16 with a mark, as a run reads it");
+
         using var binary = await http.PostAsync(url, new ByteArrayContent([0xC3, 0x28]));
-        Check.Contains("not UTF-8", JsonSerializer.Deserialize<RunSettingsImport>(await binary.Content.ReadAsStringAsync(), DashboardProtocol.Json)!.Problem ?? "", "not text");
+        Check.Contains("not UTF-8", JsonSerializer.Deserialize<VariablesImport>(await binary.Content.ReadAsStringAsync(), DashboardProtocol.Json)!.Problem ?? "", "not text");
     }
 
     [Test("Where a variable was imported from is kept with it, and only if it reads as a file name")]

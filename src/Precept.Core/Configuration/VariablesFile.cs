@@ -49,14 +49,8 @@ internal static partial class VariablesFile
         string text;
         try
         {
-            // Strict, because the lenient default swaps a byte it cannot read for U+FFFD, and a
-            // password with one wrong character fails at a login page with nothing pointing here.
-            // A byte order mark still selects UTF-16, which is how some Windows editors save.
-            using var reader = new StreamReader(
-                path,
-                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true),
-                detectEncodingFromByteOrderMarks: true);
-            text = reader.ReadToEnd();
+            using var file = File.OpenRead(path);
+            text = Decode(file);
         }
         catch (DecoderFallbackException)
         {
@@ -71,11 +65,29 @@ internal static partial class VariablesFile
         return result.Error is { } error ? VariablesFileResult.Refused($"'{path}', {error}") : result;
     }
 
-    /// <summary>Reads the text of a file, telling the formats apart by content.</summary>
+    /// <summary>The text of a file, or a <see cref="DecoderFallbackException"/> when it is not text.</summary>
+    /// <remarks>
+    /// Strict, because the lenient default swaps a byte it cannot read for U+FFFD, and a password
+    /// with one wrong character fails at a login page with nothing pointing here. A byte order mark
+    /// still selects UTF-16, which is how some Windows editors save.
+    /// </remarks>
+    public static string Decode(Stream file)
+    {
+        using var reader = new StreamReader(
+            file,
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true),
+            detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
+    }
+
+    /// <summary>Whether text is read as <c>.runsettings</c> rather than <c>KEY=VALUE</c> lines.</summary>
     /// <remarks>
     /// The extension cannot decide: <c>.env.stage</c> has one that means nothing. A leading
     /// <c>&lt;</c> can, because no variable name starts with it.
     /// </remarks>
+    public static bool IsXml(string text) => text.TrimStart('\uFEFF').TrimStart().StartsWith('<');
+
+    /// <summary>Reads the text of a file, telling the formats apart by content.</summary>
     public static VariablesFileResult Parse(string text)
     {
         text = text.TrimStart('\uFEFF');
@@ -83,7 +95,7 @@ internal static partial class VariablesFile
 
         // An XML declaration is legal only at the very start, so the space before it goes, and the
         // lines it took are added back to whatever line an error names.
-        return body.StartsWith('<')
+        return IsXml(text)
             ? ParseXml(body, text[..^body.Length].Count(c => c == '\n'))
             : ParseLines(text);
     }

@@ -480,7 +480,7 @@ last built.
 - **Environment.** Pick one from the list beside the buttons. It offers the default environment and
   every `precept.{environment}.json` in the project.
 - **Variables.** The environment variables the run is handed, typed in or imported from a
-  `.runsettings` file. See [Run variables](#run-variables).
+  `.runsettings` or `.env` file. See [Run variables](#run-variables).
 - **Project settings.** Every setting the run gets, where it comes from, and an override for any of
   them. See [Project settings](#project-settings).
 - **Output.** The build and the run's console output, up to the last 5,000 lines.
@@ -536,11 +536,26 @@ The variables go to the test app only. The build gets none, so a secret never re
 binary log or a build server. Your own `PRECEPT_*` variables, set where you started the dashboard,
 are still passed on, and a variable set here replaces one of the same name.
 
-#### Importing a .runsettings file {#importing-a-runsettings-file}
+#### Using them outside the dashboard {#run-variables-outside-the-dashboard}
 
-A suite moving from VSTest usually keeps its variables in a `.runsettings` file, which Precept does
-not read. **Import .runsettings** in the Variables dialog takes them from it instead of you typing
-them in.
+A run you start in a terminal takes the same variables when you name the project after `dashboard:`,
+so a password is kept in one place:
+
+```bash
+dotnet run --project tests/Acme.Tests -- --precept-variables dashboard:tests/Acme.Tests/Acme.Tests.csproj --precept-environment stage
+```
+
+It gets the every-environment set with the set of the environment it runs against on top. The
+dashboard does not have to be running. Unlike a run the dashboard starts, a variable already set in
+the terminal wins. See [Variables from a file](environment-variables.md#variables-from-a-file).
+A coding agent finds them with `precept_explain_secrets`, which gives it their names and this
+command, and never the values. See [Running with secrets](coding-agents.md#running-with-secrets).
+
+#### Importing a .runsettings or .env file {#importing-a-runsettings-file}
+
+A suite usually has its variables in a `.runsettings` file for Visual Studio, or in a `.env` file.
+**Import file** in the Variables dialog takes them from either instead of you typing them in. The
+content decides which it is, so the file can have any name.
 
 ```xml
 <RunSettings>
@@ -554,7 +569,8 @@ them in.
 ```
 
 1. Open **Variables** and pick the set to import into: one environment, or **Every environment**.
-2. Press **Import .runsettings** and choose the file. The dialog says how many variables the file
+2. Press **Import file** and choose the file. A file picker may hide names that start with a dot: on
+   macOS, press Command+Shift+Period to show them. The dialog says how many variables the file
    sets, and lists everything it does not take, with the reason.
 3. Press **Merge into this set** to set the file's variables and keep the rest of the set, or
    **Replace this set** to keep only the file's.
@@ -563,7 +579,9 @@ them in.
    **Save** would remove.
 5. Press **Save**. Until then nothing is stored, and **Discard** undoes the import.
 
-What is taken, and what is not:
+A `.env` file is read by [the rules a run uses](environment-variables.md#variables-from-a-file), and
+one with a line that cannot be read is refused whole, with the line number. Of a `.runsettings` file,
+this is taken and this is not:
 
 - **Taken:** every entry under `RunConfiguration/EnvironmentVariables`, by element name, with its
   value exactly as written. Nothing in a value is expanded: `%HOME%` and `$(Var)` arrive as those
@@ -578,7 +596,7 @@ What is taken, and what is not:
   of the file, such as `ResultsDirectory`, is VSTest's and is ignored.
 
 The file goes to the dashboard to be read, behind the page key, and is not kept. It can be at most
-256 KB. A file with a `<!DOCTYPE>` is refused, so the file cannot pull in another file while it is
+256 KB, and is UTF-8 or UTF-16 with a byte order mark. A file with a `<!DOCTYPE>` is refused, so the file cannot pull in another file while it is
 read.
 
 Some names are refused, because the dashboard decides them itself or they change how .NET runs
@@ -588,7 +606,7 @@ rather than how the tests run:
 | --- | --- |
 | `PRECEPT_ENVIRONMENT`, `DOTNET_ENVIRONMENT` | The environment is picked beside the Run button. A variable would have the run report one environment while using the settings of another. |
 | `PRECEPT_DASHBOARD` | The dashboard follows every run it starts, and `Never` would stop that. |
-| `PRECEPT_DASHBOARD_FILE` | It moves the dashboard's own files. A run does not read it. |
+| `PRECEPT_DASHBOARD_FILE` | It moves the dashboard's own files, and is read from where you start the dashboard. |
 | `DOTNET_*`, `COMPlus_*`, `CORECLR_*`, `COR_*`, `LD_*`, `DYLD_*` | These change the .NET runtime or the loader, and can make the test app load code of their choosing. |
 
 A name can hold letters, digits, `_`, `.` and `-`, and cannot start with a digit. A value can be
@@ -740,7 +758,8 @@ The page shows whatever your tests log, and whatever the application under test 
 including any test credentials it displays.
 
 To keep the file somewhere else, set `PRECEPT_DASHBOARD_FILE` to an absolute path where you start
-the dashboard. A run does not read it.
+the dashboard. A run reads it only to find the variables that `--precept-variables dashboard:` asks
+for, so set it there too.
 
 ## When a run does not appear
 

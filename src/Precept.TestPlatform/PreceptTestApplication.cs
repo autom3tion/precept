@@ -46,13 +46,13 @@ public static class PreceptTestApplicationBuilderExtensions
 
                 // First of all, because PRECEPT_ENVIRONMENT may be in the file, and everything read
                 // after this — settings, test data, the project's own startup — reads the process.
-                var variables = commandLine.ReadVariables(options) is { } file
+                var basePath = Path.GetDirectoryName(assembly.Location);
+                var requested = PreceptCommandLineProvider.ReadEnvironment(options);
+                var variables = commandLine.ReadVariables(options, () => PreceptSettings.ResolveEnvironment(basePath, requested)) is { } file
                     ? RunVariables.Apply(file.Path, file.Content, Environment.GetEnvironmentVariable, Environment.SetEnvironmentVariable)
                     : null;
 
-                var settings = PreceptSettings.Load(
-                    Path.GetDirectoryName(assembly.Location),
-                    PreceptCommandLineProvider.ReadEnvironment(options));
+                var settings = PreceptSettings.Load(basePath, requested);
 
                 var startup = CreateStartup(assembly);
 

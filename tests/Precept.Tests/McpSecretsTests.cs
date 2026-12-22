@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using Precept.Dashboard;
+using Precept.Dashboard.Projects;
 using Precept.Mcp.Projects;
 using Precept.Mcp.Tools;
 using Precept.Tooling.Projects;
@@ -174,6 +176,93 @@ public class McpSecretsTests
         DeclinesToChoose(await AnswerAsync(project));
     }
 
+    /// <summary>Saves variables in a dashboard of the test's own, and gives the machine that finds it.</summary>
+    private static Func<string, string?> Dashboard(McpProject project, params (string? Environment, string[] Names)[] sets)
+    {
+        var address = Path.Combine(project.RepositoryRoot, "home", "dashboard.json");
+        var store = new VariableStore(DashboardVariables.PathBeside(address));
+        foreach (var (environment, names) in sets)
+        {
+            Check.True(store.Save(project.ProjectFile, environment, [.. names.Select(name => new VariableEdit(name, "hunter2", true))]) is null, "saved");
+        }
+
+        return McpProject.Machine((DashboardAddressFile.PathVariable, address));
+    }
+
+    private static string Saved(McpProject project) => $"dashboard:{project.ProjectFile}";
+
+    [Test("What the dashboard holds is recommended first")]
+    public async Task DashboardFirst()
+    {
+        using var project = new McpProject().File("stage.runsettings", RunSettings()).File(".env.qa", Secret);
+        var machine = Dashboard(project, (null, ["SHARED"]), ("stage", ["TOKEN"]));
+
+        var answer = await AnswerAsync(project, "Stage", machine);
+        Recommends(project, Saved(project), answer, "stage");
+        Check.Contains("Variables: SHARED, TOKEN", answer, "every environment's and stage's, by name");
+
+        DeclinesToChoose(await AnswerAsync(project, null, machine));
+    }
+
+    [Test("A file holding what the dashboard lacks makes it the user's choice")]
+    public async Task DashboardIsIncomplete()
+    {
+        using var project = new McpProject().File("stage.runsettings", RunSettings());
+        var answer = await AnswerAsync(project, "stage", Dashboard(project, ("stage", ["OVERRIDE"])));
+
+        DeclinesToChoose(answer);
+        Check.Contains("does not hold TOKEN", answer, "an override saved there is not the suite's secrets");
+        Check.Contains(Saved(project), answer, "and how to choose it anyway");
+    }
+
+    [Test("The environment a file declares is not something the dashboard lacks")]
+    public async Task DashboardPicksNoEnvironment()
+    {
+        using var project = new McpProject().File("stage.runsettings", RunSettings("PRECEPT_ENVIRONMENT", "stage"));
+
+        Recommends(project, Saved(project), await AnswerAsync(project, "stage", Dashboard(project, ("stage", ["TOKEN"]))), "stage");
+    }
+
+    [Test("Variables for every environment serve the one asked for, or the one a run goes to")]
+    public async Task DashboardForEveryEnvironment()
+    {
+        using var project = new McpProject().File("precept.json", """{ "Environment": "stage" }""");
+        var machine = Dashboard(project, (null, ["TOKEN"]));
+
+        Recommends(project, Saved(project), await AnswerAsync(project, "qa", machine), "qa");
+
+        var answer = await AnswerAsync(project, null, machine);
+        Recommends(project, Saved(project), answer, "stage");
+        Check.Contains("runs against 'stage'", answer, "nobody named it");
+    }
+
+    [Test("The dashboard's variables for another environment are not offered for this one")]
+    public async Task DashboardOtherEnvironment()
+    {
+        using var project = new McpProject();
+        var answer = await AnswerAsync(project, "qa", Dashboard(project, ("stage", ["TOKEN"])));
+
+        DeclinesToChoose(answer);
+        Check.Contains("for 'qa'", answer, "nothing is");
+    }
+
+    [Test("A dashboard that holds nothing for the project is not a source, and a broken one is reported")]
+    public async Task DashboardHasNothing()
+    {
+        using var project = new McpProject().File(".env.qa", Secret);
+        using var other = new McpProject();
+        var machine = Dashboard(other, ("qa", ["TOKEN"]));
+
+        var answer = await AnswerAsync(project, "qa", machine);
+        Recommends(project, Path.Combine(project.Root, ".env.qa"), answer, "qa");
+        Check.False(answer.Contains("dashboard:", StringComparison.Ordinal), "nothing to say about it");
+
+        File.WriteAllText(DashboardVariables.PathBeside(machine(DashboardAddressFile.PathVariable)!), "{ hunter2");
+        var broken = await AnswerAsync(project, "qa", machine);
+        Check.Contains("could not be read", broken, "it may hold what the run needs");
+        Recommends(project, Path.Combine(project.Root, ".env.qa"), broken, "qa");
+    }
+
     [Test("No file means no known source")]
     public async Task NoSource()
     {
@@ -184,6 +273,7 @@ public class McpSecretsTests
         Check.Contains("No known source of secrets", answer, "said plainly");
         Check.Contains(project.Root, answer, "where it looked");
         Check.Contains("VS Code", answer, "one way forward");
+        Check.Contains("precept-dashboard", answer, "another");
         Check.Contains(".runsettings", answer, "and the other");
         Check.False(answer.Contains(Command, StringComparison.Ordinal), "nothing to run with");
     }

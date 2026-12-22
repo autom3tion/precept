@@ -1,7 +1,9 @@
+using Precept.Dashboard;
+
 namespace Precept.TestPlatform;
 
 /// <summary>What <c>--precept-variables</c> did to this process, by name only.</summary>
-/// <param name="Path">The file, in full.</param>
+/// <param name="Path">The file, in full, or <c>dashboard:</c> and the project.</param>
 /// <param name="Applied">Variables set from it.</param>
 /// <param name="Skipped">Variables it holds that the process already had.</param>
 /// <param name="DeclaredEnvironment">The environment the file says its values belong to, if it says.</param>
@@ -19,7 +21,7 @@ internal sealed record RunVariables(
     /// charge of a run whose file says otherwise. An empty variable counts as set: blanking one is
     /// how a value is switched off for a run.
     /// </remarks>
-    /// <param name="path">The file, for the run to name.</param>
+    /// <param name="path">The file in full, or the dashboard's project, for the run to name.</param>
     /// <param name="file">What it holds.</param>
     /// <param name="get">Reads a variable of the process.</param>
     /// <param name="set">Sets one.</param>
@@ -48,7 +50,7 @@ internal sealed record RunVariables(
         var declared = file.Variables.GetValueOrDefault(EnvironmentVariable);
 
         return new RunVariables(
-            System.IO.Path.GetFullPath(path),
+            path,
             applied,
             skipped,
             string.IsNullOrWhiteSpace(declared) ? null : declared.Trim());
@@ -65,7 +67,9 @@ internal sealed record RunVariables(
         }
         else if (Skipped.Count == 0)
         {
-            lines.Add(($"[Precept] '{Path}' holds no environment variables.", false));
+            // The dashboard may well hold some for another environment, which is the likely mistake.
+            var scope = Path.StartsWith(DashboardVariables.Prefix, StringComparison.Ordinal) ? $" for '{environment}'" : "";
+            lines.Add(($"[Precept] '{Path}' holds no environment variables{scope}.", false));
         }
 
         if (Skipped.Count > 0)

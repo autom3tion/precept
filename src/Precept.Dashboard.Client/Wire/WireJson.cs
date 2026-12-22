@@ -17,5 +17,5 @@ namespace Precept.Dashboard.Client.Wire;
 [JsonSerializable(typeof(RunMessage))]
 [JsonSerializable(typeof(UiCommand))]
 [JsonSerializable(typeof(FrameMeta))]
-[JsonSerializable(typeof(RunSettingsImport))]
+[JsonSerializable(typeof(VariablesImport))]
 internal sealed partial class WireJson : JsonSerializerContext;

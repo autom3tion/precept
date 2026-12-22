@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using Precept.Dashboard;
+using Precept.Dashboard.Projects;
 using Precept.TestPlatform;
 
 namespace Precept.Tests;
@@ -127,7 +129,7 @@ public class RunVariablesTests
     /// <summary>Lists one class of this suite, from a folder holding both kinds of file.</summary>
     private static Task<(int ExitCode, string Output)> ListAsync(params string[] options) => ListAsync(input: "", options);
 
-    private static async Task<(int ExitCode, string Output)> ListAsync(string input, string[] options)
+    private static async Task<(int ExitCode, string Output)> ListAsync(string input, string[] options, string? dashboardFile = null)
     {
         using var folder = new Folder();
         folder.File(".env", DotEnv);
@@ -154,6 +156,10 @@ public class RunVariablesTests
         start.Environment.Remove("PRECEPT_ENVIRONMENT");
         start.Environment.Remove("DOTNET_ENVIRONMENT");
         start.Environment.Remove("TOKEN");
+        if (dashboardFile is not null)
+        {
+            start.Environment[DashboardAddressFile.PathVariable] = dashboardFile;
+        }
 
         using var process = Process.Start(start)!;
         await process.StandardInput.WriteAsync(input);
@@ -216,6 +222,68 @@ public class RunVariablesTests
 
         Check.Equal(0, exitCode, "the listing succeeds");
         Check.Contains("Environment 'stage'", output, "checking the option must not use the variables up");
+    }
+
+    private const string Project = "/src/Acme/Acme.Tests.csproj";
+
+    /// <summary>A dashboard's folder, with variables saved for one project; returns its address file.</summary>
+    private static string Dashboard(Folder folder)
+    {
+        var address = Path.Combine(folder.Root, "dashboard.json");
+        var store = new VariableStore(DashboardVariables.PathBeside(address));
+        Check.True(store.Save(Project, null, [new VariableEdit("SHARED", "hunter2", true)]) is null, "saved");
+        Check.True(store.Save(Project, "stage", [new VariableEdit("TOKEN", "hunter2", true)]) is null, "saved");
+        return address;
+    }
+
+    [Test("A run takes what the dashboard holds for its project and environment")]
+    [TestCategory("integration")]
+    public async Task FromTheDashboard()
+    {
+        using var folder = new Folder();
+        var address = Dashboard(folder);
+
+        var (exitCode, output) = await ListAsync("", ["--precept-variables", $"dashboard:{Project}", "--precept-environment", "stage"], address);
+        Check.Equal(0, exitCode, "the listing succeeds");
+        Check.Contains($"Variables from 'dashboard:{Path.GetFullPath(Project)}': SHARED, TOKEN.", output, "every environment's and stage's");
+        Check.False(output.Contains("hunter2", StringComparison.Ordinal), "by name only");
+
+        (_, output) = await ListAsync("", ["--precept-variables", $"dashboard:{Project}"], address);
+        Check.Contains("Environment 'local'", output, "nothing in the dashboard picks the environment");
+        Check.Contains(": SHARED.", output, "so the default gets what every environment gets");
+        Check.False(output.Contains("TOKEN", StringComparison.Ordinal), "and not stage's secret");
+    }
+
+    [Test("A run is refused when the dashboard cannot supply the project's variables")]
+    [TestCategory("unit")]
+    public void DashboardRefusals()
+    {
+        using var folder = new Folder();
+        var address = Dashboard(folder);
+        string Why(string project) =>
+            DashboardVariables.For(project, name => name == DashboardAddressFile.PathVariable ? address : null).Error ?? "";
+
+        Check.Equal("", Why(Project), "saved for this one");
+        Check.Contains("no variables saved for", Why("/src/Other/Other.csproj"), "not for another");
+        Check.Contains("needs the test project's .csproj", Why(" "), "no project named");
+
+        var file = DashboardVariables.PathBeside(address);
+        File.WriteAllText(file, File.ReadAllText(file).Replace("TOKEN", "LD_PRELOAD", StringComparison.Ordinal));
+        Check.Contains("LD_PRELOAD cannot be set here", Why(Project), "a name written in by hand is refused, as the dashboard refuses it");
+
+        File.WriteAllText(file, "{ hunter2");
+        Check.Contains("could not be read", Why(Project), "a broken file");
+        Check.False(Why(Project).Contains("hunter2", StringComparison.Ordinal), "is not quoted");
+        Check.True(File.Exists(file), "nor moved: that is the dashboard's to do");
+    }
+
+    [Test("An environment with nothing saved says so")]
+    [TestCategory("unit")]
+    public void DashboardHasNoneForTheEnvironment()
+    {
+        var run = RunVariables.Apply("dashboard:/a.csproj", new VariablesFileResult(new Dictionary<string, string>(), false, null), _ => null, (_, _) => { });
+
+        Check.Contains("for 'qa'", run.Describe("qa").Single().Text, "another environment may have some");
     }
 
     [Test("A missing file stops the run")]

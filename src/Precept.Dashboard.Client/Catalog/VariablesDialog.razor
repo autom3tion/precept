@@ -2,7 +2,7 @@
 @implements IDisposable
 @inject ProjectsState Projects
 @inject ProjectPage Page
-@inject RunSettingsUpload Upload
+@inject VariablesUpload Upload
 
 @*
     The environment variables the dashboard hands this project's runs. One set per environment, and
@@ -126,11 +126,12 @@
 
         <div class="vars-add">
             <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => _editor.Add())">Add variable</MudButton>
-            @* A label around the file input, so the button is the browser's own file picker and needs no script. *@
-            <label class="vars-import-btn @(_reading ? "busy" : "")">
+            @* A label around the file input, so the button is the browser's own file picker and needs no script.
+               No accept filter: the extension of .env.stage is .stage, and a filter would grey the file out. *@
+            <label class="vars-import-btn @(_reading ? "busy" : "")" title="A .runsettings or .env file">
                 <MudIcon Icon="@Icons.Material.Filled.UploadFile" Size="Size.Small" />
-                <span>@(_reading ? "Reading…" : "Import .runsettings")</span>
-                <InputFile class="visually-hidden" accept=".runsettings,.xml" disabled="@_reading" OnChange="ImportAsync" />
+                <span>@(_reading ? "Reading…" : "Import file")</span>
+                <InputFile class="visually-hidden" disabled="@_reading" OnChange="ImportAsync" />
             </label>
         </div>
 
@@ -161,7 +162,7 @@
     private bool _saving;
     private bool _saved;
     private string? _problem;
-    private RunSettingsImport? _import;
+    private VariablesImport? _import;
     private string _importName = "";
     private bool _reading;
 
@@ -210,16 +211,16 @@
     {
         _importName = e.File.Name;
         _saved = false;
-        if (e.File.Size > RunSettingsUpload.MaxBytes)
+        if (e.File.Size > VariablesUpload.MaxBytes)
         {
-            _import = new RunSettingsImport([], [], $"The file is larger than {RunSettingsUpload.MaxBytes / 1024} KB, which no .runsettings is.");
+            _import = new VariablesImport([], [], $"The file is larger than {VariablesUpload.MaxBytes / 1024} KB, which no variables file is.");
             return;
         }
 
         _reading = true;
         try
         {
-            await using var stream = e.File.OpenReadStream(RunSettingsUpload.MaxBytes);
+            await using var stream = e.File.OpenReadStream(VariablesUpload.MaxBytes);
             _import = await Upload.ReadAsync(stream);
         }
         finally

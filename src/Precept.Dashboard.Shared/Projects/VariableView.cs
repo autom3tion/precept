@@ -28,11 +28,11 @@ public sealed record VariableEdit(string Name, string? Value, bool Secret)
 }
 
 /// <summary>
-/// What a <c>.runsettings</c> file holds, as the dashboard read it for the page: the environment
+/// What a <c>.runsettings</c> or <c>.env</c> file holds, as the dashboard read it for the page: the environment
 /// variables it sets, and everything it would have set that is not taken, each with why. Nothing is
 /// saved by reading a file; the page puts these into the set it is editing, and Save stores them.
 /// </summary>
-public sealed record RunSettingsImport(IReadOnlyList<ImportedVariable> Variables, IReadOnlyList<SkippedSetting> Skipped, string? Problem);
+public sealed record VariablesImport(IReadOnlyList<ImportedVariable> Variables, IReadOnlyList<SkippedSetting> Skipped, string? Problem);
 
 /// <summary>One variable a file sets. <see cref="Secret"/> is the dashboard's guess from the name.</summary>
 public sealed record ImportedVariable(string Name, string Value, bool Secret);

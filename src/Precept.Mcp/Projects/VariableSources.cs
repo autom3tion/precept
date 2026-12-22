@@ -1,3 +1,4 @@
+using Precept.Dashboard;
 using Precept.Tooling.Projects;
 
 namespace Precept.Mcp.Projects;
@@ -15,8 +16,8 @@ internal enum VariableScope
     Unknown,
 }
 
-/// <summary>One file that could supply a run's secrets.</summary>
-/// <param name="Path">The file, in full.</param>
+/// <summary>One place that could supply a run's secrets: a file, or the dashboard.</summary>
+/// <param name="Path">What <c>--precept-variables</c> takes: the file in full, or <c>dashboard:</c> and the project.</param>
 /// <param name="Scope">What it is for.</param>
 /// <param name="Environment">The environment, when <paramref name="Scope"/> is <see cref="VariableScope.Environment"/>.</param>
 /// <param name="Content">What the runner would read from it.</param>
@@ -24,9 +25,13 @@ internal sealed record VariableSource(
     string Path,
     VariableScope Scope,
     string? Environment,
-    VariablesFileResult Content);
+    VariablesFileResult Content)
+{
+    /// <summary>Whether these are variables saved in the dashboard.</summary>
+    public bool IsDashboard { get; init; }
+}
 
-/// <summary>Finds the <c>.runsettings</c> and <c>.env</c> files that belong to a project.</summary>
+/// <summary>Finds what the dashboard holds for a project, and the <c>.runsettings</c> and <c>.env</c> files that belong to it.</summary>
 internal static class VariableSources
 {
     private static readonly string[] Templates = [".example", ".sample", ".template"];
@@ -49,6 +54,52 @@ internal static class VariableSources
         }
 
         return folders;
+    }
+
+    /// <summary>
+    /// What the dashboard holds: a source for each environment it has variables for, or for the one
+    /// asked for when only the every-environment set reaches it.
+    /// </summary>
+    /// <param name="context">The project.</param>
+    /// <param name="requested">The environment asked for, or null. Not a name for the base configuration.</param>
+    /// <param name="baseConfiguration">Whether the base configuration was asked for.</param>
+    /// <param name="variable">Environment-variable lookup.</param>
+    /// <param name="problem">Why what it holds cannot be used, if it cannot.</param>
+    public static IReadOnlyList<VariableSource> Saved(
+        ProjectContext context,
+        string? requested,
+        bool baseConfiguration,
+        Func<string, string?> variable,
+        out string? problem)
+    {
+        var saved = DashboardVariables.For(context.ProjectFile.FullName, variable);
+        problem = saved.NothingSaved ? null : saved.Error;
+        if (saved.Error is not null)
+        {
+            return [];
+        }
+
+        var environments = saved.Sets.Select(set => set.Environment).OfType<string>().ToList();
+        var forEvery = environments.Count < saved.Sets.Count;
+
+        List<VariableSource> sources = [.. environments.Select(name => Source(VariableScope.Environment, name))];
+
+        if (forEvery && requested is not null && !baseConfiguration && !environments.Contains(requested, StringComparer.OrdinalIgnoreCase))
+        {
+            sources.Add(Source(VariableScope.Environment, requested));
+        }
+        else if (forEvery && (baseConfiguration || (requested is null && environments.Count == 0)))
+        {
+            sources.Add(Source(VariableScope.Base, null));
+        }
+
+        return sources;
+
+        VariableSource Source(VariableScope scope, string? environment) => new(
+            DashboardVariables.Prefix + saved.Project,
+            scope,
+            environment,
+            saved.On(environment ?? PreceptSettings.DefaultEnvironment)) { IsDashboard = true };
     }
 
     /// <summary>Every candidate file, read.</summary>
