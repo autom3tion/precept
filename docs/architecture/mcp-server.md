@@ -40,6 +40,8 @@ Four rules hold the design together:
 
 ## Why it references every module
 
+`ModuleCatalogue.Entries` holds the package descriptions, examples and types used for reflection. `ModuleTools` renders them for the caller. `ModuleCatalogue.SettingsSections` projects the same entries into the schema generator so a rendering change cannot change which sections it sees.
+
 The server has a `ProjectReference` to every module, and reads its answers from those assemblies:
 
 - **Settings** sections and their defaults, by reflection.

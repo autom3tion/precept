@@ -252,6 +252,44 @@ public class ProjectCatalogTests
         Check.Equal(2, calls.Value, "a newer Directory.Packages.props is a reason to look again");
     }
 
+    [Test("Overlapping folders retry a failed inspection only once per refresh")]
+    public async Task RefreshChecksEachProjectOnce()
+    {
+        var root = Root();
+        var child = root.CreateSubdirectory("child");
+        var calls = new StrongBox<int>();
+        using var failed = new ManualResetEventSlim();
+        var catalog = new ProjectCatalog(
+            Path.Combine(Root().FullName, CatalogFile.FileName),
+            Counting(_ => Task.FromException<ProjectFacts>(new InvalidOperationException("not restored")), calls),
+            view =>
+            {
+                if (view.State == ProjectState.Error)
+                {
+                    failed.Set();
+                }
+            },
+            _ => { });
+        await catalog.StartAsync(CancellationToken.None);
+        await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
+        await catalog.AddFolderAsync(child.FullName, CancellationToken.None);
+        Project(child, "A.csproj");
+
+        // A busy inspection would mask a duplicate request. Let it fail before the second scan.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        catalog.SearchStartedHook = (path, ct) =>
+        {
+            if (path == child.FullName)
+            {
+                failed.Wait(ct);
+            }
+        };
+
+        await catalog.RefreshAsync(timeout.Token);
+        await Settled(catalog, "the failed inspection completed");
+        Check.Equal(1, calls.Value, "the child scan and the final pass both skip the project already checked");
+    }
+
     [Test("A failed inspection is tried again on the next refresh")]
     public async Task ErrorIsNotCached()
     {
@@ -730,6 +768,40 @@ public class ProjectCatalogTests
         Check.False(tool.IsTestProject, "nor has an exe that says it is no test app");
         Check.True(app.IsTestProject, "a test exe does");
         Check.True(unrestored.IsTestProject, "an unrestored project is kept: it reads as a library until its packages are restored");
+    }
+
+    [Test("Reading history leaves the catalog available and a removed folder cannot contribute a late result")]
+    public async Task HistoryReadOutsideGate()
+    {
+        var root = Root();
+        Project(root, "A/A.csproj");
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var catalog = new ProjectCatalog(
+            Path.Combine(Root().FullName, CatalogFile.FileName), Facts, _ => { }, _ => { },
+            latestRun: _ =>
+            {
+                reading.SetResult();
+                release.Wait(timeout.Token);
+                return null;
+            });
+        await catalog.StartAsync(CancellationToken.None);
+
+        var scan = Task.Run(() => catalog.AddFolderAsync(root.FullName, timeout.Token));
+        try
+        {
+            await reading.Task.WaitAsync(timeout.Token);
+            await Task.Run(() => catalog.RemoveFolder(root.FullName)).WaitAsync(timeout.Token);
+            Check.Equal(0, catalog.Folders.Count, "removal completed while history was blocked");
+        }
+        finally
+        {
+            release.Set();
+            await scan;
+        }
+
+        Check.Equal(0, catalog.Projects.Count, "the delayed result no longer has a folder");
     }
 
     [Test("With a store a card's last run comes from it, and the project list no longer carries one")]

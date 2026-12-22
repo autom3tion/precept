@@ -20,17 +20,8 @@ internal sealed class ProjectCatalog(
     // MSBuild evaluation is a process each; a folder of fifty projects must not start fifty.
     private readonly SemaphoreSlim _slots = new(2);
 
-    private readonly List<string> _folders = [];
+    private readonly List<FolderScanCoordinator> _folders = [];
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
-
-    // Keyed by full folder path, under _gate like everything else a page's folder chip reads.
-    private readonly Dictionary<string, FolderState> _folderState = new(StringComparer.Ordinal);
-
-    private sealed class FolderState
-    {
-        public DateTimeOffset? SearchedAt { get; set; }
-        public FolderSearch? Searching { get; set; }
-    }
 
     // Inspections outlive the request that started them, so they run under the dashboard's lifetime.
     private CancellationToken _lifetime;
@@ -46,7 +37,7 @@ internal sealed class ProjectCatalog(
         {
             lock (_gate)
             {
-                return [.. _folders];
+                return [.. _folders.Select(folder => folder.Path)];
             }
         }
     }
@@ -59,9 +50,8 @@ internal sealed class ProjectCatalog(
             {
                 return [.. _folders.Select(folder =>
                 {
-                    var count = _entries.Values.Count(e => e.Listed && e.Source == ProjectSource.Folder && IsUnder(e.Path, folder));
-                    _folderState.TryGetValue(folder, out var state);
-                    return new FolderView(folder, count, state?.SearchedAt, state?.Searching);
+                    var count = _entries.Values.Count(e => e.Listed && e.Source == ProjectSource.Folder && IsUnder(e.Path, folder.Path));
+                    return folder.View(count);
                 })];
             }
         }
@@ -125,17 +115,19 @@ internal sealed class ProjectCatalog(
             SaveProblem = "The project list could not be read, so changes are not saved until the dashboard restarts.";
         }
 
+        var restored = data.Projects.Select(saved => new Entry(saved.Path, saved.Source)
+        {
+            Removed = saved.Removed,
+            LastRun = ReadLatest(saved.Path) ?? saved.LastRun,
+            TestCount = saved.TestCount,
+        }).ToArray();
+
         lock (_gate)
         {
-            _folders.AddRange(data.Folders.Distinct(StringComparer.Ordinal));
-            foreach (var saved in data.Projects)
+            _folders.AddRange(data.Folders.Distinct(StringComparer.Ordinal).Select(CreateFolder));
+            foreach (var entry in restored)
             {
-                _entries[saved.Path] = new Entry(saved.Path, saved.Source)
-                {
-                    Removed = saved.Removed,
-                    LastRun = ReadLatest(saved.Path) ?? saved.LastRun,
-                    TestCount = saved.TestCount,
-                };
+                _entries[entry.Path] = entry;
             }
         }
 
@@ -188,18 +180,16 @@ internal sealed class ProjectCatalog(
 
         lock (_gate)
         {
-            if (_folders.RemoveAll(folder => string.Equals(folder, full, StringComparison.Ordinal)) == 0)
+            if (_folders.RemoveAll(folder => folder.Path == full) == 0)
             {
                 return;
             }
-
-            _folderState.Remove(full);
 
             foreach (var entry in _entries.Values.ToList())
             {
                 if (entry is { Source: ProjectSource.Folder, Removed: false } &&
                     IsUnder(entry.Path, full) &&
-                    !_folders.Any(folder => IsUnder(entry.Path, folder)))
+                    !_folders.Any(folder => IsUnder(entry.Path, folder.Path)))
                 {
                     _entries.Remove(entry.Path);
                     if (entry.Listed)
@@ -217,19 +207,26 @@ internal sealed class ProjectCatalog(
 
     public async Task RefreshAsync(CancellationToken ct)
     {
-        var folders = Folders;
-        var found = new List<string>();
-        foreach (var folder in folders)
+        var refreshed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var folder in Folders)
         {
-            found.AddRange((await ScanTrackedAsync(folder, ct)).Projects);
+            await ScanTrackedAsync(folder, ct, refreshed: refreshed);
         }
 
+        Entry[] known;
+        lock (_gate)
+        {
+            known = [.. _entries.Values];
+        }
+
+        var missing = known.Where(entry => !File.Exists(entry.Path)).ToArray();
         List<string> dropped = [];
         lock (_gate)
         {
-            foreach (var entry in _entries.Values.ToList())
+            foreach (var entry in missing)
             {
-                if (!File.Exists(entry.Path))
+                // A folder may have been removed and re-added during the filesystem check.
+                if (_entries.GetValueOrDefault(entry.Path) == entry)
                 {
                     _entries.Remove(entry.Path);
                     if (entry.Listed)
@@ -246,7 +243,8 @@ internal sealed class ProjectCatalog(
             dropped.ForEach(Removed);
         }
 
-        Merge(found);
+        // Each scan already inspected its own results. Check the remaining known paths once.
+        InspectKnownExcept(refreshed);
     }
 
     public void RemoveProject(string id)
@@ -323,178 +321,95 @@ internal sealed class ProjectCatalog(
     /// </summary>
     internal Action<string, CancellationToken>? SearchStartedHook { get; set; }
 
-    /// <summary>
-    /// Scans one folder with its progress tracked in <see cref="_folderState"/> and broadcast through
-    /// <see cref="FoldersChanged"/>: searching before the scan starts, updated as it reads folders and
-    /// finds projects, merged into the catalog once the scan itself is done, and only then - in a
-    /// <c>finally</c>, so a cancelled or failed scan still clears it - marked finished with a fresh
-    /// <c>SearchedAt</c>. The merge has to happen before that last mark: a page told a folder's search
-    /// is over reads its project count right then, and a count that still excludes what the search just
-    /// found would be a wrong answer dressed as a right one.
-    /// </summary>
-    private async Task<ScanResult> ScanTrackedAsync(string folder, CancellationToken ct, bool add = false)
+    private FolderScanCoordinator CreateFolder(string path) => new(path, _gate, FoldersChanged);
+
+    private async Task<ScanResult> ScanTrackedAsync(string path, CancellationToken ct, bool add = false, HashSet<string>? refreshed = null)
     {
-        var state = ReserveSearch(folder, add, out var refusal);
-        if (state is null)
-        {
-            if (add)
-            {
-                // The running scan may already be past its merge, so the projects this add brought
-                // back are saved and inspected here rather than left for it.
-                Save();
-                FoldersChanged();
-                Merge([]);
-            }
-
-            return new ScanResult([], refusal);
-        }
-
-        try
-        {
-            if (add)
-            {
-                Save();
-            }
-
-            FoldersChanged();
-            var scan = await Task.Run(() =>
-            {
-                SearchStartedHook?.Invoke(folder, ct);
-                return ProjectScanner.Scan(
-                    folder,
-                    ct,
-                    onFolder: looked => Progress(folder, state, looked, null),
-                    onFound: _ => Progress(folder, state, null, 1));
-            }, ct);
-
-            Merge(scan.Projects);
-            return scan;
-        }
-        finally
-        {
-            FinishSearch(folder, state);
-        }
-    }
-
-    private FolderState? ReserveSearch(string folder, bool add, out string? refusal)
-    {
+        FolderScanCoordinator? folder;
+        bool reserved;
         lock (_gate)
         {
-            if (!_folders.Contains(folder, StringComparer.Ordinal))
+            folder = _folders.FirstOrDefault(item => item.Path == path);
+            if (folder is null)
             {
                 if (!add)
                 {
-                    refusal = "This folder is not on the list.";
-                    return null;
+                    return new ScanResult([], "This folder is not on the list.");
                 }
 
+                folder = CreateFolder(path);
                 _folders.Add(folder);
             }
 
-            // Before the refusal below: adding a folder brings its removed projects back even when a
-            // search of it is already running.
             if (add)
             {
-                foreach (var entry in _entries.Values.Where(e => e.Removed && IsUnder(e.Path, folder)))
+                foreach (var entry in _entries.Values.Where(e => e.Removed && IsUnder(e.Path, path)))
                 {
                     entry.Removed = false;
-                    // Its last inspection may predate removal. A missing stamp forces another look.
                     entry.Stamp = null;
                 }
             }
 
-            // Reserve the search before releasing the lock, including for a refresh or a repeated add.
-            var state = _folderState.GetValueOrDefault(folder) ?? new FolderState();
-            if (state.Searching is not null)
+            reserved = folder.TryReserve();
+        }
+
+        if (!reserved)
+        {
+            if (add)
             {
-                refusal = "Already searching this folder.";
-                return null;
+                // The scan may already have merged before this add restored the hidden projects.
+                Save();
+                FoldersChanged();
+                InspectKnownExcept();
             }
 
-            state.Searching = new FolderSearch(0, 0);
-            _folderState[folder] = state;
-            refusal = null;
-            return state;
+            return new ScanResult([], "Already searching this folder.");
         }
-    }
 
-    // Removing and re-adding the same path gives it a new state. An older scan cannot update it.
-    private void Progress(string folder, FolderState state, int? looked, int? foundDelta)
-    {
-        lock (_gate)
+        return await folder.RunAsync(add ? Save : null, SearchStartedHook, projects =>
         {
-            if (_folderState.GetValueOrDefault(folder) != state || state.Searching is not { } searching)
+            Merge(folder, projects, refreshed);
+            if (refreshed is null)
             {
-                return;
+                InspectKnownExcept(projects.ToHashSet(StringComparer.Ordinal));
             }
-
-            state.Searching = new FolderSearch(looked ?? searching.Looked, searching.Found + (foundDelta ?? 0));
-        }
-
-        FoldersChanged();
+        }, ct);
     }
 
-    private void FinishSearch(string folder, FolderState state)
+    private void Merge(FolderScanCoordinator owner, IReadOnlyList<string> projects, HashSet<string>? refreshed)
     {
+        string[] newPaths;
         lock (_gate)
         {
-            if (_folderState.GetValueOrDefault(folder) != state)
-            {
-                return;
-            }
-
-            state.SearchedAt = DateTimeOffset.UtcNow;
-            state.Searching = null;
+            newPaths = [.. projects.Where(path => !_entries.ContainsKey(path))];
         }
 
-        FoldersChanged();
-    }
-
-    /// <summary>
-    /// Adds what a scan found and re-inspects anything whose files changed since it was last looked at.
-    /// Every known project is checked, not only the found ones, so a project learned from a run is
-    /// refreshed too.
-    /// </summary>
-    private void Merge(IEnumerable<string> found)
-    {
-        List<string> known;
-        lock (_gate)
+        // Reading the last run can wait on SQLite. The user can remove this folder meanwhile.
+        var candidates = newPaths.Select(path => new Entry(path, ProjectSource.Folder)
         {
-            known = [.. _entries.Values.Where(e => !e.Removed).Select(e => e.Path)];
-        }
-
-        var foundSet = found.ToHashSet(StringComparer.Ordinal);
-
-        // Read before taking the lock: timestamps are file system calls, and the lock is for memory only.
-        var stamps = foundSet.Concat(known)
-            .Distinct(StringComparer.Ordinal)
-            .Select(path => (Path: path, Stamp: Stamp(path)))
-            .ToList();
+            LastRun = ReadLatest(path),
+        }).ToArray();
 
         var added = false;
-        List<(Entry Entry, DateTime Stamp)> stale = [];
+        List<Entry> inspect = [];
         lock (_gate)
         {
-            foreach (var (path, stamp) in stamps)
+            if (!_folders.Contains(owner))
             {
-                if (!_entries.TryGetValue(path, out var entry))
-                {
-                    // The scan ran without the lock, so its folder may have been removed, or the
-                    // project dropped, since. Only a folder that is still listed may add a project,
-                    // and a known project that has gone since is not brought back.
-                    if (!foundSet.Contains(path) || !_folders.Any(folder => IsUnder(path, folder)))
-                    {
-                        continue;
-                    }
+                return;
+            }
 
-                    entry = new Entry(path, ProjectSource.Folder) { LastRun = ReadLatest(path) };
-                    _entries[path] = entry;
-                    added = true;
-                }
+            foreach (var candidate in candidates)
+            {
+                added |= _entries.TryAdd(candidate.Path, candidate);
+            }
 
-                if (!entry.Removed && (entry.Stamp is not { } seen || stamp > seen))
+            foreach (var path in projects)
+            {
+                // A refresh may cover both a folder and one of its subfolders.
+                if (_entries.TryGetValue(path, out var entry) && !entry.Removed && (refreshed is null || refreshed.Add(path)))
                 {
-                    stale.Add((entry, stamp));
+                    inspect.Add(entry);
                 }
             }
         }
@@ -505,18 +420,34 @@ internal sealed class ProjectCatalog(
             FoldersChanged();
         }
 
-        foreach (var (entry, stamp) in stale)
+        foreach (var entry in inspect)
         {
-            StartInspection(entry, stamp);
+            InspectIfChanged(entry);
         }
     }
 
-    private void StartInspection(Entry entry, DateTime stamp)
+    private void InspectKnownExcept(HashSet<string>? inspected = null)
     {
+        Entry[] remaining;
+        lock (_gate)
+        {
+            remaining = [.. _entries.Values.Where(e => !e.Removed && inspected?.Contains(e.Path) != true)];
+        }
+
+        foreach (var entry in remaining)
+        {
+            InspectIfChanged(entry);
+        }
+    }
+
+    private void InspectIfChanged(Entry entry)
+    {
+        var stamp = Stamp(entry.Path);
         ProjectView? view;
         lock (_gate)
         {
-            if (entry.Busy || entry.Removed)
+            if (entry.Busy || entry.Removed || _entries.GetValueOrDefault(entry.Path) != entry ||
+                entry.Stamp is { } seen && stamp <= seen)
             {
                 return;
             }
@@ -639,7 +570,7 @@ internal sealed class ProjectCatalog(
             lock (_gate)
             {
                 data = new CatalogData(
-                    [.. _folders],
+                    [.. _folders.Select(folder => folder.Path)],
                     [.. _entries.Values
                         .Where(e => !e.NotATest || e.Removed)
                         .OrderBy(e => e.Path, StringComparer.Ordinal)

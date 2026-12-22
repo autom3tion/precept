@@ -26,7 +26,7 @@ public class SettingsSchemaTests
     [Test("Every settings section Precept ships is in the schema, at the path it binds to")]
     public void EverySectionIsDescribed()
     {
-        foreach (var (section, type) in ModuleTools.SettingsSections)
+        foreach (var (section, type) in ModuleCatalogue.SettingsSections)
         {
             var node = Section(section);
 
@@ -183,7 +183,7 @@ public class SettingsSchemaTests
     {
         var reference = SettingsReference.Generate();
 
-        foreach (var (section, _) in ModuleTools.SettingsSections.Where(entry => entry.Section is not null))
+        foreach (var (section, _) in ModuleCatalogue.SettingsSections.Where(entry => entry.Section is not null))
         {
             var name = section!.Split(':').Last();
 

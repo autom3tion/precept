@@ -224,8 +224,15 @@ public class DashboardFeedTests
         {
             var id = $"t{i}";
             harness.Feed.TestStarting(Starting(id), maxAttempts: 1);
-            harness.Feed.TestFinished(Report(id, PreceptOutcome.Passed), maxAttempts: 1);
+            if (i < 2_499)
+            {
+                harness.Feed.TestFinished(Report(id, PreceptOutcome.Passed), maxAttempts: 1);
+            }
         }
+
+        var running = Context("t2499");
+        harness.Feed.AttemptStarted(running);
+        running.Log("in progress");
 
         await harness.ConnectAsync();
         await Eventually.Until(() => harness.Current.Sent.OfType<SnapshotMessage>().Count() >= 3, "the snapshot arrives in chunks");
@@ -234,7 +241,24 @@ public class DashboardFeedTests
         Check.Equal(3, chunks.Count, "2500 rows split into chunks of at most 1000");
         Check.True(chunks.All(c => c.Tests.Count <= 1_000), "no chunk exceeds the row limit");
         Check.Equal(2_500, chunks.Sum(c => c.Tests.Count), "every row arrives, just spread across messages");
+        Check.Equal("in progress", chunks[0].Logs.Single().Lines.Single(), "running logs go with the first chunk");
+        Check.True(chunks.Skip(1).All(chunk => chunk.Logs.Count == 0), "later chunks do not repeat the log");
         await harness.Feed.CompleteAsync();
+    }
+
+    [Test("A new dashboard gets the running log again, then only new lines")]
+    public void SnapshotRewindsLog()
+    {
+        var snapshot = new DashboardSnapshot();
+        var context = Context("a");
+        snapshot.StartAttempt(context);
+        context.Log("before");
+        Check.Equal("before", snapshot.TakeLogs().Single().Lines.Single(), "the first viewer has seen the line");
+        var replay = snapshot.Build([]).Single();
+        Check.Equal(0, replay.Tests.Count, "even an empty snapshot sends a message");
+        Check.Equal("before", replay.Logs.Single().Lines.Single(), "the next viewer starts at the beginning");
+        context.Log("after");
+        Check.Equal("after", snapshot.TakeLogs().Single().Lines.Single(), "the cursor resumes after the snapshot");
     }
 
     [Test("A dashboard that refuses the run is named once, and the run keeps listening")]

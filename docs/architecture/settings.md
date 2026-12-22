@@ -45,10 +45,10 @@ These types live in Core because more than one tool reads the same formats.
 
 ## The generated schema and reference
 
-Both start from one catalogue, `ModuleTools.SettingsSections`, the only list in the repository of every section of the settings file:
+Both start from one catalogue, `ModuleCatalogue.SettingsSections`, the only list in the repository of every section of the settings file:
 
 ```
-ModuleTools.SettingsSections
+ModuleCatalogue.SettingsSections
   → SettingsSchema     → docs/site/precept.schema.json
   → SettingsReference  → the generated block in docs/site/settings-reference.md, rendered from the schema
 ```

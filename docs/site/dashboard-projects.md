@@ -66,8 +66,9 @@ and when it was last searched.
 
 Only one search runs for each listed folder. If you ask to search it again while a search is
 running, the dashboard says “Already searching this folder.” Refresh skips that folder and
-continues with the others. Adding a folder again brings back the projects you removed from the list,
-even while it is being searched.
+continues with the others. If two folders overlap, Refresh inspects each project at most once.
+Adding a folder again brings back the projects you removed from the list, even while it is being
+searched.
 
 | Button | What it does |
 | --- | --- |

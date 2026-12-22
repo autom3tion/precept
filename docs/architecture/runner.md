@@ -42,6 +42,8 @@ Three rules hold the design together:
 
 `FrameworkRunTests` pins the order of a run's events.
 
+For a dashboard connecting partway through a run, `DashboardFeed` and `DashboardSnapshot` preserve the order of the initial rows and live events. See [the dashboard feed](dashboard.md#the-feed-on-the-runs-side).
+
 ## Services and the project's startup
 
 **`AddPrecept` does not build settings or services at registration time.** It does so inside `RegisterTestFramework`'s factory (`PreceptTestApplication.cs`), because `--precept-environment` decides which `precept.{env}.json` overlay is loaded, and the command line has not been parsed at registration.

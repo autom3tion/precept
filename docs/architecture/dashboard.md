@@ -68,6 +68,8 @@ Every local run leaves a record beside the app, and nothing in the run reads it.
 
 ## The feed, on the run's side
 
+`DashboardSnapshot` owns the current rows and each running attempt's log cursor. `DashboardFeed` holds its gate while it connects the registry and posts every snapshot chunk so live events cannot overtake the rows. The first chunk carries the logs and sessions even for an empty run. A reconnect rewinds every cursor, including those whose lines must wait for the next tick's character budget.
+
 `DashboardFeed` is called by `PreceptRunObservers` beside the reporting dispatcher, and by the executor through `ITestAttemptObserver`.
 
 It cannot be an `IPreceptReporter`:
@@ -110,7 +112,13 @@ A pipe differs from a WebSocket in ways the code has to make up for:
 
 ## Finding runs
 
-The Projects tab searches for project files separately from run discovery. `ProjectCatalog` checks membership and reserves a folder search under the same lock for add, rescan and refresh. A refresh skips busy folders. An add restores the folder's removed projects even when its search is refused. Progress and completion belong to the folder state captured at admission, so removing and adding the same path again cannot let an old scan clear the new search. The scan merges projects before reporting completion and releases its reservation even on cancellation.
+### Project folders
+
+`ProjectCatalog` keeps a `FolderScanCoordinator` for each listed folder. Membership, restoration of removed projects on add and scan admission share the catalog lock. Refresh skips a busy folder. Adding it again still restores its hidden projects. The coordinator merges results before broadcasting completion so the count is current, and releases the reservation on cancellation.
+
+File checks and SQLite lookups run outside the catalog lock. Before applying their results, the catalog checks that the same folder or entry still owns the path. Removing and re-adding a folder creates a fresh coordinator, so an old worker cannot overwrite its progress. A full refresh checks each folder's results as they arrive, then checks the other known projects once.
+
+### Run folders
 
 `RunWatcher` scans `PreceptRuns` folders every two seconds:
 

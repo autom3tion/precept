@@ -5,7 +5,7 @@ namespace Precept.Mcp.Schema;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The sections come from <see cref="ModuleTools.SettingsSections"/> — the same catalogue the server
+/// The sections come from <see cref="ModuleCatalogue.SettingsSections"/> — the same catalogue the server
 /// answers <c>precept_explain_module</c> from — and everything under a section comes from reflecting
 /// its type: the keys from its settable properties, the types and enum values from their CLR types,
 /// the defaults from a new instance, and the descriptions from the assembly's documentation file.
@@ -67,7 +67,7 @@ internal static class SettingsSchema
             },
         };
 
-        foreach (var (section, type) in ModuleTools.SettingsSections)
+        foreach (var (section, type) in ModuleCatalogue.SettingsSections)
         {
             Merge(Locate(root, section), Describe(type, generation, []));
         }
