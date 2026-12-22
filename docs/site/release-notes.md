@@ -8,7 +8,7 @@ minor. While the major version is still 0, a rename or a removal bumps the minor
 minor release is not always a drop-in replacement.
 
 Before moving a suite, read every entry between the version it references and the version you are
-moving to, then work through [Upgrading](installing.md#upgrading). The entries say which areas
+moving to, then work through [Upgrading](upgrading.md). The entries say which areas
 moved. The build, [the schema](precept.schema.json) and the
 [settings reference](settings-reference.md) say exactly what.
 

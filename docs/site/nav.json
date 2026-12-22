@@ -15,8 +15,10 @@
         "layout.md",
         "installing.md",
         "project-templates.md",
+        "migrating.md",
         "running.md",
-        "coding-agents.md"
+        "coding-agents.md",
+        "upgrading.md"
       ]
     },
     {

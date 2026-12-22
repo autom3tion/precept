@@ -21,7 +21,7 @@ npx skills add autom3tion/precept-skills
 | `precept-writing-tests` | Adding or changing a test, a Gherkin step, or the setting or registration it needs. See [Writing tests](writing-tests.md) and [Assertions](assertions.md). |
 | `precept-debugging-runs` | A run fails, finds no tests, lists them twice or ignores a setting. See [Running](running.md). |
 | `precept-migrating` | Moving a suite in from NUnit, xUnit, MSTest, SpecFlow, FluentAssertions, Selenium or RestSharp. |
-| `precept-upgrading` | Moving the suite to a newer Precept. See [Upgrading](installing.md#upgrading). |
+| `precept-upgrading` | Moving the suite to a newer Precept. See [Upgrading](upgrading.md). |
 | `precept-pipelines` | Running the suite on Azure Pipelines with the shipped [pipeline and job template](azure-devops.md). |
 
 The installer only adds. After an update that removes a skill, delete the `precept-*` folders that
