@@ -10,6 +10,7 @@ if (Directory.Exists(output))
 
 var builder = new SiteBuilder(root, input, output, theme);
 var problems = builder.Build();
+Console.WriteLine($"[docs] {builder.PageCount} pages → {output}");
 
 foreach (var problem in builder.Problems)
 {

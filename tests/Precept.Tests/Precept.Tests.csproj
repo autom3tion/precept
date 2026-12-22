@@ -15,6 +15,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../eng/DocsBuilder/DocsBuilder.csproj" />
     <ProjectReference Include="../../src/Precept.Api/Precept.Api.csproj" />
     <ProjectReference Include="../../src/Precept.Core/Precept.Core.csproj" />
     <ProjectReference Include="../../src/Precept.Dashboard/Precept.Dashboard.csproj" />

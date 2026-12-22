@@ -40,6 +40,7 @@ global using Precept.Dashboard;
 global using Precept.Dashboard.History;
 global using Precept.Dashboard.Projects;
 global using Precept.Data;
+global using Precept.DocsBuilder;
 global using Precept.Files;
 global using Precept.Mcp.Diagnostics;
 global using Precept.Mcp.Projects;

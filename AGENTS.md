@@ -21,11 +21,11 @@ dotnet run --project src/Precept.Dashboard -- --no-browser        # the dashboar
 eng/dashboard-benchmark.sh                                         # the dashboard's performance acceptance check; not on CI
 ```
 
-Running a subset — Precept's own expression filter, or the platform's tree filter:
+Running a subset, with Precept's own filter:
 
 ```bash
 dotnet run --project tests/Precept.Tests -- --precept-filter "name:*uid*"
-dotnet run --project tests/Precept.Tests -- --treenode-filter "/*/*/DiscoveryTests/*"
+dotnet run --project tests/Precept.Tests -- --precept-filter "class:*DiscoveryTests"
 dotnet run --project samples/Precept.Sample.Tests -- --list-tests
 ```
 

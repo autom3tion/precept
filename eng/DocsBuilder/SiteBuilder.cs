@@ -7,7 +7,8 @@ internal sealed record Nav(
     string Tagline,
     string BaseUrl,
     IReadOnlyList<NavGroup> Groups,
-    IReadOnlyDictionary<string, string> Files);
+    IReadOnlyDictionary<string, string> Files,
+    IReadOnlyDictionary<string, string>? Summaries);
 
 internal sealed record Heading(string Id, string Text, int Level);
 
@@ -18,6 +19,8 @@ internal sealed class Page
     public required string Url { get; init; }
     public required string Title { get; init; }
     public required string Group { get; init; }
+    public required string Summary { get; init; }
+    public required string Markdown { get; init; }
     public required MarkdownDocument Document { get; init; }
     public List<Heading> Headings { get; } = [];
     public string Html { get; set; } = string.Empty;
@@ -33,6 +36,8 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
     private readonly List<string> _problems = [];
 
     public IReadOnlyList<string> Problems => _problems;
+
+    public int PageCount { get; private set; }
 
     public int Build()
     {
@@ -70,11 +75,12 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
         File.WriteAllText(Path.Combine(output, ".nojekyll"), string.Empty);
 
         WriteSearchIndex(pages);
+        WriteForAgents(nav, pages);
         CopyTheme();
         CopyImages();
         CopyFiles(nav);
 
-        Console.WriteLine($"[docs] {pages.Count} pages → {output}");
+        PageCount = pages.Count;
         return _problems.Count;
     }
 
@@ -103,7 +109,8 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
                     continue;
                 }
 
-                var document = Markdown.Parse(File.ReadAllText(source), pipeline);
+                var markdown = File.ReadAllText(source);
+                var document = Markdig.Markdown.Parse(markdown, pipeline);
                 var slug = Path.GetFileNameWithoutExtension(file);
                 var page = new Page
                 {
@@ -112,6 +119,8 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
                     Url = slug + ".html",
                     Title = FirstHeading(document) ?? slug,
                     Group = group.Name,
+                    Summary = Summary(nav, file),
+                    Markdown = markdown,
                     Document = document,
                 };
 
@@ -137,7 +146,29 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
             }
         }
 
+        foreach (var file in nav.Summaries?.Keys.Where(file => !listed.Contains(file)) ?? [])
+        {
+            _problems.Add($"nav.json has a summary for {file}, which is not a page of the site");
+        }
+
         return pages;
+    }
+
+    /// <summary>
+    /// Written by hand in nav.json rather than taken from the page: several pages open with a code
+    /// sample, or with a sentence that means nothing away from its heading.
+    /// </summary>
+    private string Summary(Nav nav, string file)
+    {
+        var name = Path.GetFileName(file);
+
+        if (nav.Summaries?.GetValueOrDefault(name) is { } summary && !string.IsNullOrWhiteSpace(summary))
+        {
+            return summary;
+        }
+
+        _problems.Add($"{name} has no summary in nav.json, so llms.txt could not say what it is for");
+        return string.Empty;
     }
 
     private void RewriteLinks(Page page, Dictionary<string, Page> byUrl, Nav nav)
@@ -361,6 +392,18 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
         File.WriteAllText(
             Path.Combine(output, "search-index.json"),
             JsonSerializer.Serialize(entries, new JsonSerializerOptions { WriteIndented = false }));
+    }
+
+    private void WriteForAgents(Nav nav, List<Page> pages)
+    {
+        foreach (var page in pages)
+        {
+            File.WriteAllText(
+                Path.Combine(output, page.Slug + ".md"),
+                MarkdownCopy.Create(page.Markdown, nav.BaseUrl));
+        }
+
+        File.WriteAllText(Path.Combine(output, "llms.txt"), LlmsIndex.Create(nav, pages));
     }
 
     private void CopyTheme()
