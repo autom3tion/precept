@@ -1,5 +1,3 @@
-using System.Reflection;
-
 namespace Precept.TestPlatform.Discovery;
 
 /// <summary>A single executable test case: one method, optionally bound to one row of arguments.</summary>

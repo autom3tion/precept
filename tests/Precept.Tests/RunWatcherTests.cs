@@ -1,9 +1,3 @@
-using System.Text;
-using System.Text.Json;
-using Precept.Dashboard;
-using Precept.Dashboard.History;
-using Precept.Dashboard.Projects;
-
 namespace Precept.Tests;
 
 [TestSuite("Run watcher")]

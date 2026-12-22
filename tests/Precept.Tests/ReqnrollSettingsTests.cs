@@ -1,12 +1,3 @@
-using System.Globalization;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Precept.Reqnroll;
-using Precept.Reqnroll.Generator;
-using Reqnroll.BindingSkeletons;
-using Reqnroll.Configuration;
-using Reqnroll.Configuration.JsonConfig;
-
 namespace Precept.Tests;
 
 /// <summary>

@@ -1,7 +1,3 @@
-using System.Reflection;
-using Precept.TestPlatform.Discovery;
-using Precept.Tests.Fixtures;
-
 namespace Precept.Tests;
 
 [TestSuite("Discovery")]

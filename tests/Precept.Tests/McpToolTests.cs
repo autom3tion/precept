@@ -1,8 +1,3 @@
-using Precept.Tooling.Projects;
-using Precept.Mcp.Tools;
-using Precept.Screenplay;
-using Precept.Web;
-
 namespace Precept.Tests;
 
 /// <summary>

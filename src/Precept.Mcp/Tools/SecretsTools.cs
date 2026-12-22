@@ -1,11 +1,3 @@
-using System.ComponentModel;
-using System.Text;
-using System.Text.RegularExpressions;
-using ModelContextProtocol.Server;
-using Precept.Dashboard;
-using Precept.Mcp.Projects;
-using Precept.Tooling.Projects;
-
 namespace Precept.Mcp.Tools;
 
 /// <summary>

@@ -1,6 +1,3 @@
-using MudBlazor;
-using Precept.Dashboard.Client.Catalog;
-
 namespace Precept.Dashboard.Client.Theme;
 
 /// <summary>How one status is drawn: a theme colour, an icon, the word for it, and its class in the stylesheet.</summary>

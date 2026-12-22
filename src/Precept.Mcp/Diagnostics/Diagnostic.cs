@@ -1,5 +1,3 @@
-using System.Text;
-
 namespace Precept.Mcp.Diagnostics;
 
 /// <summary>How much a finding matters.</summary>

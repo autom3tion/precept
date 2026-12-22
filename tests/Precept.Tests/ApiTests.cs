@@ -1,12 +1,3 @@
-using System.Net;
-using System.Runtime.Serialization;
-using System.Text;
-using System.Xml;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Precept.Api;
-using Precept.Assertions;
-
 namespace Precept.Tests;
 
 /// <summary>

@@ -1,5 +1,3 @@
-using Precept.DocsBuilder;
-
 var root = Argument("--root") ?? RepositoryRoot();
 var input = Argument("--input") ?? Path.Combine(root, "docs", "site");
 var output = Argument("--output") ?? Path.Combine(root, "artifacts", "site");

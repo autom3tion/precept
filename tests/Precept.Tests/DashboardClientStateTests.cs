@@ -1,6 +1,5 @@
 extern alias client;
 
-using Precept.Dashboard;
 using ClientFrameKey = client::Precept.Dashboard.Client.State.FrameKey;
 using GridEmpty = client::Precept.Dashboard.Client.State.GridEmpty;
 using GridWall = client::Precept.Dashboard.Client.State.GridWall;

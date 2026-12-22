@@ -1,6 +1,3 @@
-using System.Diagnostics;
-using Precept.Tooling.Projects;
-
 namespace Precept.Tests;
 
 [TestSuite("Project evaluation")]

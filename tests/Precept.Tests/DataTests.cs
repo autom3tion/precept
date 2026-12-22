@@ -1,9 +1,3 @@
-using System.Data.Common;
-using Microsoft.Data.Sqlite;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Precept.Data;
-
 namespace Precept.Tests;
 
 /// <summary>

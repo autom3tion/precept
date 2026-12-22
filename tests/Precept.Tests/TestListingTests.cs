@@ -1,9 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
-using Microsoft.Testing.Platform.CommandLine;
-using Precept.TestPlatform;
-using Precept.TestPlatform.Discovery;
-using Precept.Tests.Fixtures;
-
 namespace Precept.Tests;
 
 [TestSuite("Test listing")]

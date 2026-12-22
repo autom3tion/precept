@@ -1,8 +1,5 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Precept.Mcp.Schema;
-using Precept.Mcp.Tools;
-using Precept.Web;
+using SettingsSchema = Precept.Mcp.Schema.SettingsSchema;
 
 namespace Precept.Tests;
 

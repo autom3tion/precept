@@ -1,11 +1,3 @@
-using System.Globalization;
-using System.Net;
-using System.Text;
-using System.Text.Json;
-using Precept.Reporting.AzureDevOps;
-using Precept.Reporting.ReportPortal;
-using Precept.Reporting.Teams;
-
 namespace Precept.Tests;
 
 /// <summary>

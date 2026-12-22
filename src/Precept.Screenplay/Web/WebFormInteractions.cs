@@ -1,6 +1,3 @@
-using Microsoft.Playwright;
-using Precept.Web;
-
 namespace Precept.Screenplay.Web;
 
 /// <summary>Chooses one or more options in a <c>&lt;select&gt;</c>.</summary>

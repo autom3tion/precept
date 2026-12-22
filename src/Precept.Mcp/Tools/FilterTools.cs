@@ -1,7 +1,3 @@
-using System.ComponentModel;
-using ModelContextProtocol.Server;
-using Precept.Tooling.Projects;
-
 namespace Precept.Mcp.Tools;
 
 /// <summary>Filter-expression help that does not need a project or a process.</summary>

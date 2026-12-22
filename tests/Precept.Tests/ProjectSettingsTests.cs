@@ -1,8 +1,5 @@
 extern alias client;
 
-using System.Text.Json;
-using Precept.Dashboard;
-using Precept.Dashboard.Projects;
 using SettingsOverrides = client::Precept.Dashboard.Client.Catalog.SettingsOverrides;
 
 namespace Precept.Tests;

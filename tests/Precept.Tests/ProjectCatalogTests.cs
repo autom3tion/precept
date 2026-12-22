@@ -1,6 +1,3 @@
-using System.Runtime.CompilerServices;
-using Precept.Dashboard.Projects;
-
 namespace Precept.Tests;
 
 [TestSuite("Project catalog")]

@@ -1,6 +1,3 @@
-using System.Globalization;
-using System.Runtime.ExceptionServices;
-
 namespace Precept.Reporting.ReportPortal;
 
 /// <summary>

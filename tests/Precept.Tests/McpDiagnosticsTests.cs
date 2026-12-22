@@ -1,7 +1,3 @@
-using Precept.Mcp.Diagnostics;
-using Precept.Mcp.Projects;
-using Precept.Tooling.Projects;
-
 namespace Precept.Tests;
 
 /// <summary>

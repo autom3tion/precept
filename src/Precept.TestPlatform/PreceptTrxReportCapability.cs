@@ -1,5 +1,3 @@
-using Microsoft.Testing.Extensions.TrxReport.Abstractions;
-
 namespace Precept.TestPlatform;
 
 /// <summary>

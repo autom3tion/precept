@@ -1,11 +1,3 @@
-using System.CodeDom;
-using System.Collections.Generic;
-using System.Linq;
-using Gherkin.Ast;
-using Reqnroll.Generator;
-using Reqnroll.Generator.CodeDom;
-using Reqnroll.Generator.UnitTestProvider;
-
 namespace Precept.Reqnroll.Generator
 {
     /// <summary>

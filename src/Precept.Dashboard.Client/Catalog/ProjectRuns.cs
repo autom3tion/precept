@@ -1,6 +1,3 @@
-using Precept.Dashboard.Client.State;
-using Precept.Dashboard.Projects;
-
 namespace Precept.Dashboard.Client.Catalog;
 
 /// <summary>A test's status on the project page: its latest run's verdict, or what that run is doing now.</summary>

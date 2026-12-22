@@ -1,7 +1,3 @@
-using Precept.Dashboard;
-using Precept.TestPlatform.Dashboard;
-using Precept.TestPlatform.Reporting;
-
 namespace Precept.Tests;
 
 [TestSuite("Run record writer")]

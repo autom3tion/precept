@@ -1,5 +1,3 @@
-using MudBlazor;
-
 namespace Precept.Dashboard.Client.Attachments;
 
 /// <summary>The pictures the artifact views use, by the names <see cref="ArtifactInfo.Icon"/> gives.</summary>

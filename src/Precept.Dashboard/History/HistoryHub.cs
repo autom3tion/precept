@@ -1,5 +1,3 @@
-using Microsoft.Data.Sqlite;
-
 namespace Precept.Dashboard.History;
 
 /// <summary>

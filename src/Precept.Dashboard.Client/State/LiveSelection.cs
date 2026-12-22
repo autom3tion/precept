@@ -1,5 +1,3 @@
-using Precept.Dashboard.Client.Catalog;
-
 namespace Precept.Dashboard.Client.State;
 
 /// <summary>An open run's tests as its page lists them: the running ones, then the finished ones by class.</summary>

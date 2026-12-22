@@ -1,5 +1,3 @@
-using Precept.Dashboard.Projects;
-
 namespace Precept.Tests;
 
 [TestSuite("Source reader")]

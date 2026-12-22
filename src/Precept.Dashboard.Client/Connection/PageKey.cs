@@ -1,6 +1,3 @@
-using Microsoft.AspNetCore.Components;
-using Precept.Dashboard.Client.Browser;
-
 namespace Precept.Dashboard.Client.Connection;
 
 /// <summary>

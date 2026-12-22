@@ -1,6 +1,3 @@
-using System.Runtime.CompilerServices;
-using Precept.Assertions;
-
 namespace Precept;
 
 /// <summary>

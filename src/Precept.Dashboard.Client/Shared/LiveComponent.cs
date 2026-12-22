@@ -1,6 +1,3 @@
-using Microsoft.AspNetCore.Components;
-using Precept.Dashboard.Client.State;
-
 namespace Precept.Dashboard.Client.Shared;
 
 /// <summary>

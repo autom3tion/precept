@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace Precept.Dashboard;
 
 internal sealed record StoredVariable(string Name, string Value, bool Secret)

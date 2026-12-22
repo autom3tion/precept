@@ -1,8 +1,3 @@
-using System.Xml;
-using System.Xml.Linq;
-using System.Xml.Schema;
-using System.Xml.XPath;
-
 namespace Precept.Files;
 
 /// <summary>

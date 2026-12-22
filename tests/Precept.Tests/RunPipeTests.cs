@@ -1,7 +1,3 @@
-using System.IO.Pipes;
-using Precept.Dashboard;
-using Precept.TestPlatform.Dashboard;
-
 namespace Precept.Tests;
 
 [TestSuite("Run pipe")]

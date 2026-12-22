@@ -1,6 +1,3 @@
-using Precept.Dashboard.Client.Feedback;
-using Precept.Dashboard.Projects;
-
 namespace Precept.Dashboard.Client.Catalog;
 
 /// <summary>The folder preview under the path field: what a search of the typed folder found so far.</summary>

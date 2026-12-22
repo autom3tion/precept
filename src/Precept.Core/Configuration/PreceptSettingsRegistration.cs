@@ -1,5 +1,3 @@
-using Microsoft.Extensions.DependencyInjection;
-
 namespace Precept;
 
 /// <summary>Registers project-specific settings classes in the run's container.</summary>

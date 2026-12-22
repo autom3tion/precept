@@ -1,7 +1,3 @@
-using System.ComponentModel;
-using System.Diagnostics;
-using Precept.Tooling.Projects;
-
 namespace Precept.Mcp.Projects;
 
 /// <summary>How git treats a file.</summary>

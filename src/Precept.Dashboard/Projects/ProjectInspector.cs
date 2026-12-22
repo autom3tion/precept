@@ -1,9 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json.Serialization;
-using System.Text.RegularExpressions;
-using Precept.Tooling.Projects;
-
 namespace Precept.Dashboard.Projects;
 
 internal delegate Task<ProjectFacts> ProjectInspect(string projectPath, CancellationToken ct);

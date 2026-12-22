@@ -1,19 +1,3 @@
-using System.Diagnostics;
-using System.Reflection;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Testing.Extensions.TrxReport.Abstractions;
-using Microsoft.Testing.Platform.Capabilities.TestFramework;
-using Microsoft.Testing.Platform.Extensions.Messages;
-using Microsoft.Testing.Platform.Extensions.OutputDevice;
-using Microsoft.Testing.Platform.Extensions.TestFramework;
-using Microsoft.Testing.Platform.OutputDevice;
-using Microsoft.Testing.Platform.Requests;
-using Microsoft.Testing.Platform.TestHost;
-using Precept.TestPlatform.Dashboard;
-using Precept.TestPlatform.Discovery;
-using Precept.TestPlatform.Execution;
-using Precept.TestPlatform.Reporting;
-
 namespace Precept.TestPlatform;
 
 /// <summary>

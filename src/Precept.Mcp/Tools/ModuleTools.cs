@@ -1,24 +1,3 @@
-using System.ComponentModel;
-using System.Reflection;
-using System.Runtime.CompilerServices;
-using System.Text;
-using System.Text.Json;
-using ModelContextProtocol.Server;
-using Precept.Api;
-using Precept.Assertions;
-using Precept.Data;
-using Precept.Files;
-using Precept.Grpc;
-using Precept.Mcp.Projects;
-using Precept.Reporting.AzureDevOps;
-using Precept.Reporting.ReportPortal;
-using Precept.Reporting.Teams;
-using Precept.Reqnroll;
-using Precept.Screenplay;
-using Precept.Screenplay.Web;
-using Precept.Tooling.Projects;
-using Precept.Web;
-
 namespace Precept.Mcp.Tools;
 
 /// <summary>

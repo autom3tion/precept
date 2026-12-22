@@ -1,7 +1,3 @@
-using System.Diagnostics;
-using Precept.Dashboard;
-using Precept.TestPlatform.Dashboard;
-using Precept.TestPlatform.Reporting;
 using static Precept.Tests.DashboardTestData;
 
 namespace Precept.Tests;

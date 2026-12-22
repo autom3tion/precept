@@ -1,6 +1,3 @@
-using Microsoft.Playwright;
-using Precept.Web;
-
 namespace Precept.Screenplay.Web;
 
 /// <summary>

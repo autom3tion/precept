@@ -1,5 +1,3 @@
-using System.Text.Json.Serialization;
-
 namespace Precept.Dashboard.Projects;
 
 public enum ProjectSource

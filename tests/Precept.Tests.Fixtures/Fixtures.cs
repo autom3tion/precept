@@ -1,5 +1,3 @@
-using Precept.Generated;
-
 namespace Precept.Tests.Fixtures;
 
 /// <summary>Records what ran, so lifecycle tests can assert on ordering.</summary>

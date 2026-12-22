@@ -1,5 +1,3 @@
-using System.IO.Pipes;
-
 namespace Precept.Dashboard;
 
 /// <summary>

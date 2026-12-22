@@ -1,10 +1,5 @@
 extern alias client;
 
-using System.Net;
-using System.Text;
-using System.Text.Json;
-using Precept.Dashboard;
-using Precept.Dashboard.Projects;
 using SharedStrings = client::Precept.Dashboard.Client.Catalog.SharedStrings;
 
 namespace Precept.Tests;

@@ -1,0 +1,12 @@
+global using System.Diagnostics;
+global using System.Globalization;
+global using System.Net;
+global using System.Runtime.CompilerServices;
+global using System.Runtime.Serialization;
+global using System.Text;
+global using System.Text.Json;
+global using System.Xml;
+global using System.Xml.Linq;
+global using System.Xml.XPath;
+global using Microsoft.Extensions.DependencyInjection;
+global using Precept.Assertions;

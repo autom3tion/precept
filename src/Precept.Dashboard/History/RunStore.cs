@@ -1,7 +1,3 @@
-using System.Globalization;
-using Microsoft.Data.Sqlite;
-using Precept.Dashboard.Projects;
-
 namespace Precept.Dashboard.History;
 
 /// <summary>

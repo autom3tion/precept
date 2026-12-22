@@ -1,6 +1,3 @@
-using System.Reflection;
-using Precept.Generated;
-
 namespace Precept.TestPlatform.Discovery;
 
 /// <summary>

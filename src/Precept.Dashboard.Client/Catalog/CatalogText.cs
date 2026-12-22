@@ -1,7 +1,3 @@
-using System.Globalization;
-using System.Text.RegularExpressions;
-using Precept.Dashboard.Projects;
-
 namespace Precept.Dashboard.Client.Catalog;
 
 /// <summary>How the Projects view words things: names, paths, times and shares.</summary>

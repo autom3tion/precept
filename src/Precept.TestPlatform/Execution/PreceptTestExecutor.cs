@@ -1,8 +1,3 @@
-using System.Diagnostics;
-using System.Reflection;
-using Microsoft.Extensions.DependencyInjection;
-using Precept.TestPlatform.Discovery;
-
 namespace Precept.TestPlatform.Execution;
 
 /// <summary>The observable result of running one test case.</summary>

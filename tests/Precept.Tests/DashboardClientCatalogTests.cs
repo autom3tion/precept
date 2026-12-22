@@ -1,9 +1,5 @@
 extern alias client;
 
-using Microsoft.AspNetCore.Components;
-using Microsoft.JSInterop;
-using Precept.Dashboard;
-using Precept.Dashboard.Projects;
 using AddFolderModel = client::Precept.Dashboard.Client.Catalog.AddFolderModel;
 using BrowserPage = client::Precept.Dashboard.Client.Browser.BrowserPage;
 using CatalogText = client::Precept.Dashboard.Client.Catalog.CatalogText;

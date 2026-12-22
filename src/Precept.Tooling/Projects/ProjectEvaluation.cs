@@ -1,6 +1,3 @@
-using System.Diagnostics;
-using System.Text.Json;
-
 namespace Precept.Tooling.Projects;
 
 /// <summary>What MSBuild said about a project, or why it said nothing.</summary>

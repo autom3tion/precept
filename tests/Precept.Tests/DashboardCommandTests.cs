@@ -1,8 +1,3 @@
-using System.Net;
-using System.Net.Sockets;
-using System.Net.WebSockets;
-using Precept.Dashboard;
-
 namespace Precept.Tests;
 
 [TestSuite("Dashboard command")]

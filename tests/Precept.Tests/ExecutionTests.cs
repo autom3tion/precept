@@ -1,9 +1,3 @@
-using Microsoft.Extensions.DependencyInjection;
-using Precept.TestPlatform;
-using Precept.TestPlatform.Discovery;
-using Precept.TestPlatform.Execution;
-using Precept.Tests.Fixtures;
-
 namespace Precept.Tests;
 
 /// <summary>

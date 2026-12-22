@@ -1,9 +1,3 @@
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Testing.Extensions.TrxReport.Abstractions;
-using Microsoft.Testing.Platform.Extensions.Messages;
-using Precept.TestPlatform;
-using Precept.TestPlatform.Execution;
-
 namespace Precept.Tests;
 
 /// <summary>

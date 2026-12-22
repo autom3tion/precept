@@ -1,7 +1,3 @@
-using System.Net;
-using System.Net.Http.Headers;
-using Precept.Dashboard;
-using Precept.TestPlatform.Dashboard;
 using static Precept.Tests.DashboardTestData;
 
 namespace Precept.Tests;

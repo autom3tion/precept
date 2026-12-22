@@ -1,9 +1,3 @@
-using System.Text;
-using System.Text.Json;
-using Precept.Dashboard;
-using Precept.Dashboard.Projects;
-using Precept.TestPlatform.Dashboard;
-
 namespace Precept.Tests;
 
 [TestSuite("Dashboard folder browser, over the wire")]

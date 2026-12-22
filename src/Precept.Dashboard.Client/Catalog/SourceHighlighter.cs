@@ -1,5 +1,3 @@
-using System.Text.RegularExpressions;
-
 namespace Precept.Dashboard.Client.Catalog;
 
 /// <summary>One coloured piece of a source line: its app.css class (null for plain text) and its text.</summary>

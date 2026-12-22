@@ -1,8 +1,3 @@
-using System.Text;
-using System.Text.RegularExpressions;
-using System.Xml;
-using System.Xml.Linq;
-
 namespace Precept;
 
 /// <summary>What a variables file holds, or why it could not be read.</summary>

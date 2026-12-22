@@ -1,6 +1,3 @@
-using Precept.Dashboard.History;
-using Precept.Dashboard.Projects;
-
 namespace Precept.Dashboard;
 
 /// <summary>

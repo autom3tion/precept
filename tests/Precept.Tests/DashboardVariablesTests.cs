@@ -1,10 +1,5 @@
 extern alias client;
 
-using System.Net;
-using System.Text;
-using System.Text.Json;
-using Precept.Dashboard;
-using Precept.Dashboard.Projects;
 using RowChange = client::Precept.Dashboard.Client.Catalog.RowChange;
 using VariablesEditor = client::Precept.Dashboard.Client.Catalog.VariablesEditor;
 

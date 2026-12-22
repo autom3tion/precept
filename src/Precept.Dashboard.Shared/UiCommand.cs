@@ -1,5 +1,3 @@
-using Precept.Dashboard.Projects;
-
 namespace Precept.Dashboard;
 
 /// <summary>One page command, over the wire. Not every field applies to every <see cref="Kind"/>.</summary>

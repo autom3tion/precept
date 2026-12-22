@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace Precept.Dashboard.Projects;
 
 internal sealed record CatalogData(

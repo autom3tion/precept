@@ -1,8 +1,3 @@
-using System.ComponentModel;
-using ModelContextProtocol.Server;
-using Precept.Mcp.Diagnostics;
-using Precept.Tooling.Projects;
-
 namespace Precept.Mcp.Tools;
 
 /// <summary>Whole-project inspection.</summary>

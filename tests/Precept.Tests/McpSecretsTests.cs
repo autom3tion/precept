@@ -1,10 +1,3 @@
-using System.Diagnostics;
-using Precept.Dashboard;
-using Precept.Dashboard.Projects;
-using Precept.Mcp.Projects;
-using Precept.Mcp.Tools;
-using Precept.Tooling.Projects;
-
 namespace Precept.Tests;
 
 /// <summary>

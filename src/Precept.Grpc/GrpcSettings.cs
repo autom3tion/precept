@@ -1,6 +1,3 @@
-using Grpc.Net.Client;
-using Microsoft.Extensions.DependencyInjection;
-
 namespace Precept.Grpc;
 
 /// <summary>gRPC settings, bound from the <c>Grpc</c> section of <c>precept.json</c>.</summary>

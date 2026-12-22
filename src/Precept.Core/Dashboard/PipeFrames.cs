@@ -1,5 +1,3 @@
-using System.Buffers.Binary;
-
 namespace Precept.Dashboard;
 
 internal readonly record struct PipePayload(bool IsText, byte[] Bytes);

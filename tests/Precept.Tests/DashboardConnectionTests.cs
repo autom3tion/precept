@@ -1,8 +1,3 @@
-using System.Collections.Concurrent;
-using System.Diagnostics;
-using Precept.Dashboard;
-using Precept.TestPlatform.Dashboard;
-
 namespace Precept.Tests;
 
 [TestSuite("Dashboard connection")]

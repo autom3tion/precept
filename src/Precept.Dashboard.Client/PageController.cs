@@ -1,11 +1,3 @@
-using Precept.Dashboard.Client.Browser;
-using Precept.Dashboard.Client.Catalog;
-using Precept.Dashboard.Client.Connection;
-using Precept.Dashboard.Client.Feedback;
-using Precept.Dashboard.Client.Navigation;
-using Precept.Dashboard.Client.State;
-using Precept.Dashboard.Client.Wire;
-
 namespace Precept.Dashboard.Client;
 
 /// <summary>

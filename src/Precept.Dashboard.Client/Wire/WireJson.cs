@@ -1,7 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
-using Precept.Dashboard.Projects;
-
 namespace Precept.Dashboard.Client.Wire;
 
 /// <summary>

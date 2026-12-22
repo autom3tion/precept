@@ -1,7 +1,5 @@
 extern alias client;
 
-using Precept.Dashboard;
-using Precept.Dashboard.Projects;
 using ICommandChannel = client::Precept.Dashboard.Client.Connection.ICommandChannel;
 using PageMessages = client::Precept.Dashboard.Client.Wire.PageMessages;
 using ProjectRuns = client::Precept.Dashboard.Client.Catalog.ProjectRuns;

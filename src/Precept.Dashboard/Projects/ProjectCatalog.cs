@@ -1,5 +1,3 @@
-using Precept.Tooling.Projects;
-
 namespace Precept.Dashboard.Projects;
 
 /// <summary>
