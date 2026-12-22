@@ -6,8 +6,8 @@ namespace Precept.TestPlatform.Reporting;
 /// </summary>
 /// <remarks>
 /// They have two lifetimes. The feed and the record belong to one run request; the reporters are
-/// finished when the session closes, after the project's own teardown, or when the next run starts. None of them can fail a run:
-/// one that does not start, or does not close, is named on the console and the tests go on.
+/// finished when the session closes, after the project's own teardown, or when a next run starts.
+/// One that does not start, or does not close, is named on the console and the tests go on.
 /// </remarks>
 internal sealed class PreceptRunObservers(
     PreceptSettings settings,
@@ -42,8 +42,9 @@ internal sealed class PreceptRunObservers(
     /// </summary>
     public async Task StartReportingAsync(int testCount, CancellationToken cancellationToken)
     {
-        // The platform may send several run requests in one session, and the session's end finishes only
-        // the reporters of the last. Without this an earlier run leaves its launch open for good.
+        // A guard: the platform builds a framework for every request, so today there is no earlier run
+        // here. Its contract would allow one, and the session's end finishes only the last run's
+        // reporters, which would leave the earlier one's launch open for good.
         await CompleteReportingAsync(cancellationToken).ConfigureAwait(false);
 
         _reports = await PreceptReportDispatcher.CreateAsync(
