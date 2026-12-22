@@ -431,7 +431,8 @@ The option is optional. Without it Precept looks for no file, even when one is b
   own `Environment.GetEnvironmentVariable` calls all see them. Variables that .NET reads as the
   process starts, such as many of the `DOTNET_*` ones, come too late.
 - **A variable that is already set wins.** A build agent, or a variable typed before the command, stays
-  in charge. The run lists the names it did not take from the file.
+  in charge. The run lists the names it did not take from the file. The names of settings, which start
+  `PRECEPT_`, are compared without case.
 - **A different environment is pointed out.** The run warns when the file sets `PRECEPT_ENVIRONMENT`
   to one environment and the run is against another.
 - **A file that cannot be read stops the run**, before any test starts.

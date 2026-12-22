@@ -28,6 +28,9 @@ internal sealed class ProjectsHub
     private readonly RunLauncher _launcher;
     private readonly VariableStore _variables;
 
+    // The projects the pages have been told of. Guarded by _gate.
+    private readonly HashSet<string> _announced = new(StringComparer.Ordinal);
+
     // A folder search reports progress on every folder it reads, which while a big tree scans would
     // redraw the page faster than it can paint. Guards the throttle state below, and every send of a
     // "folders" message, kept separate from _gate because it is timing, not catalog data. Reading
@@ -246,7 +249,7 @@ internal sealed class ProjectsHub
                 break;
 
             case "setVariables" when !string.IsNullOrEmpty(command.Id) && command.Variables is not null:
-                SaveVariables(page, command.Id, command.Environment, command.Variables);
+                SaveVariables(page, command.Id, command.Environment, command.Variables, command.RequestId);
                 break;
 
             case "projectSettings" when !string.IsNullOrEmpty(command.Id) && !string.IsNullOrEmpty(command.RequestId):
@@ -281,7 +284,7 @@ internal sealed class ProjectsHub
     /// or tells the asking page why not. Only an environment the project has can be given a set, so a
     /// set never waits, unseen, for an overlay file that may never appear.
     /// </summary>
-    private void SaveVariables(UiPage page, string id, string? environment, IReadOnlyList<VariableEdit> edits)
+    private void SaveVariables(UiPage page, string id, string? environment, IReadOnlyList<VariableEdit> edits, string? requestId)
     {
         if (_catalog.Find(id) is not { Facts: { } facts } project)
         {
@@ -301,7 +304,7 @@ internal sealed class ProjectsHub
 
         lock (_gate)
         {
-            _broadcast(UiMessages.Variables(id, _variables.View(project.Path)));
+            _broadcast(UiMessages.Variables(id, _variables.View(project.Path), requestId));
         }
     }
 
@@ -647,13 +650,34 @@ internal sealed class ProjectsHub
     }
 
     /// <summary>
+    /// A project appeared, or what is known of it changed. One that appears brings its saved
+    /// variables: they outlive its removal, and a page not told of them shows an empty set, which its
+    /// next save would put in their place.
+    /// </summary>
+    public void ProjectChanged(ProjectView view)
+    {
+        lock (_gate)
+        {
+            _broadcast(UiMessages.Project(view));
+            if (_announced.Add(view.Id) && _variables.Has(view.Path))
+            {
+                _broadcast(UiMessages.Variables(view.Id, _variables.View(view.Path)));
+            }
+        }
+    }
+
+    /// <summary>
     /// The catalog dropped a project: the user removed it or its folder, or its project file is gone.
     /// Its launch is stopped with it, because the card that held the Stop button is gone from the page.
     /// </summary>
     public void ProjectRemoved(string id)
     {
         _launcher.Stop(id);
-        _broadcast(UiMessages.ProjectRemoved(id));
+        lock (_gate)
+        {
+            _announced.Remove(id);
+            _broadcast(UiMessages.ProjectRemoved(id));
+        }
     }
 
     /// <summary>What the project card's "last run" shows next.</summary>

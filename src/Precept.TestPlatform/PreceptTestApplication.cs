@@ -49,7 +49,7 @@ public static class PreceptTestApplicationBuilderExtensions
                 var basePath = Path.GetDirectoryName(assembly.Location);
                 var requested = PreceptCommandLineProvider.ReadEnvironment(options);
                 var variables = commandLine.ReadVariables(options, () => PreceptSettings.ResolveEnvironment(basePath, requested)) is { } file
-                    ? RunVariables.Apply(file.Path, file.Content, Environment.GetEnvironmentVariable, Environment.SetEnvironmentVariable)
+                    ? RunVariables.Apply(file.Path, file.Content, Environment.GetEnvironmentVariables().Keys.Cast<string>(), Environment.SetEnvironmentVariable)
                     : null;
 
                 var settings = PreceptSettings.Load(basePath, requested);

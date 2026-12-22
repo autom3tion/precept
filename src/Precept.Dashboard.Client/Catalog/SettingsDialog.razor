@@ -100,8 +100,8 @@
                                             <label class="set-secret"><input type="checkbox" checked="@_secret" @onchange="e => _secret = e.Value is true" /> Secret</label>
                                             <span class="set-edit-actions">
                                                 <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" DropShadow="false" Class="needs-connection"
-                                                           Disabled="_saving" OnClick="@(() => SaveOverride(row))">@(_saving ? "Saving…" : "Save")</MudButton>
-                                                <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="_saving" OnClick="CancelEdit">Cancel</MudButton>
+                                                           Disabled="Saving" OnClick="@(() => SaveOverride(row))">@(Saving ? "Saving…" : "Save")</MudButton>
+                                                <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="Saving" OnClick="CancelEdit">Cancel</MudButton>
                                             </span>
                                             @if (_editProblem is not null)
                                             {
@@ -172,8 +172,11 @@
     private string? _editing;
     private string _draft = "";
     private bool _secret;
-    private bool _saving;
+    private VariableSave _save = null!;
     private string? _editProblem;
+
+    // A removal is a save too, and has no editor open to show it.
+    private bool Saving => _save.Pending && _editing is not null;
 
     [CascadingParameter]
     private IMudDialogInstance Dialog { get; set; } = null!;
@@ -187,9 +190,11 @@
     protected override void OnInitialized()
     {
         _environment = Environment;
+        _save = new VariableSave(Page);
         Projects.SettingsArrived += OnSettings;
         Projects.VariablesSaved += OnVariablesSaved;
         Projects.VariablesRefused += OnRefused;
+        Projects.Dropped += OnDropped;
         Request();
     }
 
@@ -198,6 +203,7 @@
         Projects.SettingsArrived -= OnSettings;
         Projects.VariablesSaved -= OnVariablesSaved;
         Projects.VariablesRefused -= OnRefused;
+        Projects.Dropped -= OnDropped;
     }
 
     private static string SourceLabel(SettingsView view, string source) => source switch
@@ -248,16 +254,15 @@
 
     // Saved here or by another page: either way the layers are asked for again, and an edit this
     // dialog was saving is done.
-    private void OnVariablesSaved(string projectId)
+    private void OnVariablesSaved(string projectId, string? requestId)
     {
         if (projectId != Project.Id)
         {
             return;
         }
 
-        if (_saving)
+        if (_save.Answered(requestId))
         {
-            _saving = false;
             _editing = null;
         }
 
@@ -272,8 +277,21 @@
             return;
         }
 
-        // A refused edit says why beside the value; a refused removal, above the table.
-        if (_saving)
+        NotSaved(reason);
+    }
+
+    private void OnDropped()
+    {
+        if (_save.Pending)
+        {
+            NotSaved(VariableSave.Unconfirmed);
+        }
+    }
+
+    // An edit says why beside the value; a removal, above the table.
+    private void NotSaved(string reason)
+    {
+        if (Saving)
         {
             _editProblem = reason;
         }
@@ -282,12 +300,14 @@
             _problem = reason;
         }
 
-        _saving = false;
+        _save.End();
         _ = InvokeAsync(StateHasChanged);
     }
 
     private void StartEdit(SettingRow row)
     {
+        // A removal still in flight is not this edit's to wait for, nor to be closed by.
+        _save.End();
         _editing = row.Key;
         _secret = row.Hidden;
         _editProblem = null;
@@ -304,7 +324,7 @@
     private void CancelEdit()
     {
         _editing = null;
-        _saving = false;
+        _save.End();
         _editProblem = null;
     }
 
@@ -320,13 +340,6 @@
     private void Send(IReadOnlyList<VariableEdit> set)
     {
         _editProblem = null;
-        _problem = null;
-        if (!Page.SaveVariables(Project.Id, _environment, set))
-        {
-            _problem = "The dashboard is not connected, so nothing was saved.";
-            return;
-        }
-
-        _saving = _editing is not null;
+        _problem = _save.Start(Project.Id, _environment, set);
     }
 }

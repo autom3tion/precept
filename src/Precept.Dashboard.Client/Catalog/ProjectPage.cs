@@ -1,7 +1,9 @@
+using System.Text.Json;
 using Precept.Dashboard.Client.Connection;
 using Precept.Dashboard.Client.Feedback;
 using Precept.Dashboard.Client.Navigation;
 using Precept.Dashboard.Client.State;
+using Precept.Dashboard.Client.Wire;
 using Precept.Dashboard.Projects;
 
 namespace Precept.Dashboard.Client.Catalog;
@@ -440,10 +442,22 @@ internal sealed class ProjectPage
 
     /// <summary>
     /// Asks for one of a project's variable sets to be replaced; null is the set every environment
-    /// gets. False when the page is offline and nothing was sent.
+    /// gets. Null when it was sent, or why it was not; the answer carries <paramref name="requestId"/>.
     /// </summary>
-    public bool SaveVariables(string projectId, string? environment, IReadOnlyList<VariableEdit> variables) =>
-        _connection.Send(Command("setVariables", projectId) with { Environment = environment, Variables = variables });
+    public string? SaveVariables(string projectId, string? environment, IReadOnlyList<VariableEdit> variables, string requestId)
+    {
+        var command = Command("setVariables", projectId) with { Environment = environment, Variables = variables, RequestId = requestId };
+
+        // The dashboard closes the connection on a command this large, and nothing would say why.
+        var size = JsonSerializer.SerializeToUtf8Bytes(command, WireJson.Default.UiCommand).Length;
+        if (size > UiCommand.MaxBytes)
+        {
+            return $"These variables take {(size + 1023) / 1024} KB, and at most {UiCommand.MaxBytes / 1024} KB can be saved in one set, so nothing was saved. " +
+                   "Remove some, or put some in the set every environment gets.";
+        }
+
+        return _connection.Send(command) ? null : "The dashboard is not connected, so nothing was saved.";
+    }
 
     /// <summary>Asks for a project's settings on an environment; false when the page is offline and nothing was sent.</summary>
     public bool RequestSettings(string projectId, string environment, string requestId) =>

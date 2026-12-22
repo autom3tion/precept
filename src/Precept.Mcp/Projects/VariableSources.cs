@@ -105,17 +105,18 @@ internal static class VariableSources
     /// <summary>Every candidate file, read.</summary>
     /// <param name="context">The project.</param>
     /// <param name="requested">The environment asked for, which a file may be named after without the project having an overlay for it.</param>
-    public static IReadOnlyList<VariableSource> Find(ProjectContext context, string? requested) =>
-        [.. Folders(context).SelectMany(Files).Select(path => Read(context, path, requested))];
+    /// <param name="extension">Only files whose name ends in this, for a caller with no use for the rest.</param>
+    public static IReadOnlyList<VariableSource> Find(ProjectContext context, string? requested, string? extension = null) =>
+        [.. Folders(context).SelectMany(folder => Files(folder, extension ?? "")).Select(path => Read(context, path, requested))];
 
-    private static IEnumerable<string> Files(DirectoryInfo folder)
+    private static IEnumerable<string> Files(DirectoryInfo folder, string extension)
     {
         try
         {
             return
             [
                 .. folder.EnumerateFiles()
-                    .Where(file => IsVariablesFile(file.Name))
+                    .Where(file => IsVariablesFile(file.Name) && file.Name.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
                     .Select(file => file.FullName)
                     .Order(StringComparer.Ordinal),
             ];
@@ -132,9 +133,28 @@ internal static class VariableSources
          name.Equals(".env", StringComparison.OrdinalIgnoreCase) ||
          name.StartsWith(".env.", StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>
+    /// Whether the file has no length, which is how a named pipe looks. Some password managers make
+    /// <c>.env</c> one, and opening it waits for them, for ever when they are not running.
+    /// </summary>
+    private static bool HasNoLength(string path)
+    {
+        try
+        {
+            // A link's own length is that of the path in it.
+            return new FileInfo(File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path).Length == 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false; // Reading it says what is wrong.
+        }
+    }
+
     private static VariableSource Read(ProjectContext context, string path, string? requested)
     {
-        var content = VariablesFile.Read(path);
+        var content = HasNoLength(path)
+            ? VariablesFileResult.Refused($"'{path}' is empty, or a pipe that another program fills, so it was not opened.")
+            : VariablesFile.Read(path);
 
         // What the file says about itself outranks what it is called: the run obeys the variable.
         if (content.Variables.GetValueOrDefault("PRECEPT_ENVIRONMENT") is { } declared && !string.IsNullOrWhiteSpace(declared))

@@ -134,7 +134,7 @@ internal sealed class DashboardServer : IAsyncDisposable
             (projectPath, ct) => ProjectInspector.InspectAsync(projectPath, ct),
             changed: view =>
             {
-                broadcastProjects(UiMessages.Project(view));
+                projects!.ProjectChanged(view);
                 watcher?.ProjectsChanged();
             },
             removed: id => projects!.ProjectRemoved(id),

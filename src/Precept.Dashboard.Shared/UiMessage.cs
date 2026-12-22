@@ -158,7 +158,14 @@ public sealed record SettingsMessage(int RetentionDays, bool HistoryKept, string
 /// Every variable set a project's runs are handed, sent to every page when one changes. A secret
 /// arrives with no value: the page shows that it is set and can replace it, never read it.
 /// </summary>
-public sealed record VariablesMessage(string Id, IReadOnlyList<VariableSetView> Sets) : UiMessage;
+public sealed record VariablesMessage(string Id, IReadOnlyList<VariableSetView> Sets) : UiMessage
+{
+    /// <summary>
+    /// The save this answers, as the page that asked named it; null when nobody's save was the cause.
+    /// A page is sent the sets again when it reconnects, and must not take that for its own save landing.
+    /// </summary>
+    public string? RequestId { get; init; }
+}
 
 /// <summary>Why a set the page asked to save was not saved, sent to that page only; nothing changed.</summary>
 public sealed record VariablesRefusedMessage(string Id, string? Environment, string Reason) : UiMessage;

@@ -27,6 +27,32 @@ public class ProcessRunnerTests
         }
     }
 
+    [Test("A setting handed to a process replaces an inherited one spelled in another case")]
+    [NonParallelizable]
+    public async Task ReplacesInAnyCase()
+    {
+        const string inherited = "PRECEPT_PROBE__CASE";
+        Environment.SetEnvironmentVariable(inherited, "inherited");
+        try
+        {
+            var lines = new List<string>();
+            var process = new ProcessRunner().Start(
+                Shell(OperatingSystem.IsWindows() ? "set PRECEPT_PROBE__" : "env") with { Environment = new Dictionary<string, string> { ["PRECEPT_Probe__Case"] = "handed" } },
+                l => { lock (lines) { lines.Add(l); } });
+            await process.Exited.WaitAsync(TimeSpan.FromSeconds(10));
+
+            lock (lines)
+            {
+                var values = lines.Where(l => l.StartsWith(inherited + "=", StringComparison.OrdinalIgnoreCase)).Select(l => l.Split('=')[1]);
+                Check.Equal("handed", string.Join(",", values), "with both set, the settings reader takes either");
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(inherited, null);
+        }
+    }
+
     [Test("Killing ends the process and the processes it started")]
     public async Task KillTree()
     {

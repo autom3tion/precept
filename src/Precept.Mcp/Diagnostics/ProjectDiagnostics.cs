@@ -275,11 +275,10 @@ internal static class ProjectDiagnostics
     /// </summary>
     private static void RunSettings(ProjectContext context, List<Diagnostic> diagnostics)
     {
-        var files = VariableSources.Find(context, requested: null)
-            .Where(source => source.Path.EndsWith(".runsettings", StringComparison.OrdinalIgnoreCase))
-            .ToArray();
+        // Asked for by name, so that a diagnosis opens no .env file: it has no use for one.
+        var files = VariableSources.Find(context, requested: null, ".runsettings");
 
-        if (files.Length == 0)
+        if (files.Count == 0)
         {
             return;
         }

@@ -160,8 +160,9 @@ internal static class VariableNames
 
     // Matched against the name with '_', '.', '-' and ':' taken out, so API_KEY and ApiKey are one word.
     // WEBHOOK because a webhook's address is its credential: anyone holding a Teams one can post to it.
+    // AUTHORIZATION and COOKIE are the headers under Api:DefaultHeaders that carry one.
     private static readonly string[] SecretWords =
-        ["PASSWORD", "PASSWD", "PWD", "SECRET", "TOKEN", "APIKEY", "ACCESSKEY", "PRIVATEKEY", "CONNECTIONSTRING", "CREDENTIAL", "WEBHOOK"];
+        ["PASSWORD", "PASSWD", "PWD", "SECRET", "TOKEN", "APIKEY", "ACCESSKEY", "PRIVATEKEY", "CONNECTIONSTRING", "CREDENTIAL", "WEBHOOK", "AUTHORIZATION", "COOKIE"];
 
     /// <summary>
     /// Whether a variable or settings key reads as a secret: an import starts it ticked, and the
@@ -172,6 +173,15 @@ internal static class VariableNames
         var word = new string([.. name.Where(char.IsAsciiLetterOrDigit)]).ToUpperInvariant();
         return SecretWords.Any(secret => word.Contains(secret, StringComparison.Ordinal));
     }
+
+    /// <summary>
+    /// What two spellings of one variable have in common. Unix tells names apart by case and the
+    /// settings reader does not, so a process given <c>PRECEPT_SHOP__REGION</c> and
+    /// <c>PRECEPT_Shop__Region</c> holds both and takes its setting from whichever is listed last.
+    /// Other names keep their case there: <c>path</c> is not <c>PATH</c>.
+    /// </summary>
+    public static string Identity(string name) =>
+        OperatingSystem.IsWindows() || name.StartsWith("PRECEPT_", StringComparison.OrdinalIgnoreCase) ? name.ToUpperInvariant() : name;
 
     /// <summary>Null when the name can be set, or why it cannot.</summary>
     public static string? Problem(string name)

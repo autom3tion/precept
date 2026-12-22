@@ -23,9 +23,9 @@ internal sealed record RunVariables(
     /// </remarks>
     /// <param name="path">The file in full, or the dashboard's project, for the run to name.</param>
     /// <param name="file">What it holds.</param>
-    /// <param name="get">Reads a variable of the process.</param>
+    /// <param name="existing">The names the process already has.</param>
     /// <param name="set">Sets one.</param>
-    public static RunVariables Apply(string path, VariablesFileResult file, Func<string, string?> get, Action<string, string> set)
+    public static RunVariables Apply(string path, VariablesFileResult file, IEnumerable<string> existing, Action<string, string> set)
     {
         if (file.Error is { } error)
         {
@@ -33,11 +33,13 @@ internal sealed record RunVariables(
             throw new InvalidOperationException(error);
         }
 
+        var taken = existing.Select(VariableNames.Identity).ToHashSet(StringComparer.Ordinal);
+
         List<string> applied = [];
         List<string> skipped = [];
         foreach (var (name, value) in file.Variables)
         {
-            if (get(name) is not null)
+            if (!taken.Add(VariableNames.Identity(name)))
             {
                 skipped.Add(name);
                 continue;

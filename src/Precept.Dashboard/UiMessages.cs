@@ -73,8 +73,8 @@ internal static class UiMessages
     public static byte[] Launch(string id, LaunchView launch) =>
         Write(new LaunchMessage(id, launch));
 
-    public static byte[] Variables(string id, IReadOnlyList<VariableSetView> sets) =>
-        Write(new VariablesMessage(id, sets));
+    public static byte[] Variables(string id, IReadOnlyList<VariableSetView> sets, string? requestId = null) =>
+        Write(new VariablesMessage(id, sets) { RequestId = requestId });
 
     public static byte[] ProjectSettings(string requestId, string id, SettingsView? settings, string? problem) =>
         Write(new ProjectSettingsMessage(requestId, id, settings, problem));

@@ -137,6 +137,19 @@ public class RunLauncherTests
         Check.Equal(1, asked.Count, "read once, at the press of Run");
     }
 
+    [Test("A run handed variables is told the environment they are for, even the default")]
+    public async Task VariablesNameTheirEnvironment()
+    {
+        var (launcher, runner, _) = Launcher(variables: (_, _) => new ResolvedVariables(new Dictionary<string, string> { ["TOKEN"] = "s3cret" }, null));
+
+        Check.True(launcher.Start(new RunRequest("p1", null, "all", null, null)) is null, "accepted");
+        await Eventually.Until(() => runner.Started.Count == 1, "building");
+        runner.Started[0].Process.Exit(0);
+        await Eventually.Until(() => runner.Started.Count == 2, "the app started");
+
+        Check.True(Pair(runner.Started[1].Spec, "--precept-environment", "local"), "precept.json may have changed since, and these are local's credentials");
+    }
+
     [Test("A launch whose variables cannot be handed over does not start")]
     public void VariablesRefuseLaunch()
     {

@@ -30,7 +30,7 @@ public class RunVariablesTests
     }
 
     private static RunVariables Apply(string path, Dictionary<string, string> process) =>
-        RunVariables.Apply(path, VariablesFile.Read(path), name => process.GetValueOrDefault(name), (name, value) => process[name] = value);
+        RunVariables.Apply(path, VariablesFile.Read(path), process.Keys, (name, value) => process[name] = value);
 
     [Test("A variable already set wins over the file")]
     [TestCategory("unit")]
@@ -55,6 +55,19 @@ public class RunVariablesTests
         var process = new Dictionary<string, string> { ["A"] = "" };
 
         Check.Equal("A", string.Join(",", Apply(folder.File(".env", "A=file"), process).Skipped), "someone blanked it on purpose");
+    }
+
+    [Test("A setting already set in another case wins over the file")]
+    [TestCategory("unit")]
+    public void ProcessWinsInAnyCase()
+    {
+        using var folder = new Folder();
+        var process = new Dictionary<string, string> { ["PRECEPT_Web__Headless"] = "true" };
+
+        var run = Apply(folder.File(".env", "PRECEPT_WEB__HEADLESS=false\nPRECEPT_SHOP__REGION=eu\nPRECEPT_Shop__Region=us"), process);
+
+        Check.Equal("PRECEPT_WEB__HEADLESS,PRECEPT_Shop__Region", string.Join(",", run.Skipped), "both names are one setting, and with both set either could win");
+        Check.Equal("PRECEPT_SHOP__REGION", string.Join(",", run.Applied), "the file's own second spelling is the same case");
     }
 
     [Test("The lines name variables and never print a value")]
@@ -281,7 +294,7 @@ public class RunVariablesTests
     [TestCategory("unit")]
     public void DashboardHasNoneForTheEnvironment()
     {
-        var run = RunVariables.Apply("dashboard:/a.csproj", new VariablesFileResult(new Dictionary<string, string>(), false, null), _ => null, (_, _) => { });
+        var run = RunVariables.Apply("dashboard:/a.csproj", new VariablesFileResult(new Dictionary<string, string>(), false, null), [], (_, _) => { });
 
         Check.Contains("for 'qa'", run.Describe("qa").Single().Text, "another environment may have some");
     }

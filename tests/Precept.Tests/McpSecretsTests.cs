@@ -151,6 +151,52 @@ public class McpSecretsTests
 
         both.Restored("0.15.2");
         Check.False((await AnswerAsync(both, "stage")).Contains(how, StringComparison.Ordinal), "an older runner has no such option");
+
+        both.Restored("0.16.0-rc.1");
+        Check.False((await AnswerAsync(both, "stage")).Contains(how, StringComparison.Ordinal), "nor has the candidate cut before it was added");
+
+        both.Restored("0.16.0-rc.2");
+        Check.Contains(how, await AnswerAsync(both, "stage"), "the next one has");
+    }
+
+    [Test("A named pipe is listed and never opened")]
+    [Timeout(20_000)]
+    public async Task NamedPipe()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return; // No named pipes in folders.
+        }
+
+        using var project = new McpProject().File("precept.json", "{}");
+        var pipe = Path.Combine(project.Root, ".env");
+        using (var mkfifo = Process.Start("mkfifo", [pipe]))
+        {
+            await mkfifo.WaitForExitAsync();
+        }
+
+        File.CreateSymbolicLink(Path.Combine(project.Root, ".env.stage"), pipe);
+
+        // On another thread: opening one blocks until something writes to it, which nothing here does.
+        try
+        {
+            var answer = await Task.Run(() => AnswerAsync(project, "stage")).WaitAsync(TimeSpan.FromSeconds(10));
+            Check.Contains(pipe, answer, "it may well be where the secrets are");
+            Check.Contains("was not opened", answer, "and the user is told why its names are not here");
+            DeclinesToChoose(answer);
+        }
+        finally
+        {
+            // Lets go of a reader stuck on it, or the run could never exit.
+            for (var i = 0; i < 4; i++)
+            {
+                using (new FileStream(pipe, FileMode.Open, FileAccess.ReadWrite))
+                {
+                }
+
+                await Task.Delay(50);
+            }
+        }
     }
 
     [Test("The reason for not choosing is the true one")]

@@ -16,7 +16,7 @@
     <DialogContent>
         <div class="vars-scope">
             <MudSelect T="string" Label="Variables for" Variant="Variant.Outlined" Margin="Margin.Dense" Dense="true"
-                       Value="@ScopeKey" ValueChanged="ChangeScope" Disabled="@(_editor.IsDirty || _saving)">
+                       Value="@ScopeKey" ValueChanged="ChangeScope" Disabled="@(_editor.IsDirty || _save.Pending)">
                 <MudSelectItem T="string" Value="@AllKey">Every environment</MudSelectItem>
                 @foreach (var name in Project.Facts?.Environments ?? [])
                 {
@@ -236,9 +236,9 @@
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="@(() => Dialog.Cancel())">Close</MudButton>
-        <MudButton Disabled="@(!_editor.IsDirty || _saving)" OnClick="Discard">Discard</MudButton>
+        <MudButton Disabled="@(!_editor.IsDirty || _save.Pending)" OnClick="Discard">Discard</MudButton>
         <MudButton Color="Color.Primary" Variant="Variant.Filled" DropShadow="false" Class="needs-connection"
-                   Disabled="@(!_editor.IsDirty || _saving)" aria-busy="@(_saving ? "true" : "false")" OnClick="Save">@(_saving ? "Saving…" : "Save")</MudButton>
+                   Disabled="@(!_editor.IsDirty || _save.Pending)" aria-busy="@(_save.Pending ? "true" : "false")" OnClick="Save">@(_save.Pending ? "Saving…" : "Save")</MudButton>
     </DialogActions>
 </MudDialog>
 
@@ -249,7 +249,7 @@
 
     private readonly VariablesEditor _editor = new();
     private string? _environment;
-    private bool _saving;
+    private VariableSave _save = null!;
     private bool _saved;
     private string? _problem;
     private VariablesImport? _import;
@@ -287,15 +287,18 @@
     protected override void OnInitialized()
     {
         _environment = Environment;
+        _save = new VariableSave(Page);
         _editor.Load(Projects.Variables(Project.Id, _environment));
         Projects.VariablesSaved += OnSaved;
         Projects.VariablesRefused += OnRefused;
+        Projects.Dropped += OnDropped;
     }
 
     public void Dispose()
     {
         Projects.VariablesSaved -= OnSaved;
         Projects.VariablesRefused -= OnRefused;
+        Projects.Dropped -= OnDropped;
     }
 
     private IReadOnlyList<VariableView> Inherited()
@@ -442,28 +445,26 @@
 
     private void Save()
     {
-        _problem = null;
         _saved = false;
-        if (!Page.SaveVariables(Project.Id, _environment, _editor.Edits()))
-        {
-            _problem = "The dashboard is not connected, so nothing was saved.";
-            return;
-        }
-
-        _saving = true;
+        _problem = _save.Start(Project.Id, _environment, _editor.Edits());
     }
 
     // Any page's save sends every page the sets: this dialog reloads only once its own has landed,
     // so another tab's save does not wipe what the reader is typing here.
-    private void OnSaved(string projectId)
+    private void OnSaved(string projectId, string? requestId)
     {
-        if (projectId != Project.Id || (!_saving && _editor.IsDirty))
+        if (projectId != Project.Id)
         {
             return;
         }
 
-        _saved = _saving;
-        _saving = false;
+        var mine = _save.Answered(requestId);
+        if (!mine && _editor.IsDirty)
+        {
+            return;
+        }
+
+        _saved = mine;
         _editor.Load(Projects.Variables(Project.Id, _environment));
         _ = InvokeAsync(StateHasChanged);
     }
@@ -475,8 +476,18 @@
             return;
         }
 
-        _saving = false;
+        _save.End();
         _problem = reason;
         _ = InvokeAsync(StateHasChanged);
+    }
+
+    // The rows stay as typed: whether the dashboard stored them is not known, and saving again settles it.
+    private void OnDropped()
+    {
+        if (_save.End())
+        {
+            _problem = VariableSave.Unconfirmed;
+            _ = InvokeAsync(StateHasChanged);
+        }
     }
 }

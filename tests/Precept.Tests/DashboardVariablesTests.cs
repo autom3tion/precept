@@ -201,6 +201,58 @@ public class DashboardVariablesTests
         Check.True(replay.Any(p => JsonDocument.Parse(p).RootElement.GetProperty("kind").GetString() == "variables"), "a page that opens later is replayed them");
     }
 
+    [Test("A project removed and added again arrives with its variables")]
+    public async Task ReAdded()
+    {
+        var home = TempDir();
+        var dir = Directory.CreateDirectory(Path.Combine(home.FullName, "Acme"));
+        File.WriteAllText(Path.Combine(dir.FullName, "Acme.Tests.csproj"), "<Project><ItemGroup><PackageReference Include=\"Precept.TestPlatform\" /></ItemGroup></Project>");
+
+        ProjectsHub? hub = null;
+        var catalog = new ProjectCatalog(
+            Path.Combine(home.FullName, CatalogFile.FileName),
+            (_, _) => Task.FromResult(new ProjectFacts("Acme.Tests", "0.13.0", "local", "default", ["local"], "/out/a.dll", ["net10.0"])),
+            view => hub!.ProjectChanged(view),
+            id => hub!.ProjectRemoved(id));
+        var sent = new List<byte[]>();
+        var runner = new NoRunner();
+        hub = new ProjectsHub(catalog, b => { lock (sent) { sent.Add(b); } }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, CancellationToken.None,
+            new VariableStore(Path.Combine(home.FullName, DashboardVariables.FileName)));
+        var page = new UiPage(Guid.NewGuid(), _ => { });
+
+        List<string> Kinds()
+        {
+            lock (sent)
+            {
+                return [.. sent.Select(p => JsonDocument.Parse(p).RootElement.GetProperty("kind").GetString()!)];
+            }
+        }
+
+        await catalog.AddFolderAsync(dir.FullName, CancellationToken.None);
+        await Eventually.Until(() => catalog.Projects.SingleOrDefault()?.State == ProjectState.Ready, "the project is inspected");
+        Check.False(Kinds().Contains("variables"), "a project with none is sent none");
+
+        var id = catalog.Projects.Single().Id;
+        await hub.HandleAsync(new UiCommand("setVariables", null, null, null, null, null, id) { Variables = [Edit("A", "1")], RequestId = "r1" }, page, CancellationToken.None);
+        lock (sent)
+        {
+            Check.Equal("r1", JsonDocument.Parse(sent[^1]).RootElement.GetProperty("requestId").GetString(), "the save it answers");
+        }
+
+        await hub.HandleAsync(new UiCommand("removeFolder", null, null, null, null, dir.FullName, null), page, CancellationToken.None);
+        await Eventually.Until(() => Kinds().Contains("projectRemoved"), "it is gone");
+        lock (sent)
+        {
+            sent.Clear();
+        }
+
+        await catalog.AddFolderAsync(dir.FullName, CancellationToken.None);
+        await Eventually.Until(() => catalog.Projects.SingleOrDefault()?.State == ProjectState.Ready, "the project is back");
+        await Eventually.Until(() => Kinds().Count(k => k == "project") >= 2, "and each step was sent");
+
+        Check.Equal(1, Kinds().Count(k => k == "variables"), "a page that thinks it has none would replace them, and once is enough");
+    }
+
     [Test("The page sends an untouched secret with no value, a typed one with its value, and leaves blank rows out")]
     public void Editor()
     {
@@ -256,6 +308,8 @@ public class DashboardVariablesTests
         Check.Equal("  kept as written %HOME%  ", read.Variables.Single(v => v.Name == "SPACED").Value, "as written, nothing expanded or trimmed");
         Check.Equal("API_PASSWORD,Shop.ApiKey", string.Join(",", read.Variables.Where(v => v.Secret).Select(v => v.Name)), "secret-looking names start secret");
         Check.True(VariableNames.LooksSecret("PRECEPT_REPORTING__TEAMS__WEBHOOKURL"), "a webhook's address is its credential");
+        Check.True(VariableNames.LooksSecret("Api:DefaultHeaders:Authorization"), "a header that holds a token");
+        Check.True(VariableNames.LooksSecret("PRECEPT_API__DEFAULTHEADERS__COOKIE"), "and one that holds a session");
         Check.False(VariableNames.LooksSecret("PRECEPT_WEB__HEADLESS"), "a setting is not");
 
         string Why(string name) => read.Skipped.Single(s => s.Name == name).Reason;

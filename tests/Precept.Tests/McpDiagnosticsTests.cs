@@ -1,4 +1,5 @@
 using Precept.Mcp.Diagnostics;
+using Precept.Mcp.Projects;
 using Precept.Tooling.Projects;
 
 namespace Precept.Tests;
@@ -364,6 +365,17 @@ public class McpDiagnosticsTests
         Check.Contains("local.runsettings", finding.Detail, "and the other one, in the same finding");
         Check.Equal(Severity.Warning, finding.Severity, "those settings are not in effect, and nothing else says so");
         Check.Contains("testconfig.json", finding.Fix!, "the fix names the replacement");
+    }
+
+    [Test("A diagnosis reads no .env file")]
+    public async Task DotEnvIsNotRead()
+    {
+        // Unreadable content would be no proof, since only .runsettings files are reported; the source list is.
+        using var project = new McpProject().File(".env", "TOKEN=hunter2").File("local.runsettings", OnlyVariables);
+
+        var read = VariableSources.Find(await project.LoadAsync(), requested: null, ".runsettings");
+
+        Check.Equal("local.runsettings", Path.GetFileName(read.Single().Path), "it has no use for the other, which holds secrets");
     }
 
     [Test("A malformed .runsettings file is a warning without its content")]

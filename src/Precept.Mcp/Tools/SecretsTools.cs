@@ -118,6 +118,13 @@ internal static partial class SecretsTools
         return text.ToString().TrimEnd();
     }
 
+    /// <summary>
+    /// Whether a runner is from before <c>--precept-variables</c>. Versions are compared without
+    /// their prerelease part, and 0.16.0-rc.1 was published before the option was added.
+    /// </summary>
+    private static bool LacksVariables(string version) =>
+        PreceptVersions.IsOlderThan(version, MinimumRunner) || version.Split('+')[0] == "0.16.0-rc.1";
+
     private static bool IsBase(string? environment) =>
         BaseConfiguration.Equals(environment, StringComparison.OrdinalIgnoreCase);
 
@@ -290,7 +297,7 @@ internal static partial class SecretsTools
             text.AppendLine();
         }
 
-        if (PreceptVersions.ForProject(context) is { } project && PreceptVersions.IsOlderThan(project.Version, MinimumRunner))
+        if (PreceptVersions.ForProject(context) is { } project && LacksVariables(project.Version))
         {
             text.AppendLine(
                 (chosen is null ? string.Empty : $"Use {chosen.Path}. ") +

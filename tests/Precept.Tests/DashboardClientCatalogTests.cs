@@ -29,6 +29,7 @@ using TestFilter = client::Precept.Dashboard.Client.Catalog.TestFilter;
 using TestGroups = client::Precept.Dashboard.Client.Catalog.TestGroups;
 using TestStatus = client::Precept.Dashboard.Client.Catalog.TestStatus;
 using Toasts = client::Precept.Dashboard.Client.Feedback.Toasts;
+using VariableSave = client::Precept.Dashboard.Client.Catalog.VariableSave;
 
 namespace Precept.Tests;
 
@@ -660,6 +661,48 @@ public class DashboardClientCatalogTests
         projects.Apply(new ProjectMessage(Project));
         var runs = new RunsState();
         return (projects, runs, new ProjectRuns(projects, runs, new RunHistory(new RecordingChannel(), runs)));
+    }
+
+    [Test("Only the answer to this page's own save ends it")]
+    public void SaveIsAnsweredByItsOwn()
+    {
+        var channel = new RecordingChannel();
+        var (projects, _, runs) = World();
+        var save = new VariableSave(Page(projects, runs, channel, new Toasts()));
+        List<bool> answered = [];
+        projects.VariablesSaved += (_, request) => answered.Add(save.Answered(request));
+        var dropped = false;
+        projects.Dropped += () => dropped = save.End();
+
+        Check.True(save.Start(ProjectId, "ci", [new VariableEdit("A", "1", false)]) is null, "sent");
+        var asked = channel.Sent.Single(c => c.Kind == "setVariables").RequestId;
+
+        projects.Apply(PageMessages.Read(UiMessages.Variables(ProjectId, []))!);
+        projects.Apply(PageMessages.Read(UiMessages.Variables(ProjectId, [], "another page's"))!);
+        Check.True(save.Pending, "a replay, or another page's save, says nothing about this one");
+
+        projects.Apply(PageMessages.Read(UiMessages.Variables(ProjectId, [], asked))!);
+        Check.Equal("False,False,True", string.Join(",", answered), "its own does");
+        Check.False(save.Pending, "and ends it");
+
+        save.Start(ProjectId, "ci", [new VariableEdit("A", "2", false)]);
+        projects.Clear();
+        Check.True(dropped && !save.Pending, "a dropped connection ends it unanswered");
+    }
+
+    [Test("A set too large for one command is not sent, and the reader is told")]
+    public void SaveTooLarge()
+    {
+        var channel = new RecordingChannel();
+        var (projects, _, runs) = World();
+        var save = new VariableSave(Page(projects, runs, channel, new Toasts()));
+
+        var problem = save.Start(ProjectId, null, [new VariableEdit("CERTIFICATE", new string('x', UiCommand.MaxBytes), true)]);
+
+        Check.Contains("64 KB", problem ?? "", "the limit");
+        Check.False(save.Pending, "nothing to wait for");
+        Check.Equal(0, channel.Sent.Count, "the dashboard would close the connection on it");
+        Check.True(save.Start(ProjectId, null, [new VariableEdit("CERTIFICATE", new string('x', UiCommand.MaxBytes - 1024), true)]) is null, "one that fits is sent");
     }
 
     private static ProjectPage Page(ProjectsState projects, ProjectRuns projectRuns, RecordingChannel channel, Toasts toasts) =>

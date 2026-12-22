@@ -162,8 +162,12 @@ internal sealed class RunLauncher(
             }
 
             // Left out when it is the default, so the run resolves its environment the way a terminal
-            // run of the same project would, variables and all.
-            var chosen = request.Environment is { } picked && picked != facts.DefaultEnvironment ? picked : null;
+            // run of the same project would, variables and all. Said when the run is handed variables:
+            // the default is the one last read, and a precept.json changed since would send one
+            // environment's credentials to another.
+            var chosen = variables.Variables.Count > 0 ? request.Environment ?? facts.DefaultEnvironment
+                : request.Environment is { } picked && picked != facts.DefaultEnvironment ? picked
+                : null;
             launch = new Launch(
                 Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8)),
                 request.ProjectId,

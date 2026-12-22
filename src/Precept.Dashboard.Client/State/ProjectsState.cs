@@ -44,8 +44,14 @@ internal sealed class ProjectsState(Func<DateTimeOffset>? clock = null)
     /// <summary>A run request was refused: the project, and why.</summary>
     public event Action<string, string>? Refused;
 
-    /// <summary>A project's variable sets arrived: someone saved one, this page or another.</summary>
-    public event Action<string>? VariablesSaved;
+    /// <summary>
+    /// A project's variable sets arrived: someone saved one, or the page connected again. With the
+    /// project, the save it answers, if it answers one.
+    /// </summary>
+    public event Action<string, string?>? VariablesSaved;
+
+    /// <summary>The connection dropped: an answer that has not come will not.</summary>
+    public event Action? Dropped;
 
     /// <summary>A set this page asked to save was refused: the project, the set's environment, and why.</summary>
     public event Action<string, string?, string>? VariablesRefused;
@@ -175,7 +181,7 @@ internal sealed class ProjectsState(Func<DateTimeOffset>? clock = null)
                 break;
             case VariablesMessage m:
                 _variables[m.Id] = m.Sets;
-                VariablesSaved?.Invoke(m.Id);
+                VariablesSaved?.Invoke(m.Id, m.RequestId);
                 break;
             case VariablesRefusedMessage m:
                 VariablesRefused?.Invoke(m.Id, m.Environment, m.Reason);
@@ -244,6 +250,7 @@ internal sealed class ProjectsState(Func<DateTimeOffset>? clock = null)
         Note = null;
         Home = null;
         Replayed = false;
+        Dropped?.Invoke();
         Changed?.Invoke();
     }
 

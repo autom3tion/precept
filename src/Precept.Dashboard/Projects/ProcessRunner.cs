@@ -32,6 +32,12 @@ internal sealed class ProcessRunner : IProcessRunner
 
         foreach (var (name, value) in spec.Environment)
         {
+            // Replaces the one inherited from the dashboard, however that one is spelled.
+            foreach (var inherited in info.Environment.Keys.Where(key => VariableNames.Identity(key) == VariableNames.Identity(name)).ToList())
+            {
+                info.Environment.Remove(inherited);
+            }
+
             info.Environment[name] = value;
         }
 

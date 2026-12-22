@@ -532,6 +532,8 @@ both takes the environment's value. Names are compared without case, as the sett
 - **A change** applies to the next run. A run already building or running keeps the variables it
   started with.
 
+One set can take up to 64 KB. The page says so when a set is larger, and saves nothing.
+
 The variables go to the test app only. The build gets none, so a secret never reaches MSBuild, a
 binary log or a build server. Your own `PRECEPT_*` variables, set where you started the dashboard,
 are still passed on, and a variable set here replaces one of the same name.
@@ -587,7 +589,7 @@ this is taken and this is not:
   value exactly as written. Nothing in a value is expanded: `%HOME%` and `$(Var)` arrive as those
   characters.
 - **Secret:** a name containing `PASSWORD`, `PWD`, `SECRET`, `TOKEN`, `APIKEY`, `ACCESSKEY`,
-  `PRIVATEKEY`, `CONNECTIONSTRING`, `CREDENTIAL` or `WEBHOOK`, ignoring `_`, `.`, `-` and case,
+  `PRIVATEKEY`, `CONNECTIONSTRING`, `CREDENTIAL`, `WEBHOOK`, `AUTHORIZATION` or `COOKIE`, ignoring `_`, `.`, `-` and case,
   starts with **Secret** ticked. Untick it before saving if it is not one. A variable already secret
   in the set stays secret.
 - **Not taken:** `TestRunParameters`. A test run parameter is not an environment variable, so add it
