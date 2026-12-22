@@ -14,7 +14,7 @@ internal sealed class FoldersBroadcast
     // could be paused by the scheduler between its own read and its own send, and land after a
     // finished snapshot a different thread already read and sent - the page would see the search
     // reopen after it was told the search was done.
-    private readonly Lock _gate = new();
+    private readonly Lock _sending = new();
     private long _sentAt;
     private bool _dirty;
     private bool _timerRunning;
@@ -44,7 +44,7 @@ internal sealed class FoldersBroadcast
     /// </summary>
     public void Changed()
     {
-        lock (_gate)
+        lock (_sending)
         {
             var views = _catalog.FolderViews;
             if (views.All(v => v.Searching is null))
@@ -80,7 +80,7 @@ internal sealed class FoldersBroadcast
     /// </summary>
     public void SendNow(string? note)
     {
-        lock (_gate)
+        lock (_sending)
         {
             _dirty = false;
             _sentAt = Environment.TickCount64;
@@ -90,7 +90,7 @@ internal sealed class FoldersBroadcast
 
     // A bounded, one-shot delay: it fires once, 200 ms out, and stops - never a recurring timer that
     // could outlive the dashboard. Tied to the dashboard's own stopping token so it neither fires nor
-    // leaks past shutdown; the read of FolderViews and the send stay under _gate with every
+    // leaks past shutdown; the read of FolderViews and the send stay under _sending with every
     // other sender, so this can never land a stale snapshot after a newer one already went out.
     private async Task ScheduleAsync()
     {
@@ -100,7 +100,7 @@ internal sealed class FoldersBroadcast
         }
         catch (OperationCanceledException)
         {
-            lock (_gate)
+            lock (_sending)
             {
                 _timerRunning = false;
                 _dirty = false;
@@ -109,7 +109,7 @@ internal sealed class FoldersBroadcast
             return;
         }
 
-        lock (_gate)
+        lock (_sending)
         {
             _timerRunning = false;
             if (!_dirty)
