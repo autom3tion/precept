@@ -32,6 +32,8 @@ uses `Precept.Web` also moves to Playwright 1.66, and a few of those suites need
 
 - Precept is open source, and its [repository](https://github.com/autom3tion/precept) is public.
 - Every library package is checked against an earlier release when it is built. The build fails when a public type or member was removed or changed.
+- `Assert.That(async () => { … }).ToPassAsync()` [runs a block of steps again until it passes](https://autom3tion.github.io/precept-docs/assertions.html#retrying-several-steps-together). It works in every suite, with or without a browser.
+- With `Web:WsEndpoint`, the `Headless`, `Channel`, `Proxy` and `Args` settings are [sent to the remote server](https://autom3tion.github.io/precept-docs/browser-settings.html#a-browser-somewhere-else). They used to be ignored, so check the values you have.
 - The documentation is easier to read. The dashboard, browser and reporting pages are short guides with detail pages, and there are new pages on [why Precept exists](https://autom3tion.github.io/precept-docs/why-precept.html), [migrating to it](https://autom3tion.github.io/precept-docs/migrating.html) and [upgrading](https://autom3tion.github.io/precept-docs/upgrading.html).
 - Coding agents can read every documentation page as Markdown, listed in [`llms.txt`](https://autom3tion.github.io/precept-docs/llms.txt). The separate agent skills are retired.
 
