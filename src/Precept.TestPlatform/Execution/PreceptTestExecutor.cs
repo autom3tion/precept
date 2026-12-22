@@ -84,7 +84,16 @@ internal sealed class PreceptTestExecutor(
         {
             if (attempt > 1 && test.RetryDelayMilliseconds > 0)
             {
-                await Task.Delay(test.RetryDelayMilliseconds, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await Task.Delay(test.RetryDelayMilliseconds, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // The run ended while this test waited for its rerun. It already has a verdict, the
+                    // attempt that failed, and letting this out would take the whole run request down.
+                    break;
+                }
             }
 
             attempts.Add(await RunAttemptAsync(test, attempt, start, stopwatch, cancellationToken).ConfigureAwait(false));
@@ -205,10 +214,10 @@ internal sealed class PreceptTestExecutor(
         observer?.AttemptStarted(context);
 
         object? instance = null;
-        Exception? failure = null;
-        var outcome = PreceptOutcome.Passed;
         string? skipReason = null;
 
+        // The context holds the verdict and there is no local copy of it: whatever runs after the body
+        // reads it there, down to a browser deciding at disposal whether to keep its screenshot.
         try
         {
             var target = instance = CreateInstance(test.DeclaringClass.Type);
@@ -233,11 +242,8 @@ internal sealed class PreceptTestExecutor(
             // The linked source is cancelled by either parent, so the run's own token is checked
             // first: a test interrupted by Ctrl+C did not time out, whatever its timeout was.
             var timedOut = timeoutSource is { IsCancellationRequested: true } && !cancellationToken.IsCancellationRequested;
-            (outcome, failure, skipReason) = Classify(ex, timeoutMilliseconds, timedOut, cancellationToken);
+            (context.Outcome, context.Failure, skipReason) = Classify(ex, timeoutMilliseconds, timedOut, cancellationToken);
         }
-
-        context.Outcome = outcome;
-        context.Failure = failure;
 
         // The after-scenario hook runs whatever happened above, because that is where modules
         // capture their failure diagnostics. Its own failure is only allowed to worsen the verdict.
@@ -249,14 +255,14 @@ internal sealed class PreceptTestExecutor(
             }
             catch (Exception ex)
             {
-                if (outcome is PreceptOutcome.Passed)
+                if (context.Outcome is PreceptOutcome.Passed)
                 {
-                    outcome = PreceptOutcome.Failed;
-                    failure = ex;
+                    context.Outcome = PreceptOutcome.Failed;
+                    context.Failure = Unwrap(ex);
                 }
                 else
                 {
-                    context.Log($"[AfterTest] hook also failed: {ex}");
+                    context.Log($"[AfterTest] hook also failed: {Unwrap(ex)}");
                 }
             }
         }
@@ -268,12 +274,10 @@ internal sealed class PreceptTestExecutor(
         // diagnostics captured on the way out.
         if (await context.VerifyAsync().ConfigureAwait(false) is { } verification)
         {
-            if (outcome is PreceptOutcome.Passed)
+            if (context.Outcome is PreceptOutcome.Passed)
             {
-                outcome = PreceptOutcome.Failed;
-                failure = verification;
-                context.Outcome = outcome;
-                context.Failure = failure;
+                context.Outcome = PreceptOutcome.Failed;
+                context.Failure = verification;
             }
             else
             {
@@ -294,8 +298,8 @@ internal sealed class PreceptTestExecutor(
 
         return new PreceptTestResult
         {
-            Outcome = outcome,
-            Failure = failure,
+            Outcome = context.Outcome,
+            Failure = context.Failure,
             SkipReason = skipReason,
             StartTime = start,
             EndTime = DateTimeOffset.UtcNow,

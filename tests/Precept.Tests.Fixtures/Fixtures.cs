@@ -154,6 +154,22 @@ public class AfterScenarioOnFailureFixture
     public void Fails() => throw new PreceptAssertionException("boom");
 }
 
+[TestSuite("After scenario fails")]
+public class AfterScenarioFailsFixture
+{
+    [AfterTest]
+    public void AfterScenario() => throw new InvalidOperationException("cleanup broke");
+
+    [Test("Passes, then its hook fails")]
+    public void Passes() => PreceptTestContext.Current!.RegisterForDisposal(new Witness());
+
+    private sealed class Witness : IDisposable
+    {
+        public void Dispose() =>
+            Journal.Add($"disposal saw {PreceptTestContext.Current?.Outcome}: {PreceptTestContext.Current?.Failure?.Message}");
+    }
+}
+
 [TestSuite("Retry")]
 public class RetryFixture
 {
@@ -174,6 +190,10 @@ public class RetryFixture
     [Test("Never passes")]
     [Retry(1)]
     public void NeverPasses() => throw new PreceptAssertionException("always fails");
+
+    [Test("Waits a long time before its rerun")]
+    [Retry(1, DelayMilliseconds = 30_000)]
+    public void FailsThenWaits() => throw new PreceptAssertionException("the real failure");
 
     public static int ArtifactAttempts;
 

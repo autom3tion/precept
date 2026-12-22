@@ -47,6 +47,9 @@ and defaults to `0`.
 
 Only hard failures are rerun. A skip or an inconclusive verdict will not change on a rerun.
 
+A run that ends while a test waits for its rerun, in `DelayMilliseconds`, does not start the rerun.
+The test is reported with the failure it already had.
+
 A test that was rerun keeps every attempt in its output. Each block opens with the attempt it
 belongs to and closes with how that attempt ended:
 

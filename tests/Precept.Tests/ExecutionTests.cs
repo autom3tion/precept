@@ -334,6 +334,29 @@ public class ExecutionTests
         }
     }
 
+    [Test("A run that ends during a retry delay keeps the failure it already has")]
+    public async Task CancelledDuringTheRetryDelay()
+    {
+        using var run = new CancellationTokenSource();
+        var executor = new PreceptTestExecutor(Services, observer: new CancelsAfterAnAttempt(run));
+
+        var result = await executor.RunAsync(Case<RetryFixture>(nameof(RetryFixture.FailsThenWaits)), run.Token);
+
+        Check.Equal(PreceptOutcome.Failed, result.Outcome, "the test has a verdict");
+        Check.Equal("the real failure", result.Failure?.Message, "which is the attempt's own failure");
+        Check.Equal(1, result.Attempts, "and the rerun never started");
+    }
+
+    private sealed class CancelsAfterAnAttempt(CancellationTokenSource run) : ITestAttemptObserver
+    {
+        public void AttemptStarted(PreceptTestContext context)
+        {
+        }
+
+        // Late enough to land in the delay, which is far longer.
+        public void AttemptEnded(PreceptTestContext context) => run.CancelAfter(TimeSpan.FromMilliseconds(200));
+    }
+
     [Test("A skipped test is not retried")]
     public async Task SkipIsNotRetried()
     {
@@ -555,6 +578,26 @@ public class ExecutionTests
 
         Check.Equal(PreceptOutcome.Failed, result.Outcome, "the verdict is still the body's failure");
         Check.True(Journal.Read().Contains("cleanup saw Failed"), "cleanup ran and observed the failure");
+    }
+
+    [Test("A failing after hook is the outcome the resources see")]
+    public async Task AfterHookFailureReachesDisposal()
+    {
+        // The Web module decides from the context, at disposal, whether to keep the screenshot and trace.
+        Journal.Clear();
+        var result = await RunAsync(Case<AfterScenarioFailsFixture>(nameof(AfterScenarioFailsFixture.Passes)));
+
+        Check.Equal(PreceptOutcome.Failed, result.Outcome, "a broken after hook fails a passing test");
+        Check.Equal("disposal saw Failed: cleanup broke", Journal.Read().Single(), "disposal saw the hook's failure");
+    }
+
+    [Test("A failing after hook is reported as what it threw, not as reflection's wrapper")]
+    public async Task AfterHookFailureIsUnwrapped()
+    {
+        var result = await RunAsync(Case<AfterScenarioFailsFixture>(nameof(AfterScenarioFailsFixture.Passes)));
+
+        Check.Equal(typeof(InvalidOperationException), result.Failure?.GetType(), "the hook's own exception");
+        Check.Equal("cleanup broke", result.Failure?.Message, "with its own message");
     }
 
     [Test("Registered resources are disposed in reverse order after the test")]
