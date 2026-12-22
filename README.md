@@ -33,7 +33,6 @@ A test is a C# class with attributes. If your team writes Gherkin, add
 
   <ItemGroup>
     <PackageReference Include="Precept.TestPlatform" Version="0.16.0" />
-    <PackageReference Include="Precept.Reqnroll" Version="0.16.0" />
     <PackageReference Include="Precept.Api" Version="0.16.0" />
   </ItemGroup>
 
@@ -55,7 +54,39 @@ from the directory you run `dotnet test` in and upward, not from the project's d
 }
 ```
 
+A module is switched on in a [startup class](docs/site/startup.md), which Precept finds by itself:
+
 ```csharp
+using Microsoft.Extensions.DependencyInjection;
+using Precept;
+using Precept.Api;
+
+public sealed class Startup : IPreceptStartup
+{
+    public void ConfigureServices(IServiceCollection services, PreceptSettings settings) =>
+        services.AddPreceptApi();
+}
+```
+
+The first build writes a `precept.json` into the project. Add the address of the service under test
+to it:
+
+```json
+"Api": {
+  "BaseUrl": "https://shop.example.com"
+}
+```
+
+Then write the tests as C# classes, as Gherkin scenarios, or as both in one project.
+
+### A test in C#
+
+```csharp
+using System.Net;
+using System.Threading.Tasks;
+using Precept;
+using Precept.Api;
+
 [TestSuite("Checkout")]
 [TestCategory("smoke")]
 public class CheckoutTests
@@ -73,6 +104,57 @@ public class CheckoutTests
     }
 }
 ```
+
+### The same test in Gherkin
+
+Add one more package to the project file. It brings Reqnroll with it, and compiles `.feature` files
+on its own:
+
+```xml
+<PackageReference Include="Precept.Reqnroll" Version="0.16.0" />
+```
+
+The scenario goes in a `.feature` file:
+
+```gherkin
+Feature: Checkout
+
+@smoke
+Scenario: A customer can check out
+	When I order 2 of "ABC"
+	Then the order should be created
+```
+
+Its steps are methods of an ordinary Reqnroll `[Binding]` class:
+
+```csharp
+using System.Net;
+using System.Threading.Tasks;
+using Precept;
+using Precept.Api;
+using Reqnroll;
+
+[Binding]
+public class CheckoutSteps
+{
+    private ApiResponse _response = null!;
+
+    [When("I order {int} of {string}")]
+    public async Task WhenIOrder(int quantity, string sku) =>
+        _response = await Rest.Post("/orders")
+            .WithJsonBody(new { sku, quantity })
+            .SendAsync();
+
+    [Then("the order should be created")]
+    public async Task ThenTheOrderShouldBeCreated()
+    {
+        await Assert.That(_response).ToHaveStatusAsync(HttpStatusCode.Created);
+        await Assert.That(_response).ToHaveJsonValueAsync("status", "created");
+    }
+}
+```
+
+### Next
 
 [Installing](docs/site/installing.md) covers the rest, and `dotnet new precept-web` scaffolds a
 suite with environments and a first test already in place; see
