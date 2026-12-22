@@ -5,8 +5,8 @@
 #   eng/changelog.sh 0.2.0           # print the entry
 #   eng/changelog.sh 0.2.0 --write   # prepend it to CHANGELOG.md
 #
-# Only the types that earn a release are listed. docs, chore, ci, build, style and test commits are
-# real work but they are not news to somebody deciding whether to upgrade.
+# Only the types that earn a release are listed. refactor, docs, chore, ci, build, style and test
+# commits are real work but they are not news to somebody deciding whether to upgrade.
 #
 set -euo pipefail
 
@@ -29,10 +29,10 @@ last_tag="$(git -C "$repo_root" describe --tags --match 'v[0-9]*.[0-9]*.[0-9]*' 
 range="${last_tag:+$last_tag..}HEAD"
 
 breaking=""
+majors=""
 features=""
 fixes=""
 performance=""
-refactors=""
 
 commits="$(git -C "$repo_root" log --no-merges --format='%h%x1f%s%x1f%b%x1e' "$range")"
 
@@ -72,10 +72,10 @@ for commit in $commits; do
 	fi
 
 	case "$type" in
-		feat)     features="$features$entry"$'\n' ;;
-		fix)      fixes="$fixes$entry"$'\n' ;;
-		perf)     performance="$performance$entry"$'\n' ;;
-		refactor) refactors="$refactors$entry"$'\n' ;;
+		major|release) majors="$majors$entry"$'\n' ;;
+		feat)          features="$features$entry"$'\n' ;;
+		fix)           fixes="$fixes$entry"$'\n' ;;
+		perf)          performance="$performance$entry"$'\n' ;;
 	esac
 done
 IFS="$saved_ifs"
@@ -92,12 +92,12 @@ trap 'rm -f "$entry_file"' EXIT
 	echo
 
 	[[ -n "$breaking" ]]    && { echo "### Breaking changes"; echo; printf '%s\n' "$breaking"; }
+	[[ -n "$majors" ]]      && { echo "### Major changes"; echo; printf '%s\n' "$majors"; }
 	[[ -n "$features" ]]    && { echo "### Features"; echo; printf '%s\n' "$features"; }
 	[[ -n "$fixes" ]]       && { echo "### Fixes"; echo; printf '%s\n' "$fixes"; }
 	[[ -n "$performance" ]] && { echo "### Performance"; echo; printf '%s\n' "$performance"; }
-	[[ -n "$refactors" ]]   && { echo "### Refactoring"; echo; printf '%s\n' "$refactors"; }
 
-	if [[ -z "$breaking$features$fixes$performance$refactors" ]]; then
+	if [[ -z "$breaking$majors$features$fixes$performance" ]]; then
 		echo "No user-facing changes."
 		echo
 	fi
