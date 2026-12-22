@@ -481,6 +481,30 @@ public class DashboardUxServerTests
         }
     }
 
+    [Test("A preview asked for by a page that has already closed searches nothing")]
+    public async Task ClosedPageStartsNoPreview()
+    {
+        var root = Root("precept-ux-closed");
+        var dir = Path.Combine(root.FullName, "Acme.Tests");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "Acme.Tests.csproj"), "<Project><ItemGroup><PackageReference Include=\"Precept.TestPlatform\" /></ItemGroup></Project>");
+        var runner = new NullRunner();
+        var catalog = new ProjectCatalog(Path.Combine(root.FullName, CatalogFile.FileName), (_, _) => throw new NotSupportedException(), _ => { }, _ => { });
+        var hub = new ProjectsHub(catalog, _ => { }, new TestLister(runner, () => Path.GetTempFileName()), new Lock(), runner, CancellationToken.None);
+        var sent = new List<string?>();
+        var command = new UiCommand("previewFolder", null, null, null, null, root.FullName, null) { PreviewId = "1" };
+        UiPage Page(Guid id) => new(id, bytes => { lock (sent) { sent.Add(Kind(JsonDocument.Parse(bytes).RootElement)); } });
+
+        // The page's socket can close between its command being read and being run.
+        var closed = Guid.NewGuid();
+        hub.PageClosed(closed);
+        await hub.HandleAsync(command, Page(closed), CancellationToken.None);
+        Check.Equal(0, sent.Count, "nobody is left to read the answer, so the disk is not searched");
+
+        await hub.HandleAsync(command, Page(Guid.NewGuid()), CancellationToken.None);
+        Check.True(sent.Count > 0, "a page that is open is answered");
+    }
+
     [Test("A page that closes mid-preview leaves no search running")]
     public async Task PageClosedStopsPreview()
     {
