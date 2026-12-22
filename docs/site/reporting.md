@@ -1,8 +1,8 @@
 # Reporting
 
 A reporter sends a run's results to where your team already looks: a ReportPortal dashboard, a Teams
-channel, or the Test Case work items in Azure DevOps. Without one, the results stay in the TRX file on
-the build agent.
+channel, or the Test Case work items in Azure DevOps. Without one, a run leaves at most
+a TRX file, which the pipeline has to publish.
 
 Three reporters ship. By default they report from a build agent only, and
 [send nothing from your own machine](#ci-and-local-runs).

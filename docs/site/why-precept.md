@@ -23,10 +23,13 @@ These parts share one set of settings, one log for each test, and one way to wri
 ## Where the ideas come from
 
 **[TUnit](https://tunit.dev/docs/intro)** showed how a modern .NET test framework can look. It is built on
-Microsoft.Testing.Platform, its assertions are awaited, and its tests run in parallel by default. Precept
-does the same. They differ in how they find tests: TUnit
-[does it at compile time](https://tunit.dev/docs/comparison/framework-differences), and Precept when the
-run starts.
+Microsoft.Testing.Platform, its assertions are awaited, and its tests run in parallel by default.
+Precept is built on the same platform and awaits its assertions too.
+
+They differ in two ways. Precept runs classes in parallel, but the tests of one class one after another
+unless you [change that](execution-model.md). And TUnit
+[finds tests at compile time](https://tunit.dev/docs/comparison/framework-differences), while Precept
+finds them when the run starts.
 
 **SpecFlow** brought Gherkin to many .NET teams. It
 [reached its end of life](https://reqnroll.net/news/2025/01/specflow-end-of-life-has-been-announced/) on
@@ -35,14 +38,13 @@ run starts.
 [move over](migrating.md#specflow-and-reqnroll) with little change.
 
 **SpecRun**, also known as SpecFlow+ Runner, was a runner made for such suites. It ran scenarios on several
-threads and retried the ones that failed. Precept keeps that idea: the runner itself knows what an
-end-to-end suite goes through. SpecRun could also order tests by their earlier results, which Precept does
+threads and retried the ones that failed. Precept does both. SpecRun could also order tests by their earlier results, which Precept does
 not do.
 
 ## When to use something else
 
-- **For unit tests.** If your tests call your own classes and finish in milliseconds, a unit test framework
-  such as TUnit, xUnit or NUnit is the better choice. Precept has nothing to add there. Both kinds can live
+- **For unit tests.** If your tests call your own classes and finish in milliseconds, a general test
+  framework such as TUnit, xUnit or NUnit is the better choice. Precept has nothing to add there. Both kinds can live
   in one solution, in separate projects.
 - **Below .NET 10.** A Precept test project targets .NET 10. The application it tests can run on anything.
 - **For load tests.** Precept runs each test to see whether it passes, not how many users a system can take.

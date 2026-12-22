@@ -4,6 +4,12 @@
 Every test gets a session of its own, with its own cookies and storage, so tests can run in parallel
 without seeing each other. When a test fails, a screenshot and a trace are kept with its result.
 
+Add the package to your test project:
+
+```bash
+dotnet add package Precept.Web
+```
+
 Register the module in your [startup](startup.md):
 
 ```csharp
@@ -21,19 +27,22 @@ Tell it where the application is, in `precept.json`:
 Then write a test:
 
 ```csharp
-[TestSuite("Sign in")]
-public class SignInTests
+using Microsoft.Playwright;
+using Precept;
+using Precept.Web;
+
+[TestSuite("Search")]
+public class SearchTests
 {
-    [Test("A user signs in and is greeted by name")]
-    public async Task SignIn()
+    [Test("A search says what it looked for")]
+    public async Task Search()
     {
-        var page = await Browser.GoToAsync("/sign-in");
+        var page = await Browser.GoToAsync("/products");
 
-        await page.GetByLabel("Email").FillAsync("ada@example.com");
-        await page.GetByLabel("Password").FillAsync(TestData.Value("users:ada:password"));
-        await page.GetByRole(AriaRole.Button, new() { Name = "Sign in" }).ClickAsync();
+        await page.GetByLabel("Search").FillAsync("desk lamp");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Find" }).ClickAsync();
 
-        await Assert.That(page.GetByRole(AriaRole.Heading)).ToHaveTextAsync("Hello, Ada");
+        await Assert.That(page.GetByRole(AriaRole.Heading)).ToHaveTextAsync("Results for desk lamp");
     }
 }
 ```
@@ -41,8 +50,10 @@ public class SignInTests
 `Browser.GoToAsync` opens the test's session the first time it is used, and the session is closed when
 the test ends. `page` is Playwright's own `IPage`, so everything Playwright can do is there. The
 assertion waits for the text to appear, so it needs no wait in front of it. See
-[checks on a page](assertions.md#on-a-page). `TestData` comes from [its own module](test-data.md) and
-keeps the password out of the test.
+[checks on a page](assertions.md#on-a-page).
+
+A test that signs in needs a password, which does not belong in the code. [Test data](test-data.md) says
+where to keep it.
 
 You do not have to install a browser first. A launch that finds none installs the one it needs, once,
 and tries again. For an agent without internet access, or an image that has the browsers baked in, see

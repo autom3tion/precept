@@ -2,7 +2,7 @@
 
 `precept-dashboard` is a page on your own machine that shows your local test runs as they happen, and
 keeps them afterwards. Use it to run a large suite headless and still see which tests are running, what
-they log, and the page each browser is on. When a test fails, its log, screenshot and trace are one
+they log, and the page each Chromium browser is on. When a test fails, its log, screenshot and trace are one
 click away. You can also start runs from it.
 
 ![An open run in the dashboard. The tests are listed by class, and the selected one shows its log and screenshot](assets/dashboard-run.png)
@@ -11,7 +11,8 @@ Your test project needs no changes. Three steps get you there:
 
 1. [Install it](#install-it) once.
 2. [Start it](#start-it) and leave it running.
-3. Add the folder that holds your test projects, under **Projects**. Then run your tests as usual.
+3. On the **Projects** tab, press **+ Add folder** and [add the folder](dashboard-projects.md#adding-projects)
+   that holds your test projects. Then run your tests as usual.
 
 ## Install it
 

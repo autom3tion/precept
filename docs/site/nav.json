@@ -102,7 +102,7 @@
   ],
   "summaries": {
     "index.md": "What Precept is, what comes with it, and how a run is put together.",
-    "why-precept.md": "Who Precept is for, what it took from TUnit, SpecFlow and SpecRun, and when to use a unit test framework instead.",
+    "why-precept.md": "Who Precept is for, what it took from TUnit, SpecFlow and SpecRun, and when to use another framework instead.",
     "layout.md": "What each package holds and how the packages depend on each other.",
     "installing.md": "Which packages to reference, a complete project file, the global.json that dotnet test needs, and the MCP server.",
     "project-templates.md": "Creating a new suite with dotnet new, with or without Gherkin.",

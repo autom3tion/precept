@@ -86,5 +86,5 @@ Three more members shape when a reporter runs:
   to talk to. Somebody is still watching the console then, and the run has already established that
   this reporter was meant to report from here.
 
-It is called one event at a time and in order, so it needs no locking of its own. What happens when it is
+A reporter is called one event at a time and in order, so it needs no locking of its own. What happens when it is
 slow or throws is on [What reporting costs a run](reporting.md#what-reporting-costs-a-run).
