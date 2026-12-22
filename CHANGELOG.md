@@ -1,13 +1,27 @@
 # Changelog
 
-Every release of Precept. Generated from the commits by [`eng/changelog.sh`](eng/changelog.sh) when
-a version is tagged, so nothing here is written by hand — the entry a release gets is decided by the
-titles of the pull requests that went into it. See [Releasing](README.md#releasing).
+Every release of Precept. [`eng/changelog.sh`](eng/changelog.sh) generates an entry from the commits when
+a version is tagged, so the titles of the pull requests decide what it says. An entry that is already
+here is left alone, which is how 0.1.0 and 1.0.0 were written by hand. See
+[Releasing](README.md#releasing).
 
 This file is also the source of the documentation site's
 [release notes](https://autom3tion.github.io/precept-docs/release-notes.html), rendered into
-`docs/site/release-notes.md` by [`eng/release-notes.sh`](eng/release-notes.sh) — that page drops the
-commit and pull request links, which point at a repository its readers cannot see.
+`docs/site/release-notes.md` by [`eng/release-notes.sh`](eng/release-notes.sh).
+
+## [1.0.0](https://github.com/autom3tion/precept/compare/v0.16.0...v1.0.0) — 2027-01-01
+
+The public API is now stable. Code that compiles against 1.0.0 keeps compiling until 2.0.0.
+
+Nothing has to change in a suite that is on 0.16.0. No public type, member, setting or default was
+removed or renamed.
+
+### Highlights
+
+- Precept is open source, and its [repository](https://github.com/autom3tion/precept) is public.
+- Every package is compared with the last release when it is built, so a breaking change cannot ship by accident.
+- The documentation is easier to read. The dashboard, browser and reporting pages are short guides with detail pages, and there are new pages on [why Precept exists](https://autom3tion.github.io/precept-docs/why-precept.html), [migrating to it](https://autom3tion.github.io/precept-docs/migrating.html) and [upgrading](https://autom3tion.github.io/precept-docs/upgrading.html).
+- Coding agents can read every documentation page as Markdown, listed in [`llms.txt`](https://autom3tion.github.io/precept-docs/llms.txt). The separate agent skills are retired.
 
 ## [0.16.0](https://github.com/autom3tion/precept/compare/v0.15.2...v0.16.0) — 2026-12-22
 

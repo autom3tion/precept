@@ -3,8 +3,10 @@
 All `Precept.*` packages are released together. Move every one of them to the new version at once,
 in the whole solution, including a library of shared steps that references only `Precept.Core`. A mixed set is not supported, and it fails in ways that look like bugs.
 
-While the major version is 0, a minor release may rename an API or a setting. Plan for a short pass
-over the suite rather than a version bump on its own.
+A minor or patch release does not remove or rename a public type, a member or a setting, so it is a
+version bump and a test run. A major release may, and its [release notes](release-notes.md) say what
+changed. The 0.x releases did not follow this rule. Coming from one, plan for a short pass over the
+suite.
 
 ## See what you have and what is out
 
