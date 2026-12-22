@@ -416,36 +416,27 @@ public sealed class TestFilterExpression
 /// <remarks>
 /// The test model itself is internal to the runner, so this is the shape the runner hands across.
 /// A leading <c>@</c> is stripped from each category as it is taken in, matching how tags are
-/// written in the expression.
+/// written in the expression. Anything left out simply matches nothing.
 /// </remarks>
-public readonly struct TestFilterSubject
+public readonly struct TestFilterSubject(
+    string? displayName = null,
+    string? className = null,
+    string? classFullName = null,
+    IEnumerable<string>? categories = null)
 {
     private static readonly string[] NoCategories = [];
 
-    /// <summary>Creates a subject. Anything left out simply matches nothing.</summary>
-    public TestFilterSubject(
-        string? displayName = null,
-        string? className = null,
-        string? classFullName = null,
-        IEnumerable<string>? categories = null)
-    {
-        DisplayName = displayName;
-        ClassName = className;
-        ClassFullName = classFullName;
-        Categories = categories is null
-            ? NoCategories
-            : [.. categories.Select(TestFilterExpression.NormalizeTag)];
-    }
-
     /// <summary>The test's display name, as a test explorer shows it.</summary>
-    public string? DisplayName { get; }
+    public string? DisplayName { get; } = displayName;
 
     /// <summary>The declaring type's name, without its namespace.</summary>
-    public string? ClassName { get; }
+    public string? ClassName { get; } = className;
 
     /// <summary>The declaring type's namespace-qualified name.</summary>
-    public string? ClassFullName { get; }
+    public string? ClassFullName { get; } = classFullName;
 
     /// <summary>The test's categories, with any leading <c>@</c> removed.</summary>
-    public IReadOnlyList<string> Categories { get; }
+    public IReadOnlyList<string> Categories { get; } = categories is null
+        ? NoCategories
+        : [.. categories.Select(TestFilterExpression.NormalizeTag)];
 }

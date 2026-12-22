@@ -5,11 +5,9 @@ namespace Precept.Files;
 /// a Reqnroll <c>table.Rows</c>, a <c>Db.QueryAsync</c> result, a list of dictionaries, a list of
 /// objects — is brought to this before anything is written.
 /// </summary>
-internal sealed class Row
+internal sealed class Row(IReadOnlyList<KeyValuePair<string, object?>> cells)
 {
-    public Row(IReadOnlyList<KeyValuePair<string, object?>> cells) => Cells = cells;
-
-    public IReadOnlyList<KeyValuePair<string, object?>> Cells { get; }
+    public IReadOnlyList<KeyValuePair<string, object?>> Cells { get; } = cells;
 }
 
 /// <summary>

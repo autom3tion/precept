@@ -32,7 +32,7 @@ internal sealed class SchemaNode
 /// <c>eng/schema.sh</c> generates out of the settings types. A project on another Precept may have
 /// settings this does not list; those are still shown, from the files, with nothing known about them.
 /// </summary>
-internal sealed class SettingsSchema
+internal sealed class SettingsSchema(JsonElement schema)
 {
     public const string ResourceName = "precept.schema.json";
 
@@ -46,12 +46,7 @@ internal sealed class SettingsSchema
 
     public static SettingsSchema Default => Embedded.Value;
 
-    public SettingsSchema(JsonElement schema)
-    {
-        Root = Read("", schema, isRoot: true);
-    }
-
-    public SchemaNode Root { get; }
+    public SchemaNode Root { get; } = Read("", schema, isRoot: true);
 
     /// <summary>Every setting, in the schema's order, with its full key such as <c>Web:Headless</c>.</summary>
     public IEnumerable<(string Key, SchemaNode Node)> Settings() => Walk(Root, "");

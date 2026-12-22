@@ -26,34 +26,23 @@ internal sealed record PreceptTestResult
 /// Runs test cases: creates the instance, drives the scenario hooks, applies timeout and retry
 /// policy, and turns whatever the test threw into a <see cref="PreceptOutcome"/>.
 /// </summary>
-internal sealed class PreceptTestExecutor
+/// <param name="services">The run's root container; every attempt gets a scope of it.</param>
+/// <param name="deadline">
+/// The run's clock, when the caller has one, so a test the run cut off can say so rather than
+/// report a bare cancellation.
+/// </param>
+/// <param name="debuggerAttached">
+/// Whether a debugger is attached, asked once per attempt. A parameter rather than a read of
+/// <see cref="Debugger.IsAttached"/> so the rule can be tested from a process that has none.
+/// </param>
+/// <param name="observer">Told about each attempt as it starts and ends — the dashboard feed, when there is one.</param>
+internal sealed class PreceptTestExecutor(
+    IServiceProvider services,
+    PreceptRunDeadline? deadline = null,
+    Func<bool>? debuggerAttached = null,
+    ITestAttemptObserver? observer = null)
 {
-    private readonly IServiceProvider _services;
-    private readonly PreceptRunDeadline? _deadline;
-    private readonly Func<bool> _debuggerAttached;
-    private readonly ITestAttemptObserver? _observer;
-
-    /// <param name="services">The run's root container; every attempt gets a scope of it.</param>
-    /// <param name="deadline">
-    /// The run's clock, when the caller has one, so a test the run cut off can say so rather than
-    /// report a bare cancellation.
-    /// </param>
-    /// <param name="debuggerAttached">
-    /// Whether a debugger is attached, asked once per attempt. A parameter rather than a read of
-    /// <see cref="Debugger.IsAttached"/> so the rule can be tested from a process that has none.
-    /// </param>
-    /// <param name="observer">Told about each attempt as it starts and ends — the dashboard feed, when there is one.</param>
-    public PreceptTestExecutor(
-        IServiceProvider services,
-        PreceptRunDeadline? deadline = null,
-        Func<bool>? debuggerAttached = null,
-        ITestAttemptObserver? observer = null)
-    {
-        _services = services;
-        _deadline = deadline;
-        _debuggerAttached = debuggerAttached ?? (static () => Debugger.IsAttached);
-        _observer = observer;
-    }
+    private readonly Func<bool> _debuggerAttached = debuggerAttached ?? (static () => Debugger.IsAttached);
 
     /// <summary>Runs the class-level <c>[BeforeSuite]</c> hook, if present.</summary>
     public static Task RunBeforeFeatureAsync(PreceptTestClass testClass) =>
@@ -197,7 +186,7 @@ internal sealed class PreceptTestExecutor
         // scenario" — the lifetime a page object or a session-bound client actually wants. The
         // scope outlives the body, the after-scenario hook and resource disposal, because all of
         // them may still resolve services; it is disposed when this method returns.
-        await using var serviceScope = _services.CreateAsyncScope();
+        await using var serviceScope = services.CreateAsyncScope();
 
         var context = new PreceptTestContext(
             test.Uid,
@@ -213,7 +202,7 @@ internal sealed class PreceptTestExecutor
 
         using var scope = PreceptTestContext.Enter(context);
 
-        _observer?.AttemptStarted(context);
+        observer?.AttemptStarted(context);
 
         object? instance = null;
         Exception? failure = null;
@@ -301,7 +290,7 @@ internal sealed class PreceptTestExecutor
         // asked for and never used is removed, so a passing test leaves no empty folder behind.
         context.DiscardEmptyArtifactDirectory();
 
-        _observer?.AttemptEnded(context);
+        observer?.AttemptEnded(context);
 
         return new PreceptTestResult
         {
@@ -406,8 +395,8 @@ internal sealed class PreceptTestExecutor
     /// was stopped — Ctrl+C, the IDE's stop button — which is a cancellation and not a timeout.
     /// </summary>
     private Exception RunEnded(string what) =>
-        _deadline is { HasExpired: true }
-            ? _deadline.Failure(what)
+        deadline is { HasExpired: true }
+            ? deadline.Failure(what)
             : new OperationCanceledException($"{what}: the run was cancelled.");
 
     private PreceptTestResult NotRun(DateTimeOffset start, Stopwatch stopwatch) =>

@@ -393,10 +393,8 @@ public sealed class PreceptTestContext
 public sealed record PreceptArtifact(string Path, string Description);
 
 /// <summary>Well-known directories for a run.</summary>
-public sealed class PreceptRunPaths
+public sealed class PreceptRunPaths(string artifactRoot)
 {
-    public PreceptRunPaths(string artifactRoot) => ArtifactRoot = artifactRoot;
-
     /// <summary>Root directory under which each test gets its own artifact folder.</summary>
-    public string ArtifactRoot { get; }
+    public string ArtifactRoot { get; } = artifactRoot;
 }

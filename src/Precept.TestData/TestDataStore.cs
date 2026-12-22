@@ -608,23 +608,12 @@ public sealed class TestDataStore : IAsyncDisposable
     }
 
     /// <summary>Ties one factory's teardown to the test that asked for the data.</summary>
-    private sealed class TestDataCleanup : IAsyncDisposable
+    private sealed class TestDataCleanup(string description, Func<Task> cleanup, PreceptTestContext test) : IAsyncDisposable
     {
-        private readonly string _description;
-        private readonly Func<Task> _cleanup;
-        private readonly PreceptTestContext _test;
-
-        public TestDataCleanup(string description, Func<Task> cleanup, PreceptTestContext test)
-        {
-            _description = description;
-            _cleanup = cleanup;
-            _test = test;
-        }
-
         public async ValueTask DisposeAsync()
         {
-            await _cleanup().ConfigureAwait(false);
-            _test.Log($"Removed test data: {_description}.");
+            await cleanup().ConfigureAwait(false);
+            test.Log($"Removed test data: {description}.");
         }
     }
 }

@@ -4,37 +4,25 @@ namespace Precept.Dashboard.Projects;
 /// Tells the pages which folders the catalog holds and how far each search has got: at most every
 /// 200 ms while one runs, and at once when the last one ends or a page's command is answered.
 /// </summary>
-internal sealed class FoldersBroadcast
+internal sealed class FoldersBroadcast(ProjectCatalog catalog, Action<byte[]> broadcast, CancellationToken stopping)
 {
     // A folder search reports progress on every folder it reads, which while a big tree scans would
     // redraw the page faster than it can paint. Guards the throttle state below, and every send of a
     // "folders" message, kept separate from the pages' gate because it is timing, not catalog data. Reading
-    // ProjectCatalog.FolderViews and calling _broadcast is one critical section under this lock for
+    // ProjectCatalog.FolderViews and calling broadcast is one critical section under this lock for
     // every path that sends: without that, a throttled send for an older, still-searching snapshot
     // could be paused by the scheduler between its own read and its own send, and land after a
     // finished snapshot a different thread already read and sent - the page would see the search
     // reopen after it was told the search was done.
     private readonly Lock _sending = new();
-    private long _sentAt;
     private bool _dirty;
     private bool _timerRunning;
 
+    // Elapsed-since-last-send starts past the throttle window, so the very first progress report
+    // goes out at once rather than waiting out a window that never really started.
+    private long _sentAt = Environment.TickCount64 - (long)Interval.TotalMilliseconds;
+
     private static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(200);
-
-    private readonly ProjectCatalog _catalog;
-    private readonly Action<byte[]> _broadcast;
-    private readonly CancellationToken _stopping;
-
-    public FoldersBroadcast(ProjectCatalog catalog, Action<byte[]> broadcast, CancellationToken stopping)
-    {
-        _catalog = catalog;
-        _broadcast = broadcast;
-        _stopping = stopping;
-
-        // Elapsed-since-last-send starts past the throttle window, so the very first progress report
-        // goes out at once rather than waiting out a window that never really started.
-        _sentAt = Environment.TickCount64 - (long)Interval.TotalMilliseconds;
-    }
 
     /// <summary>
     /// The catalog's callback for any change to a folder's view: a search starting, its progress, or it
@@ -46,12 +34,12 @@ internal sealed class FoldersBroadcast
     {
         lock (_sending)
         {
-            var views = _catalog.FolderViews;
+            var views = catalog.FolderViews;
             if (views.All(v => v.Searching is null))
             {
                 _dirty = false;
                 _sentAt = Environment.TickCount64;
-                _broadcast(UiMessages.Folders(views, null));
+                broadcast(UiMessages.Folders(views, null));
                 return;
             }
 
@@ -59,7 +47,7 @@ internal sealed class FoldersBroadcast
             if (elapsed >= Interval.TotalMilliseconds && !_timerRunning)
             {
                 _sentAt = Environment.TickCount64;
-                _broadcast(UiMessages.Folders(views, null));
+                broadcast(UiMessages.Folders(views, null));
                 return;
             }
 
@@ -84,7 +72,7 @@ internal sealed class FoldersBroadcast
         {
             _dirty = false;
             _sentAt = Environment.TickCount64;
-            _broadcast(UiMessages.Folders(_catalog.FolderViews, note));
+            broadcast(UiMessages.Folders(catalog.FolderViews, note));
         }
     }
 
@@ -96,7 +84,7 @@ internal sealed class FoldersBroadcast
     {
         try
         {
-            await Task.Delay(Interval, _stopping);
+            await Task.Delay(Interval, stopping);
         }
         catch (OperationCanceledException)
         {
@@ -119,7 +107,7 @@ internal sealed class FoldersBroadcast
 
             _dirty = false;
             _sentAt = Environment.TickCount64;
-            _broadcast(UiMessages.Folders(_catalog.FolderViews, null));
+            broadcast(UiMessages.Folders(catalog.FolderViews, null));
         }
     }
 }

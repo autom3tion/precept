@@ -488,12 +488,8 @@ public class ReportPipelineTests
         }
     }
 
-    private sealed class ThrowingReporter : IPreceptReporter
+    private sealed class ThrowingReporter(bool onStartOnly = false) : IPreceptReporter
     {
-        private readonly bool _onStartOnly;
-
-        public ThrowingReporter(bool onStartOnly = false) => _onStartOnly = onStartOnly;
-
         public bool CiOnlyValue { get; init; }
 
         public bool CiOnly => CiOnlyValue;
@@ -505,7 +501,7 @@ public class ReportPipelineTests
         public Task OnRunStartingAsync(PreceptRunStarting run, CancellationToken cancellationToken)
         {
             StartCalls++;
-            return _onStartOnly ? throw new InvalidOperationException("no endpoint") : Task.CompletedTask;
+            return onStartOnly ? throw new InvalidOperationException("no endpoint") : Task.CompletedTask;
         }
 
         public Task OnTestFinishedAsync(PreceptTestReport test, CancellationToken cancellationToken)

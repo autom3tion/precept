@@ -146,18 +146,15 @@ public class ScheduleTests
     /// quickly the callbacks happened to return; the timeout is what makes an unreachable target
     /// fail the assertion instead of hanging.
     /// </summary>
-    private sealed class Probe
+    private sealed class Probe(int target)
     {
         private readonly TaskCompletionSource _reachedTarget = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly ConcurrentDictionary<Type, int> _peakWithinClass = new();
         private readonly ConcurrentDictionary<Type, int> _inFlightPerClass = new();
         private readonly ConcurrentDictionary<Type, int> _peakBeside = new();
-        private readonly int _target;
 
         private int _inFlight;
         private int _peak;
-
-        public Probe(int target) => _target = target;
 
         /// <summary>The most tests that were in flight at once, across the whole run.</summary>
         public int Peak => Volatile.Read(ref _peak);
@@ -181,7 +178,7 @@ public class ScheduleTests
             RaiseIn(_peakWithinClass, testClass.Type, withinClass);
             RaiseIn(_peakBeside, testClass.Type, total);
 
-            if (total >= _target)
+            if (total >= target)
             {
                 _reachedTarget.TrySetResult();
             }

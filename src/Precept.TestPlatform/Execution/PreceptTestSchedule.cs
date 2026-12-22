@@ -5,16 +5,10 @@ namespace Precept.TestPlatform.Execution;
 /// <c>PreceptTestFramework</c> because the scheduling rules are worth testing on their own, and the
 /// framework's half of a run needs platform types that a test cannot construct.
 /// </summary>
-internal sealed class PreceptTestSchedule
+internal sealed class PreceptTestSchedule(PreceptSettings settings)
 {
-    private readonly int _maxParallelism;
-    private readonly PreceptParallelScope _scope;
-
-    public PreceptTestSchedule(PreceptSettings settings)
-    {
-        _maxParallelism = Math.Max(1, settings.MaxParallelism);
-        _scope = settings.ParallelScope;
-    }
+    private readonly int _maxParallelism = Math.Max(1, settings.MaxParallelism);
+    private readonly PreceptParallelScope _scope = settings.ParallelScope;
 
     /// <summary>
     /// Runs <paramref name="tests"/>, grouped back under their declaring class so feature-level

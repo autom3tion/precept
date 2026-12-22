@@ -24,14 +24,11 @@ public sealed class PreceptGrpcSettings
 /// so one per address is shared across tests; per-test isolation comes from call metadata, not from
 /// separate connections.
 /// </summary>
-public sealed class GrpcChannelFactory : IAsyncDisposable
+public sealed class GrpcChannelFactory(PreceptGrpcSettings settings) : IAsyncDisposable
 {
-    private readonly PreceptGrpcSettings _settings;
+    private readonly PreceptGrpcSettings _settings = settings ?? throw new ArgumentNullException(nameof(settings));
     private readonly Dictionary<string, GrpcChannel> _channels = new(StringComparer.OrdinalIgnoreCase);
     private readonly Lock _gate = new();
-
-    public GrpcChannelFactory(PreceptGrpcSettings settings) =>
-        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
 
     /// <summary>The settings this factory was built with.</summary>
     public PreceptGrpcSettings Settings => _settings;

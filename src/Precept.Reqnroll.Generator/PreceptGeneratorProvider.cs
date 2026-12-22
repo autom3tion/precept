@@ -5,7 +5,7 @@ namespace Precept.Reqnroll.Generator;
 /// Reqnroll owns the shape of the generated code; this type only decides which attributes and
 /// which async modifiers go on it.
 /// </summary>
-public class PreceptGeneratorProvider : IUnitTestGeneratorProvider
+public class PreceptGeneratorProvider(CodeDomHelper codeDomHelper) : IUnitTestGeneratorProvider
 {
     private const string SuiteAttribute = "Precept.TestSuiteAttribute";
     private const string TestAttribute = "Precept.TestAttribute";
@@ -19,8 +19,6 @@ public class PreceptGeneratorProvider : IUnitTestGeneratorProvider
     private const string BeforeTestHookAttribute = "Precept.BeforeTestAttribute";
     private const string AfterTestHookAttribute = "Precept.AfterTestAttribute";
 
-    private readonly CodeDomHelper _codeDomHelper;
-
     /// <summary>
     /// Example rows still waiting to be claimed by a <see cref="SetRow"/> call, per outline
     /// method. Reqnroll hands rows over one at a time without saying which row it is on, so the
@@ -28,11 +26,6 @@ public class PreceptGeneratorProvider : IUnitTestGeneratorProvider
     /// </summary>
     private readonly Dictionary<CodeMemberMethod, List<TableRow>> _pendingExampleRows =
         new Dictionary<CodeMemberMethod, List<TableRow>>();
-
-    public PreceptGeneratorProvider(CodeDomHelper codeDomHelper)
-    {
-        _codeDomHelper = codeDomHelper;
-    }
 
     /// <summary>
     /// Precept supports example rows natively and runs features in parallel, so Reqnroll may
@@ -43,7 +36,7 @@ public class PreceptGeneratorProvider : IUnitTestGeneratorProvider
 
     public void SetTestClass(TestClassGenerationContext generationContext, string featureTitle, string featureDescription)
     {
-        _codeDomHelper.AddAttribute(
+        codeDomHelper.AddAttribute(
             generationContext.TestClass,
             SuiteAttribute,
             new CodeAttributeArgument(new CodePrimitiveExpression(featureTitle)),
@@ -57,38 +50,38 @@ public class PreceptGeneratorProvider : IUnitTestGeneratorProvider
         AddCategories(generationContext.TestClass, featureCategories);
 
     public void SetTestClassIgnore(TestClassGenerationContext generationContext) =>
-        _codeDomHelper.AddAttribute(generationContext.TestClass, IgnoreAttribute);
+        codeDomHelper.AddAttribute(generationContext.TestClass, IgnoreAttribute);
 
     public void SetTestClassNonParallelizable(TestClassGenerationContext generationContext) =>
-        _codeDomHelper.AddAttribute(generationContext.TestClass, NonParallelizableAttribute);
+        codeDomHelper.AddAttribute(generationContext.TestClass, NonParallelizableAttribute);
 
     public void SetTestMethodNonParallelizable(TestClassGenerationContext generationContext, CodeMemberMethod testMethod) =>
-        _codeDomHelper.AddAttribute(testMethod, NonParallelizableAttribute);
+        codeDomHelper.AddAttribute(testMethod, NonParallelizableAttribute);
 
     public void SetTestClassInitializeMethod(TestClassGenerationContext generationContext)
     {
         var method = generationContext.TestClassInitializeMethod;
         method.Attributes |= MemberAttributes.Static;
-        _codeDomHelper.AddAttribute(method, BeforeSuiteHookAttribute);
+        codeDomHelper.AddAttribute(method, BeforeSuiteHookAttribute);
     }
 
     public void SetTestClassCleanupMethod(TestClassGenerationContext generationContext)
     {
         var method = generationContext.TestClassCleanupMethod;
         method.Attributes |= MemberAttributes.Static;
-        _codeDomHelper.AddAttribute(method, AfterSuiteHookAttribute);
+        codeDomHelper.AddAttribute(method, AfterSuiteHookAttribute);
     }
 
     public void SetTestInitializeMethod(TestClassGenerationContext generationContext)
     {
         var method = generationContext.TestInitializeMethod;
-        _codeDomHelper.AddAttribute(method, BeforeTestHookAttribute);
+        codeDomHelper.AddAttribute(method, BeforeTestHookAttribute);
     }
 
     public void SetTestCleanupMethod(TestClassGenerationContext generationContext)
     {
         var method = generationContext.TestCleanupMethod;
-        _codeDomHelper.AddAttribute(method, AfterTestHookAttribute);
+        codeDomHelper.AddAttribute(method, AfterTestHookAttribute);
     }
 
     public void SetTestMethod(TestClassGenerationContext generationContext, CodeMemberMethod testMethod, string friendlyTestName)
@@ -106,7 +99,7 @@ public class PreceptGeneratorProvider : IUnitTestGeneratorProvider
         AddCategories(testMethod, scenarioCategories);
 
     public void SetTestMethodIgnore(TestClassGenerationContext generationContext, CodeMemberMethod testMethod) =>
-        _codeDomHelper.AddAttribute(testMethod, IgnoreAttribute);
+        codeDomHelper.AddAttribute(testMethod, IgnoreAttribute);
 
     /// <summary>
     /// Marks a scenario outline's method as the container for its example rows. The rows
@@ -122,7 +115,7 @@ public class PreceptGeneratorProvider : IUnitTestGeneratorProvider
         IEnumerable<string> tags,
         bool isIgnored)
     {
-        var attribute = new CodeAttributeDeclaration(_codeDomHelper.GetGlobalizedName(TestCaseAttribute));
+        var attribute = new CodeAttributeDeclaration(codeDomHelper.GetGlobalizedName(TestCaseAttribute));
 
         var argumentList = arguments?.ToArray() ?? new string[0];
         foreach (var argument in argumentList)
@@ -208,7 +201,7 @@ public class PreceptGeneratorProvider : IUnitTestGeneratorProvider
     }
 
     public void MarkCodeMethodInvokeExpressionAsAwait(CodeMethodInvokeExpression expression) =>
-        _codeDomHelper.MarkCodeMethodInvokeExpressionAsAwait(expression);
+        codeDomHelper.MarkCodeMethodInvokeExpressionAsAwait(expression);
 
     /// <summary>
     /// Records where in the <c>.feature</c> file a generated member came from. The path stays
@@ -236,7 +229,7 @@ public class PreceptGeneratorProvider : IUnitTestGeneratorProvider
     /// </summary>
     private void AddAttributeOnce(CodeTypeMember member, string attributeName, params CodeAttributeArgument[] arguments)
     {
-        var globalized = _codeDomHelper.GetGlobalizedName(attributeName);
+        var globalized = codeDomHelper.GetGlobalizedName(attributeName);
 
         foreach (CodeAttributeDeclaration existing in member.CustomAttributes)
         {
@@ -246,7 +239,7 @@ public class PreceptGeneratorProvider : IUnitTestGeneratorProvider
             }
         }
 
-        _codeDomHelper.AddAttribute(member, attributeName, arguments);
+        codeDomHelper.AddAttribute(member, attributeName, arguments);
     }
 
     /// <summary>
@@ -361,7 +354,7 @@ public class PreceptGeneratorProvider : IUnitTestGeneratorProvider
 
         foreach (var category in categories)
         {
-            _codeDomHelper.AddAttribute(
+            codeDomHelper.AddAttribute(
                 member,
                 TestCategoryAttribute,
                 new CodeAttributeArgument(new CodePrimitiveExpression(category)));

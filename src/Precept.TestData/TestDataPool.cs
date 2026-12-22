@@ -9,29 +9,19 @@ namespace Precept;
 /// vehicles licensed for a test fleet. A pool turns "we have four of these" into a queue, and a
 /// scenario that needs one waits instead of corrupting another scenario's run.
 /// </remarks>
-internal sealed class TestDataPool
+internal sealed class TestDataPool(string name, Type itemType, IReadOnlyList<object> items)
 {
-    private readonly ConcurrentQueue<object> _free;
-    private readonly SemaphoreSlim _available;
-
-    public TestDataPool(string name, Type itemType, IReadOnlyList<object> items)
-    {
-        Name = name;
-        ItemType = itemType;
-        Size = items.Count;
-
-        _free = new ConcurrentQueue<object>(items);
-        _available = new SemaphoreSlim(items.Count, Math.Max(1, items.Count));
-    }
+    private readonly ConcurrentQueue<object> _free = new(items);
+    private readonly SemaphoreSlim _available = new(items.Count, Math.Max(1, items.Count));
 
     /// <summary>The data set the pool was filled from.</summary>
-    public string Name { get; }
+    public string Name { get; } = name;
 
     /// <summary>The type the items were bound to; a second lease of another type is a mistake.</summary>
-    public Type ItemType { get; }
+    public Type ItemType { get; } = itemType;
 
     /// <summary>How many items the pool holds in total.</summary>
-    public int Size { get; }
+    public int Size { get; } = items.Count;
 
     /// <summary>Takes an item, waiting up to <paramref name="timeout"/> for one to come free.</summary>
     /// <exception cref="PreceptInconclusiveException">

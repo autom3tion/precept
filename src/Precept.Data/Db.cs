@@ -168,16 +168,11 @@ public static class Db
 }
 
 /// <summary>Creates connections for the databases the test project has configured.</summary>
-public sealed class DbConnectionSource
+public sealed class DbConnectionSource(PreceptSettings settings, Func<string, DbConnection> connectionFactory)
 {
-    private readonly PreceptSettings _settings;
-    private readonly Func<string, DbConnection> _connectionFactory;
-
-    public DbConnectionSource(PreceptSettings settings, Func<string, DbConnection> connectionFactory)
-    {
-        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
-        _connectionFactory = connectionFactory ?? throw new ArgumentNullException(nameof(connectionFactory));
-    }
+    private readonly PreceptSettings _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+    private readonly Func<string, DbConnection> _connectionFactory =
+        connectionFactory ?? throw new ArgumentNullException(nameof(connectionFactory));
 
     /// <summary>Creates an unopened connection to the named database.</summary>
     public DbConnection Create(string database)

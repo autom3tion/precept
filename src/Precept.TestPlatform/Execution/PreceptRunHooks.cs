@@ -20,18 +20,11 @@ namespace Precept.TestPlatform.Execution;
 /// project's hook is the only thing that knows what to undo.
 /// </para>
 /// </remarks>
-internal sealed class PreceptRunHooks
+internal sealed class PreceptRunHooks(IPreceptStartup? startup, IServiceProvider services)
 {
-    private readonly IPreceptStartup? _startup;
-    private readonly IServiceProvider _services;
+    private readonly IServiceProvider _services = services ?? throw new ArgumentNullException(nameof(services));
     private readonly SemaphoreSlim _gate = new(1, 1);
     private bool _started;
-
-    public PreceptRunHooks(IPreceptStartup? startup, IServiceProvider services)
-    {
-        _startup = startup;
-        _services = services ?? throw new ArgumentNullException(nameof(services));
-    }
 
     /// <summary>Whether the before hook has been attempted, and the after hook is therefore owed.</summary>
     public bool HasStarted => _started;
@@ -40,7 +33,7 @@ internal sealed class PreceptRunHooks
     /// <exception cref="InvalidOperationException">The hook threw; the cause is the inner exception.</exception>
     public async Task StartAsync()
     {
-        if (_startup is null)
+        if (startup is null)
         {
             return;
         }
@@ -57,12 +50,12 @@ internal sealed class PreceptRunHooks
 
             try
             {
-                await _startup.BeforeRunAsync(_services).ConfigureAwait(false);
+                await startup.BeforeRunAsync(_services).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
                 throw new InvalidOperationException(
-                    $"Precept's IPreceptStartup.BeforeRunAsync failed in '{_startup.GetType().FullName}': {ex.Message}", ex);
+                    $"Precept's IPreceptStartup.BeforeRunAsync failed in '{startup.GetType().FullName}': {ex.Message}", ex);
             }
         }
         finally
@@ -74,11 +67,11 @@ internal sealed class PreceptRunHooks
     /// <summary>Runs the after hook, if the before hook was attempted.</summary>
     public async Task FinishAsync()
     {
-        if (_startup is null || !_started)
+        if (startup is null || !_started)
         {
             return;
         }
 
-        await _startup.AfterRunAsync(_services).ConfigureAwait(false);
+        await startup.AfterRunAsync(_services).ConfigureAwait(false);
     }
 }
