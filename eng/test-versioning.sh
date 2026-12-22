@@ -103,7 +103,18 @@ new_repo 0.16.0 "release: x"
 check "release: as a candidate" "1.0.0-rc.1" "$(run next-version.sh --prerelease rc)"
 
 new_repo 0.16.0 "chore: x"
-check "a forced major on 0.x" "0.17.0" "$(run next-version.sh --bump major)"
+check "a forced major on 0.x" "1.0.0" "$(run next-version.sh --bump major)"
+
+# Candidates before the release and after it: the baseline is the last real release, never a candidate.
+new_repo 0.16.0 "feat: x"
+check "a forced major as a candidate" "1.0.0-rc.1" "$(run next-version.sh --prerelease rc --bump major)"
+git -C "$repo" tag v1.0.0-rc.1
+check "a forced major as the next candidate" "1.0.0-rc.2" "$(run next-version.sh --prerelease rc --bump major)"
+check "after a major candidate, the commits still decide" "0.17.0-rc.1" "$(run next-version.sh --prerelease rc)"
+git -C "$repo" tag v1.0.0
+git -C "$repo" commit --quiet --allow-empty -m "feat: y"
+check "a candidate after the major shipped" "1.1.0-rc.1" "$(run next-version.sh --prerelease rc)"
+check "a forced major after the major shipped" "2.0.0-rc.1" "$(run next-version.sh --prerelease rc --bump major)"
 
 # One title at a time, the way the pull request check asks. The commit under it must not count.
 new_repo 0.16.0 "feat: already merged"

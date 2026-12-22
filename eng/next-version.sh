@@ -25,8 +25,9 @@
 #
 # While the major version is 0 the API is declared unstable, so a breaking change bumps the minor
 # instead — 0.1.0 does not become 1.0.0 behind anyone's back. `major:` and `release:` are the way to
-# say that it should: merging either one is the whole act of releasing 1.0.0. A refactor releases
-# nothing, because by definition it changes nothing for whoever installs the packages.
+# say that it should: merging either one is the whole act of releasing 1.0.0. `--bump major` says it too,
+# because somebody chose it. A refactor releases nothing, because by definition it changes nothing for
+# whoever installs the packages.
 #
 # A prerelease is the next version with a label and a counter: one more than the highest
 # v<next>-<label>.N tag there is, so the counter starts again at 1 for each version. Prerelease tags
@@ -52,7 +53,7 @@ while [[ $# -gt 0 ]]; do
 		--current) print_current=true; shift ;;
 		--prerelease) prerelease="$2"; shift 2 ;;
 		--title) title="$2"; title_given=true; shift 2 ;;
-		-h|--help) sed -n '2,33p' "${BASH_SOURCE[0]}"; exit 0 ;;
+		-h|--help) sed -n '2,34p' "${BASH_SOURCE[0]}"; exit 0 ;;
 		*) echo "unknown argument: $1" >&2; exit 1 ;;
 	esac
 done
@@ -140,8 +141,8 @@ patch="${rest#*.}"
 
 level="none"
 
-# Set by `major:` and `release:` alone. They ask for the next major by name, so the 0.x rule that
-# holds a breaking change to a minor bump does not apply to them.
+# Set by `major:`, `release:` and `--bump major`. They ask for the next major by name, so the 0.x rule
+# that holds a breaking change to a minor bump does not apply to them.
 explicit_major=false
 
 raise() {
@@ -155,6 +156,7 @@ raise() {
 
 if [[ -n "$forced" ]]; then
 	level="$forced"
+	[[ "$forced" == "major" ]] && explicit_major=true
 	note "Bump level forced to $level."
 else
 	# \x1f separates subject from body, \x1e separates commits: a commit body can contain anything,

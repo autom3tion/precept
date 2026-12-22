@@ -295,6 +295,10 @@ it merged now and `<n>` is one more than the highest `rc` tag that version alrea
 then `0.13.0-rc.2`, and back to `rc.1` for the version after. It takes the same forced bump level as
 `Release on merge`, and needs one when the branch holds nothing releasable yet.
 
+A forced bump counts from the last real release, never from a candidate, and it is not remembered.
+From `0.16.0`, `major` gives `1.0.0-rc.1` and then `1.0.0-rc.2`, and a run on `auto` in between goes back
+to what the commits say.
+
 It tags the commit and publishes the packages, and commits nothing: `VersionPrefix`, the templates,
 the changelog and the documentation site go on naming the last real release. So it runs just as well
 from a branch that has not merged, which is the usual reason to want a candidate.
