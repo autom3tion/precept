@@ -140,6 +140,59 @@ public class ScheduleTests
         Check.Equal(0, Journal.Read().Count, "no [BeforeSuite] or [AfterSuite] ran for a class the run never reached");
     }
 
+    [Test("A class still waiting for a slot when the run ends runs neither of its hooks")]
+    public async Task RunEndedWhileQueuedStartsNoHook()
+    {
+        Journal.Clear();
+        using var run = new CancellationTokenSource();
+
+        // One slot, held by a test of the first class, so the second class's [BeforeSuite] is
+        // queued behind it when the run ends.
+        var settings = SettingsFor(PreceptParallelScope.Test, maxParallelism: 1);
+        var expected = TestsIn(settings, typeof(BasicFixture))
+            .Concat(TestsIn(settings, typeof(LifecycleFixture)))
+            .ToList();
+        var seen = new ConcurrentBag<string>();
+        var slotTaken = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSlot = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var schedule = new PreceptTestSchedule(settings).RunAsync(
+            expected,
+            async (_, test, _) =>
+            {
+                seen.Add(test.Uid);
+                slotTaken.TrySetResult();
+                await releaseSlot.Task.ConfigureAwait(false);
+            },
+            run.Token);
+
+        await slotTaken.Task;
+        Check.Equal(0, Journal.Read().Count, "the hook is still queued when the run ends");
+
+        await run.CancelAsync();
+        releaseSlot.SetResult();
+        await schedule;
+
+        Check.Equal(expected.Count, seen.Distinct().Count(), "every selected test was still handed over");
+        Check.Equal(string.Empty, string.Join(',', Journal.Read()), "neither hook ran once the run had ended");
+    }
+
+    [Test("A class whose setup ran before the run ended still gets its teardown")]
+    public async Task RunEndedAfterSetupStillTearsDown()
+    {
+        Journal.Clear();
+        using var run = new CancellationTokenSource();
+
+        var settings = SettingsFor(PreceptParallelScope.Test, maxParallelism: 1);
+
+        await new PreceptTestSchedule(settings).RunAsync(
+            TestsIn(settings, typeof(LifecycleFixture)),
+            (_, _, _) => run.CancelAsync(),
+            run.Token);
+
+        Check.Equal("before-feature,after-feature", string.Join(',', Journal.Read()), "what was set up is torn down");
+    }
+
     /// <summary>
     /// Stands in for the executor and records how wide the run got. Each call parks until the run is
     /// as wide as it can get, so the peak reflects what the schedule permitted rather than how

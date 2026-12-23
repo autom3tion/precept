@@ -130,6 +130,7 @@ A 30-second default per test shipped in the templates once. It was harmless whil
 - **The body is raced against the token**, not only cancelled (`WithinTimeoutAsync`). A Reqnroll step never sees the token, so cancellation alone left a hung step holding the run open until the agent killed it.
 - **The abandoned body runs on until disposal fails it.** The after hook, verifications and disposal still run, so a failure's diagnostics are captured.
 - **When the run's limit fires**, tests in flight fail with the reason. The schedule stops starting class hooks, but still passes every remaining test to the executor, so each is published as not run. The request completes normally.
+- **A class reads the token once it holds its slot**, not before it queues for one. Under `Test` scope the run can end during that wait, and a `[BeforeSuite]` checked too early set up a class whose tests never ran. `[AfterSuite]` follows whether setup started, not the token, so a class that was set up is always torn down.
 - **No limit of any kind is enforced while `Debugger.IsAttached`**, because the clock keeps running at a breakpoint. The executor takes it as a `Func<bool>` so the rule is testable.
 
 ## Source location

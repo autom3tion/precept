@@ -95,22 +95,29 @@ internal sealed class PreceptTestSchedule(PreceptSettings settings)
     {
         Exception? setupFailure = null;
 
-        // Decided once, here: a class that started before the run ended still gets its teardown,
-        // whereas one reached after it runs neither hook — there is nothing to set up for tests
-        // that will only be reported as not run.
-        var runEnded = cancellationToken.IsCancellationRequested;
+        // Set before the hook is called, so one that throws halfway still gets its teardown. A class
+        // reached after the run ended runs neither hook: there is nothing to set up for tests that
+        // will only be reported as not run.
+        var setupStarted = false;
 
-        if (!runEnded)
+        try
         {
-            try
+            await GatedAsync(gate, () =>
             {
-                await GatedAsync(gate, () => PreceptTestExecutor.RunBeforeFeatureAsync(testClass))
-                    .ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                setupFailure = ex is TargetInvocationException { InnerException: { } inner } ? inner : ex;
-            }
+                // Read with the slot in hand: under Test scope the run can end while this class
+                // is still queued for one.
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return Task.CompletedTask;
+                }
+
+                setupStarted = true;
+                return PreceptTestExecutor.RunBeforeFeatureAsync(testClass);
+            }).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            setupFailure = ex is TargetInvocationException { InnerException: { } inner } ? inner : ex;
         }
 
         if (gate is null)
@@ -126,7 +133,7 @@ internal sealed class PreceptTestSchedule(PreceptSettings settings)
                 GatedAsync(gate, () => runTest(testClass, test, setupFailure)))).ConfigureAwait(false);
         }
 
-        if (runEnded)
+        if (!setupStarted)
         {
             return;
         }
