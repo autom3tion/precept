@@ -30,8 +30,9 @@
     rule would then be gone without a word. So the packages say what is meant.
   -->
   <ItemGroup Condition="'$(IsPackable)' == 'true'">
-    <ProjectReference Update="@(ProjectReference->WithMetadataValue('Filename', 'Precept.Core'))"
-                      PrivateAssets="contentfiles;build" />
+    <ProjectReference Update="@(ProjectReference)">
+      <PrivateAssets Condition="'%(Filename)' == 'Precept.Core'">contentfiles;build</PrivateAssets>
+    </ProjectReference>
   </ItemGroup>
 
   <!--

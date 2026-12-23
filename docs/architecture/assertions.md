@@ -74,6 +74,6 @@ The price of the awaited shape is that a forgotten `await` makes a test that alw
 ### How it reaches a consumer
 
 - **It ships inside `Precept.Core`**, under `analyzers/dotnet/cs`. That is the package with the assertions, and every other one depends on it.
-- **`Directory.Build.targets` lets analyzers through** on every packed reference to Core. `eng/verify-packages.sh` checks it, by building a project that references the runner alone and has the mistake in it.
+- **`Directory.Build.targets` lets analyzers through** on every packed reference to Core. The condition on `PrivateAssets` matches the project filename so other references keep their own settings. `eng/verify-packages.sh` checks this by building a project that references the runner alone and has the mistake in it.
 - **`Microsoft.CodeAnalysis.CSharp` stays at the version of the first .NET 10 SDK.** An older compiler does not load an analyzer built against a newer one, and says so only in a warning.
 - **Analyzers do not flow across a `ProjectReference`**, so the sample names `Precept.Analyzers` itself. The framework's own tests do not, because they assert with `Check`.
