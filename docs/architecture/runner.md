@@ -56,6 +56,8 @@ For a dashboard connecting partway through a run, `DashboardFeed` and `Dashboard
 
 **A `BeforeRunAsync` that throws fails every selected test** with its exception, the way a broken `[BeforeSuite]` fails its class. It must not propagate, by the first rule above.
 
+**`PreceptTestApplication.RunAsync` is not `async`, and must stay that way.** A project with a `Main` of its own need not name its assembly: `Assembly.GetCallingAssembly()` finds it, one frame up the stack. Inside an `async` method that frame belongs to the runtime, and the run found no tests and no startup. So the public method takes the assembly and hands over to a private `async` one, and is marked `NoInlining` so that the frame is there in Release too. A caller whose `Main` is `async` is fine, because its state machine is compiled into its own assembly. `CustomMainTests` runs such an app.
+
 ## Discovery of asynchronous methods
 
 `PreceptTestDiscoverer.EnsureRunnable` checks both tests and hooks. Reflection reports `void` for

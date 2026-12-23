@@ -48,6 +48,8 @@
     <ProjectReference Include="../../src/Precept.TestPlatform/Precept.TestPlatform.csproj" />
     <ProjectReference Include="../../src/Precept.Tooling/Precept.Tooling.csproj" />
     <ProjectReference Include="../../src/Precept.Web/Precept.Web.csproj" />
+    <!-- An app, not a library: referencing it puts it beside this one, where CustomMainTests starts it. -->
+    <ProjectReference Include="../Precept.Tests.CustomMain/Precept.Tests.CustomMain.csproj" />
     <ProjectReference Include="../Precept.Tests.Fixtures/Precept.Tests.Fixtures.csproj" />
   </ItemGroup>
 
