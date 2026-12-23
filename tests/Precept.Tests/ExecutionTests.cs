@@ -522,10 +522,10 @@ public class ExecutionTests
     {
         // Found before the clock starts, which has to run out in the hook and not before the test.
         var test = Case<HangingTestTeardownFixture>(nameof(HangingTestTeardownFixture.Passes));
-        using var deadline = new PreceptRunDeadline(TimeSpan.FromMilliseconds(500), debuggerAttached: false, CancellationToken.None);
+        using var deadline = new PreceptRunDeadline(TimeSpan.FromMilliseconds(500), debuggerAttached: false, CancellationToken.None, TimeSpan.FromMilliseconds(50));
         var elapsed = Stopwatch.StartNew();
 
-        var result = await new PreceptTestExecutor(Services, deadline) { TeardownGrace = TimeSpan.FromMilliseconds(50) }
+        var result = await new PreceptTestExecutor(Services, deadline)
             .RunAsync(test, deadline.Token);
 
         Check.True(elapsed.Elapsed < TimeSpan.FromSeconds(3), $"the hook was not waited for: {elapsed.Elapsed}");
@@ -534,15 +534,79 @@ public class ExecutionTests
         Check.Contains("RunTimeoutMinutes", result.Failure!.Message, "and names the setting");
     }
 
+    [Test("An abandoned [AfterTest] fails a test that skipped itself or reached no verdict")]
+    [TestCase(nameof(HangingTestTeardownFixture.Skips), "not on this environment")]
+    [TestCase(nameof(HangingTestTeardownFixture.IsInconclusive), "no data to check")]
+    public async Task AbandonedAfterHookFailsATestWithoutAVerdict(string method, string reason)
+    {
+        var test = Case<HangingTestTeardownFixture>(method);
+        using var deadline = new PreceptRunDeadline(TimeSpan.FromMilliseconds(500), debuggerAttached: false, CancellationToken.None, TimeSpan.FromMilliseconds(50));
+
+        var result = await new PreceptTestExecutor(Services, deadline).RunAsync(test, deadline.Token);
+
+        Check.Equal(PreceptOutcome.Failed, result.Outcome, "a teardown that never finished is a failure");
+        Check.Contains("[AfterTest]", result.Failure!.Message, "the failure is the teardown's");
+        Check.True(result.SkipReason is null, "a failed test has no skip reason");
+        Check.Contains(reason, string.Join('\n', result.Messages), "the log still says what the test reported");
+    }
+
+    [Test("An abandoned [AfterTest] leaves the test's own failure in place")]
+    public async Task AbandonedAfterHookKeepsTheFirstFailure()
+    {
+        var test = Case<HangingTestTeardownFixture>(nameof(HangingTestTeardownFixture.Fails));
+        using var deadline = new PreceptRunDeadline(TimeSpan.FromMilliseconds(500), debuggerAttached: false, CancellationToken.None, TimeSpan.FromMilliseconds(50));
+
+        var result = await new PreceptTestExecutor(Services, deadline).RunAsync(test, deadline.Token);
+
+        Check.Equal("what actually went wrong", result.Failure!.Message, "the first failure is the one reported");
+        Check.Contains("[AfterTest]", string.Join('\n', result.Messages), "and the teardown is in the log");
+    }
+
+    [Test("A setup hook the run ended before it could start never starts")]
+    public async Task SetupDoesNotStartAfterTheRunEnded()
+    {
+        using var run = new CancellationTokenSource();
+        await run.CancelAsync();
+        var started = false;
+
+        var outcome = await PreceptTestExecutor.RunSetupHookAsync(
+            () =>
+            {
+                started = true;
+                return Task.CompletedTask;
+            },
+            _ => { },
+            run.Token);
+
+        await Task.Delay(100);
+        Check.Equal(PreceptHookOutcome.NotStarted, outcome, "the caller is told there is nothing to tear down");
+        Check.False(started, "and the hook does not start later either");
+    }
+
+    [Test("The time for teardown is counted from the first end of the run")]
+    public async Task TeardownGraceIsNotRestarted()
+    {
+        using var platform = new CancellationTokenSource();
+        using var deadline = new PreceptRunDeadline(TimeSpan.FromMilliseconds(50), debuggerAttached: false, platform.Token, TimeSpan.FromSeconds(2));
+        var elapsed = Stopwatch.StartNew();
+
+        await Task.Delay(1500);
+        await platform.CancelAsync();
+        await Task.Delay(TimeSpan.FromSeconds(5), deadline.TeardownToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+        Check.True(elapsed.Elapsed < TimeSpan.FromSeconds(3), $"Ctrl+C during teardown did not extend it: {elapsed.Elapsed}");
+    }
+
     [Test("An [AfterTest] still running when the run ends is given time to finish")]
     public async Task RunEndLetsAnAfterHookFinish()
     {
         Journal.Clear();
         using var run = new CancellationTokenSource();
+        using var deadline = new PreceptRunDeadline(TimeSpan.Zero, debuggerAttached: false, run.Token);
         SlowTestTeardownFixture.OnTeardown = run.Cancel;
 
-        var result = await new PreceptTestExecutor(Services)
-            .RunAsync(Case<SlowTestTeardownFixture>(nameof(SlowTestTeardownFixture.Passes)), run.Token);
+        var result = await new PreceptTestExecutor(Services, deadline)
+            .RunAsync(Case<SlowTestTeardownFixture>(nameof(SlowTestTeardownFixture.Passes)), deadline.Token);
 
         Check.True(run.IsCancellationRequested, "the run ended while the hook was running");
         Check.True(Journal.Read().Contains("slow-teardown-finished"), "the cleanup was not cut short");

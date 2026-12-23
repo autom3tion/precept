@@ -295,7 +295,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
                 return;
             }
 
-            await new PreceptTestSchedule(_settings).RunAsync(
+            await new PreceptTestSchedule(_settings, deadline).RunAsync(
                 selected,
                 async (testClass, test, setupFailure) =>
                 {

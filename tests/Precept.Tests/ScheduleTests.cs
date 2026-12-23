@@ -202,7 +202,8 @@ public class ScheduleTests
         var setupFailures = new List<Exception?>();
         var elapsed = Stopwatch.StartNew();
 
-        // With a free slot the hook has been started by the time this returns, so the run ends during it.
+        HangingSuiteSetupFixture.SetupStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         var schedule = new PreceptTestSchedule(settings).RunAsync(
             TestsIn(settings, typeof(HangingSuiteSetupFixture)),
             (_, _, setupFailure) =>
@@ -212,6 +213,8 @@ public class ScheduleTests
             },
             run.Token);
 
+        // A hook that has not started by the time the run ends never does, and gets no teardown.
+        await HangingSuiteSetupFixture.SetupStarted.Task;
         await run.CancelAsync();
         await schedule;
 
@@ -225,15 +228,47 @@ public class ScheduleTests
     public async Task RunEndAbandonsAHangingTeardown()
     {
         using var run = new CancellationTokenSource();
+        using var deadline = new PreceptRunDeadline(TimeSpan.Zero, debuggerAttached: false, run.Token, TimeSpan.FromMilliseconds(50));
         var settings = SettingsFor(PreceptParallelScope.Class, maxParallelism: 1);
         var elapsed = Stopwatch.StartNew();
 
-        await new PreceptTestSchedule(settings) { TeardownGrace = TimeSpan.FromMilliseconds(50) }.RunAsync(
+        await new PreceptTestSchedule(settings, deadline).RunAsync(
             TestsIn(settings, typeof(HangingSuiteTeardownFixture)),
             (_, _, _) => run.CancelAsync(),
-            run.Token);
+            deadline.Token);
 
         Check.True(elapsed.Elapsed < TimeSpan.FromSeconds(3), $"the hook was not waited for: {elapsed.Elapsed}");
+    }
+
+    [Test("Every teardown hook shares the time left after the run ends")]
+    public async Task TeardownHooksShareOneGrace()
+    {
+        HangingTeardownsFixture.SuiteTeardownStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var run = new CancellationTokenSource();
+        using var deadline = new PreceptRunDeadline(TimeSpan.Zero, debuggerAttached: false, run.Token, TimeSpan.FromSeconds(2));
+        var settings = SettingsFor(PreceptParallelScope.Class, maxParallelism: 1);
+        await using var services = new ServiceCollection()
+            .AddSingleton(settings)
+            .AddSingleton(new PreceptRunPaths(Path.Combine(Path.GetTempPath(), "precept-tests")))
+            .BuildServiceProvider();
+        var executor = new PreceptTestExecutor(services, deadline);
+        var tests = TestsIn(settings, typeof(HangingTeardownsFixture));
+        var elapsed = new Stopwatch();
+
+        await new PreceptTestSchedule(settings, deadline).RunAsync(
+            tests,
+            async (_, test, _) =>
+            {
+                var running = executor.RunAsync(test, deadline.Token);
+                await Task.Delay(100);
+                elapsed.Start();
+                await run.CancelAsync();
+                await running;
+            },
+            deadline.Token);
+
+        Check.True(elapsed.Elapsed < TimeSpan.FromSeconds(3.5), $"two hanging hooks took one grace of 2 s, not two: {elapsed.Elapsed}");
+        await HangingTeardownsFixture.SuiteTeardownStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
     }
 
     [Test("A class whose selected tests are all ignored runs neither of its hooks")]

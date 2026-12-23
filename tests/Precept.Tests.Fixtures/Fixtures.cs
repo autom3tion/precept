@@ -489,8 +489,15 @@ public class ArtifactFixture
 [TestSuite("Hanging suite setup")]
 public class HangingSuiteSetupFixture
 {
+    /// <summary>Set from inside the hook, so that a test can end the run while it is running.</summary>
+    public static TaskCompletionSource SetupStarted { get; set; } = new();
+
     [BeforeSuite]
-    public static Task BeforeSuite() => Task.Delay(TimeSpan.FromSeconds(5));
+    public static Task BeforeSuite()
+    {
+        SetupStarted.TrySetResult();
+        return Task.Delay(TimeSpan.FromSeconds(5));
+    }
 
     [AfterSuite]
     public static void AfterSuite() => Journal.Add("after-hanging-setup");
@@ -517,6 +524,37 @@ public class HangingTestTeardownFixture
     public Task AfterTest() => Task.Delay(TimeSpan.FromSeconds(5));
 
     [Test("Passes, then its hook hangs")]
+    public void Passes()
+    {
+    }
+
+    [Test("Skips itself, then its hook hangs")]
+    public void Skips() => throw new PreceptIgnoreException("not on this environment");
+
+    [Test("Reaches no verdict, then its hook hangs")]
+    public void IsInconclusive() => throw new PreceptInconclusiveException("no data to check");
+
+    [Test("Fails, then its hook hangs")]
+    public void Fails() => throw new InvalidOperationException("what actually went wrong");
+}
+
+[TestSuite("Hanging teardown at both levels")]
+public class HangingTeardownsFixture
+{
+    /// <summary>Set by the suite's hook as it starts, for a test that has to know it was reached.</summary>
+    public static TaskCompletionSource SuiteTeardownStarted { get; set; } = new();
+
+    [AfterTest]
+    public Task AfterTest() => Task.Delay(TimeSpan.FromSeconds(6));
+
+    [AfterSuite]
+    public static Task AfterSuite()
+    {
+        SuiteTeardownStarted.TrySetResult();
+        return Task.Delay(TimeSpan.FromSeconds(6));
+    }
+
+    [Test("Passes")]
     public void Passes()
     {
     }

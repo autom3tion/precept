@@ -22,6 +22,19 @@ internal sealed record PreceptTestResult
     public IReadOnlyCollection<PreceptArtifact> Artifacts { get; init; } = [];
 }
 
+/// <summary>How a setup hook ended, for a caller that has to know whether there is something to tear down.</summary>
+internal enum PreceptHookOutcome
+{
+    /// <summary>The run ended first, and the hook will not start.</summary>
+    NotStarted,
+
+    /// <summary>The hook ran to its end.</summary>
+    Finished,
+
+    /// <summary>The hook was still running when the run ended, and goes on in the background.</summary>
+    Abandoned,
+}
+
 /// <summary>
 /// Runs test cases: creates the instance, drives the scenario hooks, applies timeout and retry
 /// policy, and turns whatever the test threw into a <see cref="PreceptOutcome"/>.
@@ -29,7 +42,7 @@ internal sealed record PreceptTestResult
 /// <param name="services">The run's root container; every attempt gets a scope of it.</param>
 /// <param name="deadline">
 /// The run's clock, when the caller has one, so a test the run cut off can say so rather than
-/// report a bare cancellation.
+/// report a bare cancellation, and an <c>[AfterTest]</c> hook has a limit once the run has ended.
 /// </param>
 /// <param name="debuggerAttached">
 /// Whether a debugger is attached, asked once per attempt. A parameter rather than a read of
@@ -44,9 +57,6 @@ internal sealed class PreceptTestExecutor(
 {
     private readonly Func<bool> _debuggerAttached = debuggerAttached ?? (static () => Debugger.IsAttached);
 
-    /// <summary>How long an <c>[AfterTest]</c> hook may go on once the run has ended.</summary>
-    internal TimeSpan TeardownGrace { get; init; } = PreceptRunDeadline.TeardownGrace;
-
     /// <summary>Runs the class-level <c>[BeforeSuite]</c> hook, if present.</summary>
     public static Task RunBeforeFeatureAsync(PreceptTestClass testClass) =>
         testClass.BeforeFeature is null ? Task.CompletedTask : InvokeAsync(testClass.BeforeFeature, instance: null, arguments: null);
@@ -56,32 +66,69 @@ internal sealed class PreceptTestExecutor(
         testClass.AfterFeature is null ? Task.CompletedTask : InvokeAsync(testClass.AfterFeature, instance: null, arguments: null);
 
     /// <summary>
-    /// Runs a lifecycle hook under the run's token, and <paramref name="grace"/> past it. Returns false
-    /// when the hook was still going after that and was abandoned; what the hook throws is thrown here.
+    /// Runs a setup hook until the run ends, and never starts one after that. What the hook throws is
+    /// thrown here.
+    /// </summary>
+    /// <remarks>
+    /// The hook waits for a thread, and the run can end during that wait. A setup that started then
+    /// could run after its own teardown, and leave behind what it created.
+    /// </remarks>
+    /// <param name="hook">The hook.</param>
+    /// <param name="abandonedFailure">Told what an abandoned hook threw later, if it did.</param>
+    /// <param name="runToken">The run's token.</param>
+    internal static async Task<PreceptHookOutcome> RunSetupHookAsync(
+        Func<Task> hook,
+        Action<Exception> abandonedFailure,
+        CancellationToken runToken)
+    {
+        // Claimed once, by the hook as it starts or by this method as it gives up. The token alone
+        // would leave a gap between the hook's look at it and its first line.
+        var claimed = 0;
+
+        var work = Task.Run(
+            () => runToken.IsCancellationRequested || Interlocked.CompareExchange(ref claimed, 1, 0) != 0
+                ? Task.CompletedTask
+                : hook(),
+            CancellationToken.None);
+
+        var finished = await FinishedAsync(work, abandonedFailure, runToken).ConfigureAwait(false);
+
+        if (Interlocked.CompareExchange(ref claimed, 1, 0) == 0)
+        {
+            return PreceptHookOutcome.NotStarted;
+        }
+
+        return finished ? PreceptHookOutcome.Finished : PreceptHookOutcome.Abandoned;
+    }
+
+    /// <summary>
+    /// Runs a teardown hook until <paramref name="teardownToken"/> is cancelled. Returns false when the
+    /// hook was still going then and was abandoned; what the hook throws is thrown here.
+    /// </summary>
+    /// <remarks>
+    /// A hook reached after the time is up is started all the same and not waited for: some of the
+    /// cleanup is better than none, and the run is no longer held open for it.
+    /// </remarks>
+    /// <param name="hook">The hook.</param>
+    /// <param name="abandonedFailure">Told what an abandoned hook threw later, if it did.</param>
+    /// <param name="teardownToken">See <see cref="PreceptRunDeadline.TeardownToken"/>.</param>
+    internal static Task<bool> RunTeardownHookAsync(
+        Func<Task> hook,
+        Action<Exception> abandonedFailure,
+        CancellationToken teardownToken) =>
+        FinishedAsync(Task.Run(hook, CancellationToken.None), abandonedFailure, teardownToken);
+
+    /// <summary>
+    /// Waits for a hook until the token is cancelled, and says whether it finished. The hook is on the
+    /// thread pool, so that one that blocks its thread can be abandoned too.
     /// </summary>
     /// <remarks>
     /// Raced for the reason a test body is, see <see cref="WithinTimeoutAsync"/>: no hook is handed the
     /// token, so a limit that only cancelled it would leave one that never returns holding the run open.
     /// </remarks>
-    /// <param name="hook">The hook.</param>
-    /// <param name="grace">How long it may go on once the run has ended; zero for a hook nothing is waiting on then.</param>
-    /// <param name="abandonedFailure">Told what an abandoned hook threw later, if it did.</param>
-    /// <param name="runToken">The run's token.</param>
-    internal static async Task<bool> RunHookAsync(
-        Func<Task> hook,
-        TimeSpan grace,
-        Action<Exception> abandonedFailure,
-        CancellationToken runToken)
+    private static async Task<bool> FinishedAsync(Task work, Action<Exception> abandonedFailure, CancellationToken token)
     {
-        // On the thread pool, so that a hook that blocks its thread can be abandoned too.
-        var work = Task.Run(hook, CancellationToken.None);
-
-        await work.WaitAsync(runToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-
-        if (!work.IsCompleted && grace > TimeSpan.Zero)
-        {
-            await work.WaitAsync(grace, CancellationToken.None).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        }
+        await work.WaitAsync(token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
         if (work.IsCompleted)
         {
@@ -299,15 +346,30 @@ internal sealed class PreceptTestExecutor(
         {
             try
             {
-                var finished = await RunHookAsync(
+                var finished = await RunTeardownHookAsync(
                     () => InvokeAsync(test.DeclaringClass.AfterScenario, instance, arguments: null),
-                    TeardownGrace,
                     late => context.Log($"The abandoned [AfterTest] hook later failed: {late.Message}"),
-                    cancellationToken).ConfigureAwait(false);
+                    deadline?.TeardownToken ?? CancellationToken.None).ConfigureAwait(false);
 
                 if (!finished)
                 {
-                    throw RunEnded("[AfterTest] hook was cut off");
+                    var cutOff = RunEnded("[AfterTest] hook was cut off");
+
+                    if (context.Outcome is PreceptOutcome.Failed)
+                    {
+                        context.Log(cutOff.Message);
+                    }
+                    else
+                    {
+                        // Unlike a hook that throws, this fails a skipped or inconclusive test too: the
+                        // cleanup is still going, and what it holds may be left behind.
+                        if (context.Outcome is not PreceptOutcome.Passed)
+                        {
+                            context.Log($"The test was {context.Outcome} before its [AfterTest] hook was cut off: {skipReason ?? context.Failure?.Message}");
+                        }
+
+                        (context.Outcome, context.Failure, skipReason) = (PreceptOutcome.Failed, cutOff, null);
+                    }
                 }
             }
             catch (Exception ex)

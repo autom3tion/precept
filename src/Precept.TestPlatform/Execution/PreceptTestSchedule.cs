@@ -5,13 +5,15 @@ namespace Precept.TestPlatform.Execution;
 /// <c>PreceptTestFramework</c> because the scheduling rules are worth testing on their own, and the
 /// framework's half of a run needs platform types that a test cannot construct.
 /// </summary>
-internal sealed class PreceptTestSchedule(PreceptSettings settings)
+/// <param name="settings">The run's settings.</param>
+/// <param name="deadline">
+/// The run's clock, which limits <c>[AfterSuite]</c> hooks once the run has ended. Without one they are
+/// waited for.
+/// </param>
+internal sealed class PreceptTestSchedule(PreceptSettings settings, PreceptRunDeadline? deadline = null)
 {
     private readonly int _maxParallelism = Math.Max(1, settings.MaxParallelism);
     private readonly PreceptParallelScope _scope = settings.ParallelScope;
-
-    /// <summary>How long an <c>[AfterSuite]</c> hook may go on once the run has ended.</summary>
-    internal TimeSpan TeardownGrace { get; init; } = PreceptRunDeadline.TeardownGrace;
 
     /// <summary>
     /// Runs <paramref name="tests"/>, grouped back under their declaring class so feature-level
@@ -124,15 +126,18 @@ internal sealed class PreceptTestSchedule(PreceptSettings settings)
                     return;
                 }
 
-                // No grace: the tests it is setting up for will not run. Abandoning it is not a setup
-                // failure either, so the executor reports each test as not run, with the run's reason.
-                var finished = await PreceptTestExecutor.RunHookAsync(
+                // Not waited for past the run's end: the tests it is setting up for will not run.
+                // Abandoning it is not a setup failure either, so the executor reports each test as not
+                // run, with the run's reason.
+                var outcome = await PreceptTestExecutor.RunSetupHookAsync(
                     () => PreceptTestExecutor.RunBeforeFeatureAsync(testClass),
-                    grace: TimeSpan.Zero,
                     late => ReportHook(testClass, "[BeforeSuite]", $"was abandoned and later failed: {late.Message}"),
                     cancellationToken).ConfigureAwait(false);
 
-                if (!finished)
+                // One that never got to start leaves nothing to tear down.
+                setupStarted = outcome is not PreceptHookOutcome.NotStarted;
+
+                if (outcome is PreceptHookOutcome.Abandoned)
                 {
                     ReportHook(testClass, "[BeforeSuite]", "was still running when the run ended, and was abandoned.");
                 }
@@ -165,18 +170,17 @@ internal sealed class PreceptTestSchedule(PreceptSettings settings)
         {
             await GatedAsync(gate, async () =>
             {
-                var finished = await PreceptTestExecutor.RunHookAsync(
+                var finished = await PreceptTestExecutor.RunTeardownHookAsync(
                     () => PreceptTestExecutor.RunAfterFeatureAsync(testClass),
-                    TeardownGrace,
                     late => ReportHook(testClass, "[AfterSuite]", $"was abandoned and later failed: {late.Message}"),
-                    cancellationToken).ConfigureAwait(false);
+                    deadline?.TeardownToken ?? CancellationToken.None).ConfigureAwait(false);
 
                 if (!finished)
                 {
                     ReportHook(
                         testClass,
                         "[AfterSuite]",
-                        string.Create(CultureInfo.InvariantCulture, $"was still running {TeardownGrace.TotalSeconds:0.###} s after the run ended, and was abandoned."));
+                        string.Create(CultureInfo.InvariantCulture, $"had not finished {deadline?.TeardownGrace.TotalSeconds:0.###} s after the run ended, and was abandoned."));
                 }
             }).ConfigureAwait(false);
         }
