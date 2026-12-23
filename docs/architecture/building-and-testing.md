@@ -102,6 +102,9 @@ What would tie a check to the machine is passed in instead:
 - **It is a separate consumer**, deliberately outside `Precept.slnx`, with no `ProjectReference` into `src/`. It is restored from `artifacts/packages` against a cold cache (`NUGET_PACKAGES=artifacts/package-cache`).
 - **Do not tidy away its empty `Directory.Build.props` and `Directory.Packages.props`**, or the source mapping in its `NuGet.config`. They stop repo-root settings leaking in.
 
+`eng/verify-packages.sh` requests HTML and TRX in the same consumer run and checks both files.
+A build alone would miss a writer whose registration no longer reaches the generated entry point.
+
 ### The templates
 
 The templates are the one package nothing else compiles. So `eng/verify-packages.sh` scaffolds both `dotnet new` templates from the packed `Precept.Templates`, into a private template hive and never the machine's, then builds and lists them.

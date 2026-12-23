@@ -397,8 +397,8 @@ it did.
 
 ## Results, attachments and exit codes
 
-`--report-trx` is available in every Precept suite: the TRX writer is a dependency of
-`Precept.TestPlatform`, so there is nothing to install for it. The file carries the declaring class, each test's categories, the lines it logged, and its failure split
+`--report-trx` is available in every suite that uses the generated entry point: the TRX writer is a
+dependency of `Precept.TestPlatform`, so there is nothing to install for it. The file carries the declaring class, each test's categories, the lines it logged, and its failure split
 into message and stack trace. The logged lines include the Gherkin step trace.
 
 Recorded files (screenshots, Playwright traces, videos) are copied next to the `.trx` and listed as

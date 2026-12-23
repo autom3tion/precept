@@ -44,6 +44,13 @@ Three rules hold the design together:
 
 For a dashboard connecting partway through a run, `DashboardFeed` and `DashboardSnapshot` preserve the order of the initial rows and live events. See [the dashboard feed](dashboard.md#the-feed-on-the-runs-side).
 
+## HTML and TRX reports
+
+`Precept.TestPlatform` references both MTP writers so their `buildTransitive` props register them in
+the consumer's generated entry point. Registering them again in `AddPrecept` would duplicate those
+hooks. HTML reads the ordinary test nodes, including `StandardOutputProperty` for Gherkin steps.
+Only TRX needs the extra properties gated by `PreceptTrxReportCapability`.
+
 ## Services and the project's startup
 
 **`AddPrecept` does not build settings or services at registration time.** It does so inside `RegisterTestFramework`'s factory (`PreceptTestApplication.cs`), because `--precept-environment` decides which `precept.{env}.json` overlay is loaded, and the command line has not been parsed at registration.

@@ -14,6 +14,9 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Testing.Platform" />
 
+    <!-- Like TRX, HTML registers through buildTransitive so consumers can opt in with the report-html option. -->
+    <PackageReference Include="Microsoft.Testing.Extensions.HtmlReport" />
+
     <!--
       The properties a TRX report wants on every node — class name, categories, exception. Compiled
       against directly by PreceptTrxReportCapability, so it stays referenced in its own right rather

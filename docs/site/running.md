@@ -29,6 +29,23 @@ It covers the environment, filters, parallelism, retries and each reporter, chos
 To see tests start and finish, and read their logs while they run, start
 [`precept-dashboard`](dashboard.md) before running the suite.
 
+## HTML and TRX reports
+
+With the generated entry point, `Precept.TestPlatform` includes both report writers. Use
+`--report-html` for an interactive file you can open in a browser, `--report-trx` for a pipeline
+that publishes test results, or both together. Neither file is written by default.
+
+```bash
+dotnet test --project Checkout.Tests/Checkout.Tests.csproj -- --report-html
+dotnet run --project Checkout.Tests -- --report-html --report-html-filename checkout.html --report-trx
+```
+
+The runner prints the report paths at the end of the run. Use `--results-directory` to choose
+the folder. The HTML report includes test logs and failure details. It lists screenshot paths
+without embedding the images, so keep the [artifacts](artifacts-and-logging.md) when sharing a run. The file also holds your user
+name, the machine name and the path of the test app, so check that before you send it outside your team.
+Microsoft.Testing.Platform marks the HTML format and its options as experimental.
+
 ## When something goes wrong
 
 Run the one test again, with everything it says:

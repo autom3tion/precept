@@ -33,6 +33,9 @@ flowchart TD
 
 The contract, `IPreceptReporter`, is in `src/Precept.Core/Reporting`. The pipeline is in `src/Precept.TestPlatform/Reporting`, and each shipped reporter is a `src/Precept.Reporting.*` project. The run's record and live feed are not reporters: [dashboard.md](dashboard.md) covers them.
 
+[HTML and TRX reports](runner.md#html-and-trx-reports) come from the platform. They bypass the dispatcher,
+so neither `Reporting:Enabled` nor the CI gate affects them.
+
 Three rules to keep:
 
 1. **Reporting never touches the execution path.** No test waits for a destination.

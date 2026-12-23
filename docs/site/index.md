@@ -72,12 +72,12 @@ things to register.
 Precept is built on
 [Microsoft.Testing.Platform](https://learn.microsoft.com/dotnet/core/testing/microsoft-testing-platform-intro)
 (MTP), and implements its `ITestFramework` interface. Precept decides how tests are found, scheduled,
-retried and reported. The platform makes them run under `dotnet test`, `dotnet run`, IDE test explorers
-and TRX reporting.
+retried and reported. The platform makes them run under `dotnet test`, `dotnet run`, IDE test explorers,
+and write HTML and TRX reports.
 
 ```mermaid
 flowchart TD
-    accTitle: C# test classes, and feature files compiled into the same kind of class, run through Precept on Microsoft.Testing.Platform, which serves dotnet test, IDEs and TRX files
+    accTitle: C# test classes, and feature files compiled into the same kind of class, run through Precept on Microsoft.Testing.Platform, which serves dotnet test, IDEs and report files
     feature["<b>.feature files</b><br/>optional"]
     code["<b>C# test classes</b><br/>[TestSuite] and [Test]"]
     generated["<b>Generated test classes</b><br/>the same attributes"]
@@ -85,7 +85,7 @@ flowchart TD
     platform["<b>Microsoft.Testing.Platform</b><br/>hosts the run"]
     cli["<b>dotnet test</b><br/>and dotnet run"]
     ide["<b>Test explorers</b><br/>in your IDE"]
-    trx["<b>TRX file</b><br/>for a pipeline"]
+    files["<b>Report files</b><br/>HTML and TRX"]
 
     feature -->|"Precept.Reqnroll, at build"| generated
     code --> precept
@@ -93,7 +93,7 @@ flowchart TD
     precept --> platform
     platform --> cli
     platform --> ide
-    platform --> trx
+    platform --> files
 ```
 
 - [Configuration](configuration.md): `precept.json`, overlays, and settings of your own.

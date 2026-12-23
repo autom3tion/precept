@@ -165,8 +165,8 @@ suite with environments and a first test already in place; see
 Precept is built on
 [Microsoft.Testing.Platform](https://learn.microsoft.com/dotnet/core/testing/microsoft-testing-platform-intro)
 (MTP), and implements its `ITestFramework` interface. Precept decides how tests are found, scheduled,
-retried and reported. The platform makes them run under `dotnet test`, `dotnet run`, IDE test explorers
-and TRX reporting.
+retried and reported. The platform makes them run under `dotnet test`, `dotnet run`, IDE test explorers,
+and write HTML and TRX reports.
 
 ```mermaid
 flowchart TD
@@ -176,7 +176,7 @@ flowchart TD
     runner["<b>Precept.TestPlatform</b><br/>finds, schedules, retries"]
     mtp["<b>Microsoft.Testing.Platform</b>"]
     reporters["<b>Precept.Reporting.*</b><br/>ReportPortal, Teams<br/>Azure DevOps"]
-    outputs["dotnet test, dotnet run<br/>IDE test explorers<br/>TRX reports"]
+    outputs["dotnet test, dotnet run<br/>IDE test explorers<br/>HTML and TRX reports"]
 
     feature -->|"Precept.Reqnroll"| classes
     modules -.->|"used by"| classes

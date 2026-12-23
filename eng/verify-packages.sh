@@ -176,23 +176,22 @@ echo
 echo "==> Running the consumer's tests"
 # Microsoft.Testing.Platform's `dotnet test` takes the project via --project, not positionally.
 #
-# --report-trx is asked for here rather than in a check of its own: the TRX writer is a dependency of
-# Precept.TestPlatform, and the consumer above deliberately references nothing else, so a run that
-# does not understand the option is a run in which that dependency stopped flowing. A TRX is what
-# Azure DevOps' Tests tab and the VS Code extension read a run's outcomes out of, and the failure is
-# an unrecognised option rather than a missing file — loud, but only if something asks.
-trx_dir="$repo_root/artifacts/package-tests-results"
-rm -rf "$trx_dir"
+# The consumer relies on Precept.TestPlatform to bring in both writers and register their options.
+report_dir="$repo_root/artifacts/package-tests-results"
+rm -rf "$report_dir"
 
 dotnet test --project "$project" --no-restore --configuration Release \
 	${restore_args[@]+"${restore_args[@]}"} \
-	-- --results-directory "$trx_dir" --report-trx --report-trx-filename package-tests.trx
+	-- --results-directory "$report_dir" \
+	--report-trx --report-trx-filename package-tests.trx \
+	--report-html --report-html-filename package-tests.html
 
-if [[ ! -f "$trx_dir/package-tests.trx" ]]; then
-	echo "FAILED: --report-trx wrote no TRX." >&2
-	echo "Microsoft.Testing.Extensions.TrxReport is not reaching consumers of Precept.TestPlatform." >&2
-	exit 1
-fi
+for format in trx html; do
+	if [[ ! -s "$report_dir/package-tests.$format" ]]; then
+		echo "FAILED: --report-$format did not write a non-empty package-tests.$format." >&2
+		exit 1
+	fi
+done
 
 # The templates are the one package whose contents the build never compiles: `dotnet new` copies
 # them, so a starter test that stopped compiling — an API renamed under it, a version left behind —

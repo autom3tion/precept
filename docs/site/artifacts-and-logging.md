@@ -77,6 +77,9 @@ Precept implements the platform's `ITrxReportCapability`, so a TRX also carries:
 - the lines it logged, as `<StdOut>`
 - its failure, split into `<ErrorInfo><Message>` and `<StackTrace>`
 
+An [HTML report](running.md#html-and-trx-reports) carries the same log and failure, but only the paths of
+the recorded files.
+
 ## The run record
 
 Every local run also writes a small record of itself, in `PreceptRuns` next to the built test app, for
