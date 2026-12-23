@@ -570,6 +570,21 @@ public class ExecutionTests
         Check.True(Journal.Read().Contains("after-run"), "a setup that failed halfway is the one most in need of its teardown");
     }
 
+    [Test("A before hook that failed fails every later request too, without running again")]
+    public async Task RunHooksFailureIsRemembered()
+    {
+        Journal.Clear();
+        var hooks = new PreceptRunHooks(new RecordingStartup { FailBeforeRun = true }, Services);
+
+        var first = await Check.ThrowsAsync<InvalidOperationException>(() => hooks.StartAsync(), "the first request sees the failure");
+        var second = await Check.ThrowsAsync<InvalidOperationException>(() => hooks.StartAsync(), "and so does the next one");
+        await hooks.FinishAsync();
+
+        Check.Equal(first.Message, second.Message, "with the same cause");
+        Check.Equal(1, Journal.Read().Count(e => e == "before-run"), "the hook itself ran once");
+        Check.Equal(1, Journal.Read().Count(e => e == "after-run"), "and its teardown is still owed");
+    }
+
     [Test("A project without a startup has no hooks to run")]
     public async Task RunHooksWithoutStartup()
     {

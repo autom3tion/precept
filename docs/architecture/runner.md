@@ -56,6 +56,8 @@ For a dashboard connecting partway through a run, `DashboardFeed` and `Dashboard
 
 **A `BeforeRunAsync` that throws fails every selected test** with its exception, the way a broken `[BeforeSuite]` fails its class. It must not propagate, by the first rule above.
 
+`PreceptRunHooks` keeps the failure and gives it to every later run request in the session, without calling the hook again. An IDE gets a new framework per request, but the platform's hot reload sends several requests to one, and the second would otherwise run its tests against an environment that was never prepared.
+
 ## Discovery of asynchronous methods
 
 `PreceptTestDiscoverer.EnsureRunnable` checks both tests and hooks. Reflection reports `void` for
