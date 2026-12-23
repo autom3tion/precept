@@ -127,6 +127,8 @@ A class has at most one hook of each kind, counting those it inherits, and a hoo
 Discovery is strict. If something is wrong with the assembly, the session fails with the cause on
 the console rather than running the tests it could see. These stop it:
 
+- a test or hook declared `async void`. Use `async Task` or `async ValueTask` so Precept can wait for
+  the method to finish and report any failure. Synchronous methods can still return `void`.
 - a hook with the wrong shape
 - a test that takes parameters and has no `[TestCase]` to supply them
 - types that cannot be loaded, for example because a referenced assembly is missing from the output

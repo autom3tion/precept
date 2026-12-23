@@ -75,6 +75,10 @@ Two simpler ways do not work:
 
 **Its subjects must never be discovered as tests themselves.** They carry real attributes and fail on purpose, so they live in `tests/Precept.Tests.Fixtures`, a plain library with `<IsTestingPlatformApplication>false</IsTestingPlatformApplication>`.
 
+Invalid method signatures in `DiscoveryTests`, including `async void` tests and hooks, live in nested
+classes without `[TestSuite]`. Calling `DiscoverType` directly lets the test inspect the discovery error
+without preventing the framework's own suite from starting.
+
 ### The MCP server's checks
 
 `ArchitectureTests` reads the direct project declarations under `src/*/*.csproj`. Packable libraries supply the expected MCP catalogue, including the runner and Core. Tools and templates have their own installation checks. If project references or packaging properties move into imports, update discovery too.

@@ -252,6 +252,29 @@ public class DiscoveryTests
                 "an int-returning method is not runnable").Message,
             "the message states the requirement");
 
+    [Test("Discovery rejects an async void test before it can pass prematurely")]
+    public void RejectsAsyncVoidTest()
+    {
+        var failure = Check.Throws<InvalidOperationException>(
+            () => PreceptTestDiscoverer.DiscoverType(typeof(AsyncVoidTest), Settings),
+            "the runner cannot await an async void test");
+
+        Check.Contains("AsyncVoidTest.Scenario", failure.Message, "the message identifies the test");
+        Check.Contains("async void", failure.Message, "the message explains the problem");
+        Check.Contains("Task or ValueTask", failure.Message, "the message explains how to fix it");
+    }
+
+    [Test("Discovery rejects an async void lifecycle hook")]
+    public void RejectsAsyncVoidHook()
+    {
+        var failure = Check.Throws<InvalidOperationException>(
+            () => PreceptTestDiscoverer.DiscoverType(typeof(AsyncVoidHook), Settings),
+            "the runner cannot await an async void hook");
+
+        Check.Contains("AsyncVoidHook.Setup", failure.Message, "the message identifies the hook");
+        Check.Contains("async void", failure.Message, "the message explains the problem");
+    }
+
     [Test("A non-static feature hook is rejected")]
     public void RejectsInstanceFeatureHook() =>
         Check.Contains(
@@ -302,6 +325,23 @@ public class DiscoveryTests
     {
         [Test]
         public int Scenario() => 42;
+    }
+
+    private class AsyncVoidTest
+    {
+        [Test]
+        public async void Scenario() => await Task.Yield();
+    }
+
+    private class AsyncVoidHook
+    {
+        [BeforeTest]
+        public async void Setup() => await Task.Yield();
+
+        [Test]
+        public void Scenario()
+        {
+        }
     }
 
     private class InstanceFeatureHook

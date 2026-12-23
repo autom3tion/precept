@@ -56,6 +56,16 @@ For a dashboard connecting partway through a run, `DashboardFeed` and `Dashboard
 
 **A `BeforeRunAsync` that throws fails every selected test** with its exception, the way a broken `[BeforeSuite]` fails its class. It must not propagate, by the first rule above.
 
+## Discovery of asynchronous methods
+
+`PreceptTestDiscoverer.EnsureRunnable` checks both tests and hooks. Reflection reports `void` for
+both synchronous and `async void` methods. The compiler's `AsyncStateMachineAttribute` distinguishes
+the latter. Discovery rejects them because the executor could otherwise report a pass at the first
+incomplete await and miss a later exception.
+
+MTP can still send a request after session creation reports a discovery error. The framework
+completes that request without repeating discovery, which would let the exception escape the host.
+
 ## Two filters
 
 Both use the same expression language, `TestFilterExpression` in Core, but at different stages:

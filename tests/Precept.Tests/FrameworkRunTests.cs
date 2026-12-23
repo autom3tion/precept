@@ -17,6 +17,26 @@ public class FrameworkRunTests
 {
     private const string Complete = "complete";
 
+    [Test("Requests after failed discovery complete without repeating the failure")]
+    public async Task FailedDiscoveryCompletesRequests()
+    {
+        var session = new Session(assembly: new UnloadableAssembly());
+        var result = await session.TryOpenAsync();
+        Check.False(result.IsSuccess, "discovery must fail the session");
+        await session.ListAsync();
+        await session.RunAsync();
+        await session.CloseAsync();
+
+        Sequence([Complete, Complete], session.Log, "both requests complete without starting a run");
+    }
+
+    private sealed class UnloadableAssembly : Assembly
+    {
+        public override AssemblyName GetName() => new("Unloadable");
+
+        public override Type[] GetTypes() => throw new TypeLoadException("Missing dependency");
+    }
+
     [Test("A run's events come in order")]
     public async Task EventsComeInOrder()
     {
@@ -155,7 +175,8 @@ public class FrameworkRunTests
             bool failSetup = false,
             PreceptDashboardMode dashboard = PreceptDashboardMode.Never,
             string? recordDirectory = null,
-            bool withOutput = true)
+            bool withOutput = true,
+            Assembly? assembly = null)
         {
             var settings = new PreceptSettings
             {
@@ -172,7 +193,7 @@ public class FrameworkRunTests
                 .BuildServiceProvider();
 
             Framework = new PreceptTestFramework(
-                typeof(BasicFixture).Assembly,
+                assembly ?? typeof(BasicFixture).Assembly,
                 settings,
                 services,
                 new RecordingStartup { FailBeforeRun = failSetup, Write = Add },
@@ -206,9 +227,12 @@ public class FrameworkRunTests
 
         public IReadOnlyList<string> Reports => Of("report ");
 
+        public Task<CreateTestSessionResult> TryOpenAsync() =>
+            Framework.CreateTestSessionAsync(Make<CreateTestSessionContext>(_uid, CancellationToken.None));
+
         public async Task OpenAsync()
         {
-            var result = await Framework.CreateTestSessionAsync(Make<CreateTestSessionContext>(_uid, CancellationToken.None));
+            var result = await TryOpenAsync();
             Check.True(result.IsSuccess, $"the session opens: {result.ErrorMessage}");
         }
 

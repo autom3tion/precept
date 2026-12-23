@@ -18,6 +18,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
     private readonly PreceptRunObservers _observers;
 
     private IReadOnlyList<PreceptTestClass>? _discovered;
+    private bool _sessionFailed;
     private int _excludedByConfiguration;
 
     public PreceptTestFramework(
@@ -93,10 +94,12 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
             var classes = Discover();
             await _output.ReportConfigurationAsync(classes, _excludedByConfiguration, context.CancellationToken).ConfigureAwait(false);
 
+            _sessionFailed = false;
             return new CreateTestSessionResult { IsSuccess = true };
         }
         catch (Exception ex)
         {
+            _sessionFailed = true;
             return new CreateTestSessionResult
             {
                 IsSuccess = false,
@@ -110,6 +113,13 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
     {
         try
         {
+            // MTP can still send a request after session creation failed. Rediscovery would
+            // throw the same error outside the session's error handler and crash the host.
+            if (_sessionFailed)
+            {
+                return;
+            }
+
             var classes = Discover();
 
             switch (context.Request)

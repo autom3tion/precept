@@ -242,6 +242,13 @@ internal static class PreceptTestDiscoverer
     private static void EnsureRunnable(MethodInfo method)
     {
         var returnType = method.ReturnType;
+        if (returnType == typeof(void) && method.IsDefined(typeof(AsyncStateMachineAttribute), inherit: false))
+        {
+            throw new InvalidOperationException(
+                $"Method '{method.DeclaringType?.FullName}.{method.Name}' is async void. " +
+                "Return Task or ValueTask so Precept can await the test or hook and report failures.");
+        }
+
         var isAwaitable =
             returnType == typeof(void) ||
             returnType == typeof(Task) ||
