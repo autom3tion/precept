@@ -114,7 +114,7 @@ public class CheckoutTests
 | `[Test]` | Marks a method as a test. Optional when `[TestCase]` is present. |
 | `[TestCase(...)]` | One test case per row; values are converted to the parameter types. Implies `[Test]`. |
 | `[TestCategory]` | A tag for filtering and reporting. |
-| `[Ignore]` | Report as skipped without running. |
+| `[Ignore]` | Report as skipped without running, whatever happens to the setup around it. A class whose selected tests are all ignored does not run its `[BeforeSuite]` or `[AfterSuite]`. |
 | `[Retry(n)]` | Rerun on failure up to `n` more times. `[Retry(1)]` gives a failing test one more go. |
 | `[Timeout(ms)]` | Fail if the test overruns. Not enforced under a debugger. See [Retries, timeouts and reporting](execution-model.md#retries-timeouts-and-reporting). |
 | `[NonParallelizable]` | Run alone, with nothing else in flight. |
@@ -123,6 +123,7 @@ public class CheckoutTests
 | `[BeforeTest]` / `[AfterTest]` | Per test. The after-hook runs even on failure. |
 
 A class has at most one hook of each kind, counting those it inherits, and a hook takes no parameters.
+A hook or a test in a base class counts even when it is `private`.
 
 Discovery is strict. If something is wrong with the assembly, the session fails with the cause on
 the console rather than running the tests it could see. These stop it:

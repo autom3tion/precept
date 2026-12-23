@@ -346,6 +346,44 @@ public class AssertionTests
         Check.Contains("Expected the block to pass, but found it still failing", failure.Message, "the message");
     }
 
+    [Test("Eventually retries a timed-out request")]
+    public async Task EventuallyRetriesATimeout()
+    {
+        var attempts = 0;
+
+        // What HttpClient throws for a timeout. The test itself has not been cancelled.
+        await Assert.Eventually(() => ++attempts == 1 ? throw new TaskCanceledException("the request timed out") : attempts, "the job")
+            .Within(TimeSpan.FromSeconds(5))
+            .ToBeEqualAsync(2);
+
+        Check.Equal(2, attempts, "attempts");
+    }
+
+    [Test("Eventually stops when the test is cancelled")]
+    public async Task EventuallyStopsWithTheTest()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var attempts = 0;
+        var test = new PreceptTestContext("test-1", "A test", "Precept.Tests.AssertionTests", "Scenario", [],
+            new ServiceCollection().BuildServiceProvider(), cancellation.Token);
+
+        using (PreceptTestContext.Enter(test))
+        {
+            await Check.ThrowsAsync<OperationCanceledException>(
+                () => Assert.Eventually(Read, "the job").Within(TimeSpan.FromSeconds(5)).ToBeEqualAsync(2),
+                "the test's own cancellation is not a value that has yet to arrive");
+        }
+
+        Check.Equal(1, attempts, "attempts");
+
+        int Read()
+        {
+            attempts++;
+            cancellation.Cancel();
+            throw new OperationCanceledException(cancellation.Token);
+        }
+    }
+
     [Test("ToPassAsync stops when the test is cancelled")]
     public async Task PassStopsWithTheTest()
     {

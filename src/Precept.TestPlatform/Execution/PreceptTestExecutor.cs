@@ -44,6 +44,9 @@ internal sealed class PreceptTestExecutor(
 {
     private readonly Func<bool> _debuggerAttached = debuggerAttached ?? (static () => Debugger.IsAttached);
 
+    /// <summary>How long an <c>[AfterTest]</c> hook may go on once the run has ended.</summary>
+    internal TimeSpan TeardownGrace { get; init; } = PreceptRunDeadline.TeardownGrace;
+
     /// <summary>Runs the class-level <c>[BeforeSuite]</c> hook, if present.</summary>
     public static Task RunBeforeFeatureAsync(PreceptTestClass testClass) =>
         testClass.BeforeFeature is null ? Task.CompletedTask : InvokeAsync(testClass.BeforeFeature, instance: null, arguments: null);
@@ -51,6 +54,49 @@ internal sealed class PreceptTestExecutor(
     /// <summary>Runs the class-level <c>[AfterSuite]</c> hook, if present.</summary>
     public static Task RunAfterFeatureAsync(PreceptTestClass testClass) =>
         testClass.AfterFeature is null ? Task.CompletedTask : InvokeAsync(testClass.AfterFeature, instance: null, arguments: null);
+
+    /// <summary>
+    /// Runs a lifecycle hook under the run's token, and <paramref name="grace"/> past it. Returns false
+    /// when the hook was still going after that and was abandoned; what the hook throws is thrown here.
+    /// </summary>
+    /// <remarks>
+    /// Raced for the reason a test body is, see <see cref="WithinTimeoutAsync"/>: no hook is handed the
+    /// token, so a limit that only cancelled it would leave one that never returns holding the run open.
+    /// </remarks>
+    /// <param name="hook">The hook.</param>
+    /// <param name="grace">How long it may go on once the run has ended; zero for a hook nothing is waiting on then.</param>
+    /// <param name="abandonedFailure">Told what an abandoned hook threw later, if it did.</param>
+    /// <param name="runToken">The run's token.</param>
+    internal static async Task<bool> RunHookAsync(
+        Func<Task> hook,
+        TimeSpan grace,
+        Action<Exception> abandonedFailure,
+        CancellationToken runToken)
+    {
+        // On the thread pool, so that a hook that blocks its thread can be abandoned too.
+        var work = Task.Run(hook, CancellationToken.None);
+
+        await work.WaitAsync(runToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+        if (!work.IsCompleted && grace > TimeSpan.Zero)
+        {
+            await work.WaitAsync(grace, CancellationToken.None).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+
+        if (work.IsCompleted)
+        {
+            await work.ConfigureAwait(false);
+            return true;
+        }
+
+        _ = work.ContinueWith(
+            abandoned => abandonedFailure(Unwrap(abandoned.Exception!.GetBaseException())),
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+
+        return false;
+    }
 
     public async Task<PreceptTestResult> RunAsync(PreceptTestCase test, CancellationToken cancellationToken)
     {
@@ -253,7 +299,16 @@ internal sealed class PreceptTestExecutor(
         {
             try
             {
-                await InvokeAsync(test.DeclaringClass.AfterScenario, instance, arguments: null).ConfigureAwait(false);
+                var finished = await RunHookAsync(
+                    () => InvokeAsync(test.DeclaringClass.AfterScenario, instance, arguments: null),
+                    TeardownGrace,
+                    late => context.Log($"The abandoned [AfterTest] hook later failed: {late.Message}"),
+                    cancellationToken).ConfigureAwait(false);
+
+                if (!finished)
+                {
+                    throw RunEnded("[AfterTest] hook was cut off");
+                }
             }
             catch (Exception ex)
             {

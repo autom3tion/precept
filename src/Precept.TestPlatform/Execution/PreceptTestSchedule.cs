@@ -10,6 +10,9 @@ internal sealed class PreceptTestSchedule(PreceptSettings settings)
     private readonly int _maxParallelism = Math.Max(1, settings.MaxParallelism);
     private readonly PreceptParallelScope _scope = settings.ParallelScope;
 
+    /// <summary>How long an <c>[AfterSuite]</c> hook may go on once the run has ended.</summary>
+    internal TimeSpan TeardownGrace { get; init; } = PreceptRunDeadline.TeardownGrace;
+
     /// <summary>
     /// Runs <paramref name="tests"/>, grouped back under their declaring class so feature-level
     /// hooks run once per class whatever the scope.
@@ -86,7 +89,7 @@ internal sealed class PreceptTestSchedule(PreceptSettings settings)
     /// means the caller holds no slot and every piece of work here takes one for itself; a null gate
     /// means the caller already holds the class's slot and the tests run in order.
     /// </summary>
-    private static async Task RunClassAsync(
+    private async Task RunClassAsync(
         PreceptTestClass testClass,
         IReadOnlyList<PreceptTestCase> tests,
         Func<PreceptTestClass, PreceptTestCase, Exception?, Task> runTest,
@@ -96,23 +99,43 @@ internal sealed class PreceptTestSchedule(PreceptSettings settings)
         Exception? setupFailure = null;
 
         // Set before the hook is called, so one that throws halfway still gets its teardown. A class
-        // reached after the run ended runs neither hook: there is nothing to set up for tests that
-        // will only be reported as not run.
+        // reached after the run ended runs neither hook, and nor does one whose selected tests are all
+        // ignored: there is nothing to set up for tests that will not run.
         var setupStarted = false;
+        var allIgnored = tests.All(test => test.SkipReason is not null);
 
         try
         {
-            await GatedAsync(gate, () =>
+            await GatedAsync(gate, async () =>
             {
                 // Read with the slot in hand: under Test scope the run can end while this class
                 // is still queued for one.
-                if (cancellationToken.IsCancellationRequested)
+                if (allIgnored || cancellationToken.IsCancellationRequested)
                 {
-                    return Task.CompletedTask;
+                    return;
                 }
 
                 setupStarted = true;
-                return PreceptTestExecutor.RunBeforeFeatureAsync(testClass);
+
+                // Without a hook the class goes on at once. A trip through the thread pool here would
+                // give its place in the queue to the next class's setup.
+                if (testClass.BeforeFeature is null)
+                {
+                    return;
+                }
+
+                // No grace: the tests it is setting up for will not run. Abandoning it is not a setup
+                // failure either, so the executor reports each test as not run, with the run's reason.
+                var finished = await PreceptTestExecutor.RunHookAsync(
+                    () => PreceptTestExecutor.RunBeforeFeatureAsync(testClass),
+                    grace: TimeSpan.Zero,
+                    late => ReportHook(testClass, "[BeforeSuite]", $"was abandoned and later failed: {late.Message}"),
+                    cancellationToken).ConfigureAwait(false);
+
+                if (!finished)
+                {
+                    ReportHook(testClass, "[BeforeSuite]", "was still running when the run ended, and was abandoned.");
+                }
             }).ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -133,22 +156,39 @@ internal sealed class PreceptTestSchedule(PreceptSettings settings)
                 GatedAsync(gate, () => runTest(testClass, test, setupFailure)))).ConfigureAwait(false);
         }
 
-        if (!setupStarted)
+        if (!setupStarted || testClass.AfterFeature is null)
         {
             return;
         }
 
         try
         {
-            await GatedAsync(gate, () => PreceptTestExecutor.RunAfterFeatureAsync(testClass))
-                .ConfigureAwait(false);
+            await GatedAsync(gate, async () =>
+            {
+                var finished = await PreceptTestExecutor.RunHookAsync(
+                    () => PreceptTestExecutor.RunAfterFeatureAsync(testClass),
+                    TeardownGrace,
+                    late => ReportHook(testClass, "[AfterSuite]", $"was abandoned and later failed: {late.Message}"),
+                    cancellationToken).ConfigureAwait(false);
+
+                if (!finished)
+                {
+                    ReportHook(
+                        testClass,
+                        "[AfterSuite]",
+                        string.Create(CultureInfo.InvariantCulture, $"was still running {TeardownGrace.TotalSeconds:0.###} s after the run ended, and was abandoned."));
+                }
+            }).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             // Nothing left to attribute this to; surface it rather than swallowing it.
-            Console.Error.WriteLine($"[Precept] [AfterSuite] hook of '{testClass.Type.FullName}' failed: {ex}");
+            ReportHook(testClass, "[AfterSuite]", $"failed: {ex}");
         }
     }
+
+    private static void ReportHook(PreceptTestClass testClass, string hook, string what) =>
+        Console.Error.WriteLine($"[Precept] {hook} hook of '{testClass.Type.FullName}' {what}");
 
     private static async Task GatedAsync(SemaphoreSlim? gate, Func<Task> body)
     {

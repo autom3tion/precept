@@ -40,7 +40,9 @@ internal static class AssertionRunner
                 var value = await subject.GetValueAsync(cancellationToken).ConfigureAwait(false);
                 outcome = await expectation.EvaluateAsync(value, context).ConfigureAwait(false);
             }
-            catch (Exception ex) when (subject.Polls && ex is not OperationCanceledException)
+            // A cancellation that is not the test's own is retried: HttpClient reports a timeout as one.
+            catch (Exception ex) when (subject.Polls &&
+                (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
             {
                 // While waiting for a state, a provider that throws is a state the system has not
                 // reached yet — a service still starting, a row not written. It only becomes the

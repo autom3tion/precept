@@ -61,7 +61,7 @@ Only TRX needs the extra properties gated by `PreceptTrxReportCapability`.
 | `AfterRunAsync` | When the session closes, and only if `BeforeRunAsync` ran | A session that only discovered tests owes no teardown |
 | The root provider is disposed | In `CloseTestSessionAsync`, after `AfterRunAsync` | The project's teardown may still use it |
 
-**A `BeforeRunAsync` that throws fails every selected test** with its exception, the way a broken `[BeforeSuite]` fails its class. It must not propagate, by the first rule above.
+**A `BeforeRunAsync` that throws fails every selected test** with its exception, the way a broken `[BeforeSuite]` fails its class. An ignored test is the exception to both: it never needed the setup, so it stays skipped. It must not propagate, by the first rule above.
 
 `PreceptRunHooks` keeps the failure and gives it to every later run request in the session, without calling the hook again. An IDE gets a new framework per request, but the platform's hot reload sends several requests to one, and the second would otherwise run its tests against an environment that was never prepared.
 
@@ -73,6 +73,8 @@ Only TRX needs the extra properties gated by `PreceptTrxReportCapability`.
 both synchronous and `async void` methods. The compiler's `AsyncStateMachineAttribute` distinguishes
 the latter. Discovery rejects them because the executor could otherwise report a pass at the first
 incomplete await and miss a later exception.
+
+`MethodsOf` adds the private methods of base classes, which `Type.GetMethods` leaves out whatever flags it is given. A private hook in a base class was skipped once with nothing to say so.
 
 MTP can still send a request after session creation reports a discovery error. The framework
 completes that request without repeating discovery, which would let the exception escape the host.
@@ -92,6 +94,7 @@ Both use the same expression language, `TestFilterExpression` in Core, but at di
 
 - **Tests are grouped by declaring class.** `ParallelScope` says whether a unit is a class (the default, its tests run in sequence) or a single test.
 - **`MaxParallelism` bounds the units in flight.**
+- **A class whose selected tests are all ignored runs neither of its hooks.** An ignored suite is often one whose environment is down, and its setup would fail there.
 - **Anything `[NonParallelizable]` runs afterwards, alone.** One such test takes its whole class with it, so the class's hooks still run once.
 
 The default scope matters more than it looks. Reqnroll emits one class per `.feature`, so a two-feature suite has two units however high the limit. That is why the runner reports the effective width at startup.
@@ -138,6 +141,9 @@ A 30-second default per test shipped in the templates once. It was harmless whil
 - **The abandoned body runs on until disposal fails it.** The after hook, verifications and disposal still run, so a failure's diagnostics are captured.
 - **When the run's limit fires**, tests in flight fail with the reason. The schedule stops starting class hooks, but still passes every remaining test to the executor, so each is published as not run. The request completes normally.
 - **A class reads the token once it holds its slot**, not before it queues for one. Under `Test` scope the run can end during that wait, and a `[BeforeSuite]` checked too early set up a class whose tests never ran. `[AfterSuite]` follows whether setup started, not the token, so a class that was set up is always torn down.
+- **Lifecycle hooks are raced too** (`RunHookAsync`), for the same reason as the body. `[BeforeSuite]` is abandoned at once. That is not a setup failure: its tests go to the executor, which reports them as not run. `[AfterTest]` and `[AfterSuite]` get `PreceptRunDeadline.TeardownGrace` past the end of the run, because cleaning up is what is still wanted then.
+- **A class without a hook never goes through the thread pool for it.** The trip gave up its place at the gate, and under `Test` scope the next class's setup ran before its tests.
+- **`BeforeRunAsync` and `AfterRunAsync` are not covered.** The first belongs to the session and is awaited by every later request, and the second runs after the deadline is disposed.
 - **No limit of any kind is enforced while `Debugger.IsAttached`**, because the clock keeps running at a breakpoint. The executor takes it as a `Func<bool>` so the rule is testable.
 
 ## Source location

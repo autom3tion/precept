@@ -83,6 +83,31 @@ public class FrameworkRunTests
         Check.True(session.Log.Contains("after-run"), "whatever the setup managed to start is still torn down");
     }
 
+    [Test("An ignored test is skipped, not failed, when the project's setup fails")]
+    public async Task FailedSetupLeavesIgnoredTestsSkipped()
+    {
+        var session = new Session(failSetup: true, filter: "class:*BasicFixture and (name:Passes or name:Marked*)");
+        await session.OpenAsync();
+        await session.RunAsync();
+        await session.CloseAsync();
+
+        Sequence(["Passes Failed", "Marked ignore Skipped"], session.Bus, "it was never going to need the setup");
+    }
+
+    [Test("An ignored test is skipped, not failed, when its class's setup fails")]
+    public async Task FailedSuiteSetupLeavesIgnoredTestsSkipped()
+    {
+        var session = new Session(filter: "class:*PartlyIgnoredFixture");
+        await session.OpenAsync();
+        await session.RunAsync();
+        await session.CloseAsync();
+
+        Sequence(
+            ["Needs the environment InProgress", "Needs the environment Failed", "Ignored beside it InProgress", "Ignored beside it Skipped"],
+            session.Bus,
+            "only the test that needed the setup fails with it");
+    }
+
     [Test("Listing tests starts nothing")]
     public async Task DiscoveryStartsNothing()
     {
@@ -176,7 +201,8 @@ public class FrameworkRunTests
             PreceptDashboardMode dashboard = PreceptDashboardMode.Never,
             string? recordDirectory = null,
             bool withOutput = true,
-            Assembly? assembly = null)
+            Assembly? assembly = null,
+            string filter = "class:*BasicFixture and (name:Passes or name:Fails)")
         {
             var settings = new PreceptSettings
             {
@@ -197,7 +223,7 @@ public class FrameworkRunTests
                 settings,
                 services,
                 new RecordingStartup { FailBeforeRun = failSetup, Write = Add },
-                TestFilterExpression.Parse("class:*BasicFixture and (name:Passes or name:Fails)"),
+                TestFilterExpression.Parse(filter),
                 listJsonPath: null,
                 selectedIds: null,
                 trxReport: null,

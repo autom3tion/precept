@@ -106,7 +106,14 @@ a loop that never exits. One ceiling on the whole run is enough for that. `"RunT
 
 - every test still running is cut off and reported as failed with the reason,
 - every test not yet started is reported as failed without running,
+- a `[BeforeSuite]` still running is abandoned, and the tests of its class are reported as not run,
+- an `[AfterTest]` or `[AfterSuite]` gets another 30 seconds to finish cleaning up, and is then
+  abandoned. A test whose `[AfterTest]` never finished is reported as failed. A hung `[AfterSuite]` is
+  named on the console,
 - the runner writes one line saying the run was over time.
+
+The limit does not cover `BeforeRunAsync` and `AfterRunAsync` in your [startup](startup.md). Give a
+wait in either a limit of its own.
 
 The TRX and the reporters get a verdict for everything the run selected, which a build agent
 killing the process would never give them.

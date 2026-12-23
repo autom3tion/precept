@@ -196,14 +196,21 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
             return;
         }
 
-        await FlushAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            // Whatever became of the last results: nothing else ever closes the run, and one left open
+            // reads as in progress in Azure DevOps for good.
+            await _client.PatchAsync(
+                _client.Url($"test/runs/{_runId}"),
+                new { state = "Completed", completedDate = Timestamp(run.EndTime), comment = Unfiled() },
+                cancellationToken).ConfigureAwait(false);
 
-        await _client.PatchAsync(
-            _client.Url($"test/runs/{_runId}"),
-            new { state = "Completed", completedDate = Timestamp(run.EndTime), comment = Unfiled() },
-            cancellationToken).ConfigureAwait(false);
-
-        _runId = null;
+            _runId = null;
+        }
     }
 
     /// <inheritdoc />

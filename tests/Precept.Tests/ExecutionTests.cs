@@ -450,7 +450,7 @@ public class ExecutionTests
     [Test("The run's limit cuts off a test that waits on the token")]
     public async Task RunLimitCutsOffACooperativeTest()
     {
-        using var deadline = new PreceptRunDeadline(TimeSpan.FromMilliseconds(50), CancellationToken.None, debuggerAttached: false);
+        using var deadline = new PreceptRunDeadline(TimeSpan.FromMilliseconds(50), debuggerAttached: false, CancellationToken.None);
 
         // A 9 s timeout of its own, so only the run's limit can end this attempt early.
         var result = await new PreceptTestExecutor(Services, deadline)
@@ -464,7 +464,7 @@ public class ExecutionTests
     [Test("The run's limit abandons a test that has no timeout and ignores the token")]
     public async Task RunLimitAbandonsAnUnlimitedTest()
     {
-        using var deadline = new PreceptRunDeadline(TimeSpan.FromMilliseconds(50), CancellationToken.None, debuggerAttached: false);
+        using var deadline = new PreceptRunDeadline(TimeSpan.FromMilliseconds(50), debuggerAttached: false, CancellationToken.None);
         var started = DateTimeOffset.UtcNow;
 
         var result = await new PreceptTestExecutor(Services, deadline)
@@ -479,7 +479,7 @@ public class ExecutionTests
     public async Task TestAfterTheLimitDoesNotRun()
     {
         Journal.Clear();
-        using var deadline = new PreceptRunDeadline(TimeSpan.FromMilliseconds(1), CancellationToken.None, debuggerAttached: false);
+        using var deadline = new PreceptRunDeadline(TimeSpan.FromMilliseconds(1), debuggerAttached: false, CancellationToken.None);
         await Task.Delay(50);
 
         var result = await new PreceptTestExecutor(Services, deadline)
@@ -493,7 +493,7 @@ public class ExecutionTests
     [Test("A debugger attached suspends the run's limit too")]
     public async Task DebuggerSuspendsTheRunLimit()
     {
-        using var deadline = new PreceptRunDeadline(TimeSpan.FromMilliseconds(1), CancellationToken.None, debuggerAttached: true);
+        using var deadline = new PreceptRunDeadline(TimeSpan.FromMilliseconds(1), debuggerAttached: true, CancellationToken.None);
         await Task.Delay(50);
 
         var result = await new PreceptTestExecutor(Services, deadline, debuggerAttached: () => true)
@@ -506,7 +506,7 @@ public class ExecutionTests
     public async Task PlatformCancellationIsNotAnExpiredLimit()
     {
         using var platform = new CancellationTokenSource();
-        using var deadline = new PreceptRunDeadline(TimeSpan.FromMinutes(10), platform.Token, debuggerAttached: false);
+        using var deadline = new PreceptRunDeadline(TimeSpan.FromMinutes(10), debuggerAttached: false, platform.Token);
         platform.CancelAfter(50);
 
         var result = await new PreceptTestExecutor(Services, deadline)
@@ -515,6 +515,38 @@ public class ExecutionTests
         Check.Equal(PreceptOutcome.Failed, result.Outcome, "an interrupted test did not pass");
         Check.False(deadline.HasExpired, "the limit did not fire");
         Check.False(result.Failure is TimeoutException, $"and the failure is not a timeout: {result.Failure?.GetType().Name}");
+    }
+
+    [Test("An [AfterTest] that hangs is abandoned a moment after the run ends, and fails its test")]
+    public async Task RunLimitAbandonsAHangingAfterHook()
+    {
+        // Found before the clock starts, which has to run out in the hook and not before the test.
+        var test = Case<HangingTestTeardownFixture>(nameof(HangingTestTeardownFixture.Passes));
+        using var deadline = new PreceptRunDeadline(TimeSpan.FromMilliseconds(500), debuggerAttached: false, CancellationToken.None);
+        var elapsed = Stopwatch.StartNew();
+
+        var result = await new PreceptTestExecutor(Services, deadline) { TeardownGrace = TimeSpan.FromMilliseconds(50) }
+            .RunAsync(test, deadline.Token);
+
+        Check.True(elapsed.Elapsed < TimeSpan.FromSeconds(3), $"the hook was not waited for: {elapsed.Elapsed}");
+        Check.Equal(PreceptOutcome.Failed, result.Outcome, "a test whose teardown never finished did not pass");
+        Check.Contains("[AfterTest]", result.Failure!.Message, "the message says what was cut off");
+        Check.Contains("RunTimeoutMinutes", result.Failure!.Message, "and names the setting");
+    }
+
+    [Test("An [AfterTest] still running when the run ends is given time to finish")]
+    public async Task RunEndLetsAnAfterHookFinish()
+    {
+        Journal.Clear();
+        using var run = new CancellationTokenSource();
+        SlowTestTeardownFixture.OnTeardown = run.Cancel;
+
+        var result = await new PreceptTestExecutor(Services)
+            .RunAsync(Case<SlowTestTeardownFixture>(nameof(SlowTestTeardownFixture.Passes)), run.Token);
+
+        Check.True(run.IsCancellationRequested, "the run ended while the hook was running");
+        Check.True(Journal.Read().Contains("slow-teardown-finished"), "the cleanup was not cut short");
+        Check.Equal(PreceptOutcome.Passed, result.Outcome, $"and the test keeps its verdict: {result.Failure}");
     }
 
     [Test("The run's before hook runs once however many times it is asked for")]
@@ -594,6 +626,15 @@ public class ExecutionTests
         await hooks.FinishAsync();
 
         Check.False(hooks.HasStarted, "nothing started because there was nothing to start");
+    }
+
+    [Test("A private hook in a base class runs")]
+    public async Task PrivateBaseHookRuns()
+    {
+        Journal.Clear();
+        await RunAsync(Case<PrivateBaseMembersFixture>(nameof(PrivateBaseMembersFixture.Body)));
+
+        Check.Equal("private-before-test,body", string.Join(',', Journal.Read()), "before the body, like any other");
     }
 
     [Test("Hooks run around the body in order")]

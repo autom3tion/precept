@@ -485,3 +485,111 @@ public class ArtifactFixture
     {
     }
 }
+
+[TestSuite("Hanging suite setup")]
+public class HangingSuiteSetupFixture
+{
+    [BeforeSuite]
+    public static Task BeforeSuite() => Task.Delay(TimeSpan.FromSeconds(5));
+
+    [AfterSuite]
+    public static void AfterSuite() => Journal.Add("after-hanging-setup");
+
+    [Test("Body")]
+    public void Body() => Journal.Add("body");
+}
+
+[TestSuite("Hanging suite teardown")]
+public class HangingSuiteTeardownFixture
+{
+    // Blocks rather than awaits: a hook like this one has no task to race until it has a thread of its own.
+    [AfterSuite]
+    public static void AfterSuite() => Thread.Sleep(TimeSpan.FromSeconds(5));
+
+    [Test("Body")]
+    public void Body() => Journal.Add("body");
+}
+
+[TestSuite("Hanging test teardown")]
+public class HangingTestTeardownFixture
+{
+    [AfterTest]
+    public Task AfterTest() => Task.Delay(TimeSpan.FromSeconds(5));
+
+    [Test("Passes, then its hook hangs")]
+    public void Passes()
+    {
+    }
+}
+
+[TestSuite("Slow test teardown")]
+public class SlowTestTeardownFixture
+{
+    /// <summary>Called from inside the hook, so that a test can end the run exactly there.</summary>
+    public static Action? OnTeardown { get; set; }
+
+    [AfterTest]
+    public async Task AfterTest()
+    {
+        OnTeardown?.Invoke();
+        await Task.Delay(200);
+        Journal.Add("slow-teardown-finished");
+    }
+
+    [Test("Passes, then its hook takes a moment")]
+    public void Passes()
+    {
+    }
+}
+
+[TestSuite("Partly ignored, with a broken setup")]
+public class PartlyIgnoredFixture
+{
+    [BeforeSuite]
+    public static void BeforeSuite() => throw new InvalidOperationException("the environment is down");
+
+    [Test("Needs the environment")]
+    public void NeedsTheEnvironment()
+    {
+    }
+
+    [Test("Ignored beside it")]
+    [Ignore("the environment is down")]
+    public void IgnoredBesideIt()
+    {
+    }
+}
+
+[TestSuite("Wholly ignored")]
+[Ignore("the environment is down")]
+public class WhollyIgnoredFixture
+{
+    [BeforeSuite]
+    public static void BeforeSuite() => Journal.Add("ignored-before-suite");
+
+    [AfterSuite]
+    public static void AfterSuite() => Journal.Add("ignored-after-suite");
+
+    [Test("Never runs")]
+    public void NeverRuns() => Journal.Add("ignored-body");
+}
+
+/// <summary>Hooks and a test nobody but this class can call, for a suite that derives from it.</summary>
+public abstract class PrivateMembersBase
+{
+    [BeforeSuite]
+    private static void BeforeSuite() => Journal.Add("private-before-suite");
+
+    [BeforeTest]
+    private void BeforeTest() => Journal.Add("private-before-test");
+
+    [Test("A private test in the base class")]
+    private void PrivateTest() => Journal.Add("private-test");
+}
+
+[TestSuite("Private base members")]
+public class PrivateBaseMembersFixture : PrivateMembersBase
+{
+    [Test("Body")]
+    public void Body() => Journal.Add("body");
+}

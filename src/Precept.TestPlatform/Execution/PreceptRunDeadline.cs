@@ -14,19 +14,25 @@ namespace Precept.TestPlatform.Execution;
 /// </remarks>
 internal sealed class PreceptRunDeadline : IDisposable
 {
+    /// <summary>
+    /// How long a teardown hook may go on once the run has ended. Not nothing, because cleaning up is
+    /// what is still wanted then; not unlimited, because a hook that never returns is a run that never ends.
+    /// </summary>
+    public static readonly TimeSpan TeardownGrace = TimeSpan.FromSeconds(30);
+
     private readonly CancellationTokenSource _source;
     private readonly CancellationToken _platform;
     private readonly TimeSpan _limit;
 
-    public PreceptRunDeadline(PreceptSettings settings, CancellationToken platformToken, bool debuggerAttached)
-        : this(TimeSpan.FromMinutes(Math.Max(0, settings.RunTimeoutMinutes)), platformToken, debuggerAttached)
+    public PreceptRunDeadline(PreceptSettings settings, bool debuggerAttached, CancellationToken platformToken)
+        : this(TimeSpan.FromMinutes(Math.Max(0, settings.RunTimeoutMinutes)), debuggerAttached, platformToken)
     {
     }
 
     /// <param name="limit">The run's limit; zero or less means none. Minutes in the setting, any span here so the rule can be tested in milliseconds.</param>
-    /// <param name="platformToken">The platform's own cancellation, which the deadline's token follows as well.</param>
     /// <param name="debuggerAttached">When true the limit is never started.</param>
-    public PreceptRunDeadline(TimeSpan limit, CancellationToken platformToken, bool debuggerAttached)
+    /// <param name="platformToken">The platform's own cancellation, which the deadline's token follows as well.</param>
+    public PreceptRunDeadline(TimeSpan limit, bool debuggerAttached, CancellationToken platformToken)
     {
         _platform = platformToken;
         _limit = limit;

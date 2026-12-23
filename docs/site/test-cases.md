@@ -40,7 +40,8 @@ Set either setting to `""` to switch that source off.
 The default is `^\s*(?:\[(?<id>\d+)\]\s*)+`, which looks only at the start of the title. Keep that in a
 pattern of your own. One that looks anywhere also finds ids nobody wrote, such as
 `Scenario: The cart shows [3] items`. Azure DevOps rejects a whole batch of results when one of them
-names a work item that is not a Test Case.
+names a work item that is not a Test Case. When that is the last batch, the run is still marked
+completed, without those results.
 
 A test that names no work item at all
 is still part of the run unless `OnlyMappedTests` says otherwise.

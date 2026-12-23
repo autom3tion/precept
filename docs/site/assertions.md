@@ -97,8 +97,8 @@ await Assert.Eventually(() => Db.ScalarAsync<long>("select count(*) from outbox 
 ```
 
 Every assertion works with `Eventually`, because the waiting belongs to the subject, not to the
-expectation. A function that throws counts as "not there yet" and is retried. If the deadline passes,
-that exception becomes the failure's cause. The defaults are in `precept.json`:
+expectation. A function that throws counts as "not there yet" and is retried, a request that timed out
+included. If the deadline passes, that exception becomes the failure's cause. The defaults are in `precept.json`:
 
 ```json
 {

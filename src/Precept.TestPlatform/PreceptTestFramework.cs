@@ -256,7 +256,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
 
         // The run's one clock. Every test runs under its token, so a run that is out of time cuts
         // off what is in flight and reports the rest as not run instead of holding the agent.
-        using var deadline = new PreceptRunDeadline(_settings, context.CancellationToken, Debugger.IsAttached);
+        using var deadline = new PreceptRunDeadline(_settings, Debugger.IsAttached, context.CancellationToken);
 
         // Materialised because the reporters are told up front how many tests are coming, and a
         // filter chain enumerated twice would discover them twice.
@@ -283,7 +283,13 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
                 foreach (var test in selected)
                 {
                     _observers.TestStarting(test);
-                    await PublishResultAsync(context, sessionUid, test, NotRunOutcome(startupFailure)).ConfigureAwait(false);
+
+                    // An ignored test did not need the setup, so it stays skipped rather than failing with it.
+                    var result = test.SkipReason is null
+                        ? NotRunOutcome(startupFailure)
+                        : await executor.RunAsync(test, deadline.Token).ConfigureAwait(false);
+
+                    await PublishResultAsync(context, sessionUid, test, result).ConfigureAwait(false);
                 }
 
                 return;
@@ -301,8 +307,9 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
                     // A broken [BeforeSuite] hook fails every test in the class rather than
                     // silently letting them run against half-built state. A hook that abandons the feature
                     // on purpose — an @ignore tag, a pending binding, an environment it cannot test — is
-                    // not a failure, and skips the class instead.
-                    var result = setupFailure is not null
+                    // not a failure, and skips the class instead. A test ignored on its own account never
+                    // needed the hook, so the executor skips it for its own reason.
+                    var result = setupFailure is not null && test.SkipReason is null
                         ? SetupOutcome(setupFailure, testClass)
                         : await executor.RunAsync(test, deadline.Token).ConfigureAwait(false);
 
@@ -314,7 +321,7 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
             {
                 await _output.ReportAsync(
                     $"[Precept] The run exceeded its {_settings.RunTimeoutMinutes} minute limit (RunTimeoutMinutes). " +
-                    "Tests still running were cut off and the rest were not run; each is reported as failed with that reason.",
+                    "What was still running was cut off and the rest was not run. Every test that did not finish is reported as failed with that reason.",
                     PreceptReportSeverity.Error,
                     context.CancellationToken).ConfigureAwait(false);
             }

@@ -32,7 +32,7 @@ browser in should not run for that.
 settings from. Keep it to registrations, and put work that touches an environment in
 `BeforeRunAsync`.
 
-If `BeforeRunAsync` throws, no test runs, not even a class's own `[BeforeSuite]`. Every test the run selected is reported as failed with the hook's exception. The cause therefore
+If `BeforeRunAsync` throws, no test runs, not even a class's own `[BeforeSuite]`. Every test the run selected is reported as failed with the hook's exception, except an ignored one, which is still skipped. The cause therefore
 reaches the console, the TRX, a test explorer and every reporter, and not only a log. `AfterRunAsync` still runs, because a
 setup that failed halfway is the one most in need of its teardown.
 

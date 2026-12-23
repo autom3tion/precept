@@ -59,6 +59,8 @@ There are two ways to build the expectation:
 
 **Each `ToPassAsync` attempt runs with the surrounding `AssertionScope` suspended.** In an `Assert.MultipleAsync` a failing assertion is recorded instead of thrown, so without that the first attempt would look like a pass. `Assert.Eventually` does not do this: its function is meant to read a value, not to assert.
 
+**Both retry a cancellation that is not the test's own.** `HttpClient` reports a timeout as a `TaskCanceledException`, so the filter asks whether the test's token was cancelled, not what type was thrown.
+
 ## An assertion nobody awaits
 
 The price of the awaited shape is that a forgotten `await` makes a test that always passes. The compiler warns (CS4014) in an `async` method only, so in a `void` test the build said nothing. `UnawaitedAssertionAnalyzer` reports it everywhere, as `PRECEPT001`.

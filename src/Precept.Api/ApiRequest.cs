@@ -23,7 +23,8 @@ public sealed class ApiRequest
     private readonly Dictionary<string, string> _headers = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<KeyValuePair<string, string>> _query = [];
 
-    private HttpContent? _content;
+    // Built anew for each send, because sending a message disposes its content with it.
+    private Func<HttpContent>? _content;
     private string? _bodyForLog;
 
     internal ApiRequest(HttpClient client, PreceptApiSettings settings, HttpMethod method, string path)
@@ -34,7 +35,7 @@ public sealed class ApiRequest
         _path = path;
     }
 
-    /// <summary>Adds or replaces a request header.</summary>
+    /// <summary>Adds or replaces a request header. A <c>Content-Type</c> replaces the one the body came with.</summary>
     public ApiRequest WithHeader(string name, string value)
     {
         _headers[name] = value;
@@ -56,7 +57,7 @@ public sealed class ApiRequest
     {
         var json = JsonSerializer.Serialize(body, options ?? ApiJson.Options);
         _bodyForLog = json;
-        _content = new StringContent(json, Encoding.UTF8, "application/json");
+        _content = () => new StringContent(json, Encoding.UTF8, "application/json");
         return this;
     }
 
@@ -90,15 +91,18 @@ public sealed class ApiRequest
         var xml = reader.ReadToEnd();
 
         _bodyForLog = xml;
-        _content = new StringContent(xml, Encoding.UTF8, "application/xml");
+        _content = () => new StringContent(xml, Encoding.UTF8, "application/xml");
         return this;
     }
 
     /// <summary>Sends <paramref name="body"/> verbatim with the given content type.</summary>
     public ApiRequest WithBody(string body, string contentType = "text/plain")
     {
+        // Parsed here, so that a content type that is not one fails on the line that wrote it.
+        var mediaType = new MediaTypeHeaderValue(contentType, Encoding.UTF8.WebName);
+
         _bodyForLog = body;
-        _content = new StringContent(body, Encoding.UTF8, contentType);
+        _content = () => new StringContent(body, mediaType);
         return this;
     }
 
@@ -107,7 +111,7 @@ public sealed class ApiRequest
     {
         var list = values.ToList();
         _bodyForLog = string.Join("&", list.Select(p => $"{p.Key}={p.Value}"));
-        _content = new FormUrlEncodedContent(list);
+        _content = () => new FormUrlEncodedContent(list);
         return this;
     }
 
@@ -117,20 +121,23 @@ public sealed class ApiRequest
         var test = PreceptTestContext.Current;
         var token = cancellationToken == default && test is not null ? test.CancellationToken : cancellationToken;
 
-        using var message = new HttpRequestMessage(_method, BuildUri());
+        using var message = new HttpRequestMessage(_method, BuildUri()) { Content = _content?.Invoke() };
 
         foreach (var (name, value) in _headers)
         {
             if (!message.Headers.TryAddWithoutValidation(name, value))
             {
-                message.Content ??= _content ?? new StringContent(string.Empty);
+                message.Content ??= new StringContent(string.Empty);
+
+                // The content comes with a Content-Type of its own, and adding to it sends both. Asked
+                // through NonValidated, which answers for a name content cannot carry instead of throwing.
+                if (message.Content.Headers.NonValidated.Contains(name))
+                {
+                    message.Content.Headers.Remove(name);
+                }
+
                 message.Content.Headers.TryAddWithoutValidation(name, value);
             }
-        }
-
-        if (_content is not null)
-        {
-            message.Content = _content;
         }
 
         var stopwatch = Stopwatch.StartNew();

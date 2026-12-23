@@ -193,6 +193,65 @@ public class ScheduleTests
         Check.Equal("before-feature,after-feature", string.Join(',', Journal.Read()), "what was set up is torn down");
     }
 
+    [Test("A [BeforeSuite] still running when the run ends is abandoned, and its tests are handed over")]
+    public async Task RunEndAbandonsAHangingSetup()
+    {
+        Journal.Clear();
+        using var run = new CancellationTokenSource();
+        var settings = SettingsFor(PreceptParallelScope.Class, maxParallelism: 1);
+        var setupFailures = new List<Exception?>();
+        var elapsed = Stopwatch.StartNew();
+
+        // With a free slot the hook has been started by the time this returns, so the run ends during it.
+        var schedule = new PreceptTestSchedule(settings).RunAsync(
+            TestsIn(settings, typeof(HangingSuiteSetupFixture)),
+            (_, _, setupFailure) =>
+            {
+                setupFailures.Add(setupFailure);
+                return Task.CompletedTask;
+            },
+            run.Token);
+
+        await run.CancelAsync();
+        await schedule;
+
+        Check.True(elapsed.Elapsed < TimeSpan.FromSeconds(3), $"the hook was not waited for: {elapsed.Elapsed}");
+        Check.Equal(1, setupFailures.Count, "the test was still handed over");
+        Check.True(setupFailures[0] is null, "with no setup failure, so the executor gives the run's end as the reason");
+        Check.Equal("after-hanging-setup", string.Join(',', Journal.Read()), "what the setup may have started is still torn down");
+    }
+
+    [Test("An [AfterSuite] that hangs is abandoned a moment after the run ends")]
+    public async Task RunEndAbandonsAHangingTeardown()
+    {
+        using var run = new CancellationTokenSource();
+        var settings = SettingsFor(PreceptParallelScope.Class, maxParallelism: 1);
+        var elapsed = Stopwatch.StartNew();
+
+        await new PreceptTestSchedule(settings) { TeardownGrace = TimeSpan.FromMilliseconds(50) }.RunAsync(
+            TestsIn(settings, typeof(HangingSuiteTeardownFixture)),
+            (_, _, _) => run.CancelAsync(),
+            run.Token);
+
+        Check.True(elapsed.Elapsed < TimeSpan.FromSeconds(3), $"the hook was not waited for: {elapsed.Elapsed}");
+    }
+
+    [Test("A class whose selected tests are all ignored runs neither of its hooks")]
+    public async Task IgnoredClassStartsNoHook()
+    {
+        Journal.Clear();
+        var settings = SettingsFor(PreceptParallelScope.Class, maxParallelism: 1);
+        var probe = new Probe(target: 1);
+
+        await new PreceptTestSchedule(settings).RunAsync(
+            TestsIn(settings, typeof(WhollyIgnoredFixture)),
+            probe.RunAsync,
+            CancellationToken.None);
+
+        Check.Equal(1, probe.Ran.Count, "the test is still handed over, to be reported as skipped");
+        Check.Equal(string.Empty, string.Join(',', Journal.Read()), "there is nothing to set up for");
+    }
+
     /// <summary>
     /// Stands in for the executor and records how wide the run got. Each call parks until the run is
     /// as wide as it can get, so the peak reflects what the schedule permitted rather than how

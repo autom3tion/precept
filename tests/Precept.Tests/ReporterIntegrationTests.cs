@@ -735,6 +735,24 @@ public class ReporterIntegrationTests
         Check.Contains("\"id\":\"2\"", results.Body, "and so is the second");
     }
 
+    [Test("Results that cannot be sent still let the Azure DevOps run finish")]
+    public async Task AzureDevOpsFinishesTheRunWhenResultsFail()
+    {
+        var http = new FakeHttp { Reject = call => call.Path.EndsWith("/results", StringComparison.Ordinal) };
+        var reporter = new AzureDevOpsReporter(AzureDevOpsSettings(), http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(Report("a", PreceptOutcome.Passed), CancellationToken.None);
+
+        await Check.ThrowsAsync<Exception>(
+            () => reporter.OnRunFinishedAsync(Summary(passed: 1), CancellationToken.None),
+            "the run hears about the results that were lost");
+
+        Check.True(
+            http.Calls.Any(c => c.Method == "PATCH" && c.Body.Contains("\"state\":\"Completed\"", StringComparison.Ordinal)),
+            $"a run left open reads as in progress forever: {http.Trace}");
+    }
+
     [Test("Results are sent in batches rather than one call per test")]
     public async Task AzureDevOpsBatchesResults()
     {

@@ -148,6 +148,28 @@ public class DiscoveryTests
         Check.True(lifecycle.AfterScenario is not null, "[AfterTest] is found");
     }
 
+    [Test("Private hooks and tests of a base class are found")]
+    public void FindsPrivateBaseMembers()
+    {
+        var derived = ClassFor<PrivateBaseMembersFixture>();
+
+        Check.True(derived.BeforeFeature is not null, "a private static hook is not inherited by reflection, but it was marked");
+        Check.True(derived.BeforeScenario is not null, "nor is a private instance hook");
+        Check.Equal(
+            "A private test in the base class, Body",
+            string.Join(", ", derived.Tests.Select(t => t.DisplayName).Order(StringComparer.Ordinal)),
+            "and a marked test is not dropped without a word");
+    }
+
+    [Test("A private hook in a base class counts towards the one of its kind")]
+    public void RejectsAHookBesideAPrivateBaseHook() =>
+        Check.Contains(
+            "more than one",
+            Check.Throws<InvalidOperationException>(
+                () => PreceptTestDiscoverer.DiscoverType(typeof(HookBesideAPrivateBaseHook), Settings),
+                "one of the two would otherwise never run").Message,
+            "the message names the conflict");
+
     [Test("A non-parallelizable class is marked as such")]
     public void MarksNonParallelizable() =>
         Check.True(ClassFor<NonParallelFixture>().NonParallelizable, "the class-level attribute is honoured");
@@ -353,6 +375,14 @@ public class DiscoveryTests
 
         [Test]
         public void Scenario()
+        {
+        }
+    }
+
+    private class HookBesideAPrivateBaseHook : PrivateMembersBase
+    {
+        [BeforeTest]
+        public void Setup()
         {
         }
     }
