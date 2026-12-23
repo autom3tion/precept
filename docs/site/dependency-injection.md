@@ -11,6 +11,9 @@ Each test runs in its own DI scope, so the lifetimes mean what you would expect:
 | `AddScoped` | One per test, and per retry attempt. Disposed with the test. |
 | `AddTransient` | One per resolution. |
 
+A scoped service that throws while it is disposed does not fail the test. The exception is written to
+the test's [log](artifacts-and-logging.md), and the test keeps the result it already had.
+
 Step definitions take their dependencies through the constructor. Precept builds `[Binding]`
 classes from its own container, so a step class can take a page object from `ConfigureServices` and
 a `ScenarioContext` from Reqnroll in the same constructor:

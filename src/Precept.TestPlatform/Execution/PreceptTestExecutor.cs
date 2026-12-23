@@ -194,8 +194,10 @@ internal sealed class PreceptTestExecutor(
         // Every attempt gets its own DI scope, so an AddScoped registration means "one per
         // scenario" — the lifetime a page object or a session-bound client actually wants. The
         // scope outlives the body, the after-scenario hook and resource disposal, because all of
-        // them may still resolve services; it is disposed when this method returns.
-        await using var serviceScope = services.CreateAsyncScope();
+        // them may still resolve services. It is disposed by hand rather than by `await using`,
+        // whose disposal runs past every handler here: a service that threw from it left the run
+        // request and took the process down.
+        var serviceScope = services.CreateAsyncScope();
 
         var context = new PreceptTestContext(
             test.Uid,
@@ -290,9 +292,13 @@ internal sealed class PreceptTestExecutor(
         await context.DisposeResourcesAsync().ConfigureAwait(false);
         await DisposeInstanceAsync(instance, context).ConfigureAwait(false);
 
-        // Last, once every module has written what it is going to write: a directory that was
-        // asked for and never used is removed, so a passing test leaves no empty folder behind.
+        // Once every module has written what it is going to write: a directory that was asked for
+        // and never used is removed, so a passing test leaves no empty folder behind.
         context.DiscardEmptyArtifactDirectory();
+
+        // After the directory, whose path is resolved from this scope, and before the result is
+        // built, so what a service threw is in the log the result carries.
+        await DisposeScopeAsync(serviceScope, context).ConfigureAwait(false);
 
         observer?.AttemptEnded(context);
 
@@ -444,6 +450,22 @@ internal sealed class PreceptTestExecutor(
         catch (Exception ex)
         {
             context.Log($"Disposing the test class failed: {ex}");
+        }
+    }
+
+    /// <summary>
+    /// Closes the attempt's DI scope. Like every other cleanup failure, one here is logged and
+    /// leaves the test's verdict alone.
+    /// </summary>
+    private static async Task DisposeScopeAsync(AsyncServiceScope scope, PreceptTestContext context)
+    {
+        try
+        {
+            await scope.DisposeAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            context.Log($"Disposing the test's scoped services failed: {ex}");
         }
     }
 

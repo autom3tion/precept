@@ -106,6 +106,8 @@ Each attempt gets its own DI scope, context and artifact folder. `PreceptTestExe
 
 `PreceptTestExecutor` once kept a local copy as well. A failing `[AfterTest]` reached the result but not the context, so the browser threw its diagnostics away.
 
+**A cleanup failure is logged and never changes the verdict.** Disposal goes in this order: the resources registered on the context, the test class, the attempt's DI scope. Each catches its own exceptions. The scope goes after `DiscardEmptyArtifactDirectory`, which resolves the directory from it. The scope was an `await using` once, which disposes after the last handler in `RunAttemptAsync`. One scoped service that threw from `Dispose` ended the run with exit 134.
+
 **`PreceptTestExecutor.RunAsync` returns a result and does not throw when the run ends**, a retry delay included. The test keeps the failure of the attempt it was waiting to repeat. An exception would leave `ExecuteRequestAsync`.
 
 ## Time limits

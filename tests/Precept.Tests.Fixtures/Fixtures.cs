@@ -382,6 +382,29 @@ public class ScopeFixture
     }
 }
 
+/// <summary>A scoped registration whose cleanup fails when the test's scope closes.</summary>
+public sealed class ThrowsOnScopeDisposal : IDisposable
+{
+    public void Dispose() => throw new InvalidOperationException("the scoped cleanup failed");
+}
+
+[TestSuite("Service scope with a broken cleanup")]
+public class BrokenScopeFixture
+{
+    [Test("Passes, then its scope fails to close")]
+    public void Passes() => Resolve();
+
+    [Test("Fails, then its scope fails to close")]
+    public void Fails()
+    {
+        Resolve();
+        throw new InvalidOperationException("what actually went wrong");
+    }
+
+    private static void Resolve() =>
+        PreceptTestContext.Current!.Services.GetService(typeof(ThrowsOnScopeDisposal));
+}
+
 [TestSuite("Policy resolution")]
 [Retry(4)]
 [Timeout(9000)]

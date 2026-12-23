@@ -24,6 +24,7 @@ public class ExecutionTests
         services.AddSingleton(Settings);
         services.AddSingleton(new PreceptRunPaths(Settings.ArtifactDirectory));
         services.AddScoped<ScopedThing>();
+        services.AddScoped<ThrowsOnScopeDisposal>();
         return services.BuildServiceProvider();
     }
 
@@ -84,6 +85,28 @@ public class ExecutionTests
     private static string DirectoryOf(PreceptTestCase test) =>
         new PreceptTestContext(test.Uid, test.DisplayName, test.DeclaringClass.Type.FullName!, test.Method.Name, [], Services, CancellationToken.None)
             .ArtifactDirectory;
+
+    [Test("A scoped service that fails to dispose is logged and leaves a passing test passed")]
+    public async Task ScopeDisposalFailureIsLogged()
+    {
+        // Thrown out of the executor instead, it leaves ExecuteRequestAsync and takes the whole
+        // process down with exit 134: no verdict for this test or for any that had not run yet.
+        var result = await RunAsync(Case<BrokenScopeFixture>(nameof(BrokenScopeFixture.Passes)));
+
+        Check.Equal(PreceptOutcome.Passed, result.Outcome, "a cleanup failure is not the test's verdict");
+        Check.True(
+            result.Messages.Any(message => message.Contains("the scoped cleanup failed", StringComparison.Ordinal)),
+            "and it is in the test's log rather than lost");
+    }
+
+    [Test("A scoped service that fails to dispose does not replace the test's own failure")]
+    public async Task ScopeDisposalKeepsTheTestsFailure()
+    {
+        var result = await RunAsync(Case<BrokenScopeFixture>(nameof(BrokenScopeFixture.Fails)));
+
+        Check.Equal(PreceptOutcome.Failed, result.Outcome, "the body failed");
+        Check.Equal("what actually went wrong", result.Failure!.Message, "the body's failure survives");
+    }
 
     [Test("A verification fails a test whose body passed")]
     public async Task VerificationFailsAPassingTest()
