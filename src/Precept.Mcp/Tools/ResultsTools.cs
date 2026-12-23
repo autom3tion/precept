@@ -160,7 +160,7 @@ internal static partial class ResultsTools
 
     private sealed record Run(string Folder, RunRecordHeader Header);
 
-    /// <summary>Every run on disk, newest first.</summary>
+    /// <summary>Every run of the project on disk, newest first.</summary>
     private static List<Run> FindRuns(ProjectContext context)
     {
         // MSBuild names one output folder, Debug's, and an agent may have run Release or another
@@ -186,8 +186,60 @@ internal static partial class ResultsTools
                 .SelectMany(Directory.EnumerateDirectories)
                 .Select(folder => RunRecord.TryReadHeader(folder) is { } header ? new Run(folder, header) : null)
                 .OfType<Run>()
+                .Where(r => IsOf(context, r.Header))
                 .OrderByDescending(r => r.Header.StartTime),
         ];
+    }
+
+    /// <summary>
+    /// Whether a run is of this project. Projects can build into one output folder, and then their
+    /// records are side by side.
+    /// </summary>
+    /// <remarks>
+    /// A run is left out only when its header says it is another project's. The same project can be
+    /// recorded under another path: its folder was moved since, or one of the paths goes through a link.
+    /// Case is ignored, because a path typed for a tool need not have the case of the disk.
+    /// </remarks>
+    private static bool IsOf(ProjectContext context, RunRecordHeader header)
+    {
+        const StringComparison IgnoreCase = StringComparison.OrdinalIgnoreCase;
+
+        if (header.ProjectPath.Length == 0)
+        {
+            var assembly = context.Property("AssemblyName");
+            return assembly.Length == 0 || header.Assembly.Length == 0 || assembly.Equals(header.Assembly, IgnoreCase);
+        }
+
+        var project = context.ProjectFile.FullName;
+        if (header.ProjectPath.Equals(project, IgnoreCase))
+        {
+            return true;
+        }
+
+        return Path.GetFileName(header.ProjectPath).Equals(context.ProjectFile.Name, IgnoreCase) &&
+               (!File.Exists(header.ProjectPath) || RealPath(header.ProjectPath).Equals(RealPath(project), IgnoreCase));
+    }
+
+    /// <summary>The path with every link in it followed. .NET follows only a link at the end of one.</summary>
+    private static string RealPath(string path)
+    {
+        try
+        {
+            var full = Path.GetFullPath(path);
+            if (Path.GetDirectoryName(full) is not { } parent)
+            {
+                return full;
+            }
+
+            var here = Path.Combine(RealPath(parent), Path.GetFileName(full));
+
+            // The target can have links of its own above it, so it is followed from its root too.
+            return File.ResolveLinkTarget(here, returnFinalTarget: true) is { } target ? RealPath(target.FullName) : here;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return path;
+        }
     }
 
     /// <summary>
@@ -212,7 +264,7 @@ internal static partial class ResultsTools
     private static void RenderNoRuns(StringBuilder text, ProjectContext context)
     {
         text.AppendLine($"""
-            No run is recorded under {context.OutputDirectory}.
+            No run is recorded for this project under {context.OutputDirectory}.
 
             Run the suite, then call this again:
 
@@ -221,6 +273,7 @@ internal static partial class ResultsTools
             If it did run, the record is missing for one of these reasons:
 
             - The output folder was cleaned since.
+            - The project was renamed since. A run recorded under another project's name is not shown.
             - It ran on a build agent, or with "Dashboard": "Never" in precept.json. Neither writes a record. Use --report-trx there.
             - The project's Precept is older than 0.13.0, the first to write one.
             """);

@@ -28,6 +28,10 @@ No public type, member, setting or default of Precept was removed or renamed sin
 uses `Precept.Web` also moves to Playwright 1.66, and a few of those suites need a small change. See
 [Playwright 1.66](https://autom3tion.github.io/precept-docs/upgrading.html#playwright-1.66).
 
+One change in behaviour can stop a suite from starting. A `private` hook or test in a base class used to be
+ignored, and now counts. A base class and a derived class that each have a `[BeforeTest]` are refused. See
+[Private hooks and tests in a base class](https://autom3tion.github.io/precept-docs/upgrading.html#private-hooks-and-tests-in-a-base-class).
+
 ### Highlights
 
 - Precept is open source, and its [repository](https://github.com/autom3tion/precept) is public.

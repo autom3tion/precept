@@ -67,6 +67,19 @@ suite. The server reports `PMCP008` when its own version could disagree with the
 | `.feature` files produce no tests | Delete every `*.feature.cs` and build again. Reqnroll reuses the generated code until the feature file changes, so a new generator does not regenerate anything by itself. |
 | A coding agent's advice does not fit the project | Its MCP server is another version. |
 
+## Private hooks and tests in a base class
+
+This section matters to a suite whose test classes share a base class.
+
+Up to 0.16.0, a hook or a test in a base class was ignored without a message when it was `private`.
+From 1.0.0 it counts like any other, so two things can change:
+
+- **The suite does not start**, and the error says that a type has more than one hook of a kind. The
+  base class and the derived class each have one, for example a `[BeforeTest]`, and the base class's
+  never ran. Remove its attribute to keep what the suite did before. To run both, make the base
+  class's method `protected`, remove its attribute, and call it from the derived class's hook.
+- **A hook or a test runs that did not before.** Remove its attribute if it should not.
+
 ## Playwright 1.66
 
 This section matters to a suite that uses `Precept.Web`.

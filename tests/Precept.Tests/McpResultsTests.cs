@@ -37,6 +37,50 @@ public class McpResultsTests
         Check.Contains("old failure", await RenderAsync(project, run: "ol"), "by the start of its ID");
     }
 
+    [Test("A run of another project in the same output folder is left out")]
+    public async Task OtherProjectsRunsAreLeftOut()
+    {
+        using var project = new McpProject();
+        project.Above(Path.Combine("Other", "Other.csproj")).Above(Path.Combine("Copy", "Consumer.csproj"));
+        string Above(params string[] path) => Path.Combine([project.RepositoryRoot, .. path]);
+
+        Record(project, "older", Start.AddMinutes(-5), [Passed("Pays")]);
+        Record(project, "mine", Start, [Passed("Pays")]);
+        Record(project, "other", Start.AddMinutes(1), [Failed("Ships", "no van")], projectPath: Above("Other", "Other.csproj"));
+        Record(project, "copy", Start.AddMinutes(2), [Failed("Ships", "no van")], projectPath: Above("Copy", "Consumer.csproj"));
+        Record(project, "unknown", Start.AddMinutes(3), [Failed("Ships", "no van")], projectPath: "", assembly: "Other");
+
+        var answer = await RenderAsync(project);
+        Check.Contains("Run         : mine", answer, "the newest run of this project, not of the folder");
+        Check.False(answer.Contains("- other", StringComparison.Ordinal), "and the others are not offered");
+        Check.Contains("No run 'other'", await RenderAsync(project, run: "other"), "nor found by ID");
+        Check.Contains("older", await RenderAsync(project, compareTo: "previous"), "nor compared with");
+        Check.Equal(
+            "Pays",
+            string.Join(", ", ResultsTools.RecordedTests(await project.LoadAsync()).Select(t => t.DisplayName)),
+            "a filter is matched against this project's tests only");
+    }
+
+    [Test("A run is kept when its project is unknown, was moved, or is reached through a link")]
+    public async Task OwnRunsAreKept()
+    {
+        using var project = new McpProject();
+        Record(project, "unknown", Start, [Passed("Pays")], projectPath: "");
+        Check.Contains("Run         : unknown", await RenderAsync(project), "the same assembly, and nothing says otherwise");
+
+        Record(project, "moved", Start.AddMinutes(1), [Passed("Pays")], projectPath: Path.Combine(project.RepositoryRoot, "Before", "Consumer.csproj"));
+        Check.Contains("Run         : moved", await RenderAsync(project), "the folder was renamed since");
+
+        if (!OperatingSystem.IsWindows())
+        {
+            // Creating a link needs a privilege on Windows.
+            var link = Path.Combine(project.RepositoryRoot, "Link");
+            Directory.CreateSymbolicLink(link, project.Root);
+            Record(project, "linked", Start.AddMinutes(2), [Passed("Pays")], projectPath: Path.Combine(link, "Consumer.csproj"));
+            Check.Contains("Run         : linked", await RenderAsync(project), "the same file by another path");
+        }
+    }
+
     [Test("One test's answer has its stack trace, its log and a filter that runs it")]
     public async Task OneTestInFull()
     {
@@ -305,7 +349,9 @@ public class McpResultsTests
         int? testCount = null,
         int missing = 0,
         int format = RunRecord.FormatVersion,
-        string environment = "local")
+        string environment = "local",
+        string? projectPath = null,
+        string assembly = "Consumer")
     {
         var folder = Path.Combine(project.Root, "bin", configuration, McpProject.Framework, RunRecord.FolderName, runId);
         Directory.CreateDirectory(folder);
@@ -313,7 +359,8 @@ public class McpResultsTests
         {
             Format = format,
             RunId = runId,
-            Assembly = "Consumer",
+            ProjectPath = projectPath ?? project.ProjectFile,
+            Assembly = assembly,
             Environment = environment,
             StartTime = start,
             TestCount = testCount ?? results.Length,

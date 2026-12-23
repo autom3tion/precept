@@ -421,6 +421,47 @@ public class ExecutionTests
         Check.True(DateTimeOffset.UtcNow - started < TimeSpan.FromSeconds(3), "the verdict arrived at the timeout, not when the thread woke");
     }
 
+    [Test("A test whose setup outlasts the timeout never starts its body")]
+    public async Task BodyDoesNotStartAfterTheTimeout()
+    {
+        Journal.Clear();
+        SlowSetupFixture.Release = new TaskCompletionSource();
+
+        var result = await RunAsync(Case<SlowSetupFixture>(nameof(SlowSetupFixture.Body)));
+        Check.True(result.Failure is TimeoutException, $"expected TimeoutException, got {result.Failure?.GetType().Name}");
+
+        await CheckTheBodyStaysUnrun();
+    }
+
+    [Test("A test whose setup outlasts the run never starts its body")]
+    public async Task BodyDoesNotStartAfterTheRun()
+    {
+        Journal.Clear();
+        SlowSetupFixture.Release = new TaskCompletionSource();
+        using var run = new CancellationTokenSource(50);
+
+        var result = await new PreceptTestExecutor(Services)
+            .RunAsync(Case<SlowSetupFixture>(nameof(SlowSetupFixture.UnlimitedBody)), run.Token);
+        Check.Equal(PreceptOutcome.Failed, result.Outcome, "the run cut it off");
+
+        await CheckTheBodyStaysUnrun();
+    }
+
+    /// <summary>Lets the abandoned setup finish, and gives a body that would follow it time to start.</summary>
+    private static async Task CheckTheBodyStaysUnrun()
+    {
+        SlowSetupFixture.Release.SetResult();
+        for (var i = 0; i < 100 && !Journal.Read().Contains("slow-setup-finished"); i++)
+        {
+            await Task.Delay(20);
+        }
+
+        await Task.Delay(100);
+
+        Check.True(Journal.Read().Contains("slow-setup-finished"), "the abandoned setup ran to its end");
+        Check.False(Journal.Read().Contains("slow-setup-body"), "and the body did not follow a verdict already given");
+    }
+
     [Test("A run cancelled during a test is not reported as a timeout")]
     public async Task CancellationIsNotATimeout()
     {

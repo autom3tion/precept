@@ -88,6 +88,7 @@ When you add a signal, add two things to `McpToolTests`:
 
 - **`PreceptRuns` is read through `RunRecord`**, the definition the run writes with.
 - **It looks under every configuration in `bin`**, because MSBuild names only Debug's folder, and takes the newest by the header's start time.
+- **A run of another project is left out**, here and in `precept_validate_filter`. Projects can share an output folder, and a neighbour's newer run was once answered as this project's. The header's project path decides, and the assembly when there is none. A path that differs only because the project was moved, or is reached through a link, still counts as the project's own (`IsOf`).
 - **Logs come only for one named test**, to keep a summary short and because a log is the likeliest place for a secret.
 - **The dashboard's database is not read.** It has more history, but a run is in it only once a dashboard has found it.
 

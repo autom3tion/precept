@@ -244,8 +244,9 @@ internal static class PreceptTestDiscoverer
             if (found is not null)
             {
                 throw new InvalidOperationException(
-                    $"Type '{owner.FullName}' declares more than one [{typeof(TAttribute).Name}] hook " +
-                    $"('{found.Name}' and '{method.Name}').");
+                    $"Type '{owner.FullName}' has more than one [{typeof(TAttribute).Name}] hook " +
+                    $"('{found.DeclaringType?.Name}.{found.Name}' and '{method.DeclaringType?.Name}.{method.Name}'). " +
+                    "A hook in a base class counts, even a private one. Keep one and call the other from it.");
             }
 
             found = method;

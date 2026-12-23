@@ -74,7 +74,7 @@ both synchronous and `async void` methods. The compiler's `AsyncStateMachineAttr
 the latter. Discovery rejects them because the executor could otherwise report a pass at the first
 incomplete await and miss a later exception.
 
-`MethodsOf` adds the private methods of base classes, which `Type.GetMethods` leaves out whatever flags it is given. A private hook in a base class was skipped once with nothing to say so.
+`MethodsOf` adds the private methods of base classes, which `Type.GetMethods` leaves out whatever flags it is given. A private hook in a base class was skipped once with nothing to say so. A class that has such a hook beside its own is refused since 1.0, where 0.16 ran the one and ignored the other. This is on purpose: ignoring one again would hide setup that was asked for. `upgrading.md` tells consumers.
 
 MTP can still send a request after session creation reports a discovery error. The framework
 completes that request without repeating discovery, which would let the exception escape the host.
@@ -138,6 +138,7 @@ A 30-second default per test shipped in the templates once. It was harmless whil
 ### When a limit fires
 
 - **The body is raced against the token**, not only cancelled (`WithinTimeoutAsync`). A Reqnroll step never sees the token, so cancellation alone left a hung step holding the run open until the agent killed it.
+- **A body whose `[BeforeTest]` outlasted the limit never starts.** The two run as one piece of work, so an abandoned hook that finished later was once followed by the body, after the cleanup and the published verdict. The token is checked between them.
 - **The abandoned body runs on until disposal fails it.** The after hook, verifications and disposal still run, so a failure's diagnostics are captured.
 - **When the run's limit fires**, tests in flight fail with the reason. The schedule stops starting class hooks, but still passes every remaining test to the executor, so each is published as not run. The request completes normally.
 - **A class reads the token once it holds its slot**, not before it queues for one. Under `Test` scope the run can end during that wait, and a `[BeforeSuite]` checked too early set up a class whose tests never ran. `[AfterSuite]` follows whether setup started, not the token, so a class that was set up is always torn down.

@@ -130,6 +130,9 @@ limit is enforced in two steps:
    body would have finished. The `[AfterTest]` hook, the module verifications and disposal all run
    as they do for any failure, so a browser test that overran still gets its screenshot and trace.
 
+A `[BeforeTest]` hook counts towards its test's limit. When the hook is what overran, the test body
+never starts, even if the hook finishes later.
+
 The abandoned body keeps running in the background until what it holds is disposed under it, which
 is usually at once. Anything it throws after that is logged to the test, not raised. Observe the
 token where a test can, in a wait, an HTTP call or a database command, and it ends cleanly instead.

@@ -258,6 +258,28 @@ public class TimeoutFixture
     public void RecordsThatItRan() => Journal.Add("timeout-fixture-ran");
 }
 
+/// <summary>A setup hook that outlasts its test's timeout, and does finish in the end.</summary>
+[TestSuite("Slow setup")]
+public class SlowSetupFixture
+{
+    /// <summary>Holds the hook. A test sets one of its own before each run.</summary>
+    public static TaskCompletionSource Release { get; set; } = new();
+
+    [BeforeTest]
+    public async Task Setup()
+    {
+        await Release.Task;
+        Journal.Add("slow-setup-finished");
+    }
+
+    [Test("Never reached")]
+    [Timeout(50)]
+    public void Body() => Journal.Add("slow-setup-body");
+
+    [Test("Never reached, with no timeout of its own")]
+    public void UnlimitedBody() => Journal.Add("slow-setup-body");
+}
+
 /// <summary>
 /// A project startup whose hooks write to the <see cref="Journal"/>. Lives here rather than in the
 /// test project because the runner takes the one <c>IPreceptStartup</c> it finds in the test

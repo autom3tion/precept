@@ -162,13 +162,16 @@ public class DiscoveryTests
     }
 
     [Test("A private hook in a base class counts towards the one of its kind")]
-    public void RejectsAHookBesideAPrivateBaseHook() =>
-        Check.Contains(
-            "more than one",
-            Check.Throws<InvalidOperationException>(
-                () => PreceptTestDiscoverer.DiscoverType(typeof(HookBesideAPrivateBaseHook), Settings),
-                "one of the two would otherwise never run").Message,
-            "the message names the conflict");
+    public void RejectsAHookBesideAPrivateBaseHook()
+    {
+        var message = Check.Throws<InvalidOperationException>(
+            () => PreceptTestDiscoverer.DiscoverType(typeof(HookBesideAPrivateBaseHook), Settings),
+            "one of the two would otherwise never run").Message;
+
+        Check.Contains("more than one", message, "the message names the conflict");
+        Check.Contains("PrivateMembersBase.BeforeTest", message, "and where the hidden one is");
+        Check.Contains("HookBesideAPrivateBaseHook.Setup", message, "and the one beside it");
+    }
 
     [Test("A non-parallelizable class is marked as such")]
     public void MarksNonParallelizable() =>

@@ -325,6 +325,10 @@ internal sealed class PreceptTestExecutor(
                         await InvokeAsync(test.DeclaringClass.BeforeScenario, target, arguments: null).ConfigureAwait(false);
                     }
 
+                    // A hook that ignored the token was abandoned, and can finish long after the verdict
+                    // and the cleanup. The body must not follow it into a system nobody watches any more.
+                    token.ThrowIfCancellationRequested();
+
                     await InvokeAsync(test.Method, test.Method.IsStatic ? null : target, test.Arguments).ConfigureAwait(false);
                 },
                 timeoutMilliseconds,
