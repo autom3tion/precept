@@ -30,6 +30,7 @@
     <Project Path="src/Precept.Web/Precept.Web.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Precept.Tests.CustomMain/Precept.Tests.CustomMain.csproj" />
     <Project Path="tests/Precept.Tests.Fixtures/Precept.Tests.Fixtures.csproj" />
     <Project Path="tests/Precept.Tests/Precept.Tests.csproj" />
   </Folder>

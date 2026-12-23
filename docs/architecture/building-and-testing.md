@@ -29,6 +29,7 @@ The tests, the fixtures and the sample reference `src` as projects. `Precept.Pac
 | --- | --- |
 | `tests/Precept.Tests` | The framework's behaviour. It runs *on Precept*. |
 | `tests/Precept.Tests.Fixtures` | The subjects of those tests |
+| `tests/Precept.Tests.CustomMain` | An app with a `Main` of its own, which `CustomMainTests` runs as a process |
 | `samples/Precept.Sample.Tests` | A demonstration of the outcomes a test can have |
 | `eng/package-tests/Precept.PackageTests` | Whether the packages can be installed and used |
 

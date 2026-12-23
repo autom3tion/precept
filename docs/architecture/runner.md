@@ -58,6 +58,8 @@ For a dashboard connecting partway through a run, `DashboardFeed` and `Dashboard
 
 `PreceptRunHooks` keeps the failure and gives it to every later run request in the session, without calling the hook again. An IDE gets a new framework per request, but the platform's hot reload sends several requests to one, and the second would otherwise run its tests against an environment that was never prepared.
 
+**`PreceptTestApplication.RunAsync` is not `async`, and must stay that way.** A project with a `Main` of its own need not name its assembly: `Assembly.GetCallingAssembly()` finds it, one frame up the stack. Inside an `async` method that frame belongs to the runtime, and the run found no tests and no startup. So the public method takes the assembly and hands over to a private `async` one, and is marked `NoInlining` so that the frame is there in Release too. A caller whose `Main` is `async` is fine, because its state machine is compiled into its own assembly. `CustomMainTests` runs such an app.
+
 ## Discovery of asynchronous methods
 
 `PreceptTestDiscoverer.EnsureRunnable` checks both tests and hooks. Reflection reports `void` for

@@ -138,15 +138,27 @@ public static class TestingPlatformBuilderHook
 public static class PreceptTestApplication
 {
     /// <summary>Builds and runs the test application, returning the process exit code.</summary>
-    public static async Task<int> RunAsync(
+    /// <param name="args">The command line, as <c>Main</c> received it.</param>
+    /// <param name="configure">Optional extra service registrations, applied after <see cref="IPreceptStartup"/>.</param>
+    /// <param name="testAssembly">Assembly to scan for tests. Defaults to the one that calls this method.</param>
+    // Not async, and never inlined: GetCallingAssembly looks one frame up the stack. In an async method
+    // that frame belongs to the runtime, which starts the state machine, and a run then finds no tests.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static Task<int> RunAsync(
         string[] args,
         Action<IServiceCollection, PreceptSettings>? configure = null,
-        Assembly? testAssembly = null)
+        Assembly? testAssembly = null) =>
+        RunCoreAsync(args, configure, testAssembly ?? Assembly.GetCallingAssembly());
+
+    private static async Task<int> RunCoreAsync(
+        string[] args,
+        Action<IServiceCollection, PreceptSettings>? configure,
+        Assembly testAssembly)
     {
         ArgumentNullException.ThrowIfNull(args);
 
         var builder = await TestApplication.CreateBuilderAsync(args).ConfigureAwait(false);
-        builder.AddPrecept(testAssembly ?? Assembly.GetCallingAssembly(), configure);
+        builder.AddPrecept(testAssembly, configure);
 
         using var application = await builder.BuildAsync().ConfigureAwait(false);
         return await application.RunAsync().ConfigureAwait(false);
