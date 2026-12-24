@@ -62,6 +62,7 @@ are in the test's own folder under `ArtifactDirectory`.
 | --- | --- |
 | *"Testing with VSTest target is no longer supported"*, or `--project` is an unknown switch | `global.json` at the repository root does not name the runner. A copy beside the project is not read. See [Installing](installing.md#global.json). |
 | *"Zero tests ran"* with exit code 10 | The suite was refused before it started, and `dotnet test` does not print why. `dotnet run --project <dir> -- --list-tests` does. |
+| Every test passed, but the exit code is 10 | Something other than a test failed, and the console names it: an [`[AfterSuite]`](execution-model.md#execution-model) or [`AfterRunAsync`](startup.md#when-each-method-runs) that threw, or [an ID](filtering.md#test-ids-in-a-file) that no test has. |
 | The build is green, but no test is found (exit code 8) | The filter matched nothing, or `Filter:Exclude` in `precept.json` [removed the tests](filtering.md#removing-tests-from-an-environment). If the tests are feature files, delete every `*.feature.cs` and build again. |
 | The run tries to open a file named after your tag | The filter starts with `@`. See [Filtering](filtering.md#selecting-from-the-command-line). |
 | Every scenario is listed twice | A `.feature` file under `bin` or `obj` is being compiled too. |

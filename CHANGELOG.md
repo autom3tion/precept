@@ -17,10 +17,11 @@ No public type, member, setting or default of Precept was removed or renamed sin
 uses `Precept.Web` also moves to Playwright 1.66, and a few of those suites need a small change. See
 [Playwright 1.66](https://autom3tion.github.io/precept-docs/upgrading.html#playwright-1.66).
 
-Three mistakes that used to pass without a message can now stop a suite. Check for them before you upgrade:
+Some mistakes that used to pass without a message can now stop a suite or fail its run. Check for them before you upgrade:
 
 - An `async void` test or hook [stops the run from starting](https://autom3tion.github.io/precept-docs/upgrading.html#async-void-tests-and-hooks). Its failure used to be missed.
 - A `private` hook or test in a base class used to be ignored, and [now counts](https://autom3tion.github.io/precept-docs/upgrading.html#private-hooks-and-tests-in-a-base-class). A base class and a derived class that each have a `[BeforeTest]` are refused.
+- A failed `[AfterSuite]` or Reqnroll `[AfterFeature]`, an unknown ID in `--precept-tests-file`, and a test that returns `null` for its `Task` [now fail](https://autom3tion.github.io/precept-docs/upgrading.html#runs-that-used-to-pass).
 - An assertion without `await` is reported as warning `PRECEPT001`. With `TreatWarningsAsErrors` [the build fails](https://autom3tion.github.io/precept-docs/upgrading.html#assertions-without-await).
 
 ### Highlights
@@ -37,6 +38,11 @@ Three mistakes that used to pass without a message can now stop a suite. Check f
 ### Fixes to hooks and runs
 
 - The [run's time limit](https://autom3tion.github.io/precept-docs/execution-model.html#timeouts) covers `[BeforeSuite]`, `[AfterTest]` and `[AfterSuite]`. A hook that never returned used to hold the run open. After the run ends, whether by its limit or because it was stopped, all teardown hooks share 30 seconds.
+- The same limit covers verifications and the disposal of a test's resources, its class and its scoped services. A browser or a connection that never closed used to hold the run open.
+- A rerun no longer starts while the attempt that timed out is still running, and a `[NonParallelizable]` test [waits for one](https://autom3tion.github.io/precept-docs/execution-model.html#timeouts) too.
+- A filter that matches no test no longer runs `BeforeRunAsync`, and starts no reporter.
+- Two tests no longer share an artifact directory when their names differ only in a character a path cannot hold, or in case. Every directory name now ends in a hash.
+- An ID that contains a line break can be used in `--precept-tests-file`, [as a JSON string](https://autom3tion.github.io/precept-docs/filtering.html#test-ids-in-a-file). The dashboard does this by itself.
 - A test body no longer starts after its `[BeforeTest]` ran past the limit.
 - A `[BeforeSuite]` that has not started when the run ends does not start.
 - An ignored test stays skipped when `BeforeRunAsync` or its `[BeforeSuite]` fails. A class whose selected tests are all ignored does not run its suite hooks.

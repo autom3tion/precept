@@ -6,6 +6,9 @@ namespace Precept.TestPlatform;
 /// </summary>
 public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutputDeviceDataProducer
 {
+    // For the console: a quote inside an id stays readable.
+    private static readonly JsonSerializerOptions PlainJson = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
     private readonly Assembly _testAssembly;
     private readonly PreceptSettings _settings;
     private readonly IServiceProvider _services;
@@ -16,6 +19,10 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
     private readonly PreceptTestNodeFactory _nodes;
     private readonly PreceptRunOutput _output;
     private readonly PreceptRunObservers _observers;
+
+    // What failed the run without failing a test. Reported when the session closes, which is what
+    // gives the process its exit code and leaves every verdict, and the TRX, as they are.
+    private readonly List<string> _runFailures = [];
 
     private IReadOnlyList<PreceptTestClass>? _discovered;
     private bool _sessionFailed;
@@ -146,16 +153,10 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         {
             // Only when BeforeRunAsync ran: a session that only discovered tests owes no teardown.
             await _hooks.FinishAsync().ConfigureAwait(false);
-
-            return new CloseTestSessionResult { IsSuccess = true };
         }
         catch (Exception ex)
         {
-            return new CloseTestSessionResult
-            {
-                IsSuccess = false,
-                ErrorMessage = $"Precept's IPreceptStartup.AfterRunAsync failed: {ex}",
-            };
+            FailRun($"Precept's IPreceptStartup.AfterRunAsync failed: {ex}");
         }
         finally
         {
@@ -164,6 +165,14 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
             await _observers.CompleteReportingAsync(context.CancellationToken).ConfigureAwait(false);
             await DisposeServicesAsync().ConfigureAwait(false);
         }
+
+        return _runFailures.Count == 0
+            ? new CloseTestSessionResult { IsSuccess = true }
+            : new CloseTestSessionResult
+            {
+                IsSuccess = false,
+                ErrorMessage = $"[Precept] The run failed outside its tests. {string.Join(Environment.NewLine, _runFailures)}",
+            };
     }
 
     /// <summary>
@@ -262,11 +271,20 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         // filter chain enumerated twice would discover them twice.
         var selected = Filter(classes, request.Filter).ToArray();
 
+        NoteUnknownIds(classes);
+
         await _observers.StartRunAsync(selected.Length).ConfigureAwait(false);
         var executor = new PreceptTestExecutor(_services, deadline, observer: _observers.AttemptObserver);
 
         try
         {
+            // A mistyped filter must not seed a database or open a launch for tests that do not exist.
+            // The platform fails a run of no tests by itself, with exit code 8.
+            if (selected.Length == 0)
+            {
+                return;
+            }
+
             // The project's run-level setup, here and not at session creation: this is the first point
             // that knows tests are about to run rather than be listed.
             var startupFailure = await StartRunAsync(context.CancellationToken).ConfigureAwait(false);
@@ -295,7 +313,8 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
                 return;
             }
 
-            await new PreceptTestSchedule(_settings, deadline).RunAsync(
+            var schedule = new PreceptTestSchedule(_settings, deadline, executor.WaitForAbandonedBodiesAsync);
+            await schedule.RunAsync(
                 selected,
                 async (testClass, test, setupFailure) =>
                 {
@@ -317,6 +336,11 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
                 },
                 deadline.Token).ConfigureAwait(false);
 
+            foreach (var failure in schedule.TeardownFailures)
+            {
+                FailRun(failure);
+            }
+
             if (deadline.HasExpired)
             {
                 await _output.ReportAsync(
@@ -332,6 +356,44 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
             // session, and each is a run of its own on the dashboard.
             await _observers.CompleteRunAsync().ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Fails the run without failing a test. Said on the error stream as well, because `dotnet test`
+    /// shows that and leaves out the message a session is closed with.
+    /// </summary>
+    private void FailRun(string why)
+    {
+        _runFailures.Add(why);
+        Console.Error.WriteLine($"[Precept] {why}");
+    }
+
+    /// <summary>
+    /// Notes the ids of <c>--precept-tests-file</c> that no test has. Somebody asked for those tests by
+    /// name, and a run that left them out in silence would be green without them. An id that a filter on
+    /// the command line leaves out does have a test, and is not one of these.
+    /// </summary>
+    private void NoteUnknownIds(IReadOnlyList<PreceptTestClass> classes)
+    {
+        const int Named = 10;
+
+        if (_selectedIds is null)
+        {
+            return;
+        }
+
+        var known = classes.SelectMany(c => c.Tests).Select(t => t.Uid).ToHashSet(StringComparer.Ordinal);
+        var unknown = _selectedIds.Where(id => !known.Contains(id)).Order(StringComparer.Ordinal).ToArray();
+        if (unknown.Length == 0)
+        {
+            return;
+        }
+
+        var rest = unknown.Length > Named ? $" and {unknown.Length - Named} more" : "";
+        FailRun(
+            $"--{PreceptCommandLineProvider.TestsFileOption} asks for {unknown.Length} of {_selectedIds.Count} tests that do not exist here: " +
+            $"{string.Join(", ", unknown.Take(Named).Select(id => JsonSerializer.Serialize(id, PlainJson)))}{rest}. They were renamed or removed, " +
+            "the Filter section of precept.json leaves them out, or an id with a line break was not written as a JSON string.");
     }
 
     private async Task PublishResultAsync(

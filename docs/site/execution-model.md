@@ -35,6 +35,11 @@ flowchart TD
 A class's `[BeforeSuite]` runs before its first test and its `[AfterSuite]` after its last, in whichever
 of the two phases the class is in.
 
+An `[AfterSuite]` that throws fails the run and no test. The tests keep their verdicts, the console
+names the class and the exception, and the process exits with code 10. Whatever the hook was to clean up may still be
+there for the next run. `AfterRunAsync` works the same way, and so does a Reqnroll `[AfterFeature]`,
+which runs as part of its class's `[AfterSuite]`.
+
 ## Why a high `MaxParallelism` can look ignored
 
 The default unit is a class, and the Reqnroll generator emits **one class per `.feature` file**. A
@@ -69,6 +74,10 @@ Only hard failures are rerun. A skip or an inconclusive verdict will not change 
 
 A run that ends while a test waits for its rerun, in `DelayMilliseconds`, does not start the rerun.
 The test is reported with the failure it already had.
+
+A rerun never starts beside the attempt before it. When a [timeout](#timeouts) abandoned that attempt
+and its body still runs after the cleanup, Precept waits up to 5 seconds for it to end. If it does not,
+the test is not rerun, and its log says so.
 
 A test that was rerun keeps every attempt in its output. Each block opens with the attempt it
 belongs to and closes with how that attempt ended:
@@ -111,10 +120,14 @@ a loop that never exits. One ceiling on the whole run is enough for that. `"RunT
   start when the run ends and all the hooks share them. A hook still running after that is abandoned,
   and one that starts after that is not waited for. A test whose `[AfterTest]` never finished is
   reported as failed, even if it had skipped itself. A hung `[AfterSuite]` is named on the console,
+  and fails the run,
+- verifications and disposal share the same 30 seconds and the same rules: what a test registered with
+  `RegisterVerification` or `RegisterForDisposal`, the test class itself, and its scoped services. Each
+  is abandoned on its own, so a browser that does not close does not stop a connection from closing,
 - the runner writes one line saying the run was over time.
 
-The limit does not cover `BeforeRunAsync` and `AfterRunAsync` in your [startup](startup.md). Give a
-wait in either a limit of its own.
+The limit does not cover `BeforeRunAsync` and `AfterRunAsync` in your [startup](startup.md), nor the
+disposal of the run's own services after them. Give a wait in any of these a limit of its own.
 
 The TRX and the reporters get a verdict for everything the run selected, which a build agent
 killing the process would never give them.
@@ -136,6 +149,11 @@ never starts, even if the hook finishes later.
 The abandoned body keeps running in the background until what it holds is disposed under it, which
 is usually at once. Anything it throws after that is logged to the test, not raised. Observe the
 token where a test can, in a wait, an HTTP call or a database command, and it ends cleanly instead.
+
+Until it ends, an abandoned body can still change the system under test. Precept therefore waits up to
+5 seconds for it before a rerun, and before each `[NonParallelizable]` class and test. A rerun is then
+given up. A `[NonParallelizable]` test runs all the same, and the console names the body it may run
+beside. Other tests do not wait.
 
 **No limit is enforced while a debugger is attached**, neither the run's nor a test's. The clock
 keeps running at a breakpoint, and a limit that fired there would fail the test being looked at

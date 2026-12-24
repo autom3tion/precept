@@ -277,8 +277,19 @@ internal static class ExplainTools
             "to start the session\". Then call this tool again with that message.")
         {
             // The reason is there already, and has an answer of its own.
-            Unless = "failed to start the session for",
+            Unless = "failed to start the session for|failed outside its tests",
         },
+
+        new(
+            [@"\bfailed outside its tests\b", @"\[AfterSuite\] hook of '[^']+' failed\b", @"--precept-tests-file asks for\b"],
+            "The run failed outside its tests",
+            "Every verdict stands, but the run exits with code 10 because something other than a test failed: an " +
+            "[AfterSuite] hook, the startup's AfterRunAsync, or an id in --precept-tests-file that no test has. " +
+            "Before 1.0.0 a failed [AfterSuite] and an unknown id did not fail the run, so this often appears " +
+            "with an upgrade.",
+            "Fix what the message names. For [AfterSuite] and AfterRunAsync that is the cleanup itself: what it " +
+            "was to remove may still be there. For an unknown id, list the tests again with --list-tests " +
+            "--precept-list-tests-json, in the same environment, and write an id with a line break as a JSON string."),
 
         new(
             [@"\bis async void\b", @"\basync void (tests?|hooks?|methods?)\b"],

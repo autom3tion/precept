@@ -50,7 +50,7 @@ passing ones, so a passing scenario's steps are only in the TRX and the reporter
 
 ## Where files go
 
-Each test writes into its own directory under `ArtifactDirectory`. The directory is named after the test but kept short on purpose: Windows caps a full path at 260 characters, and past that an artifact is still written but the TRX writer's copy of it fails with "attachment not found".
+Each test writes into its own directory under `ArtifactDirectory`. The directory is named after the test, with a short hash of its ID at the end, so two tests never share one, not even two rows that differ only in a character a path cannot hold. The hash is the same in every run. The name is kept short on purpose: Windows caps a full path at 260 characters, and past that an artifact is still written but the TRX writer's copy of it fails with "attachment not found".
 
 The directory is created the first time something asks for a path inside it. A module that records on failure does that before the test runs. A passing test is then left with an
 empty directory, which is removed once the test is over. What survives a run is one directory per test

@@ -108,6 +108,92 @@ public class FrameworkRunTests
             "only the test that needed the setup fails with it");
     }
 
+    [Test("A selection with no tests starts nothing")]
+    public async Task EmptySelectionStartsNothing()
+    {
+        var session = new Session(filter: "class:*NoSuchFixture");
+        await session.OpenAsync();
+        await session.RunAsync();
+        await session.CloseAsync();
+
+        Check.False(session.Log.Contains("before-run") || session.Log.Contains("after-run"), "neither run hook is called");
+        Check.Equal(0, session.Reports.Count, "no reporter is brought up");
+        Check.True(session.Log.Contains(Complete), "and the request completes");
+    }
+
+    [Test("A failed [AfterSuite] fails the session and leaves the verdicts alone")]
+    public async Task FailedSuiteTeardownFailsTheSession()
+    {
+        var session = new Session(filter: "class:*BrokenSuiteTeardownFixture");
+        await session.OpenAsync();
+        await session.RunAsync();
+        var closed = await session.TryCloseAsync();
+
+        Sequence(["Body InProgress", "Body Passed"], session.Bus, "the test did pass");
+        Check.False(closed.IsSuccess, "the run did not");
+        Check.Contains(nameof(BrokenSuiteTeardownFixture), closed.ErrorMessage ?? "", "the message names the class");
+        Check.Contains("the environment was not cleaned up", closed.ErrorMessage ?? "", "and says what went wrong");
+        Check.True(session.Log.Contains("after-run"), "the project's own teardown still ran");
+    }
+
+    [Test("A test asked for by id and not found fails the session")]
+    public async Task UnknownIdFailsTheSession()
+    {
+        var known = $"{typeof(BasicFixture).FullName}.{nameof(BasicFixture.Passes)}";
+        var session = new Session(selectedIds: new HashSet<string>(StringComparer.Ordinal) { known, "Gone.Test" });
+        await session.OpenAsync();
+
+        // `dotnet test` shows what a run wrote to the error stream, and not why its session failed.
+        var error = Console.Error;
+        using var written = new StringWriter();
+        CloseTestSessionResult closed;
+        Console.SetError(written);
+        try
+        {
+            await session.RunAsync();
+            closed = await session.TryCloseAsync();
+        }
+        finally
+        {
+            Console.SetError(error);
+        }
+
+        Check.Contains("Gone.Test", written.ToString(), "the reason is on the error stream too");
+        Sequence(["Passes InProgress", "Passes Passed"], session.Bus, "what was found still runs");
+        Check.False(closed.IsSuccess, "but the run is not a success");
+        Check.Contains("Gone.Test", closed.ErrorMessage ?? "", "and the message names the missing one");
+        Check.False(closed.ErrorMessage!.Contains(known, StringComparison.Ordinal), "and only that one");
+    }
+
+    [Test("An id that the filter leaves out is not reported as missing")]
+    public async Task FilteredIdIsNotMissing()
+    {
+        var name = typeof(BasicFixture).FullName;
+        var session = new Session(
+            filter: "name:Passes",
+            selectedIds: new HashSet<string>(StringComparer.Ordinal) { $"{name}.{nameof(BasicFixture.Passes)}", $"{name}.{nameof(BasicFixture.Fails)}" });
+        await session.OpenAsync();
+        await session.RunAsync();
+        await session.CloseAsync();
+
+        Sequence(["Passes InProgress", "Passes Passed"], session.Bus, "a test must match both");
+    }
+
+    [Test("An exclusive class waits for a body that a timeout abandoned")]
+    public async Task ExclusiveClassWaitsForAbandonedBodies()
+    {
+        Journal.Clear();
+        var session = new Session(filter: "class:*AbandonedBeforeExclusiveFixture or class:*.ExclusiveFixture");
+        await session.OpenAsync();
+        await session.RunAsync();
+        await session.CloseAsync();
+
+        Sequence(
+            ["abandoned-end", "exclusive-before-suite", "exclusive-first-end", "exclusive-second"],
+            Journal.Read(),
+            "nothing ran beside the class, and its tests did not overlap");
+    }
+
     [Test("Listing tests starts nothing")]
     public async Task DiscoveryStartsNothing()
     {
@@ -202,7 +288,8 @@ public class FrameworkRunTests
             string? recordDirectory = null,
             bool withOutput = true,
             Assembly? assembly = null,
-            string filter = "class:*BasicFixture and (name:Passes or name:Fails)")
+            string filter = "class:*BasicFixture and (name:Passes or name:Fails)",
+            IReadOnlySet<string>? selectedIds = null)
         {
             var settings = new PreceptSettings
             {
@@ -225,7 +312,7 @@ public class FrameworkRunTests
                 new RecordingStartup { FailBeforeRun = failSetup, Write = Add },
                 TestFilterExpression.Parse(filter),
                 listJsonPath: null,
-                selectedIds: null,
+                selectedIds: selectedIds,
                 trxReport: null,
                 output: withOutput ? new Output(this) : null,
                 recordDirectory: recordDirectory);
@@ -266,9 +353,12 @@ public class FrameworkRunTests
 
         public Task ListAsync() => ExecuteAsync(new DiscoverTestExecutionRequest(Make<TestSessionContext>(_uid)));
 
+        public Task<CloseTestSessionResult> TryCloseAsync() =>
+            Framework.CloseTestSessionAsync(Make<CloseTestSessionContext>(_uid, CancellationToken.None));
+
         public async Task CloseAsync()
         {
-            var result = await Framework.CloseTestSessionAsync(Make<CloseTestSessionContext>(_uid, CancellationToken.None));
+            var result = await TryCloseAsync();
             Check.True(result.IsSuccess, $"the session closes: {result.ErrorMessage}");
         }
 

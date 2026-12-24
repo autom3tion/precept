@@ -257,6 +257,22 @@ public class RunLauncherTests
         Check.False(File.Exists(file), "the ids file is gone");
     }
 
+    [Test("A picked test whose id spans lines reaches the runner whole")]
+    public async Task MultilineIdRun()
+    {
+        const string Id = "Acme.Row(\"one\ntwo\")";
+        var (launcher, runner, _) = Launcher(listing: Listing with { Tests = [new(Id, "Row", "Rows", "Acme", [], null, null, 1)] });
+
+        launcher.Start(new RunRequest("p1", null, "tests", null, [Id]));
+        await Eventually.Until(() => runner.Started.Count == 1, "building");
+        runner.Started[0].Process.Exit(0);
+        await Eventually.Until(() => runner.Started.Count == 2, "running");
+
+        var args = runner.Started[1].Spec.Arguments.ToList();
+        Check.Equal(Id, TestIdsFile.Read(args[args.IndexOf("--precept-tests-file") + 1]).Single(), "one id, not two lines");
+        runner.Started[1].Process.Exit(0);
+    }
+
     [Test("An older Precept, listed by name only, runs picked tests by a name filter rather than an ids file")]
     public async Task NamesOnlyTestRun()
     {

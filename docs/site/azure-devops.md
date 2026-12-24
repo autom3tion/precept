@@ -413,6 +413,7 @@ Exit codes worth knowing:
 | 0 | Everything passed. |
 | 2 | At least one test failed. |
 | 8 | No test ran. |
+| 10 | The run failed outside its tests: the suite was refused before it started, an `[AfterSuite]` or `AfterRunAsync` threw, or `--precept-tests-file` asked for a test that does not exist. The log says which. |
 
 Code 8 is the one to think about. A filter that matches nothing, or an overlay `Filter` that
 removes everything, produces it. It is right that it fails: a green run of zero tests is exactly

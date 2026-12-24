@@ -21,7 +21,7 @@ Two more options select tests by ID. The dashboard uses both, and scripts can to
 
 | Option | What it does |
 | --- | --- |
-| `--precept-tests-file <file>` | Runs only the tests whose IDs are in the file, one ID per line. Blank lines are ignored. With `--precept-filter`, a test must match both. |
+| `--precept-tests-file <file>` | Runs only the tests whose IDs are in the file, one ID per line. Blank lines are ignored. With `--precept-filter`, a test must match both. An ID that no test has [fails the run](#test-ids-in-a-file). |
 | `--precept-list-tests-json <file>` | With `--list-tests`, also writes the listed tests to the file as JSON: each test's `id`, `name`, `suite`, `className`, `tags`, `file`, `line` and `maxAttempts`. The `id` values are what `--precept-tests-file` takes. Without `--list-tests` the option is refused. On Linux and macOS only you can read the file. |
 
 ```bash
@@ -32,6 +32,19 @@ dotnet run --project Checkout.Tests -- --precept-tests-file ids.txt
 A misspelled tag is not an error. `smokee` selects nothing, and `smoke and not slwo` excludes nothing.
 To see what a filter selects, add `--list-tests` to the command. A [coding agent](coding-agents.md#the-mcp-server)
 can ask `precept_validate_filter`, which names the terms that match no test in earlier runs.
+
+### Test IDs in a file
+
+An ID contains the values of its `[TestCase]` or `Examples` row, and a value can contain a line break.
+Write such an ID as a JSON string, in quotes. Any ID may be written that way, so `jq` without `-r` makes
+a file that is always right:
+
+```bash
+jq '.tests[].id' tests.json > ids.txt
+```
+
+An ID that no test has does not stop the others from running, but the run then exits with code 10 and names it.
+Usually the test was renamed or removed, or the environment's [`Filter`](#removing-tests-from-an-environment) leaves it out.
 
 ## Removing tests from an environment
 

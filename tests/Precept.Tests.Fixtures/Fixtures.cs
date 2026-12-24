@@ -653,3 +653,148 @@ public class PrivateBaseMembersFixture : PrivateMembersBase
     [Test("Body")]
     public void Body() => Journal.Add("body");
 }
+
+/// <summary>Cleans up slower than any limit a test sets, on whichever stage registered it.</summary>
+public sealed class HangingCleanup : IAsyncDisposable
+{
+    public async ValueTask DisposeAsync() => await Task.Delay(TimeSpan.FromSeconds(5));
+}
+
+/// <summary>Blocks its thread in <c>Dispose</c>, so there is no task to stop waiting for.</summary>
+public sealed class BlockingCleanup : IDisposable
+{
+    public void Dispose() => Thread.Sleep(TimeSpan.FromSeconds(5));
+}
+
+[TestSuite("Hanging cleanup")]
+public class HangingCleanupFixture
+{
+    [Test("Registers a verification that hangs")]
+    public void Verification() =>
+        PreceptTestContext.Current!.RegisterVerification(() => Task.Delay(TimeSpan.FromSeconds(5)));
+
+    [Test("Registers a resource that hangs, over one that does not")]
+    public void Resource()
+    {
+        PreceptTestContext.Current!.RegisterForDisposal(new Noted("under-the-hanging-one"));
+        PreceptTestContext.Current!.RegisterForDisposal(new HangingCleanup());
+    }
+
+    private sealed class Noted(string name) : IDisposable
+    {
+        public void Dispose() => Journal.Add(name);
+    }
+
+    [Test("Registers a resource that blocks its thread")]
+    public void BlockingResource() => PreceptTestContext.Current!.RegisterForDisposal(new BlockingCleanup());
+
+    [Test("Resolves a scoped service that hangs")]
+    public void ScopedService() => _ = PreceptTestContext.Current!.Services.GetService(typeof(HangingCleanup));
+}
+
+[TestSuite("Hanging instance")]
+public sealed class HangingInstanceFixture : IAsyncDisposable
+{
+    public async ValueTask DisposeAsync() => await Task.Delay(TimeSpan.FromSeconds(5));
+
+    [Test("Passes")]
+    public void Passes()
+    {
+    }
+}
+
+[TestSuite("Returns null for a task")]
+public class NullTaskFixture
+{
+    [Test("Task")]
+    public Task NullTask() => null!;
+
+    [Test("Task of a value")]
+    public Task<int> NullTaskOfValue() => null!;
+}
+
+[TestSuite("A hook returns null for a task")]
+public class NullHookFixture
+{
+    [BeforeTest]
+    public Task BeforeTest() => null!;
+
+    [Test("Body")]
+    public void Body()
+    {
+    }
+}
+
+/// <summary>A first attempt that outlives its timeout, and a second that must not run beside it.</summary>
+[TestSuite("Overlapping attempts")]
+public class OverlappingAttemptsFixture
+{
+    private static int _attempts;
+
+    /// <summary>How long the first attempt goes on. A test sets it, and resets the count, before each run.</summary>
+    public static TimeSpan FirstAttempt { get; private set; }
+
+    public static void Reset(TimeSpan firstAttempt)
+    {
+        _attempts = 0;
+        FirstAttempt = firstAttempt;
+    }
+
+    [Test("Outlives its timeout once")]
+    [Timeout(50)]
+    [Retry(1)]
+    public async Task OutlivesItsTimeoutOnce()
+    {
+        var attempt = Interlocked.Increment(ref _attempts);
+        Journal.Add($"attempt-{attempt}-start");
+        if (attempt == 1)
+        {
+            await Task.Delay(FirstAttempt);
+        }
+
+        Journal.Add($"attempt-{attempt}-end");
+    }
+}
+
+[TestSuite("Abandoned before an exclusive class")]
+public class AbandonedBeforeExclusiveFixture
+{
+    [Test("Outlives its timeout")]
+    [Timeout(50)]
+    public async Task OutlivesItsTimeout()
+    {
+        await Task.Delay(400);
+        Journal.Add("abandoned-end");
+    }
+}
+
+[TestSuite("Exclusive")]
+[NonParallelizable]
+public class ExclusiveFixture
+{
+    [BeforeSuite]
+    public static void BeforeSuite() => Journal.Add("exclusive-before-suite");
+
+    [Test("A outlives its timeout")]
+    [Timeout(50)]
+    public async Task First()
+    {
+        await Task.Delay(400);
+        Journal.Add("exclusive-first-end");
+    }
+
+    [Test("B runs alone")]
+    public void Second() => Journal.Add("exclusive-second");
+}
+
+[TestSuite("Broken suite teardown")]
+public class BrokenSuiteTeardownFixture
+{
+    [AfterSuite]
+    public static void AfterSuite() => throw new InvalidOperationException("the environment was not cleaned up");
+
+    [Test("Body")]
+    public void Body()
+    {
+    }
+}

@@ -9,7 +9,7 @@ public sealed class BeforeSuiteAttribute : Attribute;
 
 /// <summary>
 /// Runs once after every test in the declaring class has finished, even if tests failed.
-/// The method must be <see langword="static"/>.
+/// The method must be <see langword="static"/>. One that throws fails the run and no test.
 /// </summary>
 [AttributeUsage(AttributeTargets.Method, AllowMultiple = false, Inherited = false)]
 public sealed class AfterSuiteAttribute : Attribute;

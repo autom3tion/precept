@@ -49,6 +49,37 @@ public class TestListingTests
         Check.True(tests.All(t => PreceptTestListing.Selected(t, null)), "no file selects everything");
     }
 
+    [Test("Ids survive the file they are handed over in, whatever a row's value holds")]
+    public void IdsRoundTrip()
+    {
+        var path = Path.Combine(Directory.CreateTempSubdirectory("precept-ids").FullName, "ids.txt");
+        string[] ids = ["Acme.Pays", "Acme.Row(\"one\ntwo\")", "Acme.Row(\"a\r\nb\")", "\"quoted\"", " spaced ", "Acme.Row(\"\u0085\u2028\")"];
+
+        TestIdsFile.Write(path, ids);
+        var read = new PreceptCommandLineProvider().ReadTestsFile(new Options(path, PreceptCommandLineProvider.TestsFileOption))!;
+
+        Check.True(read.SetEquals(ids), string.Join(" | ", read));
+        Check.Equal("Acme.Pays", File.ReadLines(path).First(), "an ordinary id is written as it is, which an older runner reads too");
+    }
+
+    [Test("An ids file takes JSON strings, and refuses a broken one")]
+    public async Task IdsAsJsonStrings()
+    {
+        var path = Path.Combine(Directory.CreateTempSubdirectory("precept-ids").FullName, "ids.txt");
+        var provider = new PreceptCommandLineProvider();
+        var option = provider.GetCommandLineOptions().Single(o => o.Name == PreceptCommandLineProvider.TestsFileOption);
+
+        await File.WriteAllTextAsync(path, "\"Acme.Row(\\\"one\\ntwo\\\")\"\n\nAcme.Pays\n");
+        var read = new PreceptCommandLineProvider().ReadTestsFile(new Options(path, PreceptCommandLineProvider.TestsFileOption))!;
+        Check.True(read.SetEquals(["Acme.Row(\"one\ntwo\")", "Acme.Pays"]), string.Join(" | ", read));
+        Check.True((await provider.ValidateOptionArgumentsAsync(option, [path])).IsValid, "both forms are accepted");
+
+        await File.WriteAllTextAsync(path, "Acme.Pays\n\"Acme.Row(\n");
+        var broken = await provider.ValidateOptionArgumentsAsync(option, [path]);
+        Check.False(broken.IsValid, "a line that opens a string and does not close it is refused");
+        Check.Contains("line 2", broken.ErrorMessage ?? "", "and named");
+    }
+
     [Test("The listing file is readable by its owner only")]
     public void ListingIsOwnerOnly()
     {
@@ -72,9 +103,9 @@ public class TestListingTests
     {
         var provider = new PreceptCommandLineProvider();
 
-        var alone = await provider.ValidateCommandLineOptionsAsync(new Options(PreceptCommandLineProvider.ListTestsJsonOption));
-        var listing = await provider.ValidateCommandLineOptionsAsync(new Options(PreceptCommandLineProvider.ListTestsJsonOption, "list-tests"));
-        var neither = await provider.ValidateCommandLineOptionsAsync(new Options());
+        var alone = await provider.ValidateCommandLineOptionsAsync(new Options("value", PreceptCommandLineProvider.ListTestsJsonOption));
+        var listing = await provider.ValidateCommandLineOptionsAsync(new Options("value", PreceptCommandLineProvider.ListTestsJsonOption, "list-tests"));
+        var neither = await provider.ValidateCommandLineOptionsAsync(new Options("value"));
 
         Check.False(alone.IsValid, "a run that would write nothing is refused");
         Check.Contains("--list-tests", alone.ErrorMessage ?? "", "and told what is missing");
@@ -97,13 +128,13 @@ public class TestListingTests
         Check.Equal("precept-tests-file", PreceptCommandLineProvider.TestsFileOption, "a file of test ids, and the name says so");
     }
 
-    private sealed class Options(params string[] set) : ICommandLineOptions
+    private sealed class Options(string value, params string[] set) : ICommandLineOptions
     {
         public bool IsOptionSet(string optionName) => set.Contains(optionName);
 
         public bool TryGetOptionArgumentList(string optionName, [NotNullWhen(true)] out string[]? arguments)
         {
-            arguments = set.Contains(optionName) ? ["value"] : null;
+            arguments = set.Contains(optionName) ? [value] : null;
             return arguments is not null;
         }
     }

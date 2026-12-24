@@ -101,6 +101,23 @@ From 1.0.0 it counts like any other, so two things can change:
   class's method `protected`, remove its attribute, and call it from the derived class's hook.
 - **A hook or a test runs that did not before.** Remove its attribute if it should not.
 
+## Runs that used to pass
+
+From 1.0.0 these fail. Each used to be reported as a success:
+
+| What | Now |
+| --- | --- |
+| An `[AfterSuite]` that throws, or a Reqnroll `[AfterFeature]` | The run exits with code 10. The tests keep their verdicts. |
+| An ID in `--precept-tests-file` that no test has | The other tests run, and the run exits with code 10. Write an ID that contains a line break [as a JSON string](filtering.md#test-ids-in-a-file). |
+| A test or a hook that returns `null` instead of a `Task` | The test fails, because there was nothing to wait for. |
+
+Two more things change that a script or a slow suite may notice:
+
+- **Every artifact directory has a hash at the end of its name.** Only long names had one. A script that
+  builds the name from the test's has to read the path from the TRX or the result instead.
+- **A rerun waits for the attempt a timeout abandoned.** If that attempt does not end within 5 seconds, the test
+  is [not rerun](execution-model.md#retries). `[NonParallelizable]` tests wait as well.
+
 ## Playwright 1.66
 
 This section matters to a suite that uses `Precept.Web`.

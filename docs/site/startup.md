@@ -26,7 +26,8 @@ explicit declaration is what stops a mistyped signature from compiling. `BeforeR
 `BeforeRunAsync` runs once, just before the first test. `AfterRunAsync` runs once, after the last
 test has finished. Neither runs when the platform only *lists* tests, as `dotnet run -- --list-tests`
 does, or a test explorer refreshing its tree after a build. A hook that seeds a database or signs a
-browser in should not run for that.
+browser in should not run for that. Neither runs when the filter matches no test, so a mistyped filter
+changes nothing in the environment.
 
 `ConfigureServices` does run on discovery, because the container it builds is what discovery reads
 settings from. Keep it to registrations, and put work that touches an environment in
@@ -35,6 +36,8 @@ settings from. Keep it to registrations, and put work that touches an environmen
 If `BeforeRunAsync` throws, no test runs, not even a class's own `[BeforeSuite]`. Every test the run selected is reported as failed with the hook's exception, except an ignored one, which is still skipped. The cause therefore
 reaches the console, the TRX, a test explorer and every reporter, and not only a log. `AfterRunAsync` still runs, because a
 setup that failed halfway is the one most in need of its teardown.
+
+If `AfterRunAsync` throws, the run fails with exit code 10. The tests keep their verdicts.
 
 ## Module settings
 

@@ -10,10 +10,24 @@ namespace Precept.TestPlatform.Execution;
 /// The run's clock, which limits <c>[AfterSuite]</c> hooks once the run has ended. Without one they are
 /// waited for.
 /// </param>
-internal sealed class PreceptTestSchedule(PreceptSettings settings, PreceptRunDeadline? deadline = null)
+/// <param name="beforeExclusive">
+/// Called before each <c>[NonParallelizable]</c> class and each of its tests: waits for the bodies a
+/// timeout abandoned, which are in flight although their tests are over.
+/// </param>
+internal sealed class PreceptTestSchedule(
+    PreceptSettings settings,
+    PreceptRunDeadline? deadline = null,
+    Func<CancellationToken, Task>? beforeExclusive = null)
 {
+    private readonly ConcurrentQueue<string> _teardownFailures = new();
+
     private readonly int _maxParallelism = Math.Max(1, settings.MaxParallelism);
     private readonly PreceptParallelScope _scope = settings.ParallelScope;
+
+    /// <summary>
+    /// What went wrong in <c>[AfterSuite]</c> hooks. No test is to blame for one, so the run is.
+    /// </summary>
+    public IReadOnlyCollection<string> TeardownFailures => _teardownFailures;
 
     /// <summary>
     /// Runs <paramref name="tests"/>, grouped back under their declaring class so feature-level
@@ -74,8 +88,20 @@ internal sealed class PreceptTestSchedule(PreceptSettings settings, PreceptRunDe
         // in flight — including, under Test scope, its own tests.
         foreach (var group in exclusive)
         {
-            await RunClassAsync(group.Class, group.Tests, runTest, gate: null, cancellationToken).ConfigureAwait(false);
+            await AloneAsync().ConfigureAwait(false);
+            await RunClassAsync(
+                group.Class,
+                group.Tests,
+                async (testClass, test, setupFailure) =>
+                {
+                    await AloneAsync().ConfigureAwait(false);
+                    await runTest(testClass, test, setupFailure).ConfigureAwait(false);
+                },
+                gate: null,
+                cancellationToken).ConfigureAwait(false);
         }
+
+        Task AloneAsync() => beforeExclusive?.Invoke(cancellationToken) ?? Task.CompletedTask;
     }
 
     /// <summary>
@@ -177,19 +203,20 @@ internal sealed class PreceptTestSchedule(PreceptSettings settings, PreceptRunDe
 
                 if (!finished)
                 {
-                    ReportHook(
+                    TeardownFailed(
                         testClass,
-                        "[AfterSuite]",
                         string.Create(CultureInfo.InvariantCulture, $"had not finished {deadline?.TeardownGrace.TotalSeconds:0.###} s after the run ended, and was abandoned."));
                 }
             }).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            // Nothing left to attribute this to; surface it rather than swallowing it.
-            ReportHook(testClass, "[AfterSuite]", $"failed: {ex}");
+            TeardownFailed(testClass, $"failed: {(ex is TargetInvocationException { InnerException: { } inner } ? inner : ex)}");
         }
     }
+
+    private void TeardownFailed(PreceptTestClass testClass, string what) =>
+        _teardownFailures.Enqueue($"[AfterSuite] hook of '{testClass.Type.FullName}' {what}");
 
     private static void ReportHook(PreceptTestClass testClass, string hook, string what) =>
         Console.Error.WriteLine($"[Precept] {hook} hook of '{testClass.Type.FullName}' {what}");

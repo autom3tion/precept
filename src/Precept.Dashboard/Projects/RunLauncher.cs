@@ -342,7 +342,7 @@ internal sealed class RunLauncher(
             if (launch.TestIds is { } ids)
             {
                 idsFile = Path.Combine(Path.GetTempPath(), $"precept-launch-{launch.Id}.txt");
-                WriteIds(idsFile, ids);
+                TestIdsFile.Write(idsFile, ids);
                 arguments.AddRange(["--precept-tests-file", idsFile]);
             }
 
@@ -392,17 +392,6 @@ internal sealed class RunLauncher(
             idsFile = null;
         }
     }
-
-    /// <summary>The picked test ids, one per line, readable only by the user, like the address file.</summary>
-    private static void WriteIds(string path, IReadOnlyList<string> ids) =>
-        OwnerOnlyFile.Write(path, stream =>
-        {
-            using var writer = new StreamWriter(stream);
-            foreach (var id in ids)
-            {
-                writer.WriteLine(id);
-            }
-        });
 
     /// <summary>
     /// Runs one process of the launch and returns its exit code, or null when it was stopped, killed

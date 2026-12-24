@@ -213,7 +213,8 @@ public sealed class PreceptTestContext
     /// module's verdict is not a reason to leave another's page unexamined. The later failures are
     /// logged rather than returned, since a test has one failure.
     /// </remarks>
-    internal async Task<Exception?> VerifyAsync()
+    /// <param name="within">Runs each check under the caller's limit; without one a check is waited for.</param>
+    internal async Task<Exception?> VerifyAsync(Func<Func<Task>, Task>? within = null)
     {
         Exception? failure = null;
 
@@ -221,7 +222,7 @@ public sealed class PreceptTestContext
         {
             try
             {
-                await verification().ConfigureAwait(false);
+                await (within is null ? verification() : within(verification)).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -240,26 +241,32 @@ public sealed class PreceptTestContext
     }
 
     /// <summary>Disposes everything registered with <see cref="RegisterForDisposal"/>.</summary>
-    internal async Task DisposeResourcesAsync()
+    /// <param name="within">Runs each disposal under the caller's limit; without one a disposal is waited for.</param>
+    internal async Task DisposeResourcesAsync(Func<object, Func<Task>, Task>? within = null)
     {
         while (_disposables.TryPop(out var resource))
         {
             try
             {
-                switch (resource)
-                {
-                    case IAsyncDisposable asyncDisposable:
-                        await asyncDisposable.DisposeAsync().ConfigureAwait(false);
-                        break;
-                    case IDisposable disposable:
-                        disposable.Dispose();
-                        break;
-                }
+                await (within is null ? DisposeAsync(resource) : within(resource, () => DisposeAsync(resource))).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
                 // A cleanup failure must not overwrite the test's real verdict.
                 Log($"Disposing '{resource.GetType().Name}' failed: {ex.Message}");
+            }
+        }
+
+        static async Task DisposeAsync(object resource)
+        {
+            switch (resource)
+            {
+                case IAsyncDisposable asyncDisposable:
+                    await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+                    break;
+                case IDisposable disposable:
+                    disposable.Dispose();
+                    break;
             }
         }
     }
@@ -335,24 +342,20 @@ public sealed class PreceptTestContext
     /// writer's copy of it fails with "attachment not found" and the file never reaches the report.
     /// </summary>
     /// <remarks>
-    /// Ids too long to keep whole are cut and given a hash of the id they came from. Truncation
-    /// alone would merge two tests that differ only past the cut — two rows of one example table
-    /// routinely do — and they would then overwrite each other's screenshots and traces.
+    /// Every name ends in a hash of the id it came from. Without one, two tests that differ only in
+    /// what the name cannot hold would overwrite each other's screenshots and traces: rows cut to the
+    /// same length, <c>a/b</c> and <c>a_b</c> once the separator is replaced, or <c>x</c> and <c>X</c>
+    /// on a file system that ignores case, as those of macOS and Windows do.
     /// </remarks>
     private string BuildDirectoryName()
     {
-        // An id short enough to keep whole is already unique, so it needs nothing added to it.
-        var whole = Sanitize(TestId, MaxDirectoryNameLength);
-        if (whole.Length < MaxDirectoryNameLength)
-        {
-            return whole;
-        }
-
-        // Otherwise lead with the part a human scanning the directory listing recognises — the
-        // class and method, without the namespace they are buried under.
-        var typeName = ClassName[(ClassName.LastIndexOf('.') + 1)..];
         var hash = ShortHash(TestId);
-        var label = Sanitize($"{typeName}.{MethodName}", MaxDirectoryNameLength - hash.Length - 1);
+        var room = MaxDirectoryNameLength - hash.Length - 1;
+
+        // An id too long to keep whole gives way to the part a human scanning the directory listing
+        // recognises — the class and method, without the namespace they are buried under.
+        var typeName = ClassName[(ClassName.LastIndexOf('.') + 1)..];
+        var label = Sanitize(TestId.Length <= room ? TestId : $"{typeName}.{MethodName}", room);
 
         return string.Concat(label, "_", hash);
     }

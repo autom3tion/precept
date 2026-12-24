@@ -25,6 +25,7 @@ public class ExecutionTests
         services.AddSingleton(new PreceptRunPaths(Settings.ArtifactDirectory));
         services.AddScoped<ScopedThing>();
         services.AddScoped<ThrowsOnScopeDisposal>();
+        services.AddScoped<HangingCleanup>();
         return services.BuildServiceProvider();
     }
 
@@ -601,6 +602,110 @@ public class ExecutionTests
 
         Check.Equal("what actually went wrong", result.Failure!.Message, "the first failure is the one reported");
         Check.Contains("[AfterTest]", string.Join('\n', result.Messages), "and the teardown is in the log");
+    }
+
+    [Test("Everything after the body is abandoned a moment after the run ends, and fails its test")]
+    [TestCase(nameof(HangingCleanupFixture.Verification), "verification")]
+    [TestCase(nameof(HangingCleanupFixture.Resource), nameof(HangingCleanup))]
+    [TestCase(nameof(HangingCleanupFixture.BlockingResource), nameof(BlockingCleanup))]
+    [TestCase(nameof(HangingCleanupFixture.ScopedService), "scoped services")]
+    public Task RunLimitAbandonsHangingCleanup(string method, string what) =>
+        CheckTheCleanupIsAbandonedAsync(Case<HangingCleanupFixture>(method), what);
+
+    [Test("A test class that hangs in its disposal is abandoned a moment after the run ends")]
+    public Task RunLimitAbandonsAHangingInstance() =>
+        CheckTheCleanupIsAbandonedAsync(Case<HangingInstanceFixture>(nameof(HangingInstanceFixture.Passes)), nameof(HangingInstanceFixture));
+
+    private static async Task CheckTheCleanupIsAbandonedAsync(PreceptTestCase test, string what)
+    {
+        using var deadline = new PreceptRunDeadline(TimeSpan.FromMilliseconds(500), debuggerAttached: false, CancellationToken.None, TimeSpan.FromMilliseconds(50));
+        var elapsed = Stopwatch.StartNew();
+
+        var result = await new PreceptTestExecutor(Services, deadline).RunAsync(test, deadline.Token);
+
+        Check.True(elapsed.Elapsed < TimeSpan.FromSeconds(3), $"it was not waited for: {elapsed.Elapsed}");
+        Check.Equal(PreceptOutcome.Failed, result.Outcome, "what the cleanup holds may be left behind");
+        Check.Contains(what, result.Failure!.Message, "the message says what was cut off");
+        Check.Contains("RunTimeoutMinutes", result.Failure!.Message, "and names the setting");
+    }
+
+    [Test("A resource that hangs does not keep the others from being disposed")]
+    public async Task HangingResourceLeavesTheOthersTheirTurn()
+    {
+        Journal.Clear();
+        var test = Case<HangingCleanupFixture>(nameof(HangingCleanupFixture.Resource));
+        using var deadline = new PreceptRunDeadline(TimeSpan.FromMilliseconds(500), debuggerAttached: false, CancellationToken.None, TimeSpan.FromMilliseconds(50));
+
+        await new PreceptTestExecutor(Services, deadline).RunAsync(test, deadline.Token);
+
+        for (var i = 0; i < 100 && Journal.Read().Count == 0; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        Check.Contains("under-the-hanging-one", string.Join(',', Journal.Read()), "the resource below it was still disposed");
+    }
+
+    [Test("A rerun waits for the attempt its timeout abandoned")]
+    public async Task RerunWaitsForTheAbandonedAttempt()
+    {
+        Journal.Clear();
+        OverlappingAttemptsFixture.Reset(TimeSpan.FromMilliseconds(400));
+
+        var result = await RunAsync(Case<OverlappingAttemptsFixture>(nameof(OverlappingAttemptsFixture.OutlivesItsTimeoutOnce)));
+
+        Check.Equal("attempt-1-start,attempt-1-end,attempt-2-start,attempt-2-end", string.Join(',', Journal.Read()), "the attempts did not overlap");
+        Check.Equal(PreceptOutcome.Passed, result.Outcome, $"and the rerun counts: {result.Failure}");
+    }
+
+    [Test("A test whose abandoned attempt goes on is not rerun beside it")]
+    public async Task NoRerunBesideARunningAttempt()
+    {
+        Journal.Clear();
+        OverlappingAttemptsFixture.Reset(TimeSpan.FromSeconds(2));
+
+        var result = await new PreceptTestExecutor(Services, abandonedGrace: TimeSpan.FromMilliseconds(50))
+            .RunAsync(Case<OverlappingAttemptsFixture>(nameof(OverlappingAttemptsFixture.OutlivesItsTimeoutOnce)), CancellationToken.None);
+
+        Check.Equal("attempt-1-start", string.Join(',', Journal.Read()), "there was no second attempt");
+        Check.True(result.Failure is TimeoutException, $"the test keeps its failure: {result.Failure}");
+        Check.Contains("not rerun", string.Join('\n', result.Messages), "and its log says why it was not rerun");
+    }
+
+    [Test("A test or hook that returns null for its task fails")]
+    public async Task NullTaskFails()
+    {
+        PreceptTestCase[] tests =
+        [
+            Case<NullTaskFixture>(nameof(NullTaskFixture.NullTask)),
+            Case<NullTaskFixture>(nameof(NullTaskFixture.NullTaskOfValue)),
+            Case<NullHookFixture>(nameof(NullHookFixture.Body)),
+        ];
+
+        foreach (var test in tests)
+        {
+            var result = await RunAsync(test);
+
+            Check.Equal(PreceptOutcome.Failed, result.Outcome, $"nothing was awaited in {test.Uid}");
+            Check.Contains("returned null", result.Failure!.Message, "and the failure says so");
+        }
+    }
+
+    [Test("Tests a file system would confuse have directories of their own")]
+    public void ConfusableTestsDoNotShareADirectory()
+    {
+        // Short, as a suite with a short namespace has them: a long id was always told apart.
+        string[] ids = ["Acme.Row(\"a/b\")", "Acme.Row(\"a_b\")", "Acme.Row(\"case\")", "Acme.Row(\"CASE\")"];
+
+        var names = ids
+            .Select(id => new PreceptTestContext(id, "Row", "Acme", "Row", [], Services, CancellationToken.None).ArtifactDirectory)
+            .Select(directory => Path.GetFileName(directory)!)
+            .ToArray();
+
+        // Ignoring case, as macOS and Windows do.
+        Check.Equal(ids.Length, names.Distinct(StringComparer.OrdinalIgnoreCase).Count(), string.Join(" | ", names));
+        Check.True(names.All(name => name.Length <= 48), "and the names are still short");
+        Check.True(names.All(name => name.StartsWith("Acme.Row(", StringComparison.Ordinal)), "and still say which test they belong to");
     }
 
     [Test("A setup hook the run ended before it could start never starts")]

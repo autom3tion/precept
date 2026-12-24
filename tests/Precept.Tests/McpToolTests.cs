@@ -612,6 +612,13 @@ public class McpToolTests
         Check.Contains("The suite did not start", hidden, "the exit code tells it from an empty suite");
         Check.Contains("dotnet run", hidden, "with the command that prints the reason");
         Check.Contains("1 known cause(s) match", hidden, "and no empty suite");
+
+        // The same exit code, after tests that ran.
+        var after = ExplainTools.ExplainFailure(
+            "[Precept] The run failed outside its tests. [AfterSuite] hook of 'Shop.Checkout' failed: the environment was not cleaned up\nExit code: 10");
+
+        Check.Contains("The run failed outside its tests", after, "a suite that ran did start");
+        Check.Contains("1 known cause(s) match", after, "and nothing says it did not");
     }
 
     [Test("What the runner prints on an ordinary run is not taken for a symptom")]
