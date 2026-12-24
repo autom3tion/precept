@@ -44,7 +44,8 @@ something like `Task.WhenAll`. It does not follow the task from there, so a vari
 awaited is not reported. Writing `_ = Assert.That(…)…` counts as assigning, and turns the warning off
 for that line.
 
-It is a warning, so that a new version of Precept does not break your build. To make it an error, add
+It is a warning, so it breaks the build only in a project that
+[treats warnings as errors](upgrading.md#assertions-without-await). To make it an error everywhere, add
 this to `.editorconfig`:
 
 ```ini

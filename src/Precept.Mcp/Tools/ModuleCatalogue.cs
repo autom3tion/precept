@@ -13,7 +13,7 @@ internal static class ModuleCatalogue
     /// <param name="Assertions">A type in the assembly whose assertions should be listed.</param>
     /// <param name="Example">A worked example, kept short enough to read whole.</param>
     /// <param name="Gotcha">The thing about this module that costs someone an afternoon.</param>
-    /// <param name="Docs">The README anchor with the full story.</param>
+    /// <param name="Docs">The page of the documentation site with the full story.</param>
     /// <param name="Installable">False for the packages a project does not add by hand.</param>
     /// <param name="Screenplay">
     /// Any type from the assembly whose screenplay surface should be listed, or
@@ -65,7 +65,7 @@ internal static class ModuleCatalogue
                     : entry.Section ?? PreceptSettings.SectionNameFor(entry.Settings!),
                 Settings: entry.Settings!));
 
-    private const string Home = "https://github.com/autom3tion/precept";
+    private const string Site = "https://autom3tion.github.io/precept-docs/";
 
     internal static IReadOnlyList<Module> Entries { get; } =
     [
@@ -73,27 +73,29 @@ internal static class ModuleCatalogue
             "Precept.TestPlatform",
             "The runner: the ITestFramework implementation that discovers and executes a suite on " +
             "Microsoft.Testing.Platform. Every test project references this one, and it brings Core with it.",
-            "builder.AddPrecept<MyStartup>();   // in Program.cs",
-            "AddPrecept",
+            null,
+            null,
             null,
             typeof(PreceptSettings),
             Root,
             null,
             """
             ```csharp
-            // Program.cs
-            var builder = await TestApplication.CreateBuilderAsync(args);
-            builder.AddPrecept<MyStartup>();
-            using var app = await builder.BuildAsync();
-            return await app.RunAsync();
+            // Any file of the test project. The run finds the class by itself, and there is at most one.
+            public sealed class Startup : IPreceptStartup
+            {
+                public void ConfigureServices(IServiceCollection services, PreceptSettings settings) =>
+                    services.AddPreceptApi();   // one line for each module the suite uses
+            }
             ```
             """,
+            "The package generates the entry point, so do not write a Program.cs. " +
             "`dotnet test` needs the platform runner declared — a global.json with " +
             "{\"test\": {\"runner\": \"Microsoft.Testing.Platform\"}} — or it fails outright on the .NET 10 " +
             "SDK. From a `.runsettings` file only the environment variables can be used, by passing it with " +
             "--precept-variables. precept_diagnose_project " +
             "checks both.",
-            $"{Home}#running"),
+            $"{Site}running.html"),
 
         new(
             "Precept.Core",
@@ -112,14 +114,14 @@ internal static class ModuleCatalogue
             public class CheckoutTests
             {
                 [Test("A basket totals its lines")]
-                public async Task Totals() => await Assert.That(Basket.Total).ToBeAsync(42.00m);
+                public async Task Totals() => await Assert.That(Basket.Total).ToBeEqualAsync(42.00m);
             }
             ```
             """,
             "Assertions are always `await Assert.That(x).ToBeSomethingAsync(y)` — never a `.Should()` " +
             "on the value and never a synchronous overload, so that a waiting assertion and an " +
             "immediate one read the same. `Assert.Eventually` polls; `Assert.MultipleAsync` collects.",
-            $"{Home}#assertions",
+            $"{Site}assertions.html",
             Installable: false),
 
         new(
@@ -139,13 +141,13 @@ internal static class ModuleCatalogue
                 .SendAsync();
 
             await Assert.That(response).ToHaveStatusAsync(HttpStatusCode.Created);
-            await Assert.That(response).ToHaveJsonValueAsync("$.status", "pending");
+            await Assert.That(response).ToHaveJsonValueAsync("status", "pending");
             ```
             """,
             "A path is resolved against Api:BaseUrl, so a suite pointed at the wrong environment " +
             "sends perfectly good requests to the wrong host. precept_explain_environment says which " +
             "overlay supplied it.",
-            $"{Home}#on-a-response"),
+            $"{Site}assertions.html#on-a-response"),
 
         new(
             "Precept.Web",
@@ -176,7 +178,7 @@ internal static class ModuleCatalogue
             "BeforeRunAsync — Browser itself needs a test, which a run-level hook has not got. This " +
             "package is page objects only: driving the browser as an actor is Precept.Screenplay, a " +
             "separate package a page-object suite never installs — ask about that one for it.",
-            $"{Home}#on-a-page"),
+            $"{Site}browsers.html"),
 
         new(
             "Precept.Screenplay",
@@ -217,7 +219,7 @@ internal static class ModuleCatalogue
             "not named is Do.OnThePage(description, page => ...), Do.On(target, description, el => ...) " +
             "or, for a value, Ask.OnThePage/Ask.About; there is one interaction per Playwright method " +
             "and no wait for a fixed length of time.",
-            $"{Home}#screenplay",
+            $"{Site}screenplay.html",
             Screenplay: typeof(BrowseTheWeb)),
 
         new(
@@ -235,14 +237,14 @@ internal static class ModuleCatalogue
             services.AddPreceptData(cs => new NpgsqlConnection(cs));   // in ConfigureServices
 
             var orders = await Db.ScalarAsync<long>("select count(*) from orders where sku = @sku", ("sku", "A1"));
-            await Assert.That(orders).ToBeAsync(1);
+            await Assert.That(orders).ToBeEqualAsync(1);
             ```
             """,
             "The module has no settings section of its own: it is handed a factory, and the " +
             "connection strings come from wherever that factory reads them — normally your own " +
             "settings type bound from precept.json. Db still carries the older ShouldReturnRowCountAsync " +
             "helper that throws on its own rather than a Subject<T> assertion.",
-            $"{Home}#dependency-injection"),
+            $"{Site}Precept.Data.html"),
 
         new(
             "Precept.Grpc",
@@ -264,7 +266,7 @@ internal static class ModuleCatalogue
             """,
             "Rpc.ShouldFailAsync and the Status helpers throw on their own rather than going through " +
             "Assert.That — this module has not moved onto Subject<T> yet.",
-            $"{Home}#layout"),
+            $"{Site}Precept.Grpc.html"),
 
         new(
             "Precept.Containers",
@@ -282,14 +284,14 @@ internal static class ModuleCatalogue
                 "greeter",
                 "my/greeter:latest",
                 c => c.WithPortBinding(5000, true)
-                      .WithWaitStrategy(Wait.ForUnixContainer().UntilPortIsAvailable(5000)),
+                      .WithWaitStrategy(Wait.ForUnixContainer().UntilInternalTcpPortIsAvailable(5000)),
                 addressOverride: settings.Configuration["Greeter:Address"]));
             ```
             """,
             "addressOverride is what keeps the suite honest in CI: when it is set the container is " +
             "never started and the tests talk to the deployed thing, so a run that quietly did not " +
             "need Docker looks identical to one that did.",
-            $"{Home}#containers"),
+            $"{Site}containers.html"),
 
         new(
             "Precept.TestData",
@@ -311,7 +313,7 @@ internal static class ModuleCatalogue
             "Data files are read from beside the test binary and Precept's targets do not copy them " +
             "— a testdata.json left in the project directory loads nothing and every lookup fails as " +
             "though the keys were wrong. precept_diagnose_project reports it as PMCP009.",
-            $"{Home}#test-data"),
+            $"{Site}test-data.html"),
 
         new(
             "Precept.Files",
@@ -352,7 +354,7 @@ internal static class ModuleCatalogue
             "namespace: bind one with WithDefaultNamespace(\"x\") and write /x:order, or the query " +
             "finds nothing and the assertion says why. Xml.Elements(name, rows) and Json.Array(rows) " +
             "are the data-table-to-document shapes; CSV has no types, so every cell reads as text.",
-            $"{Home}#files"),
+            $"{Site}files.html"),
 
         new(
             "Precept.Reporting.ReportPortal",
@@ -376,7 +378,7 @@ internal static class ModuleCatalogue
             "when the run is not CI — so a laptop run posts nothing and, deliberately, does not " +
             "complain about the key that machine was never given. Set PRECEPT_ISCONTINUOUSINTEGRATION=true " +
             "to exercise it locally.",
-            $"{Home}#reporting"),
+            $"{Site}reporting.html"),
 
         new(
             "Precept.Reporting.Teams",
@@ -389,12 +391,12 @@ internal static class ModuleCatalogue
             null,
             """
             ```json
-            { "Reporting": { "Teams": { "WebhookUrl": "https://...", "Layout": "Summary" } } }
+            { "Reporting": { "Teams": { "WebhookUrl": "https://...", "Variant": "Summary" } } }
             ```
             """,
             "Same CI gate as the other reporters: configured and silent on a developer machine is the " +
             "designed behaviour, not a fault. precept_diagnose_project reports it as PMCP007.",
-            $"{Home}#reporting"),
+            $"{Site}reporting.html"),
 
         new(
             "Precept.Reporting.AzureDevOps",
@@ -410,14 +412,14 @@ internal static class ModuleCatalogue
             ```json
             {
               "Reporting": {
-                "AzureDevOps": { "Organization": "acme", "Project": "web", "PersonalAccessToken": "..." }
+                "AzureDevOps": { "OrganizationUrl": "https://dev.azure.com/acme", "Project": "web", "PersonalAccessToken": "..." }
               }
             }
             ```
             """,
             "Same CI gate as the other reporters. A scenario reaches a Test Case by its tag, so a " +
             "renamed tag files results against nothing without failing.",
-            $"{Home}#reporting"),
+            $"{Site}reporting.html"),
 
         new(
             "Precept.Reqnroll",
@@ -448,6 +450,6 @@ internal static class ModuleCatalogue
             "green run, empty suite. Reqnroll also caches code-behind against the feature file, so " +
             "changing the generator regenerates nothing until **/*.feature.cs is deleted. " +
             "precept_diagnose_project reports both as PMCP001 and PMCP002.",
-            $"{Home}#gherkin"),
+            $"{Site}writing-tests.html#gherkin"),
     ];
 }

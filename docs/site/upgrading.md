@@ -67,6 +67,26 @@ suite. The server reports `PMCP008` when its own version could disagree with the
 | `.feature` files produce no tests | Delete every `*.feature.cs` and build again. Reqnroll reuses the generated code until the feature file changes, so a new generator does not regenerate anything by itself. |
 | A coding agent's advice does not fit the project | Its MCP server is another version. |
 
+## Async void tests and hooks
+
+Up to 0.16.0, an `async void` test or hook ran, but nothing waited for it, so a failure after its first
+`await` was missed. From 1.0.0 the suite does not start, and the error names the method. Change it to
+`async Task`. A test that then fails was already failing without telling you.
+
+To find them before you upgrade, search the test projects for `async void`.
+
+## Assertions without await
+
+From 1.0.0 the build reports an assertion that is not awaited as warning
+[`PRECEPT001`](assertions.md#a-missing-await). Such an assertion could never fail its test.
+
+**With `TreatWarningsAsErrors` the build fails.** Write `await` in front of each one and make its method
+`async Task`. If there are too many to fix at once, keep them as warnings for now, in the project file:
+
+```xml
+<WarningsNotAsErrors>$(WarningsNotAsErrors);PRECEPT001</WarningsNotAsErrors>
+```
+
 ## Private hooks and tests in a base class
 
 This section matters to a suite whose test classes share a base class.

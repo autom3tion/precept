@@ -144,7 +144,7 @@ public static class PreceptContainersServiceCollectionExtensions
     ///     "greeter",
     ///     "my/greeter:latest",
     ///     c => c.WithPortBinding(5000, true)
-    ///           .WithWaitStrategy(Wait.ForUnixContainer().UntilPortIsAvailable(5000)),
+    ///           .WithWaitStrategy(Wait.ForUnixContainer().UntilInternalTcpPortIsAvailable(5000)),
     ///     addressOverride: settings.Grpc.Address));
     /// </code>
     /// </example>

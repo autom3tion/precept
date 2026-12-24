@@ -17,9 +17,11 @@ No public type, member, setting or default of Precept was removed or renamed sin
 uses `Precept.Web` also moves to Playwright 1.66, and a few of those suites need a small change. See
 [Playwright 1.66](https://autom3tion.github.io/precept-docs/upgrading.html#playwright-1.66).
 
-One change in behaviour can stop a suite from starting. A `private` hook or test in a base class used to be
-ignored, and now counts. A base class and a derived class that each have a `[BeforeTest]` are refused. See
-[Private hooks and tests in a base class](https://autom3tion.github.io/precept-docs/upgrading.html#private-hooks-and-tests-in-a-base-class).
+Three mistakes that used to pass without a message can now stop a suite. Check for them before you upgrade:
+
+- An `async void` test or hook [stops the run from starting](https://autom3tion.github.io/precept-docs/upgrading.html#async-void-tests-and-hooks). Its failure used to be missed.
+- A `private` hook or test in a base class used to be ignored, and [now counts](https://autom3tion.github.io/precept-docs/upgrading.html#private-hooks-and-tests-in-a-base-class). A base class and a derived class that each have a `[BeforeTest]` are refused.
+- An assertion without `await` is reported as warning `PRECEPT001`. With `TreatWarningsAsErrors` [the build fails](https://autom3tion.github.io/precept-docs/upgrading.html#assertions-without-await).
 
 ### Highlights
 
@@ -30,6 +32,24 @@ ignored, and now counts. A base class and a derived class that each have a `[Bef
 - With `Web:WsEndpoint`, the `Headless`, `Channel`, `Proxy` and `Args` settings are [sent to the remote server](https://autom3tion.github.io/precept-docs/browser-settings.html#a-browser-somewhere-else). They used to be ignored, so check the values you have.
 - The documentation is easier to read. The dashboard, browser and reporting pages are short guides with detail pages, and there are new pages on [why Precept exists](https://autom3tion.github.io/precept-docs/why-precept.html), [migrating to it](https://autom3tion.github.io/precept-docs/migrating.html) and [upgrading](https://autom3tion.github.io/precept-docs/upgrading.html).
 - Coding agents can read every documentation page as Markdown, listed in [`llms.txt`](https://autom3tion.github.io/precept-docs/llms.txt). The separate agent skills are retired.
+
+### Fixes to hooks and runs
+
+- The [run's time limit](https://autom3tion.github.io/precept-docs/execution-model.html#timeouts) covers `[BeforeSuite]`, `[AfterTest]` and `[AfterSuite]`. A hook that never returned used to hold the run open. After the run ends, whether by its limit or because it was stopped, all teardown hooks share 30 seconds.
+- A test body no longer starts after its `[BeforeTest]` ran past the limit.
+- A `[BeforeSuite]` that has not started when the run ends does not start.
+- An ignored test stays skipped when `BeforeRunAsync` or its `[BeforeSuite]` fails. A class whose selected tests are all ignored does not run its suite hooks.
+- A failing `[AfterTest]` keeps the browser's screenshot and trace, and the report names the exception the hook threw.
+- A run that ends while a test waits for its retry reports that test's failure instead of crashing.
+- A scoped service that throws when it is disposed is logged instead of ending the run.
+- When `BeforeRunAsync` fails, later runs in the same session fail too, instead of testing an environment that was never prepared.
+- A project with its own `Main` finds its tests without naming its assembly.
+
+### Other fixes
+
+- `Assert.Eventually` retries a request that timed out.
+- An `ApiRequest` with a body can be sent more than once, and a `Content-Type` set with `WithHeader` replaces the body's own.
+- An Azure DevOps test run is completed even when its last results are refused.
 
 ## [0.16.0](https://github.com/autom3tion/precept/compare/v0.15.2...v0.16.0) — 2026-12-22
 
