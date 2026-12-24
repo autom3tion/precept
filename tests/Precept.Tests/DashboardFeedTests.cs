@@ -100,7 +100,8 @@ public class DashboardFeedTests
 
         Check.True(harness.Current.Sent[0] is HelloMessage { RunId: "run" }, "the hello goes first");
         Check.Equal(0, harness.Lines.Count, "being followed is not news to whoever reads the run's console");
-        await harness.Feed.CompleteAsync();
+        await harness.Feed.CompleteAsync("[AfterSuite] threw");
+        Check.True(harness.Current.Sent[^1] is RunFinishedMessage { Failure: "[AfterSuite] threw" }, "and the end says what failed the run outside its tests");
     }
 
     [Test("Joining late sends what has happened so far")]

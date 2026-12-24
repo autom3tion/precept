@@ -11,7 +11,10 @@ namespace Precept.Dashboard.History;
 /// <param name="StartTime">When it started.</param>
 /// <param name="EndTime">When it ended, or when its last result was written if it never said.</param>
 /// <param name="Finished">False for a run whose process went away before it finished.</param>
-/// <param name="Detail">What the page says about a run that did not simply finish.</param>
+/// <param name="Detail">
+/// What the page says about a run that did not simply finish. Of a finished run, what failed it without
+/// failing a test: a new meaning for an old column, which an older dashboard shows nothing of.
+/// </param>
 /// <param name="Passed">Tests that passed.</param>
 /// <param name="Failed">Tests that failed.</param>
 /// <param name="Skipped">Tests that were skipped.</param>
@@ -65,7 +68,7 @@ internal static class StoredRuns
     /// <summary>A run that is over, as the store keeps it.</summary>
     /// <param name="header">The record's header.</param>
     /// <param name="finished">Whether the record says the run reached its end.</param>
-    /// <param name="detail">What to say of a run that did not, or null.</param>
+    /// <param name="detail">What to say of a run that did not, or what failed one that did without failing a test, or null.</param>
     /// <param name="results">The record's results, already as the messages a page reads.</param>
     public static (StoredRun Run, IReadOnlyList<StoredResult> Results) From(
         RunRecordHeader header, bool finished, string? detail, IReadOnlyList<TestFinishedMessage> results)

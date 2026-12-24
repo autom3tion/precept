@@ -539,7 +539,8 @@ internal sealed class ProjectsHub
         _catalog.RecordRun(hello.ProjectPath, new LastRun(
             summary.Passed, summary.Failed, summary.Skipped + summary.Inconclusive, summary.EndTime,
             string.IsNullOrEmpty(hello.Environment) ? null : hello.Environment,
-            hello.StartTime == default ? null : hello.StartTime));
+            hello.StartTime == default ? null : hello.StartTime,
+            FailedOutsideTests: summary.Failure is not null));
 
     private sealed class ListingState
     {

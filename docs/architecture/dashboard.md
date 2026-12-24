@@ -64,6 +64,8 @@ Every local run leaves a record beside the app, and nothing in the run reads it.
 - **It is not an `IPreceptReporter`**, because the reporting pipeline does not exist when `Reporting:Enabled` is false.
 - **A test thread only counts an outcome and makes one `TryWrite`.** The pump trims the log, appends and flushes per result, so a crashed run has every finished test on disk.
 - **After a failed write the pump keeps reading**, for the same reason the report dispatcher's pump does.
+- **The record is finished when the session closes**, not when the run request ends. `AfterRunAsync` runs in between and can still fail the run. The dashboard settles a run once its record is finished, so a later correction would not be read. A cancelled run is the exception: after Ctrl+C the platform never closes the session, so its record is finished with the request.
+- **`Failure` holds what failed the run without failing a test**, in the record and in `runFinished`. The counts alone call such a run passed, while its process exits with code 10. The store keeps it in the `detail` column of a finished run, which an older dashboard ignores, so it needed no new schema version.
 - **The run id is made once**, in `PreceptRunObservers.StartRunAsync`, and given to both the record and the feed.
 
 ## The feed, on the run's side

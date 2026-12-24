@@ -289,6 +289,8 @@ public sealed class RecordingStartup : IPreceptStartup
 {
     public bool FailBeforeRun { get; init; }
 
+    public bool FailAfterRun { get; init; }
+
     /// <summary>Where the hooks write; a test that runs beside others gives a log of its own.</summary>
     public Action<string> Write { get; init; } = Journal.Add;
 
@@ -305,7 +307,7 @@ public sealed class RecordingStartup : IPreceptStartup
     public Task AfterRunAsync(IServiceProvider services)
     {
         Write("after-run");
-        return Task.CompletedTask;
+        return FailAfterRun ? throw new InvalidOperationException("cleaning up failed") : Task.CompletedTask;
     }
 }
 

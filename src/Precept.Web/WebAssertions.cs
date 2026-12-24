@@ -413,12 +413,14 @@ public static class WebAssertions
     /// </summary>
     /// <remarks>
     /// Two lines are treated specially. Playwright opens with its own restatement of the
-    /// expectation ("Locator expected to have text"), which Precept has already said in the terms
-    /// of the test, and it reports what it found on a line of its own — worded "But was:" in some
-    /// versions and "Actual value:" in others. Both are matched; anything else it says is left
-    /// alone, so a message Playwright rewords loses the inline value and nothing else.
+    /// expectation, "Expect(locator).ToHaveTextAsync(expected) failed", which Precept has already
+    /// said in the terms of the test, and it reports what it found on a line of its own: "Received:",
+    /// or "Received string:" for a substring. Before 1.66 those were "Locator expected to have text"
+    /// and "But was:" or "Actual value:". All are matched, because a project can pin its own
+    /// Playwright; anything else is left alone, so a message Playwright rewords loses the inline
+    /// value and nothing else. <c>WebAssertionMessageTests</c> asks a real browser, to notice that.
     /// </remarks>
-    private static AssertionOutcome Failure(string message)
+    internal static AssertionOutcome Failure(string message)
     {
         var lines = message.Split(["\r\n", "\n"], StringSplitOptions.None);
         var detail = new List<string>(lines.Length);
@@ -433,7 +435,7 @@ public static class WebAssertions
             }
 
             // Only leading blank and echo lines go; one in the middle is part of the call log.
-            if (detail.Count == 0 && (line.Length == 0 || line.Contains(" expected ", StringComparison.Ordinal)))
+            if (detail.Count == 0 && (line.Length == 0 || IsEcho(line)))
             {
                 continue;
             }
@@ -442,6 +444,10 @@ public static class WebAssertions
         }
 
         return AssertionOutcome.Failed(actual, detail.Count == 0 ? message : string.Join(Environment.NewLine, detail));
+
+        static bool IsEcho(string line) =>
+            line.Contains(" expected ", StringComparison.Ordinal) ||
+            (line.StartsWith("Expect(", StringComparison.Ordinal) && line.EndsWith(" failed", StringComparison.Ordinal));
 
         static string? Value(string line)
         {
@@ -453,7 +459,27 @@ public static class WebAssertions
                 }
             }
 
+            foreach (var prefix in (ReadOnlySpan<string>)["Received:", "Received string:"])
+            {
+                if (line.StartsWith(prefix, StringComparison.Ordinal))
+                {
+                    return Quoted(line[prefix.Length..].Trim());
+                }
+            }
+
             return null;
+        }
+
+        // In the single quotes the older wordings have, so a report reads the same with either.
+        static string? Quoted(string value)
+        {
+            if (!value.StartsWith('"'))
+            {
+                return value.Length == 0 ? null : $"'{value}'";
+            }
+
+            // A quote that is not closed here goes on over the next lines, which stay together below.
+            return value.Length > 1 && value.EndsWith('"') ? $"'{value[1..^1]}'" : null;
         }
     }
 }

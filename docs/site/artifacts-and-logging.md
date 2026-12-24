@@ -87,7 +87,7 @@ example `bin/Debug/net10.0/PreceptRuns`. Each run gets a folder there named afte
 
 | File | What it holds |
 | --- | --- |
-| `run.json` | The run: its environment, start and end time, and how many tests passed, failed and were skipped. |
+| `run.json` | The run: its environment, start and end time, and how many tests passed, failed and were skipped, and what failed the run outside its tests. |
 | `results.jsonl` | One line per finished test: its name, outcome, duration, attempts, failure, log and the paths of its files. |
 
 The record is for tools that show runs. You do not need to read it or configure it. A

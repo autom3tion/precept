@@ -25,7 +25,7 @@
     <div class="run-card-state">
         <EnvironmentChip Name="@session.Environment" Among="Projects.EnvironmentsOf(session.ProjectPath)" />
         <span class="dp-status @look.Tone"><StatusIcon Status="verdict" Decorative="true" />@look.Label</span>
-        <span class="run-card-progress">@(running ? RunText.Progress(Run) : session.Detail)</span>
+        <span class="run-card-progress">@(running ? RunText.Progress(Run) : Run.Summary?.Failure is not null ? RunText.FailedOutside : session.Detail)</span>
     </div>
     @if (counts == default)
     {

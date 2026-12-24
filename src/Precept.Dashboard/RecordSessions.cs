@@ -71,6 +71,7 @@ internal static class RecordSessions
         Failed = header.Failed,
         Skipped = header.Skipped,
         Inconclusive = header.Inconclusive,
+        Failure = header.Failure,
     };
 
     public static bool IsUnder(string path, string directory)

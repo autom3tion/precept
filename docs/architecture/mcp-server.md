@@ -107,6 +107,9 @@ Three cases would mislead in silence, so each has a verdict of its own:
 | The run is older than its own app's assembly | An old answer, the one an agent is most likely to misuse. Otherwise a fix is built, and the run before it is read as the verdict on it. |
 | The header still says "running", with no process | A crash |
 | A run of no tests | Not a pass |
+| The header has a `Failure` | A run that failed outside its tests. Every test can have passed, and the process still exits with code 10. |
+
+**"Run it" selects one test.** Each character of the name that a shell or the filter grammar would read becomes `?`. The class is used only for a name with no letter or digit, or with a line break. It was once used for every unusual name, and a title like `[1431228] A user can pay` ran its whole feature.
 
 ### Comparing two runs
 

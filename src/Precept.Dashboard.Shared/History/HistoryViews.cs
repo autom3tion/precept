@@ -1,6 +1,9 @@
 namespace Precept.Dashboard;
 
-/// <summary>One past run as the history list shows it. <c>Skipped</c> counts inconclusive tests too, as a run's card does.</summary>
+/// <summary>
+/// One past run as the history list shows it. <c>Skipped</c> counts inconclusive tests too, as a run's card does.
+/// <c>Detail</c> is why a run did not finish, or, of one that did, what failed it without failing a test.
+/// </summary>
 public sealed record RunSummaryView(
     string Id,
     string Assembly,

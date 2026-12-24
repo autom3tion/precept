@@ -112,7 +112,7 @@ internal sealed class HistoryHub(RunStore? store, string? problem, Func<string, 
             run.MaxParallelism,
             run.StartTime,
             run.Finished ? SessionStatus.Finished : SessionStatus.Disconnected,
-            run.Detail,
+            run.Finished ? null : run.Detail,
             Truncated: false,
             run.ProjectPath.Length > 0 ? run.ProjectPath : null)));
 
@@ -131,6 +131,7 @@ internal sealed class HistoryHub(RunStore? store, string? problem, Func<string, 
                 Failed = run.Failed,
                 Skipped = run.Skipped,
                 Inconclusive = run.Inconclusive,
+                Failure = run.Detail,
             })));
         }
     }

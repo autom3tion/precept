@@ -203,8 +203,12 @@ retry:
 ```
 Expected the heading to have the text "Sign out", but found 'Sign in'.
 Because the page has loaded.
+Locator:  Locator("#heading")
+Expected: "Sign out"
+Timeout:  700ms
+
 Call log:
-  - Expect "ToHaveTextAsync" with timeout 700ms
+  - Expect "ToHaveTextAsync" Locator("#heading") with timeout 700ms
   - waiting for Locator("#heading")
     8 × locator resolved to <h1 id="heading">Sign in</h1>
       - unexpected value "Sign in"

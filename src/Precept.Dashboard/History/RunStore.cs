@@ -360,7 +360,8 @@ internal sealed class RunStore : IDisposable
             var run = ReadRun(reader);
             return new LastRun(
                 run.Passed, run.Failed, run.Skipped + run.Inconclusive, run.EndTime,
-                string.IsNullOrEmpty(run.Environment) ? null : run.Environment, run.StartTime);
+                string.IsNullOrEmpty(run.Environment) ? null : run.Environment, run.StartTime,
+                FailedOutsideTests: run.Detail is not null);
         }
     }
 

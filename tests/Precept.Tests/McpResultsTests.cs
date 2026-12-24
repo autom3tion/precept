@@ -101,9 +101,32 @@ public class McpResultsTests
     public async Task UnsafeNameIsNotInTheCommand()
     {
         using var project = new McpProject();
-        Record(project, "aaa", Start, [Failed("Pays $(whoami) \"now\"", "no")]);
+        const string Name = "[1431228] Pays $(whoami) \"now\"";
+        Record(project, "aaa", Start, [Failed(Name, "no"), Failed("???", "no"), Failed("Two\nlines", "no")]);
 
-        Check.Contains("--precept-filter \"class:Shop.ShopTests\"", await RenderAsync(project, test: "Pays"), "its class is used instead");
+        const string Filter = "name:?1431228??Pays???whoami???now?";
+        Check.Contains($"--precept-filter \"{Filter}\"", await RenderAsync(project, test: "Pays"), "each such character is a wildcard");
+        Check.True(
+            TestFilterExpression.Parse(Filter).Matches(new TestFilterSubject(Name, "ShopTests", "Shop.ShopTests")),
+            "and the filter still selects this test alone, not its whole class");
+
+        const string Class = "--precept-filter \"class:Shop.ShopTests\"";
+        Check.Contains(Class, await RenderAsync(project, test: "???"), "wildcards alone would match any short name");
+        Check.Contains(Class, await RenderAsync(project, test: "Two\nlines"), "and none matches a line break");
+    }
+
+    [Test("A run that failed outside its tests is not called a pass")]
+    public async Task RunFailureIsTheVerdict()
+    {
+        using var project = new McpProject();
+        Record(project, "older", Start.AddMinutes(-5), [Passed("Pays")], failure: "[AfterSuite] threw: the tenant was not deleted");
+        Record(project, "aaa", Start, [Passed("Pays")], failure: "[AfterSuite] threw: the tenant was not deleted");
+
+        var answer = await RenderAsync(project);
+
+        Check.Contains("FAILED OUTSIDE ITS TESTS (0 failed, 1 passed", answer, "the verdict");
+        Check.Contains("the tenant was not deleted", answer, "and the reason");
+        Check.Contains("0 failed, 1 passed, failed outside its tests", answer, "an earlier run says so in the list");
     }
 
     [Test("A test that left a Playwright trace says how to read it")]
@@ -451,7 +474,8 @@ public class McpResultsTests
         int format = RunRecord.FormatVersion,
         string environment = "local",
         string? projectPath = null,
-        string assembly = "Consumer")
+        string assembly = "Consumer",
+        string? failure = null)
     {
         var folder = Path.Combine(project.Root, "bin", configuration, McpProject.Framework, RunRecord.FolderName, runId);
         Directory.CreateDirectory(folder);
@@ -468,6 +492,7 @@ public class McpResultsTests
             Passed = results.Count(r => r.Outcome == PreceptOutcome.Passed),
             Failed = results.Count(r => r.Outcome == PreceptOutcome.Failed),
             MissingResults = missing,
+            Failure = failure,
         });
 
         using var stream = File.Create(Path.Combine(folder, RunRecord.ResultsFile));

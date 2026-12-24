@@ -86,11 +86,12 @@ internal sealed class PreceptRunObservers(
         }
     }
 
-    /// <summary>Closes what <see cref="StartRunAsync"/> opened.</summary>
-    public async Task CompleteRunAsync()
+    /// <summary>Closes what <see cref="StartRunAsync"/> opened. Does nothing when nothing is open.</summary>
+    /// <param name="failure">What failed the run without failing a test, if anything did.</param>
+    public async Task CompleteRunAsync(string? failure)
     {
-        await CompleteDashboardAsync().ConfigureAwait(false);
-        await CompleteRecordAsync().ConfigureAwait(false);
+        await CompleteDashboardAsync(failure).ConfigureAwait(false);
+        await CompleteRecordAsync(failure).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -211,7 +212,7 @@ internal sealed class PreceptRunObservers(
         }
     }
 
-    private async Task CompleteDashboardAsync()
+    private async Task CompleteDashboardAsync(string? failure)
     {
         if (_dashboard is not { } feed)
         {
@@ -222,7 +223,7 @@ internal sealed class PreceptRunObservers(
 
         try
         {
-            await feed.CompleteAsync().ConfigureAwait(false);
+            await feed.CompleteAsync(failure).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -259,7 +260,7 @@ internal sealed class PreceptRunObservers(
         }
     }
 
-    private async Task CompleteRecordAsync()
+    private async Task CompleteRecordAsync(string? failure)
     {
         if (_record is not { } record)
         {
@@ -270,7 +271,7 @@ internal sealed class PreceptRunObservers(
 
         try
         {
-            await record.CompleteAsync().ConfigureAwait(false);
+            await record.CompleteAsync(failure).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

@@ -216,17 +216,66 @@ public class FrameworkRunTests
         var session = new Session(dashboard: PreceptDashboardMode.Always, recordDirectory: folder.Path);
         await session.OpenAsync();
         await session.RunAsync();
-
-        // Read before the session closes: a record belongs to its run request, not to the session.
         var record = Directory.GetDirectories(Path.Combine(folder.Path, RunRecord.FolderName)).Single();
+        Check.Equal(RunRecordState.Running, RunRecord.TryReadHeader(record)!.State, "AfterRunAsync can still fail the run, so it is not over yet");
+
+        await session.CloseAsync();
         var header = RunRecord.TryReadHeader(record)!;
         var results = RunRecord.ReadResults(record);
-        await session.CloseAsync();
 
         Check.True(header.Pipe?.StartsWith("precept-", StringComparison.Ordinal) is true, $"the pipe was open before the record was written: '{header.Pipe}'");
         Check.Equal(RunRecordState.Finished, header.State, "the record is finished with the run");
         Check.Equal("1/1", $"{header.Passed}/{header.Failed}", "with its counts");
+        Check.True(header.Failure is null, "a failed test is not a failure of the run itself");
         Sequence(["Passes", "Fails"], [.. results.Select(result => result.DisplayName)], "and every result");
+    }
+
+    [Test("The record says what failed the run outside its tests")]
+    public async Task TheRecordNamesARunFailure()
+    {
+        async Task<RunRecordHeader> RunAsync(bool failTeardown, string filter)
+        {
+            using var folder = new RecordFolder();
+            var session = new Session(dashboard: PreceptDashboardMode.Always, recordDirectory: folder.Path, filter: filter, failTeardown: failTeardown);
+            await session.OpenAsync();
+            await session.RunAsync();
+            Check.False((await session.TryCloseAsync()).IsSuccess, "the session fails");
+            return RunRecord.TryReadHeader(Directory.GetDirectories(Path.Combine(folder.Path, RunRecord.FolderName)).Single())!;
+        }
+
+        var suite = await RunAsync(failTeardown: false, "class:*BrokenSuiteTeardownFixture");
+        Check.Equal("Finished 1/0", $"{suite.State} {suite.Passed}/{suite.Failed}", "the test passed");
+        Check.Contains("the environment was not cleaned up", suite.Failure ?? "", "an [AfterSuite] that threw");
+
+        var run = await RunAsync(failTeardown: true, "class:*BasicFixture and name:Passes");
+        Check.Equal("Finished 1/0", $"{run.State} {run.Passed}/{run.Failed}", "the test passed here too");
+        Check.Contains("cleaning up failed", run.Failure ?? "", "an AfterRunAsync that threw, which comes after every test");
+    }
+
+    [Test("A cancelled run finishes its record without waiting for the session to close")]
+    public async Task ACancelledRunFinishesItsRecord()
+    {
+        using var folder = new RecordFolder();
+        var session = new Session(dashboard: PreceptDashboardMode.Always, recordDirectory: folder.Path);
+        await session.OpenAsync();
+        await session.RunAsync(new CancellationToken(canceled: true));
+
+        var header = RunRecord.TryReadHeader(Directory.GetDirectories(Path.Combine(folder.Path, RunRecord.FolderName)).Single())!;
+        Check.Equal(RunRecordState.Finished, header.State, "after Ctrl+C the platform closes no session, and the run did not crash");
+    }
+
+    [Test("Two runs in one session each finish their record")]
+    public async Task EveryRunFinishesItsRecord()
+    {
+        using var folder = new RecordFolder();
+        var session = new Session(dashboard: PreceptDashboardMode.Always, recordDirectory: folder.Path);
+        await session.OpenAsync();
+        await session.RunAsync();
+        await session.RunAsync();
+        await session.CloseAsync();
+
+        var states = Directory.GetDirectories(Path.Combine(folder.Path, RunRecord.FolderName)).Select(record => RunRecord.TryReadHeader(record)!.State);
+        Sequence(["Finished", "Finished"], [.. states.Select(state => state.ToString())], "the first run is not left open by the second");
     }
 
     [Test("A run with no output device publishes the same results")]
@@ -289,7 +338,8 @@ public class FrameworkRunTests
             bool withOutput = true,
             Assembly? assembly = null,
             string filter = "class:*BasicFixture and (name:Passes or name:Fails)",
-            IReadOnlySet<string>? selectedIds = null)
+            IReadOnlySet<string>? selectedIds = null,
+            bool failTeardown = false)
         {
             var settings = new PreceptSettings
             {
@@ -309,7 +359,7 @@ public class FrameworkRunTests
                 assembly ?? typeof(BasicFixture).Assembly,
                 settings,
                 services,
-                new RecordingStartup { FailBeforeRun = failSetup, Write = Add },
+                new RecordingStartup { FailBeforeRun = failSetup, FailAfterRun = failTeardown, Write = Add },
                 TestFilterExpression.Parse(filter),
                 listJsonPath: null,
                 selectedIds: selectedIds,
@@ -349,7 +399,8 @@ public class FrameworkRunTests
             Check.True(result.IsSuccess, $"the session opens: {result.ErrorMessage}");
         }
 
-        public Task RunAsync() => ExecuteAsync(new RunTestExecutionRequest(Make<TestSessionContext>(_uid)));
+        public Task RunAsync(CancellationToken cancellationToken = default) =>
+            ExecuteAsync(new RunTestExecutionRequest(Make<TestSessionContext>(_uid)), cancellationToken);
 
         public Task ListAsync() => ExecuteAsync(new DiscoverTestExecutionRequest(Make<TestSessionContext>(_uid)));
 
@@ -369,8 +420,8 @@ public class FrameworkRunTests
             Check.True(before >= 0 && after > before, $"{because}: {string.Join(" | ", log)}");
         }
 
-        private Task ExecuteAsync(TestExecutionRequest request) =>
-            Framework.ExecuteRequestAsync(new ExecuteRequestContext(request, new MessageBus(this), new Notifier(this), CancellationToken.None));
+        private Task ExecuteAsync(TestExecutionRequest request, CancellationToken cancellationToken = default) =>
+            Framework.ExecuteRequestAsync(new ExecuteRequestContext(request, new MessageBus(this), new Notifier(this), cancellationToken));
 
         private IReadOnlyList<string> Of(string prefix) =>
             [.. Log.Where(entry => entry.StartsWith(prefix, StringComparison.Ordinal)).Select(entry => entry[prefix.Length..])];

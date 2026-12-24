@@ -51,7 +51,8 @@ flowchart TD
 ```
 
 After a run, `precept_read_results` tells the agent which tests failed, where, and with what message,
-and gives one test's log and stack trace on request. It reads the [run record](artifacts-and-logging.md#the-run-record)
+and gives one test's log and stack trace on request. It also says when the run failed outside its
+tests, for example in an `[AfterSuite]` hook. It reads the [run record](artifacts-and-logging.md#the-run-record)
 that every local run leaves, so it also sees a run you started from an IDE or the dashboard. A test's
 log becomes part of the conversation, so do not log a password or a token.
 

@@ -76,6 +76,8 @@ Under **History** the tab lists the runs the dashboard keeps.
 - **Project** shows one project's runs, or every project's.
 - A run that stopped before it finished says "The run ended without finishing", and shows the tests
   it got to.
+- A run that says "Failed outside its tests" is failed even when every test passed. An `[AfterSuite]`
+  hook or `AfterRunAsync` threw, for example. Open the run to read the reason.
 
 Runs are kept in `~/.precept/dashboard.db`, which only you can read, for 90 days. **Keep runs for**,
 above the table, changes that to 30, 90 or 180 days, or a year. This is the dashboard's setting,

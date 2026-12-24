@@ -160,20 +160,26 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         }
         finally
         {
+            // Not when the run request ends: AfterRunAsync can still fail the run, and a record that
+            // was finished before it would call that run passed.
+            await _observers.CompleteRunAsync(RunFailure).ConfigureAwait(false);
+
             // Before the container goes: the reporters live in it, and a batching one still has a
             // summary to send.
             await _observers.CompleteReportingAsync(context.CancellationToken).ConfigureAwait(false);
             await DisposeServicesAsync().ConfigureAwait(false);
         }
 
-        return _runFailures.Count == 0
+        return RunFailure is not { } failure
             ? new CloseTestSessionResult { IsSuccess = true }
             : new CloseTestSessionResult
             {
                 IsSuccess = false,
-                ErrorMessage = $"[Precept] The run failed outside its tests. {string.Join(Environment.NewLine, _runFailures)}",
+                ErrorMessage = $"[Precept] The run failed outside its tests. {failure}",
             };
     }
+
+    private string? RunFailure => _runFailures.Count == 0 ? null : string.Join(Environment.NewLine, _runFailures);
 
     /// <summary>
     /// Tears down the run's container, after the project's own <c>AfterRunAsync</c> has had its
@@ -271,6 +277,10 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
         // filter chain enumerated twice would discover them twice.
         var selected = Filter(classes, request.Filter).ToArray();
 
+        // The platform builds a framework for every request, so today there is no earlier run here. Its
+        // contract would allow one, and that run ends before this one can add to what failed it.
+        await _observers.CompleteRunAsync(RunFailure).ConfigureAwait(false);
+
         NoteUnknownIds(classes);
 
         await _observers.StartRunAsync(selected.Length).ConfigureAwait(false);
@@ -350,11 +360,20 @@ public sealed class PreceptTestFramework : ITestFramework, IDataProducer, IOutpu
                     context.CancellationToken).ConfigureAwait(false);
             }
         }
+        catch (Exception ex)
+        {
+            // This takes the process down before the session closes, so the record is ended here.
+            await _observers.CompleteRunAsync($"The run crashed: {ex}").ConfigureAwait(false);
+            throw;
+        }
         finally
         {
-            // Here and not at session close: the platform may send several run requests in one
-            // session, and each is a run of its own on the dashboard.
-            await _observers.CompleteRunAsync().ConfigureAwait(false);
+            // After Ctrl+C the platform ends the process without closing the session, and a record left
+            // open would call that run a crash.
+            if (context.CancellationToken.IsCancellationRequested)
+            {
+                await _observers.CompleteRunAsync(RunFailure).ConfigureAwait(false);
+            }
         }
     }
 

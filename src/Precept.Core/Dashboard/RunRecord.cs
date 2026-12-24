@@ -55,6 +55,12 @@ internal sealed record RunRecordHeader
 
     public int Inconclusive { get; init; }
 
+    /// <summary>
+    /// What failed the run without failing a test, such as an <c>[AfterSuite]</c> hook that threw, or
+    /// null. The counts alone would call such a run passed, and its process exits with code 10.
+    /// </summary>
+    public string? Failure { get; init; }
+
     /// <summary>Results the counts include and the results file does not: the disk failed, or fell behind.</summary>
     public int MissingResults { get; init; }
 }

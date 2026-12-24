@@ -62,12 +62,14 @@ Some mistakes that used to pass without a message can now stop a suite or fail i
 - A scoped service that throws when it is disposed is logged instead of ending the run.
 - When `BeforeRunAsync` fails, later runs in the same session fail too, instead of testing an environment that was never prepared.
 - A project with its own `Main` finds its tests without naming its assembly.
+- A run that fails outside its tests, for example in `AfterRunAsync`, is shown as failed in the [dashboard](https://autom3tion.github.io/precept-docs/dashboard-runs.html#history) and by `precept_read_results`, with the reason. Both used to call it passed.
 
 ### Other fixes
 
 - `Assert.Eventually` retries a request that timed out.
 - An `ApiRequest` with a body can be sent more than once, and a `Content-Type` set with `WithHeader` replaces the body's own.
 - An Azure DevOps test run is completed even when its last results are refused.
+- The command that `precept_read_results` gives to run a test again selects that test when its name has brackets or quotes in it. It used to select the whole class.
 
 ## 0.16.0 {#v0-16-0}
 

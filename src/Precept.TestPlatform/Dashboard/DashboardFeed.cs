@@ -372,11 +372,13 @@ internal sealed class DashboardFeed : ITestAttemptObserver
         }
     }
 
-    public async Task CompleteAsync()
+    /// <summary>Ends the feed, and tells whoever follows it how the run ended.</summary>
+    /// <param name="failure">What failed the run without failing a test, if anything did.</param>
+    public async Task CompleteAsync(string? failure = null)
     {
         try
         {
-            await CompleteCoreAsync().ConfigureAwait(false);
+            await CompleteCoreAsync(failure).ConfigureAwait(false);
         }
         finally
         {
@@ -396,7 +398,7 @@ internal sealed class DashboardFeed : ITestAttemptObserver
         }
     }
 
-    private async Task CompleteCoreAsync()
+    private async Task CompleteCoreAsync(string? failure)
     {
         // A handshake already in flight is let finish rather than abandoned. Its own limit bounds the
         // wait, and a run nobody is connecting to does not wait at all: the loop is then only waiting
@@ -440,6 +442,7 @@ internal sealed class DashboardFeed : ITestAttemptObserver
             Failed = _failed,
             Skipped = _skipped,
             Inconclusive = _inconclusive,
+            Failure = failure is null ? null : Cut(failure, MaxFailureFieldChars),
         });
 
         await connection.CompleteAsync(ShutdownGrace).ConfigureAwait(false);

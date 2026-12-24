@@ -63,6 +63,12 @@ else
             {
                 <MudAlert Severity="Severity.Error" Dense="true">@session.Detail</MudAlert>
             }
+            @if (run.Summary?.Failure is { } failure)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true">@RunText.FailedOutside
+                    <pre class="rv-failure">@failure</pre>
+                </MudAlert>
+            }
             @if (session.Truncated)
             {
                 <MudAlert Severity="Severity.Info" Dense="true">This run was long, so earlier live log lines were trimmed. Finished tests still show their whole log.</MudAlert>

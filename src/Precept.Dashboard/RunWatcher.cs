@@ -326,7 +326,7 @@ internal sealed class RunWatcher(
             var ended = header.State == RunRecordState.Finished;
             if (NeedsImport(header, ended))
             {
-                Import(header, ended, ended ? null : EndedWithoutFinishing, ReadResults(folder, header));
+                Import(header, ended, ended ? header.Failure : EndedWithoutFinishing, ReadResults(folder, header));
             }
 
             Settle(header.RunId);
@@ -517,7 +517,7 @@ internal sealed class RunWatcher(
         }
 
         // Outside the gate: a save of a large run takes a moment, and no page should wait on it.
-        Import(header, finished, finished ? null : EndedWithoutFinishing, messages);
+        Import(header, finished, finished ? header.Failure : EndedWithoutFinishing, messages);
 
         if (healed)
         {

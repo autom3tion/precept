@@ -298,6 +298,13 @@ internal static partial class ResultsTools
             text.AppendLine();
         }
 
+        if (header.Failure is { } failure)
+        {
+            text.AppendLine("The run failed outside its tests, so its process exits with code 10 whatever the tests did:");
+            text.AppendLine(Indent(Cut(failure, MaxDetail)));
+            text.AppendLine();
+        }
+
         if (header.MissingResults > 0)
         {
             text.AppendLine($"WARNING: {header.MissingResults} result(s) could not be written, so a failure may be missing below.");
@@ -328,7 +335,8 @@ internal static partial class ResultsTools
             $"{Count(PreceptOutcome.Inconclusive, header.Inconclusive)} inconclusive";
 
         return finished
-            ? header.TestCount == 0 ? "NO TESTS RAN. Check the filter, then precept_diagnose_project."
+            ? header.Failure is not null ? $"FAILED OUTSIDE ITS TESTS ({counts})"
+                : header.TestCount == 0 ? "NO TESTS RAN. Check the filter, then precept_diagnose_project."
                 : $"{(failed > 0 ? "FAILED" : "no failures")} ({counts})"
             : running ? $"STILL RUNNING, {results.Count} of {header.TestCount} done ({counts})"
                 : $"DID NOT FINISH ({counts})";
@@ -658,7 +666,7 @@ internal static partial class ResultsTools
         {
             var header = other.Header;
             var state = header.State == RunRecordState.Finished
-                ? $"{header.Failed} failed, {header.Passed} passed"
+                ? $"{header.Failed} failed, {header.Passed} passed{(header.Failure is null ? "" : ", failed outside its tests")}"
                 : isRunning(header) ? "still running" : "did not finish";
             text.AppendLine(
                 $"- {header.RunId}  {header.StartTime.ToString("u", CultureInfo.InvariantCulture)}  {header.Environment}  {state}");
@@ -713,13 +721,15 @@ internal static partial class ResultsTools
 
     /// <summary>A filter for this test that is safe inside double quotes in any shell.</summary>
     private static string Filter(RunRecordResult result) =>
-        PlainName().IsMatch(result.DisplayName)
-            ? $"name:{result.DisplayName.Replace(' ', '?')}"
+        result.DisplayName.Any(char.IsLetterOrDigit) && !result.DisplayName.Contains('\n')
+            ? $"name:{UnsafeCharacter().Replace(result.DisplayName, "?")}"
             : $"class:{result.ClassName}";
 
-    // A name with a quote, a parenthesis or a $ in it would end the argument or the expression.
-    [GeneratedRegex(@"^[\p{L}\p{Nd} _.,\-]+$")]
-    private static partial Regex PlainName();
+    // A quote, a parenthesis or a $ would end the argument or the expression, and a ? matches each of
+    // them. The class is for a name with nothing else in it, which would match any name of its length,
+    // and for one with a line break, which a ? does not match.
+    [GeneratedRegex(@"[^\p{L}\p{Nd}_.,\-]")]
+    private static partial Regex UnsafeCharacter();
 
     private static string Message(RunRecordResult result) =>
         result.Failure is { Message.Length: > 0 } failure ? failure.Message : result.Failure?.Type ?? "(no message was recorded)";
