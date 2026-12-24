@@ -563,6 +563,185 @@ public class McpToolTests
         }
     }
 
+    [Test("Every error that stops a suite from starting reaches its cause")]
+    public async Task FailureLookupKnowsTheRunnersOwnErrors()
+    {
+        // The messages come from the runner, so one that is reworded cannot leave its signal behind.
+        (string Message, string Title)[] errors =
+        [
+            (Refused(typeof(AsyncVoid)), "An async void test or hook"),
+            (Refused(typeof(TwoHooks)), "Two hooks of the same kind"),
+            (Refused(typeof(InstanceSuiteHook)), "A test or hook with the wrong shape"),
+            (Refused(typeof(HookWithParameter)), "A test or hook with the wrong shape"),
+            (Refused(typeof(ReturnsInt)), "A test or hook with the wrong shape"),
+            (Refused(typeof(GenericTest)), "A test or hook with the wrong shape"),
+            (Refused(typeof(NoRows)), "A [TestCase] that does not fit its test"),
+            (Refused(typeof(WrongRow)), "A [TestCase] that does not fit its test"),
+            (Refused(typeof(UnconvertibleValue)), "A [TestCase] that does not fit its test"),
+            (Refused(typeof(NullValue)), "A [TestCase] that does not fit its test"),
+            (
+                PreceptTestDiscoverer.DescribeLoadFailure(
+                    typeof(McpToolTests).Assembly, new ReflectionTypeLoadException([null], [new FileNotFoundException("Shop.dll")])),
+                "An assembly is missing or has the wrong version"),
+            (await FailedStartupAsync(), "BeforeRunAsync failed"),
+            (OverTheLimit(), "The run was over its time limit"),
+        ];
+
+        foreach (var (message, title) in errors)
+        {
+            var answer = ExplainTools.ExplainFailure(message);
+
+            Check.Contains(title, answer, message);
+            Check.Contains("1 known cause(s) match", answer, $"and nothing else is blamed for: {message}");
+        }
+    }
+
+    [Test("A suite that did not start is not also explained as an empty one")]
+    public void FailureLookupReadsTheWholeConsole()
+    {
+        var answer = ExplainTools.ExplainFailure(
+            $"Precept failed to start the session for 'Shop.Tests': System.InvalidOperationException: {Refused(typeof(AsyncVoid))}\n" +
+            "Test run summary: Zero tests ran\n  total: 0");
+
+        Check.Contains("An async void test or hook", answer, "the cause");
+        Check.Contains("1 known cause(s) match", answer, "and nothing else");
+
+        // All that `dotnet test` prints of the same failure.
+        var hidden = ExplainTools.ExplainFailure("Shop.Tests.dll (net10.0|arm64) Zero tests ran (67ms)\nExit code: 10\n  total: 0");
+
+        Check.Contains("The suite did not start", hidden, "the exit code tells it from an empty suite");
+        Check.Contains("dotnet run", hidden, "with the command that prints the reason");
+        Check.Contains("1 known cause(s) match", hidden, "and no empty suite");
+    }
+
+    [Test("What the runner prints on an ordinary run is not taken for a symptom")]
+    public void FailureLookupIgnoresTheRunnersOwnLines()
+    {
+        const string Console =
+            "[Precept] Environment 'local'. Up to 12 classes in parallel.\n" +
+            "[Precept] Only 1 test class has tests to run, so at most 1 of the 12 slots can be used. " +
+            "Set \"ParallelScope\": \"Test\" in precept.json to schedule scenarios individually.\n" +
+            "failed Checkout (3ms)\n  Expected status 200 but the response was 500.";
+
+        Check.Contains("No known Precept failure mode matches", ExplainTools.ExplainFailure(Console), "precept.json is only mentioned");
+        Check.Contains(
+            "Settings that are not where the run reads them",
+            ExplainTools.ExplainFailure("There is no 'precept.stagign.json' beside the test binary, so the run is using 'precept.json' alone."),
+            "and here it is the symptom");
+        Check.Contains(
+            "Settings that are not where the run reads them",
+            ExplainTools.ExplainFailure("my precept.json is not copied"),
+            "as it is when somebody says so");
+    }
+
+    private static string Refused(Type type) =>
+        Check.Throws<InvalidOperationException>(
+            () => PreceptTestDiscoverer.DiscoverType(type, new PreceptSettings()), $"{type.Name} is refused").Message;
+
+    private static async Task<string> FailedStartupAsync()
+    {
+        using var services = new ServiceCollection().BuildServiceProvider();
+
+        try
+        {
+            await new PreceptRunHooks(new RecordingStartup { FailBeforeRun = true, Write = _ => { } }, services).StartAsync();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return ex.Message;
+        }
+
+        throw new InvalidOperationException("The hook was expected to fail.");
+    }
+
+    private static string OverTheLimit()
+    {
+        using var deadline = new PreceptRunDeadline(TimeSpan.FromMinutes(720), debuggerAttached: false, CancellationToken.None);
+        return deadline.Failure("Test was cut off").Message;
+    }
+
+    // Without [TestSuite], so that this suite's own discovery passes them by.
+    private class AsyncVoid
+    {
+        [Test]
+        public async void Scenario() => await Task.Yield();
+    }
+
+    private class TwoHooks
+    {
+        [BeforeTest]
+        public void First()
+        {
+        }
+
+        [BeforeTest]
+        public void Second()
+        {
+        }
+    }
+
+    private class InstanceSuiteHook
+    {
+        [BeforeSuite]
+        public void Setup()
+        {
+        }
+    }
+
+    private class HookWithParameter
+    {
+        [BeforeTest]
+        public void Setup(int value)
+        {
+        }
+    }
+
+    private class ReturnsInt
+    {
+        [Test]
+        public int Scenario() => 1;
+    }
+
+    private class GenericTest
+    {
+        [Test]
+        public void Scenario<T>()
+        {
+        }
+    }
+
+    private class NoRows
+    {
+        [Test]
+        public void Scenario(int value)
+        {
+        }
+    }
+
+    private class WrongRow
+    {
+        [TestCase(1, 2)]
+        public void Scenario(int value)
+        {
+        }
+    }
+
+    private class UnconvertibleValue
+    {
+        [TestCase("abc")]
+        public void Scenario(int value)
+        {
+        }
+    }
+
+    private class NullValue
+    {
+        [TestCase(1, null)]
+        public void Scenario(int first, int second)
+        {
+        }
+    }
+
     [Test("A .runsettings symptom is answered with the option that takes its variables")]
     public void FailureLookupExplainsRunSettings()
     {

@@ -51,7 +51,7 @@
 
   <!--
     Each package ships its own short README from docs/packages, renamed to README.md on the way in.
-    The root README.md is about the repository, and its contributor sections have no business on a
+    The root README.md is about the repository, and has no business on a
     package page. A package without a stub falls back to it rather than shipping nothing.
   -->
   <!--

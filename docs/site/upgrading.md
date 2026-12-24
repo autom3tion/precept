@@ -64,6 +64,7 @@ suite. The server reports `PMCP008` when its own version could disagree with the
 | A Precept type, member or namespace is not found | It was renamed. See the release notes and the page that covers it. |
 | A setting has no effect | Its key was renamed, so nothing reads it any more. |
 | The suite passes but behaves differently | A default changed, or a setting now takes other values, for example a name instead of `true`. |
+| `dotnet test` says *"Zero tests ran"* with exit code 10 | The new version refuses the suite. `dotnet run --project <dir> -- --list-tests` prints the reason, usually [an `async void` test](#async-void-tests-and-hooks) or [a second hook](#private-hooks-and-tests-in-a-base-class). |
 | `.feature` files produce no tests | Delete every `*.feature.cs` and build again. Reqnroll reuses the generated code until the feature file changes, so a new generator does not regenerate anything by itself. |
 | A coding agent's advice does not fit the project | Its MCP server is another version. |
 

@@ -2,7 +2,7 @@
 
 Precept is a .NET 10 test framework made for end-to-end testing. It implements `ITestFramework` on Microsoft.Testing.Platform (MTP), and writes Gherkin suites through its own Reqnroll generator plugin.
 
-`docs/site` is the user-facing documentation. `README.md` is a landing page for this repository and holds only the contributor-facing sections.
+`docs/site` is the user-facing documentation. `README.md` is a landing page: the quick start, and links.
 
 ## Commands
 

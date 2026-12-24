@@ -61,13 +61,14 @@ are in the test's own folder under `ArtifactDirectory`.
 | Symptom | Likely cause |
 | --- | --- |
 | *"Testing with VSTest target is no longer supported"*, or `--project` is an unknown switch | `global.json` at the repository root does not name the runner. A copy beside the project is not read. See [Installing](installing.md#global.json). |
+| *"Zero tests ran"* with exit code 10 | The suite was refused before it started, and `dotnet test` does not print why. `dotnet run --project <dir> -- --list-tests` does. |
 | The build is green, but no test is found (exit code 8) | The filter matched nothing, or `Filter:Exclude` in `precept.json` [removed the tests](filtering.md#removing-tests-from-an-environment). If the tests are feature files, delete every `*.feature.cs` and build again. |
 | The run tries to open a file named after your tag | The filter starts with `@`. See [Filtering](filtering.md#selecting-from-the-command-line). |
 | Every scenario is listed twice | A `.feature` file under `bin` or `obj` is being compiled too. |
 | A setting has no effect | Its module is [not registered](configuration.md#where-a-section-comes-from) in the startup class, another [overlay or variable](environments.md) wins, or the key is misspelt. An unknown key is never an error. |
 | A `Reqnroll` setting works in `precept.json` but not in an overlay | It is read while the project builds. See [Configuring Reqnroll](writing-tests.md#configuring-reqnroll). |
 | A password or a token is missing | A `.runsettings` or `.env` file is read only when you pass it with [`--precept-variables`](environment-variables.md#variables-from-a-file). |
-| The run stops before any test starts, with an error about a hook or a test | Discovery is [strict](writing-tests.md#attributes): a hook has the wrong shape, a class has [two hooks of the same kind](writing-tests.md#attributes), or a test has parameters and no `[TestCase]`. |
+| The run stops before any test starts, with an error about a hook or a test | Discovery is [strict](writing-tests.md#attributes): a hook has the wrong shape, a class has [two hooks of the same kind](writing-tests.md#attributes), a test or hook is [`async void`](upgrading.md#async-void-tests-and-hooks), or a test has parameters and no `[TestCase]`. |
 | A scenario is pending instead of passed or failed | One of its steps has no step definition. [`MissingOrPendingStepsOutcome`](writing-tests.md#configuring-reqnroll) decides how that is reported. |
 | Every test fails with the same exception | `BeforeRunAsync` [threw it](startup.md#when-each-method-runs). |
 | Raising `MaxParallelism` changes nothing | A feature file is one class, and the tests of a class run one after another. See [why it can look ignored](execution-model.md#why-a-high-maxparallelism-can-look-ignored). |

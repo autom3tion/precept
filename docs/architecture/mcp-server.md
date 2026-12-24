@@ -79,6 +79,10 @@ The SDK binds the arguments, and hides the message of an exception it did not ex
 
 It used to look for plain substrings. "10 tests failed" contained "0 tests" and was answered with feature files that compile to nothing. Any message with "attempt", "double" or "api key" in it got a framework cause too. So each signal is now a regular expression that is the symptom by itself.
 
+**The runner's own errors are matched by their wording**, and `FailureLookupKnowsTheRunnersOwnErrors` takes the messages from the runner itself. A new error that stops a suite from starting needs an entry here and a line there.
+
+**One cause can rule another out** (`Unless`). `dotnet test` hides why a suite was refused: it prints "Zero tests ran" and exit code 10. Without the exception that was answered as feature files that compile to nothing.
+
 When you add a signal, add two things to `McpToolTests`:
 
 - its wording, to `FailureLookupUnderstandsCommonWordings`

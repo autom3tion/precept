@@ -63,7 +63,7 @@ The reasons, and the exceptions, are below.
 | Where | What it holds |
 | --- | --- |
 | `docs/site` | The documentation: one page per topic |
-| `README.md` | The quick start and the contributor sections, with links to the site for everything else |
+| `README.md` | The quick start, with links to the site for everything else |
 | `docs/packages/<PackageId>.md` | What a package page on nuget.org shows |
 | `docs/architecture` | Why the code is the way it is, for people and agents changing it |
 

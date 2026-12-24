@@ -252,13 +252,106 @@ internal static class ExplainTools
     // "0 tests" inside "10 tests") answers a product failure with a framework cause.
     private sealed record KnownFailure(string[] Signals, string Title, string Cause, string Fix)
     {
+        /// <summary>A symptom that has another cause already, although a signal is in it.</summary>
+        public string? Unless { get; init; }
+
         public bool Matches(string symptom) =>
-            Signals.Any(signal => Regex.IsMatch(
-                symptom, signal, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
+            Signals.Any(signal => Found(symptom, signal)) && (Unless is null || !Found(symptom, Unless));
+
+        private static bool Found(string symptom, string pattern) =>
+            Regex.IsMatch(symptom, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
+
+    /// <summary>The runner refused the suite, so that no test ran says nothing about how it was built.</summary>
+    private const string DidNotStart = @"failed to start the session for|\bexit(ed with)? code:? 10\b";
 
     private static readonly KnownFailure[] KnownFailures =
     [
+        new(
+            [@"\bexit(ed with)? code:? 10\b"],
+            "The suite did not start",
+            "Exit code 10 means that the runner refused the suite before any test ran: a test or a hook it " +
+            "cannot run, a startup class it cannot use, or an assembly that did not load. `dotnet test` does " +
+            "not print the reason. It says only \"Zero tests ran\".",
+            "Run `dotnet run --project <path> -- --list-tests`, which prints the reason after \"Precept failed " +
+            "to start the session\". Then call this tool again with that message.")
+        {
+            // The reason is there already, and has an answer of its own.
+            Unless = "failed to start the session for",
+        },
+
+        new(
+            [@"\bis async void\b", @"\basync void (tests?|hooks?|methods?)\b"],
+            "An async void test or hook",
+            "Nothing can wait for an `async void` method, so a failure after its first await would be missed. " +
+            "Precept refuses the whole suite because of one. Before 1.0.0 it ran the method and could report a " +
+            "pass, so this often appears with an upgrade.",
+            "Change the method named in the message to `async Task`. Search the project for \"async void\" as " +
+            "well, because only the first one is reported. A test that then fails was already failing unseen."),
+
+        new(
+            [@"\bhas more than one \[\w+\] hook\b", @"\bdeclares more than one \[\w+\] hook\b"],
+            "Two hooks of the same kind",
+            "A class has at most one [BeforeTest], [AfterTest], [BeforeSuite] and [AfterSuite], counting those " +
+            "of its base classes. Since 1.0.0 a private hook in a base class counts too. Before, it was ignored " +
+            "without a message, so this often appears with an upgrade.",
+            "To keep what the suite did before, remove the attribute from the base class's method. To run both, " +
+            "make that method protected, remove its attribute, and call it from the hook of the derived class."),
+
+        new(
+            [
+                @"\bmarked with \[\w+\] must be (static|an instance method|parameterless)\b",
+                "must return void, Task or ValueTask to be used by Precept",
+                "is generic and cannot be used as a Precept test or hook",
+            ],
+            "A test or hook with the wrong shape",
+            "[BeforeSuite] and [AfterSuite] are static, [BeforeTest] and [AfterTest] are instance methods, and " +
+            "no hook takes a parameter. A test or a hook returns void, Task or ValueTask and is not generic. " +
+            "One that does not fit stops the suite, rather than being left out without a message.",
+            "Change the method named in the message. Only the first one is reported, so run again afterwards."),
+
+        new(
+            [
+                @"takes parameters but has no \[TestCase\]",
+                @"\bbut a \[TestCase\] supplies \d+",
+                @"\bCannot convert row value\b",
+                "cannot accept a null row value",
+            ],
+            "A [TestCase] that does not fit its test",
+            "A [TestCase] supplies one value for each parameter of its test, and each value has to convert to " +
+            "the parameter's type. This is checked before the run, so one bad row stops the whole suite. In a " +
+            "Gherkin suite the rows are the Examples table of a scenario outline.",
+            "Compare the test named in the message with its rows: the number of values, their types, and a " +
+            "null for a parameter that is not nullable."),
+
+        new(
+            [@"\btype\(s\) in '[^']+' could not be loaded\b"],
+            "An assembly is missing or has the wrong version",
+            "The test assembly refers to another one that is not in the output directory, or is there in a " +
+            "different version. A mixed set of Precept packages does this: all of them have to be on the same " +
+            "version, also in a library of shared steps.",
+            "The lines below the message name what did not load. Run `dotnet list package` for the solution, " +
+            "move every Precept.* package to one version, then delete bin and obj and build again."),
+
+        new(
+            [@"\bBeforeRunAsync failed in\b"],
+            "BeforeRunAsync failed",
+            "IPreceptStartup.BeforeRunAsync threw, so no test ran and every selected one is reported with that " +
+            "same exception. The tests themselves are not the cause.",
+            "Read what comes after \"failed in '<class>':\". That is the exception the project's own setup threw, " +
+            "usually a system it could not reach or a credential it did not have. precept_explain_environment " +
+            "says which environment it was pointed at, and precept_explain_secrets where its secrets are."),
+
+        new(
+            [@"\bthe run exceeded its [\d.,]+ minute limit\b"],
+            "The run was over its time limit",
+            "RunTimeoutMinutes ended the run. A test that says \"cut off\" was running at that moment, and one " +
+            "that says \"did not run\" had not started. Usually one test or hook hung and the others waited for it. " +
+            "BeforeRunAsync and AfterRunAsync are not covered by the limit.",
+            "Look at the tests that were cut off first. precept_read_results gives each one's log, which ends " +
+            "where it hung. Give that wait a limit of its own, and raise RunTimeoutMinutes only when the suite " +
+            "really needs longer."),
+
         new(
             ["response file", @"could not find file \W?smoke", @"--precept-filter[\s=]+\W?@"],
             "A filter value starting with '@' was read as a response file",
@@ -325,7 +418,10 @@ internal static class ExplainTools
             "never published as nodes at all.",
             "Run precept_diagnose_project, which checks both directly: whether each .feature has a " +
             "generated .feature.cs beside it, and what the settings filter excludes. For a filter on the " +
-            "command line, use precept_validate_filter."),
+            "command line, use precept_validate_filter.")
+        {
+            Unless = DidNotStart,
+        },
 
         new(
             [
@@ -376,7 +472,9 @@ internal static class ExplainTools
                 "wrong environment",
                 "wrong (base ?)?url",
                 @"\bsettings?\b.{0,20}\b(ignored|no effect|not appl(y|ied))\b",
-                @"\bprecept(\.\w+)?\.json\b",
+
+                // The name alone is no symptom: the runner's own advice about ParallelScope has it.
+                @"\bprecept(\.[\w-]+)?\.json\b.{0,40}\b(ignored|missing|not|never|no effect|wrong|beside the test binary)\b",
             ],
             "Settings that are not where the run reads them",
             "PreceptSettings.Load reads precept.json from beside the test binary, not from the project " +

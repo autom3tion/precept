@@ -1,6 +1,6 @@
 # The documentation site
 
-How `docs/site` is built and published. How to run it is in [the README](../../README.md#the-documentation-site).
+How `docs/site` is built and published.
 
 ## The shape of it
 
@@ -21,6 +21,15 @@ flowchart TD
     builder --> output
     output -->|"publish-docs"| published
 ```
+
+To build it and look at it:
+
+```bash
+dotnet run --project eng/DocsBuilder            # → artifacts/site
+python3 -m http.server -d artifacts/site 8099   # then open http://localhost:8099
+```
+
+Serve it rather than opening the files: search fetches its index, which `file://` blocks.
 
 `eng/DocsBuilder` is a small Markdig-based generator. `eng/DocsBuilder/theme` is the whole of the design: one template, one stylesheet and one script, with no framework and no CDN.
 

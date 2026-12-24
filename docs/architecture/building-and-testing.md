@@ -109,6 +109,16 @@ A build alone would miss a writer whose registration no longer reaches the gener
 
 The templates are the one package nothing else compiles. So `eng/verify-packages.sh` scaffolds both `dotnet new` templates from the packed `Precept.Templates`, into a private template hive and never the machine's, then builds and lists them.
 
+To try a change to a template by hand, install the templates from the working tree, and build what they scaffold against local packages:
+
+```bash
+dotnet new install src/Precept.Templates/templates
+dotnet new precept-web -n Scratch.Tests
+eng/pack.sh
+dotnet build Scratch.Tests --source artifacts/packages --source https://api.nuget.org/v3/index.json
+dotnet new uninstall src/Precept.Templates/templates   # puts the released ones back
+```
+
 - **`AGENTS.md` and `.mcp.json` exist in several copies**: the templates scaffold the ones that `docs/site/coding-agents.md` shows. `TemplateAgentFilesTests` fails when the copies differ, so change all of them together.
 - **`--agents false` exists** because `dotnet new` refuses to write anything at all when one of its files is already there, and the root of an existing repository often has an `AGENTS.md`.
 

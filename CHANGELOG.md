@@ -3,7 +3,7 @@
 Every release of Precept. [`eng/changelog.sh`](eng/changelog.sh) generates an entry from the commits when
 a version is tagged, so the titles of the pull requests decide what it says. An entry that is already
 here is left alone, which is how 0.1.0 and 1.0.0 were written by hand. See
-[Releasing](README.md#releasing).
+[Releasing](docs/architecture/releasing.md).
 
 This file is also the source of the documentation site's
 [release notes](https://autom3tion.github.io/precept-docs/release-notes.html), rendered into
