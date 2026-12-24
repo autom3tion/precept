@@ -32,6 +32,7 @@ Three mistakes that used to pass without a message can now stop a suite. Check f
 - With `Web:WsEndpoint`, the `Headless`, `Channel`, `Proxy` and `Args` settings are [sent to the remote server](https://autom3tion.github.io/precept-docs/browser-settings.html#a-browser-somewhere-else). They used to be ignored, so check the values you have.
 - The documentation is easier to read. The dashboard, browser and reporting pages are short guides with detail pages, and there are new pages on [why Precept exists](https://autom3tion.github.io/precept-docs/why-precept.html), [migrating to it](https://autom3tion.github.io/precept-docs/migrating.html) and [upgrading](https://autom3tion.github.io/precept-docs/upgrading.html).
 - Coding agents can read every documentation page as Markdown, listed in [`llms.txt`](https://autom3tion.github.io/precept-docs/llms.txt). The separate agent skills are retired.
+- The [MCP server](https://autom3tion.github.io/precept-docs/Precept.Mcp.html) explains the errors that stop a suite from starting, and says how to [read the Playwright trace](https://autom3tion.github.io/precept-docs/coding-agents.html#browser-tests) of a failed test as text.
 
 ### Fixes to hooks and runs
 

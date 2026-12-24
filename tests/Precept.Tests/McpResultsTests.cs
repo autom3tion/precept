@@ -106,6 +106,101 @@ public class McpResultsTests
         Check.Contains("--precept-filter \"class:Shop.ShopTests\"", await RenderAsync(project, test: "Pays"), "its class is used instead");
     }
 
+    [Test("A test that left a Playwright trace says how to read it")]
+    public async Task TraceCommands()
+    {
+        using var project = new McpProject();
+        var trace = project.Trace("Shop.Pays", "trace.zip");
+        project.Playwright("1.66.1");
+        Record(project, "aaa", Start, [WithFiles(Failed("Pays", "no heading"), trace)]);
+
+        var answer = await RenderAsync(project, test: "Pays");
+
+        Check.Contains($"cli.js trace open {trace.Replace('\\', '/')}", answer, "the trace, with the app's own Playwright");
+        Check.Contains("trace actions", answer, "what the browser did");
+        Check.Contains("trace snapshot", answer, "and what was on the page");
+        Check.Contains("cookies, tokens and typed passwords", answer, "with what to be careful about");
+        Check.False(answer.Contains("Only one trace", StringComparison.Ordinal), "there is only the one");
+        Check.Contains("how to read a Playwright trace", await RenderAsync(project), "the summary says where to ask");
+    }
+
+    [Test("The traces of several sessions are each named")]
+    public async Task SeveralTraces()
+    {
+        using var project = new McpProject();
+        project.Playwright("1.66.1");
+        Record(project, "aaa", Start, [WithFiles(Failed("Pays", "no"), project.Trace("Pays", "trace-alice.zip"), project.Trace("Pays", "trace-bob.zip"))]);
+
+        var answer = await RenderAsync(project, test: "Pays");
+
+        Check.Contains("trace-alice.zip", answer, "one user's");
+        Check.Contains("trace-bob.zip", answer, "and the other's");
+        Check.Contains("Only one trace is open at a time", answer, "since the second replaces the first");
+    }
+
+    [Test("No trace command is given that could not work")]
+    public async Task NoTraceCommands()
+    {
+        const string Command = "trace open";
+
+        using (var project = new McpProject())
+        {
+            Record(project, "aaa", Start, [WithFiles(Failed("Pays", "no"), project.Trace("Pays", "trace.zip"))]);
+            Check.False((await RenderAsync(project, test: "Pays")).Contains(Command, StringComparison.Ordinal), "the app has no Playwright");
+
+            project.Playwright("1.58.0");
+            Check.False((await RenderAsync(project, test: "Pays")).Contains(Command, StringComparison.Ordinal), "this one has no trace command");
+        }
+
+        using (var project = new McpProject())
+        {
+            project.Playwright("1.66.1");
+            Record(project, "aaa", Start, [WithFiles(Failed("Pays", "no"), Path.Combine(project.Root, "gone", "trace.zip"))]);
+            Check.False((await RenderAsync(project, test: "Pays")).Contains(Command, StringComparison.Ordinal), "the file was deleted");
+
+            Record(project, "bbb", Start.AddMinutes(1), [Failed("Pays", "no")]);
+            Check.False((await RenderAsync(project, test: "Pays")).Contains(Command, StringComparison.Ordinal), "there was only a screenshot");
+        }
+    }
+
+    [Test("A trace's path is quoted for a shell, or left out")]
+    public async Task TracePathsAreSafe()
+    {
+        using var project = new McpProject();
+        project.Playwright("1.66.1");
+        Record(project, "aaa", Start,
+        [
+            WithFiles(Failed("Spaces", "no"), project.Trace("a $(whoami) b", "trace.zip")),
+            WithFiles(Failed("Quote", "no"), project.Trace("it's", "trace.zip")),
+        ]);
+
+        Check.Contains("$(whoami) b/trace.zip'", await RenderAsync(project, test: "Spaces"), "in single quotes, where nothing is run");
+        Check.False(
+            (await RenderAsync(project, test: "Spaces")).Contains("In PowerShell", StringComparison.Ordinal),
+            "the program's own path needs no quotes");
+        Check.False(
+            (await RenderAsync(project, test: "Quote")).Contains("trace open", StringComparison.Ordinal),
+            "a quote ends the argument in one shell or the other");
+    }
+
+    [Test("A Playwright in a folder with a space is quoted, and PowerShell is told how to start it")]
+    public void QuotedProgram()
+    {
+        using var project = new McpProject();
+        var app = Path.Combine(project.Root, "web app");
+        var driver = Path.Combine("web app", ".playwright");
+        project
+            .File(Path.Combine(driver, "node", PlaywrightTrace.NodeFolder, PlaywrightTrace.NodeFile))
+            .File(Path.Combine(driver, "package", "cli.js"))
+            .File(Path.Combine(driver, "package", "package.json"), """{ "version": "1.66.1" }""");
+
+        var text = new StringBuilder();
+        PlaywrightTrace.Render(text, app, [new DashboardArtifact { Path = project.Trace("Pays", "trace.zip"), Description = "Playwright trace" }]);
+
+        Check.Contains($"{PlaywrightTrace.NodeFile}' '", text.ToString(), "both paths in quotes");
+        Check.Contains("In PowerShell, put & before each line", text.ToString(), "or it prints the path instead");
+    }
+
     [Test("A name that several tests share asks which, failed ones first")]
     public async Task SeveralMatches()
     {
@@ -337,6 +432,11 @@ public class McpResultsTests
         },
         Messages = ["POST /orders"],
         Artifacts = [new DashboardArtifact { Path = "/artifacts/pays.png", Description = "Screenshot" }],
+    };
+
+    private static RunRecordResult WithFiles(RunRecordResult result, params string[] traces) => result with
+    {
+        Artifacts = [.. traces.Select(path => new DashboardArtifact { Path = path, Description = "Playwright trace" })],
     };
 
     internal static void Record(

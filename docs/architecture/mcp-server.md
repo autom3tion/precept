@@ -96,6 +96,8 @@ When you add a signal, add two things to `McpToolTests`:
 - **It looks under every configuration in `bin`**, because MSBuild names only Debug's folder, and takes the newest by the header's start time.
 - **A run of another project is left out**, here and in `precept_validate_filter`. Projects can share an output folder, and a neighbour's newer run was once answered as this project's. The header's project path decides, and the assembly when there is none. A path that differs only because the project was moved, or is reached through a link, still counts as the project's own (`IsOf`).
 - **Logs come only for one named test**, to keep a summary short and because a log is the likeliest place for a secret.
+- **A Playwright trace is not read, and its commands are printed.** Playwright's `trace` command shows it as text. `PlaywrightTrace` names the Node.js and `cli.js` in the app's own `.playwright` folder: that version recorded the trace, and `playwright.ps1` would need PowerShell. Running it from the server would execute the project's files, and the trace format changes between versions. Nothing is printed when a command could not work: no driver, one older than 1.61, or a deleted trace.
+- **The server does not drive a browser.** Playwright's own MCP server does, and every tool here is read-only.
 - **The dashboard's database is not read.** It has more history, but a run is in it only once a dashboard has found it.
 
 Three cases would mislead in silence, so each has a verdict of its own:

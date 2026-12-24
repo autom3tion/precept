@@ -54,6 +54,8 @@ Three more settings shape what is recorded. None of them turns a recording on:
 exercised. Every test then keeps its files, so a large suite costs a large amount of disk, and
 upload time wherever a [reporter](reporting.md) attaches artifacts.
 
+A coding agent can [read the trace as text](coding-agents.md#browser-tests).
+
 The files land in the test's artifact directory and are listed with its result; see
 [Artifacts and logging](artifacts-and-logging.md). A [named session](browser-sessions.md#more-than-one-user-in-a-scenario)
 puts its name in the file name, so `alice` and `bob` do not overwrite each other.

@@ -55,6 +55,9 @@ and gives one test's log and stack trace on request. It reads the [run record](a
 that every local run leaves, so it also sees a run you started from an IDE or the dashboard. A test's
 log becomes part of the conversation, so do not log a password or a token.
 
+For a browser test that left a [Playwright trace](browser-recordings.md), the answer about that test
+also has the commands that read the trace as text. See [Browser tests](#browser-tests).
+
 With `compareTo`, the same tool compares two runs. `previous` is the run before, and a run's ID names
 any other that is still on disk. The answer separates tests that are newly failing, still failing and
 fixed from those that did not run this time, which an agent could otherwise take for fixed. It warns
@@ -73,6 +76,27 @@ registers in code, and the sentence of an attribute of your own that derives fro
 
 Nothing has to be installed first. The server only reads. It reports what it finds with the edit that
 would fix it, and leaves the edit to you or your agent.
+
+## Browser tests
+
+A failed browser test leaves a Playwright trace. Playwright can print it as text, so an agent can
+see each action, the failed requests, and the page as it was when the locator found nothing. Ask
+`precept_read_results` for the test by name, and it gives the commands for your project. They run the
+Playwright that the build put beside the test app, so nothing has to be installed. They need
+Playwright 1.61 or newer.
+
+A trace can hold cookies, tokens and passwords that the test typed. An agent that reads a trace
+reads those too, so use test accounts.
+
+To find a locator for a page that has no test yet, the agent needs a browser of its own. Precept's
+server does not drive one. Playwright has [a command line](https://playwright.dev/dotnet/docs/getting-started-cli)
+and [an MCP server](https://playwright.dev/docs/getting-started-mcp) for that:
+
+| The question | What answers it |
+| --- | --- |
+| How is this suite set up, and what did the run do? | Precept's MCP server |
+| Why did this browser test fail? | The trace, with the commands from `precept_read_results` |
+| What is on this page now? | Playwright's command line or MCP server |
 
 ## The documentation, for an agent
 

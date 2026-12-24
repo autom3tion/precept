@@ -26,7 +26,8 @@ internal static partial class ResultsTools
         message and source line, and the files it left, such as screenshots and traces.
 
         Call this after running a suite, instead of reading the console output, and again with `test`
-        to get one test's whole failure, stack trace and log. It reads the newest run, whoever started
+        to get one test's whole failure, stack trace and log, and for a browser test the commands that
+        read its Playwright trace. It reads the newest run, whoever started
         it: a shell, an IDE or the dashboard. It says when a run crashed, is still going, or is older
         than the last build.
 
@@ -137,7 +138,7 @@ internal static partial class ResultsTools
 
         if (!string.IsNullOrWhiteSpace(test))
         {
-            RenderTest(text, context, results, test.Trim(), other, otherResults);
+            RenderTest(text, context, AppFolder(chosen), results, test.Trim(), other, otherResults);
         }
         else if (otherResults is not null)
         {
@@ -347,7 +348,7 @@ internal static partial class ResultsTools
 
         if (failed.Length > 0)
         {
-            text.AppendLine("Pass a test's name as `test` for its stack trace and log.");
+            text.AppendLine("Pass a test's name as `test` for its stack trace and log, and for how to read a Playwright trace it left.");
             text.AppendLine();
         }
 
@@ -554,6 +555,7 @@ internal static partial class ResultsTools
     private static void RenderTest(
         StringBuilder text,
         ProjectContext context,
+        string app,
         IReadOnlyList<RunRecordResult> results,
         string test,
         Run? other,
@@ -610,6 +612,8 @@ internal static partial class ResultsTools
             text.AppendLine($"File     : {OneLine(artifact.Path)} ({OneLine(artifact.Description)})");
         }
 
+        PlaywrightTrace.Render(text, app, result.Artifacts);
+
         if (result.Failure is { } failure)
         {
             text.AppendLine();
@@ -661,13 +665,14 @@ internal static partial class ResultsTools
         }
     }
 
+    /// <summary>The folder of the app the run came from, which PreceptRuns/&lt;run id&gt; is under.</summary>
+    private static string AppFolder(Run run) => Path.GetDirectoryName(Path.GetDirectoryName(run.Folder))!;
+
     /// <summary>When the app the run came from was built again, if it was.</summary>
     private static DateTimeOffset? BuiltAfter(Run run)
     {
-        // PreceptRuns/<run id> is under the app's folder. The name comes from a file, so only its last
-        // part is used.
-        var app = Path.GetDirectoryName(Path.GetDirectoryName(run.Folder))!;
-        var assembly = new FileInfo(Path.Combine(app, Path.GetFileName(run.Header.Assembly) + ".dll"));
+        // The name comes from a file, so only its last part is used.
+        var assembly = new FileInfo(Path.Combine(AppFolder(run), Path.GetFileName(run.Header.Assembly) + ".dll"));
 
         return assembly.Exists && assembly.LastWriteTimeUtc > run.Header.StartTime.UtcDateTime
             ? new DateTimeOffset(assembly.LastWriteTimeUtc)
