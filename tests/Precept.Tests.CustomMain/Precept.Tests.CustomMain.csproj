@@ -10,6 +10,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- CustomMainTests runs the copy beside Precept.Tests. That project uses ASP.NET Core, so the SDK
+         leaves out of the folder the assemblies the shared framework has, and this app needs them. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../src/Precept.TestPlatform/Precept.TestPlatform.csproj" />
   </ItemGroup>
 
