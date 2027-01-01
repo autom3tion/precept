@@ -128,6 +128,9 @@ public class WebRemoteBrowserTests
                 node,
                 [Path.Combine(driver, "package", "cli.js"), "run-server", "--host", "127.0.0.1", "--port", "0"])
             {
+                // The server exits when its input closes, and on CI the input this suite has is closed.
+                // A pipe of its own stays open until the process is disposed.
+                RedirectStandardInput = true,
                 RedirectStandardOutput = true,
             })!;
 
