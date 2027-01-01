@@ -32,8 +32,8 @@ A test is a C# class with attributes. If your team writes Gherkin, add
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Precept.TestPlatform" Version="0.16.0" />
-    <PackageReference Include="Precept.Api" Version="0.16.0" />
+    <PackageReference Include="Precept.TestPlatform" Version="1.0.0" />
+    <PackageReference Include="Precept.Api" Version="1.0.0" />
   </ItemGroup>
 
 </Project>
@@ -111,7 +111,7 @@ Add one more package to the project file. It brings Reqnroll with it, and compil
 on its own:
 
 ```xml
-<PackageReference Include="Precept.Reqnroll" Version="0.16.0" />
+<PackageReference Include="Precept.Reqnroll" Version="1.0.0" />
 ```
 
 The scenario goes in a `.feature` file:
