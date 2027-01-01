@@ -1,9 +1,3 @@
-using System.Net;
-using System.Net.WebSockets;
-using System.Text;
-using System.Text.Json;
-using Precept.Dashboard;
-using Precept.TestPlatform.Dashboard;
 using static Precept.Tests.DashboardTestData;
 
 namespace Precept.Tests;

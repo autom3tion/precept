@@ -1,6 +1,3 @@
-using System.Text;
-using System.Text.RegularExpressions;
-
 namespace Precept;
 
 /// <summary>
@@ -25,9 +22,12 @@ public sealed class TestFilterExpression
 {
     private readonly Node _root;
 
-    private TestFilterExpression(Node root, string text)
+    private readonly IReadOnlyList<(string Text, Node Node)> _operands;
+
+    private TestFilterExpression(Node root, IReadOnlyList<(string Text, Node Node)> operands, string text)
     {
         _root = root;
+        _operands = operands;
         Text = text;
     }
 
@@ -52,7 +52,7 @@ public sealed class TestFilterExpression
         var root = parser.ParseExpression();
         parser.ExpectEnd();
 
-        return new TestFilterExpression(root, expression);
+        return new TestFilterExpression(root, parser.Operands, expression);
     }
 
     /// <summary>Attempts to parse <paramref name="expression"/>, reporting why it failed.</summary>
@@ -84,6 +84,13 @@ public sealed class TestFilterExpression
 
     /// <summary>Evaluates the expression against everything known about a test.</summary>
     public bool Matches(in TestFilterSubject subject) => _root.Evaluate(subject);
+
+    /// <summary>
+    /// The operands that match none of <paramref name="subjects"/> by themselves. A misspelled one is
+    /// silent in a run: <c>smoke and not slwo</c> parses, selects tests, and excludes nothing.
+    /// </summary>
+    internal IReadOnlyList<string> OperandsMatchingNone(IReadOnlyCollection<TestFilterSubject> subjects) =>
+        [.. _operands.Where(o => !subjects.Any(s => o.Node.Evaluate(s))).Select(o => o.Text).Distinct(StringComparer.OrdinalIgnoreCase)];
 
     /// <inheritdoc />
     public override string ToString() => Text;
@@ -317,7 +324,10 @@ public sealed class TestFilterExpression
     /// </summary>
     private sealed class Parser(List<Token> tokens, string source)
     {
+        private readonly List<(string Text, Node Node)> _operands = [];
         private int _position;
+
+        public IReadOnlyList<(string Text, Node Node)> Operands => _operands;
 
         public Node ParseExpression() => ParseOr();
 
@@ -382,12 +392,15 @@ public sealed class TestFilterExpression
 
                     var glob = new Glob(token.Text);
 
-                    return token.Predicate switch
+                    (string Text, Node Node) operand = token.Predicate switch
                     {
-                        PredicateKind.Name => new NameNode(glob),
-                        PredicateKind.Class => new ClassNode(glob),
-                        _ => new TagNode(glob),
+                        PredicateKind.Name => ($"name:{token.Text}", new NameNode(glob)),
+                        PredicateKind.Class => ($"class:{token.Text}", new ClassNode(glob)),
+                        _ => (token.Text, new TagNode(glob)),
                     };
+
+                    _operands.Add(operand);
+                    return operand.Node;
 
                 case TokenKind.OpenParen:
                     _position++;
@@ -419,36 +432,27 @@ public sealed class TestFilterExpression
 /// <remarks>
 /// The test model itself is internal to the runner, so this is the shape the runner hands across.
 /// A leading <c>@</c> is stripped from each category as it is taken in, matching how tags are
-/// written in the expression.
+/// written in the expression. Anything left out simply matches nothing.
 /// </remarks>
-public readonly struct TestFilterSubject
+public readonly struct TestFilterSubject(
+    string? displayName = null,
+    string? className = null,
+    string? classFullName = null,
+    IEnumerable<string>? categories = null)
 {
     private static readonly string[] NoCategories = [];
 
-    /// <summary>Creates a subject. Anything left out simply matches nothing.</summary>
-    public TestFilterSubject(
-        string? displayName = null,
-        string? className = null,
-        string? classFullName = null,
-        IEnumerable<string>? categories = null)
-    {
-        DisplayName = displayName;
-        ClassName = className;
-        ClassFullName = classFullName;
-        Categories = categories is null
-            ? NoCategories
-            : [.. categories.Select(TestFilterExpression.NormalizeTag)];
-    }
-
     /// <summary>The test's display name, as a test explorer shows it.</summary>
-    public string? DisplayName { get; }
+    public string? DisplayName { get; } = displayName;
 
     /// <summary>The declaring type's name, without its namespace.</summary>
-    public string? ClassName { get; }
+    public string? ClassName { get; } = className;
 
     /// <summary>The declaring type's namespace-qualified name.</summary>
-    public string? ClassFullName { get; }
+    public string? ClassFullName { get; } = classFullName;
 
     /// <summary>The test's categories, with any leading <c>@</c> removed.</summary>
-    public IReadOnlyList<string> Categories { get; }
+    public IReadOnlyList<string> Categories { get; } = categories is null
+        ? NoCategories
+        : [.. categories.Select(TestFilterExpression.NormalizeTag)];
 }

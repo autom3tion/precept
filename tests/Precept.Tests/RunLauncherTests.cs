@@ -1,7 +1,3 @@
-using System.Text.Json;
-using Precept.Dashboard;
-using Precept.Dashboard.Projects;
-
 namespace Precept.Tests;
 
 [TestSuite("Run launcher")]
@@ -108,7 +104,7 @@ public class RunLauncherTests
         Check.Equal(Ready.Facts!.TargetPath, app.Arguments[0], "the built app");
         Check.True(Pair(app, "--precept-environment", "staging"), "the picked environment");
         Check.True(Pair(app, "--precept-filter", "class:\"Acme.Checkout\""), "the suite");
-        Check.True(Pair(app, "--results-directory", Path.Combine(ProjectBuild.Folder(Ready.Path), "TestResults")), "results beside the project");
+        Check.True(Pair(app, "--results-directory", Path.Combine(Path.GetDirectoryName(Ready.Facts.TargetPath)!, "TestResults")), "results beside the app, not in the project folder");
         Check.Equal(0, app.Environment.Count, "nothing about the dashboard is handed to the run");
         Check.Equal(ProjectBuild.Folder(Ready.Path), app.WorkingDirectory, "in the project folder");
         await Eventually.Until(() => Saw(changes, c => c.State == LaunchState.Running), "the page is told it runs");
@@ -259,6 +255,22 @@ public class RunLauncherTests
         runner.Started[1].Process.Exit(0);
         await Eventually.Until(() => Saw(changes, c => c.State == LaunchState.Finished), "finished");
         Check.False(File.Exists(file), "the ids file is gone");
+    }
+
+    [Test("A picked test whose id spans lines reaches the runner whole")]
+    public async Task MultilineIdRun()
+    {
+        const string Id = "Acme.Row(\"one\ntwo\")";
+        var (launcher, runner, _) = Launcher(listing: Listing with { Tests = [new(Id, "Row", "Rows", "Acme", [], null, null, 1)] });
+
+        launcher.Start(new RunRequest("p1", null, "tests", null, [Id]));
+        await Eventually.Until(() => runner.Started.Count == 1, "building");
+        runner.Started[0].Process.Exit(0);
+        await Eventually.Until(() => runner.Started.Count == 2, "running");
+
+        var args = runner.Started[1].Spec.Arguments.ToList();
+        Check.Equal(Id, TestIdsFile.Read(args[args.IndexOf("--precept-tests-file") + 1]).Single(), "one id, not two lines");
+        runner.Started[1].Process.Exit(0);
     }
 
     [Test("An older Precept, listed by name only, runs picked tests by a name filter rather than an ids file")]

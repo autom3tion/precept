@@ -1,8 +1,8 @@
 name: Release on merge
 
 # Versioning is automatic: what lands on main decides the next version, and every releasable merge
-# ships. `fix:` bumps the patch, `feat:` the minor, `refactor:` and anything breaking the major —
-# capped at a minor bump while the version is still 0.x. See eng/next-version.sh.
+# ships. `fix:` bumps the patch, `feat:` the minor, `major:` and `release:` the major. Anything marked
+# breaking is a major too. See eng/next-version.sh.
 #
 # Because merges are squashed, the commit this reads is the pull request's title. `Check the PR
 # title` enforces the format before anything can merge, so there is no such thing as a merge whose
@@ -127,27 +127,6 @@ jobs:
         with:
           deploy-key: ${{ secrets.DOCS_DEPLOY_KEY }}
           message: "docs: ${{ github.repository }}@${{ needs.version.outputs.tag }}"
-
-  # The published skills state the Precept version they describe, read from Directory.Build.props
-  # like the site's badge, so they go out with the release for the same reason the site does.
-  skills:
-    needs: version
-    if: needs.version.outputs.version != ''
-    runs-on: ubuntu-latest
-
-    concurrency:
-      group: skills
-      cancel-in-progress: false
-
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.version.outputs.tag }}
-
-      - uses: ./.github/actions/publish-skills
-        with:
-          deploy-key: ${{ secrets.SKILLS_DEPLOY_KEY }}
-          message: "skills: ${{ github.repository }}@${{ needs.version.outputs.tag }}"
 
   # The publishing steps are shared with Release as a composite action rather than a reusable
   # workflow. A composite action runs inside this job, so the OIDC token nuget.org validates names

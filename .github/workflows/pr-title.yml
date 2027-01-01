@@ -32,9 +32,12 @@ jobs:
         run: |
           set -euo pipefail
 
-          types='feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert'
+          # The rules live in one place. This used to hold a copy of them, and a type added to only one
+          # of the two is a title that passes here and then releases the wrong thing.
+          code=0
+          next="$(./eng/next-version.sh --title "$TITLE")" || code=$?
 
-          if ! printf '%s' "$TITLE" | grep -qE "^($types)(\([a-z0-9._-]+\))?!?: .+"; then
+          if [[ "$code" -eq 2 ]]; then
             {
               echo "### This pull request's title is not a Conventional Commit"
               echo
@@ -42,45 +45,29 @@ jobs:
               echo
               echo 'Use `type(optional scope): summary`, for example `fix(web): wait for the trace to flush`.'
               echo
-              echo '| Type | Effect on the version |'
+              echo '| Type | Version |'
               echo '| --- | --- |'
+              echo '| `major`, `release` | the next major: `1.4.0` → `2.0.0` |'
               echo '| `feat` | minor |'
               echo '| `fix`, `perf` | patch |'
-              echo '| `refactor`, or any `!` / `BREAKING CHANGE:` | major, capped at minor while on 0.x |'
-              echo '| `docs`, `test`, `build`, `ci`, `chore`, `style`, `revert` | no release |'
+              echo '| any type with a `!` before the colon, or a `BREAKING CHANGE:` footer | major |'
+              echo '| `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `style`, `revert` | no release |'
             } >> "$GITHUB_STEP_SUMMARY"
             echo "The title '$TITLE' is not a Conventional Commit." >&2
             exit 1
+          elif [[ "$code" -ne 0 ]]; then
+            echo "eng/next-version.sh failed with exit code $code." >&2
+            exit "$code"
           fi
-
-          current="$(./eng/next-version.sh --current)"
-          # The title is not a commit yet, so the preview asks what this one type would do on its own
-          # rather than replaying the branch — merging squashes everything else away anyway.
-          type="$(printf '%s' "$TITLE" | sed -n 's/^\([a-z]*\).*/\1/p')"
-          breaking=false
-          printf '%s' "$TITLE" | grep -qE "^($types)(\([a-z0-9._-]+\))?!:" && breaking=true
-
-          if [[ "$breaking" == true ]]; then
-            level="major"
-          else
-            case "$type" in
-              feat) level="minor" ;;
-              fix|perf) level="patch" ;;
-              refactor) level="major" ;;
-              *) level="none" ;;
-            esac
-          fi
-
-          [[ "${current%%.*}" -eq 0 && "$level" == "major" ]] && level="minor (major-level, but still on 0.x)"
 
           {
             echo "### Title accepted"
             echo
             echo "> $TITLE"
             echo
-            if [[ "$level" == "none" ]]; then
-              echo "Merging this on its own releases nothing."
+            if [[ -z "$next" ]]; then
+              echo "Merging this on its own releases nothing, unless a commit in it carries a \`BREAKING CHANGE:\` footer."
             else
-              echo "Merging this bumps the **$level** version. The current version is \`$current\`."
+              echo "Merging this releases **$next**. The current version is $(./eng/next-version.sh --current)."
             fi
           } >> "$GITHUB_STEP_SUMMARY"

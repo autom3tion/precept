@@ -1,5 +1,3 @@
-using System.Text;
-
 namespace Precept.Files;
 
 /// <summary>

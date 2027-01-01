@@ -1,6 +1,3 @@
-using Microsoft.Playwright;
-using Precept.Web;
-
 namespace Precept.Screenplay.Web;
 
 /// <summary>Goes to a page, or moves through the browser's history.</summary>

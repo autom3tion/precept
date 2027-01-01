@@ -1,14 +1,3 @@
-using System.Net;
-using System.Text;
-using System.Text.Json;
-using System.Text.RegularExpressions;
-using Markdig;
-using Markdig.Extensions.AutoIdentifiers;
-using Markdig.Renderers;
-using Markdig.Renderers.Html;
-using Markdig.Syntax;
-using Markdig.Syntax.Inlines;
-
 namespace Precept.DocsBuilder;
 
 internal sealed record NavGroup(string Name, IReadOnlyList<string> Pages);
@@ -18,7 +7,9 @@ internal sealed record Nav(
     string Tagline,
     string BaseUrl,
     IReadOnlyList<NavGroup> Groups,
-    IReadOnlyDictionary<string, string> Files);
+    IReadOnlyDictionary<string, string> Files,
+    IReadOnlyDictionary<string, string>? Summaries,
+    IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? Moved);
 
 internal sealed record Heading(string Id, string Text, int Level);
 
@@ -29,9 +20,17 @@ internal sealed class Page
     public required string Url { get; init; }
     public required string Title { get; init; }
     public required string Group { get; init; }
+    public required string Summary { get; init; }
+    public required string Markdown { get; init; }
     public required MarkdownDocument Document { get; init; }
     public List<Heading> Headings { get; } = [];
     public string Html { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Kept apart from <see cref="Html"/>, so neither search nor the table of contents offers a
+    /// place that only points at another one.
+    /// </summary>
+    public string MovedHtml { get; set; } = string.Empty;
 }
 
 /// <summary>
@@ -44,6 +43,8 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
     private readonly List<string> _problems = [];
 
     public IReadOnlyList<string> Problems => _problems;
+
+    public int PageCount { get; private set; }
 
     public int Build()
     {
@@ -67,6 +68,8 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
             ValidateRendered(page, byUrl, nav);
         }
 
+        ForwardMovedHeadings(nav, byUrl);
+
         Directory.CreateDirectory(output);
         var template = File.ReadAllText(Path.Combine(theme, "page.html"));
         var version = ReadVersion();
@@ -81,11 +84,12 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
         File.WriteAllText(Path.Combine(output, ".nojekyll"), string.Empty);
 
         WriteSearchIndex(pages);
+        WriteForAgents(nav, pages);
         CopyTheme();
         CopyImages();
         CopyFiles(nav);
 
-        Console.WriteLine($"[docs] {pages.Count} pages → {output}");
+        PageCount = pages.Count;
         return _problems.Count;
     }
 
@@ -114,7 +118,8 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
                     continue;
                 }
 
-                var document = Markdown.Parse(File.ReadAllText(source), pipeline);
+                var markdown = File.ReadAllText(source);
+                var document = Markdig.Markdown.Parse(markdown, pipeline);
                 var slug = Path.GetFileNameWithoutExtension(file);
                 var page = new Page
                 {
@@ -123,6 +128,8 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
                     Url = slug + ".html",
                     Title = FirstHeading(document) ?? slug,
                     Group = group.Name,
+                    Summary = Summary(nav, file),
+                    Markdown = markdown,
                     Document = document,
                 };
 
@@ -148,7 +155,29 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
             }
         }
 
+        foreach (var file in nav.Summaries?.Keys.Where(file => !listed.Contains(file)) ?? [])
+        {
+            _problems.Add($"nav.json has a summary for {file}, which is not a page of the site");
+        }
+
         return pages;
+    }
+
+    /// <summary>
+    /// Written by hand in nav.json rather than taken from the page: several pages open with a code
+    /// sample, or with a sentence that means nothing away from its heading.
+    /// </summary>
+    private string Summary(Nav nav, string file)
+    {
+        var name = Path.GetFileName(file);
+
+        if (nav.Summaries?.GetValueOrDefault(name) is { } summary && !string.IsNullOrWhiteSpace(summary))
+        {
+            return summary;
+        }
+
+        _problems.Add($"{name} has no summary in nav.json, so llms.txt could not say what it is for");
+        return string.Empty;
     }
 
     private void RewriteLinks(Page page, Dictionary<string, Page> byUrl, Nav nav)
@@ -188,7 +217,7 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
                 continue;
             }
 
-            if (nav.Files.ContainsKey(target))
+            if (target == LlmsIndex.FileName || nav.Files.ContainsKey(target))
             {
                 continue;
             }
@@ -230,7 +259,7 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
             var hash = url.IndexOf('#', StringComparison.Ordinal);
             var target = hash < 0 ? url : url[..hash];
 
-            if (nav.Files.ContainsKey(target))
+            if (target == LlmsIndex.FileName || nav.Files.ContainsKey(target))
             {
                 continue;
             }
@@ -245,6 +274,50 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
         }
     }
 
+    /// <summary>
+    /// The package pages of released versions link to headings by address, and nuget.org never
+    /// changes them. A heading that moves to another page therefore leaves a line with its old id
+    /// behind: a browser scrolls to it, and <c>site.js</c> follows it at once.
+    /// </summary>
+    private void ForwardMovedHeadings(Nav nav, Dictionary<string, Page> byUrl)
+    {
+        foreach (var (file, headings) in nav.Moved ?? new Dictionary<string, IReadOnlyDictionary<string, string>>())
+        {
+            if (!byUrl.TryGetValue(Path.GetFileNameWithoutExtension(file) + ".html", out var page))
+            {
+                _problems.Add($"nav.json moves headings of {file}, which is not a page of the site");
+                continue;
+            }
+
+            var lines = new StringBuilder();
+            foreach (var (id, target) in headings)
+            {
+                if (page.Headings.Any(h => h.Id.Equals(id, StringComparison.OrdinalIgnoreCase)))
+                {
+                    _problems.Add($"nav.json moves {file}#{id}, but the page still has that heading");
+                }
+                else if (Destination(target, byUrl) is not var (to, heading))
+                {
+                    _problems.Add($"nav.json moves {file}#{id} to {target}, which is not a heading of the site");
+                }
+                else
+                {
+                    lines.Append($"<li id=\"{id}\"><a href=\"{to.Url}#{heading.Id}\">")
+                        .Append(WebUtility.HtmlEncode(heading.Text)).Append("</a></li>\n");
+                }
+            }
+
+            page.MovedHtml = $"<section class=\"moved\">\n<p>Moved from this page</p>\n<ul>\n{lines}</ul>\n</section>\n";
+        }
+    }
+
+    private static (Page Page, Heading Heading)? Destination(string target, Dictionary<string, Page> byUrl) =>
+        target.Split('#') is [var file, var id]
+            && byUrl.TryGetValue(Path.GetFileNameWithoutExtension(file) + ".html", out var page)
+            && page.Headings.FirstOrDefault(h => h.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) is { } heading
+                ? (page, heading)
+                : null;
+
     private void Check(Page from, Page to, string? anchor, string url)
     {
         if (anchor is not null && !to.Headings.Any(h => h.Id.Equals(anchor, StringComparison.OrdinalIgnoreCase)))
@@ -253,12 +326,13 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
         }
     }
 
-    private static string Render(Page page, MarkdownPipeline pipeline)
+    private string Render(Page page, MarkdownPipeline pipeline)
     {
         var writer = new StringWriter();
         var renderer = new HtmlRenderer(writer);
         pipeline.Setup(renderer);
-        renderer.ObjectRenderers.Replace<Markdig.Renderers.Html.CodeBlockRenderer>(new HighlightedCodeBlockRenderer());
+        renderer.ObjectRenderers.Replace<Markdig.Renderers.Html.CodeBlockRenderer>(new HighlightedCodeBlockRenderer(
+            problem => _problems.Add($"{page.Slug}: {problem}")));
         renderer.Render(page.Document);
         writer.Flush();
         return PostProcess(writer.ToString());
@@ -294,7 +368,7 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
             .Replace("{{nav}}", BuildNav(nav, pages, page), StringComparison.Ordinal)
             .Replace("{{toc}}", BuildToc(page), StringComparison.Ordinal)
             .Replace("{{pager}}", BuildPager(pages, index), StringComparison.Ordinal)
-            .Replace("{{content}}", page.Html, StringComparison.Ordinal)
+            .Replace("{{content}}", page.Html + page.MovedHtml, StringComparison.Ordinal)
             .Replace("{{year}}", DateTime.UtcNow.Year.ToString(), StringComparison.Ordinal);
 
         File.WriteAllText(Path.Combine(output, page.Url), html);
@@ -374,6 +448,18 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
             JsonSerializer.Serialize(entries, new JsonSerializerOptions { WriteIndented = false }));
     }
 
+    private void WriteForAgents(Nav nav, List<Page> pages)
+    {
+        foreach (var page in pages)
+        {
+            File.WriteAllText(
+                Path.Combine(output, page.Slug + ".md"),
+                MarkdownCopy.Create(page.Markdown, nav.BaseUrl));
+        }
+
+        File.WriteAllText(Path.Combine(output, LlmsIndex.FileName), LlmsIndex.Create(nav, pages));
+    }
+
     private void CopyTheme()
     {
         foreach (var file in Directory.EnumerateFiles(theme))
@@ -450,13 +536,15 @@ internal sealed class SiteBuilder(string root, string input, string output, stri
     {
         var text = Regex.Replace(html, "<[^>]+>", " ");
         text = WebUtility.HtmlDecode(text);
-        text = Regex.Replace(text, @"\s+", " ").Trim();
-        return text.Length > 6000 ? text[..6000] : text;
+        return Regex.Replace(text, @"\s+", " ").Trim();
     }
 }
 
-/// <summary>Renders a fenced block through <see cref="Highlighter"/> instead of escaping it plain.</summary>
-internal sealed class HighlightedCodeBlockRenderer : HtmlObjectRenderer<CodeBlock>
+/// <summary>
+/// Renders a fenced block through <see cref="Highlighter"/> instead of escaping it plain, and a
+/// <c>mermaid</c> one as a <see cref="Diagram"/>.
+/// </summary>
+internal sealed class HighlightedCodeBlockRenderer(Action<string> report) : HtmlObjectRenderer<CodeBlock>
 {
     protected override void Write(HtmlRenderer renderer, CodeBlock obj)
     {
@@ -466,6 +554,21 @@ internal sealed class HighlightedCodeBlockRenderer : HtmlObjectRenderer<CodeBloc
         for (var i = 0; i < obj.Lines.Count; i++)
         {
             code.AppendLine(obj.Lines.Lines[i].Slice.ToString());
+        }
+
+        if (language == "mermaid")
+        {
+            try
+            {
+                // Focusable, so a diagram wider than the page can be scrolled from the keyboard.
+                renderer.Write("<div class=\"diagram\" tabindex=\"0\">").Write(Diagram.Render(code.ToString())).Write("</div>\n");
+            }
+            catch (FormatException problem)
+            {
+                report(problem.Message);
+            }
+
+            return;
         }
 
         renderer.Write("<pre");

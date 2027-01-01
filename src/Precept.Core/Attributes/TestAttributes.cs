@@ -49,11 +49,9 @@ public sealed class TestAttribute : Attribute
 /// or not <see cref="TestAttribute"/> is also present.
 /// </summary>
 [AttributeUsage(AttributeTargets.Method, AllowMultiple = true, Inherited = true)]
-public sealed class TestCaseAttribute : Attribute
+public sealed class TestCaseAttribute(params object?[] arguments) : Attribute
 {
-    public TestCaseAttribute(params object?[] arguments) => Arguments = arguments ?? [null];
-
-    public object?[] Arguments { get; }
+    public object?[] Arguments { get; } = arguments ?? [null];
 
     /// <summary>Optional display name for this specific row.</summary>
     public string? DisplayName { get; set; }
@@ -77,11 +75,9 @@ public sealed class TestCaseAttribute : Attribute
 /// it covers every test in the class.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Method, AllowMultiple = true, Inherited = true)]
-public sealed class TestCategoryAttribute : Attribute
+public sealed class TestCategoryAttribute(string name) : Attribute
 {
-    public TestCategoryAttribute(string name) => Name = name;
-
-    public string Name { get; }
+    public string Name { get; } = name;
 }
 
 /// <summary>Reports the test (or every test in the class) as skipped without running it.</summary>

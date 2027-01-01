@@ -1,12 +1,3 @@
-using System.Net;
-using System.Runtime.Serialization;
-using System.Text;
-using System.Xml;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Precept.Api;
-using Precept.Assertions;
-
 namespace Precept.Tests;
 
 /// <summary>
@@ -186,6 +177,50 @@ public class ApiTests
 
         Check.Equal("attachment; filename=\"a.txt\"", endpoint.Last.Headers["Content-Disposition"], "it reached the wire");
         Check.Equal("data", endpoint.Last.Body, "and the body it belongs to is still the one that was set");
+    }
+
+    [Test("A Content-Type header replaces the one the body came with")]
+    public async Task ContentTypeCanBeReplaced()
+    {
+        var endpoint = new FakeEndpoint();
+        await RequestFor(HttpMethod.Patch, "orders/1", endpoint)
+            .WithHeader("content-type", "application/merge-patch+json")
+            .WithJsonBody(new { quantity = 3 })
+            .SendAsync();
+
+        Check.Equal("application/merge-patch+json", endpoint.Last.Headers["Content-Type"], "one value, the one the test asked for");
+        Check.Equal("""{"quantity":3}""", endpoint.Last.Body, "over the same body");
+    }
+
+    [Test("A header no request can carry does not stop the call")]
+    public async Task AResponseHeaderIsLeftOut()
+    {
+        var endpoint = new FakeEndpoint();
+        await RequestFor(HttpMethod.Post, "orders", endpoint)
+            .WithBody("data")
+            .WithHeader("ETag", "\"1\"")
+            .SendAsync();
+
+        Check.Equal("data", endpoint.Last.Body, "the call went out");
+    }
+
+    [Test("A request with a body can be sent again")]
+    public async Task ARequestCanBeSentAgain()
+    {
+        var endpoint = new FakeEndpoint();
+        var json = RequestFor(HttpMethod.Post, "orders", endpoint).WithJsonBody(new { sku = "ABC" }).WithHeader("Content-Language", "en");
+        var form = RequestFor(HttpMethod.Post, "token", endpoint).WithFormBody([new("scope", "orders")]);
+
+        await json.SendAsync();
+        await json.SendAsync();
+        await form.SendAsync();
+        await form.SendAsync();
+
+        Check.Equal(
+            """{"sku":"ABC"} {"sku":"ABC"} scope=orders scope=orders""",
+            string.Join(' ', endpoint.Requests.Select(r => r.Body)),
+            "each send carries the whole body, which is what polling a request needs");
+        Check.Equal("en", endpoint.Requests[1].Headers["Content-Language"], "and its headers once");
     }
 
     // ---------------------------------------------------------------------------------------

@@ -1,6 +1,3 @@
-using Microsoft.Extensions.DependencyInjection;
-using Precept.Screenplay;
-
 namespace Precept.Tests;
 
 /// <summary>

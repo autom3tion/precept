@@ -1,6 +1,3 @@
-using Precept.Dashboard.Client.State;
-using Precept.Dashboard.Client.Wire;
-
 namespace Precept.Dashboard.Client.Browser;
 
 /// <summary>

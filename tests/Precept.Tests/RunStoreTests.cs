@@ -1,6 +1,3 @@
-using Precept.Dashboard;
-using Precept.Dashboard.History;
-
 namespace Precept.Tests;
 
 [TestSuite("Dashboard run store")]
@@ -94,7 +91,11 @@ public class RunStoreTests
         Check.Equal(Day.AddMinutes(11), latest.At, "the newest run that reached its end");
         Check.Equal(1, latest.Passed, "with its counts");
         Check.Equal("local", latest.Environment!, "and where it ran");
+        Check.False(latest.FailedOutsideTests, "it failed nowhere");
         Check.True(store.LatestOf("/src/Never/Never.csproj") is null, "a project never run has none");
+
+        store.Save(Run("r3", minutes: 30) with { Detail = "[AfterSuite] threw" }, []);
+        Check.True(store.LatestOf("/src/Acme.Tests/Acme.Tests.csproj")!.FailedOutsideTests, "a run can fail with every test passed");
     }
 
     [Test("Each test's latest result is from the newest run that ran it")]

@@ -1,6 +1,5 @@
 extern alias client;
 
-using Precept.Dashboard;
 using ClientFrameKey = client::Precept.Dashboard.Client.State.FrameKey;
 using GridEmpty = client::Precept.Dashboard.Client.State.GridEmpty;
 using GridWall = client::Precept.Dashboard.Client.State.GridWall;
@@ -63,6 +62,19 @@ public class DashboardClientStateTests
 
         Apply(runs, UiMessages.Session(Session with { Status = SessionStatus.Rejected }));
         Check.Equal(TestStatus.Failed, RunText.Verdict(run), "a run the dashboard refused is failed");
+    }
+
+    [Test("A run that failed outside its tests is failed, although every test passed")]
+    public void RunFailureIsTheVerdict()
+    {
+        var runs = Feed(
+            UiMessages.Session(Session with { Status = SessionStatus.Finished }),
+            RunMessage(new TestFinishedMessage { TestId = "a", Outcome = PreceptOutcome.Passed }),
+            RunMessage(new RunFinishedMessage { Passed = 1 }));
+        Check.Equal(TestStatus.Passed, RunText.Verdict(runs.Run(RunId)!), "nothing failed");
+
+        Apply(runs, RunMessage(new RunFinishedMessage { Passed = 1, Failure = "[AfterSuite] threw" }));
+        Check.Equal(TestStatus.Failed, RunText.Verdict(runs.Run(RunId)!), "its process exits with code 10");
     }
 
     [Test("A run's progress is its finished tests out of the tests it said it has")]

@@ -1,8 +1,3 @@
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Playwright;
-using Precept.Screenplay;
-using Precept.Screenplay.Web;
-using Precept.Web;
 using WebCheck = Precept.Screenplay.Web.Check;
 
 namespace Precept.Tests;

@@ -1,11 +1,3 @@
-using System.Text.Json;
-using Precept.Dashboard.Client.Connection;
-using Precept.Dashboard.Client.Feedback;
-using Precept.Dashboard.Client.Navigation;
-using Precept.Dashboard.Client.State;
-using Precept.Dashboard.Client.Wire;
-using Precept.Dashboard.Projects;
-
 namespace Precept.Dashboard.Client.Catalog;
 
 /// <summary>
@@ -327,7 +319,7 @@ internal sealed class ProjectPage
 
         var run = _runs.LinkedRun(launch);
         var counts = run?.Counts();
-        return counts?.Failed > 0 || (run is null && launch.ExitCode is not null and not 0) ? TestStatus.Failed
+        return counts?.Failed > 0 || run?.Summary?.Failure is not null || (run is null && launch.ExitCode is not null and not 0) ? TestStatus.Failed
             : counts?.Running > 0 ? TestStatus.Stopped
             : counts?.Skipped > 0 ? TestStatus.Skipped
             : counts?.Passed > 0 ? TestStatus.Passed

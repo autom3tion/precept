@@ -9,7 +9,6 @@
     <AssemblyName>Precept.Reqnroll.Generator.ReqnrollPlugin</AssemblyName>
     <RootNamespace>Precept.Reqnroll.Generator</RootNamespace>
     <IsPackable>false</IsPackable>
-    <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <Nullable>disable</Nullable>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>

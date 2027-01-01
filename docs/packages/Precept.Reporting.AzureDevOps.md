@@ -39,7 +39,7 @@ run. Set `"OnlyMappedTests": true` if the run should contain nothing else.
 The title is read with `TestCaseTitlePattern`, a regular expression with a group named `id`
 (`^\s*(?:\[(?<id>\d+)\]\s*)+` by default), so `41207: A customer checks out` or `TC-41207 …` is
 a pattern away. See
-[linking scenarios to test cases](https://autom3tion.github.io/precept-docs/reporting.html#linking-scenarios-to-azure-devops-test-cases).
+[linking scenarios to test cases](https://autom3tion.github.io/precept-docs/test-cases.html#linking-scenarios-to-azure-devops-test-cases).
 
 Add `"TestPlanId": 412` to file the run under a test plan, and `"TestSuiteId"` to file only that
 suite and the suites below it.
@@ -47,7 +47,7 @@ Precept then resolves the test point each scenario's work item occupies in that 
 DevOps requires of a planned result. A test that fills no point in the plan is left out of the run
 and counted in its comment. The token needs no scope beyond `Test Management`, though
 `Work Items (read)` lets each planned result carry its test case's real revision. See
-[running against a test plan](https://autom3tion.github.io/precept-docs/reporting.html#running-against-a-test-plan).
+[running against a test plan](https://autom3tion.github.io/precept-docs/test-cases.html#running-against-a-test-plan).
 
 Results go through the Test Results API rather than a `.trx` published by the
 `PublishTestResults` task. The difference is the link to the work item. Results are batched, so a

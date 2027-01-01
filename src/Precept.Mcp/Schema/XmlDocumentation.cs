@@ -1,8 +1,3 @@
-using System.Reflection;
-using System.Text;
-using System.Text.RegularExpressions;
-using System.Xml.Linq;
-
 namespace Precept.Mcp.Schema;
 
 /// <summary>
@@ -19,9 +14,9 @@ namespace Precept.Mcp.Schema;
 /// </remarks>
 internal sealed partial class XmlDocumentation
 {
-    private readonly Dictionary<string, string> summaries;
+    private readonly Dictionary<string, string> _summaries;
 
-    private XmlDocumentation(Dictionary<string, string> summaries) => this.summaries = summaries;
+    private XmlDocumentation(Dictionary<string, string> summaries) => _summaries = summaries;
 
     /// <summary>Reads every <c>Precept*.xml</c> in a directory — normally the build output.</summary>
     /// <remarks>
@@ -78,7 +73,7 @@ internal sealed partial class XmlDocumentation
     public string? Summary(PropertyInfo property) =>
         Lookup($"P:{property.DeclaringType?.FullName}.{property.Name}");
 
-    private string? Lookup(string key) => summaries.GetValueOrDefault(key);
+    private string? Lookup(string key) => _summaries.GetValueOrDefault(key);
 
     /// <summary>
     /// The readable text of a documentation element: markup dropped, cross-references replaced by

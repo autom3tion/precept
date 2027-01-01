@@ -1,7 +1,3 @@
-using Precept.Dashboard;
-using Precept.TestPlatform.Dashboard;
-using Precept.TestPlatform.Reporting;
-
 namespace Precept.Tests;
 
 [TestSuite("Run record writer")]
@@ -109,7 +105,7 @@ public class RunRecordWriterTests
         writer.TestFinished(Report("b", PreceptOutcome.Failed, failure: new InvalidOperationException("boom")), maxAttempts: 1);
         writer.TestFinished(Report("c", PreceptOutcome.Skipped), maxAttempts: 1);
         writer.TestFinished(Report("d", PreceptOutcome.Inconclusive), maxAttempts: 1);
-        await writer.CompleteAsync();
+        await writer.CompleteAsync(new string('x', DashboardFeed.MaxFailureFieldChars + 1));
 
         var header = RunRecord.TryReadHeader(writer.Folder)!;
         var results = RunRecord.ReadResults(writer.Folder);
@@ -118,6 +114,7 @@ public class RunRecordWriterTests
         Check.True(header.EndTime is not null, "with when it ended");
         Check.Equal("1/1/1/1", $"{header.Passed}/{header.Failed}/{header.Skipped}/{header.Inconclusive}", "and one of each outcome");
         Check.Equal(0, header.MissingResults, "nothing was lost");
+        Check.Equal(DashboardFeed.MaxFailureFieldChars + 1, header.Failure!.Length, "what failed the run is kept, cut to the limit and marked");
         Check.Equal("a,b,c,d", string.Join(",", results.Select(r => r.TestId)), "every result, in order");
     }
 

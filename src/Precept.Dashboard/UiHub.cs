@@ -1,12 +1,3 @@
-using System.Collections.Concurrent;
-using System.Diagnostics.CodeAnalysis;
-using System.Net.WebSockets;
-using System.Text.Json;
-using System.Threading.Channels;
-using Microsoft.AspNetCore.Http;
-using Precept.Dashboard.History;
-using Precept.Dashboard.Projects;
-
 namespace Precept.Dashboard;
 
 /// <summary>The open dashboard pages, and the one broadcast every run's messages go through.</summary>

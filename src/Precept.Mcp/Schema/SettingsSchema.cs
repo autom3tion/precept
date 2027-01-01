@@ -1,12 +1,3 @@
-using System.Collections;
-using System.Globalization;
-using System.Reflection;
-using System.Text.Encodings.Web;
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using System.Text.Json.Serialization;
-using Precept.Mcp.Tools;
-
 namespace Precept.Mcp.Schema;
 
 /// <summary>
@@ -14,7 +5,7 @@ namespace Precept.Mcp.Schema;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The sections come from <see cref="ModuleTools.SettingsSections"/> — the same catalogue the server
+/// The sections come from <see cref="ModuleCatalogue.SettingsSections"/> — the same catalogue the server
 /// answers <c>precept_explain_module</c> from — and everything under a section comes from reflecting
 /// its type: the keys from its settable properties, the types and enum values from their CLR types,
 /// the defaults from a new instance, and the descriptions from the assembly's documentation file.
@@ -34,8 +25,7 @@ internal static class SettingsSchema
 {
     /// <summary>Where the generated schema is published, and therefore what <c>$id</c> says.</summary>
     /// <remarks>
-    /// The documentation site, because it is already public: the packages on nuget.org link into it,
-    /// so it resolves for readers who cannot see the source repository. One address, always the
+    /// The documentation site, which the packages on nuget.org link into as well. One address, always the
     /// latest — an unknown key never warns, so a project on an older Precept is no worse off against
     /// a newer schema than against the schema of its own version.
     /// </remarks>
@@ -77,7 +67,7 @@ internal static class SettingsSchema
             },
         };
 
-        foreach (var (section, type) in ModuleTools.SettingsSections)
+        foreach (var (section, type) in ModuleCatalogue.SettingsSections)
         {
             Merge(Locate(root, section), Describe(type, generation, []));
         }

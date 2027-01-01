@@ -3,7 +3,7 @@
 Browser automation for Precept, built on [Playwright](https://playwright.dev/dotnet/). Each
 scenario gets an isolated browser context, and a failing test captures a screenshot and a
 Playwright trace automatically. Video and network recording are
-[a setting away](https://autom3tion.github.io/precept-docs/browsers.html#what-a-test-records).
+[a setting away](https://autom3tion.github.io/precept-docs/browser-recordings.html#what-a-test-records).
 
 ```bash
 dotnet add package Precept.Web
@@ -44,6 +44,6 @@ Part of **[Precept](https://autom3tion.github.io/precept-docs/)**, a .NET 10 tes
 Full documentation: [browsers](https://autom3tion.github.io/precept-docs/browsers.html#browsers) ·
 [assertions on a page](https://autom3tion.github.io/precept-docs/assertions.html#on-a-page) ·
 [page objects](https://autom3tion.github.io/precept-docs/dependency-injection.html#page-objects) ·
-[more than one user](https://autom3tion.github.io/precept-docs/browsers.html#more-than-one-user-in-a-scenario) ·
-[signing in once](https://autom3tion.github.io/precept-docs/browsers.html#signing-in-once) ·
+[more than one user](https://autom3tion.github.io/precept-docs/browser-sessions.html#more-than-one-user-in-a-scenario) ·
+[signing in once](https://autom3tion.github.io/precept-docs/browser-sessions.html#signing-in-once) ·
 [artifacts and logging](https://autom3tion.github.io/precept-docs/artifacts-and-logging.html#artifacts-and-logging)

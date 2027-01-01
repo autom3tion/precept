@@ -69,9 +69,8 @@ Without it the run fails with *"Testing with VSTest target is no longer supporte
 ### The startup
 
 Reporters are registered in code, once. Nothing in the pipeline turns them on. They are
-[CI-only](reporting.md#ci-and-local-runs) by default, so they run on the agent because it sets
-`TF_BUILD`, and stay off on a developer's machine without asking for credentials that machine
-should not hold.
+[CI-only](reporting.md#ci-and-local-runs) by default. They run on the agent, because it sets `TF_BUILD`.
+On a developer's machine they stay off, and ask for no credentials.
 
 ```csharp
 public sealed class Startup : IPreceptStartup
@@ -156,13 +155,19 @@ things have to be true:
 1. The job must be allowed to see it. That is what
    `PRECEPT_REPORTING__AZUREDEVOPS__PERSONALACCESSTOKEN: $(System.AccessToken)` in the template
    does; on a classic pipeline it is the **Allow scripts to access the OAuth token** checkbox.
-2. The build service identity — *"{Project} Build Service ({Organization})"* — needs test
+2. The build service identity, *"{Project} Build Service ({Organization})"*, needs test
    management rights on the project. Without them the run is created and the results are refused.
 
 A personal access token with `Test Management (read & write)` works instead. You need one if the
 results should be filed into a *different* project from the one running the pipeline. Add
 `Work Items (read)` as well when the run is against a test plan; see
 [test plans](#azure-devops-test-plans) for what it buys.
+
+### One run that fails
+
+Once the pipeline is in place, run it with a test that you know fails. The job should turn red, and
+the published test results should show the failure with its attachments. A pipeline that has only ever
+been green has not shown that it can report a failure.
 
 ## The run dialog
 
@@ -178,10 +183,10 @@ results should be filed into a *different* project from the one running the pipe
 | *(job timeout)* | `RunTimeoutMinutes` | Five minutes short of the job's `timeoutInMinutes`, so a hung suite is ended by Precept with a TRX and a report rather than by the agent with nothing. |
 | **Browsers** | `Web:Browser` | One job per entry, run in parallel. |
 | **Report to ReportPortal** | `Reporting:ReportPortal:Enabled` | |
-| **ReportPortal launch mode** | `Reporting:ReportPortal:LaunchMode` | `DEBUG` keeps a run out of the project's statistics — what an experiment wants. |
+| **ReportPortal launch mode** | `Reporting:ReportPortal:LaunchMode` | `DEBUG` keeps a run out of the project's statistics, which suits an experiment. |
 | **Post to Teams** | `Reporting:Teams:Enabled` | |
-| **Teams — which runs** | `Reporting:Teams:NotifyOn` | `Always`, `Failure`, `FailureOrFlaky`. |
-| **Teams — card layout** | `Reporting:Teams:Variant` | `Summary` (default), `Compact`, `Detailed`, `Pipeline`. |
+| **Teams: which runs** | `Reporting:Teams:NotifyOn` | `Always`, `Failure`, `FailureOrFlaky`. |
+| **Teams: card layout** | `Reporting:Teams:Variant` | `Summary` (default), `Compact`, `Detailed`, `Pipeline`. |
 | **File against Azure DevOps** | `Reporting:AzureDevOps:Enabled` | |
 | **Test plan id / suite id** | `Reporting:AzureDevOps:TestPlanId` / `TestSuiteId` | `0` means an unplanned run. |
 | **Only mapped tests** | `Reporting:AzureDevOps:OnlyMappedTests` | |
@@ -217,8 +222,7 @@ The variable name is the configuration key with `:` written as `__`:
 | `Reporting:Teams:Facts:Branch` | `PRECEPT_REPORTING__TEAMS__FACTS__BRANCH` |
 | `Reporting:AzureDevOps:TestPlanId` | `PRECEPT_REPORTING__AZUREDEVOPS__TESTPLANID` |
 
-That table is a selection. [Environment variables](environment-variables.md) is the
-complete list — every setting Precept has, with its default and what it does.
+That table is a selection. [Environment variables](environment-variables.md) is the complete list, with the default of every setting and what it does.
 
 The rule holds for [settings of your own](configuration.md#your-own-settings) too. An `AuthSettings`
 class bound to the `Auth` section reads `PRECEPT_AUTH__CLIENTSECRET`, which is how a client secret
@@ -231,10 +235,11 @@ the suite behaves. `PRECEPT_ENVIRONMENT` does work as a fallback for the first. 
 `PRECEPT_FILTER` for the second, and the name would be misleading if there were, because `Filter`
 is the section holding `Filter:Include` and `Filter:Exclude`, which is the *other* filter.
 
-**`PRECEPT_` is a namespace with an owner.** The settings loader strips the prefix and binds
-everything after it as a configuration key. A variable put there is read into the run whether you
-meant it as a setting or not, and one that collides with a real key changes the run silently. The
-job template keeps its own working variables (the filter it was handed, the project path, the TRX
+**Do not name a variable of your own `PRECEPT_*`.** The settings loader strips the prefix and binds
+everything after it as a configuration key. A variable with that prefix is read into the run whether you
+meant it as a setting or not, and one that collides with a real key changes the run silently.
+
+The job template keeps its own working variables (the filter it was handed, the project path, the TRX
 file name) under `SUITE_*` for that reason, and only real settings are `PRECEPT_*`. Follow the
 same split in anything you add.
 
@@ -251,7 +256,7 @@ The environment is resolved once per run, first source to say anything winning:
 
 | | Source |
 | --- | --- |
-| 1 | `--precept-environment` — what the pipeline passes |
+| 1 | `--precept-environment`, which the pipeline passes |
 | 2 | `PRECEPT_ENVIRONMENT` |
 | 3 | `DOTNET_ENVIRONMENT` |
 | 4 | the build configuration, via the `PreceptEnvironment` MSBuild property |
@@ -273,10 +278,10 @@ it exists to catch.
 
 `Precept.TestData` follows the same name: `testdata.stage.json` overlays `testdata.json`.
 
-**The environment is not the same axis as CI.** A pipeline against `stage` and a developer against
-`stage` want the same overlay and different reporting, which is why
-[`IsContinuousIntegration`](reporting.md#ci-and-local-runs) is a separate switch that the agent
-sets by itself.
+**The environment does not say whether a run is on CI.** A pipeline and a developer can both run against
+`stage` with the same overlay, and only the pipeline reports.
+[`IsContinuousIntegration`](reporting.md#ci-and-local-runs) is the separate switch for that, and the agent
+sets it by itself.
 
 ## The two filters
 
@@ -307,21 +312,21 @@ parameter rather than a file nobody wrote.
 
 ## Parallelism and retries
 
-`MaxParallelism` bounds how many units of work are in flight, and `ParallelScope` says what a unit
-is — a whole class by default, or a single test.
+`MaxParallelism` bounds how many units of work are in flight, and `ParallelScope` says what a unit is: a whole class by default, or a single test.
 
 The default matters more than it looks. **The Reqnroll generator emits one class per `.feature`
-file**, so a suite of six features never runs more than six units at once however high the limit,
-and the run takes as long as its longest feature. Precept warns at the start of a run when the gap
-is large enough to matter. Setting the scope to `Test` schedules every scenario individually. What
+file.** A suite of six features never runs more than six units at once, however high the limit, and the
+run takes as long as its longest feature. Precept warns at the start of a run when the gap is large
+enough to matter.
+
+Setting the scope to `Test` schedules every scenario individually. What
 you give up is ordering within a feature, and the classes that need it take `[NonParallelizable]`.
 The full trade-off is on
 [the execution model page](execution-model.md#why-a-high-maxparallelism-can-look-ignored).
 
 Retries count **reruns**: `0` reruns nothing, and `2` means a test may run three times in all.
-Only hard failures are rerun; a skip or an inconclusive verdict will not change. A test that was
-rerun keeps every attempt in its output, each headed by how that attempt ended, so a scenario that
-failed twice and passed on the third does not report one clean green run.
+Only hard failures are rerun; a skip or an inconclusive verdict will not change. A test that was rerun keeps every attempt in its output, each headed by how that attempt ended. A
+scenario that failed twice and passed on the third does not report one clean green run.
 
 Turning retries up on a pipeline hides flakiness rather than fixing it. `FailureOrFlaky` on the
 Teams card is the counterweight: the channel hears about a test that only passed on a rerun.
@@ -367,8 +372,9 @@ each.
 
 Setting **Test plan id** makes it a *planned* run. Azure DevOps then accepts a result only when it
 names the **test point** it fills, which is a test case in a suite under a configuration. Precept
-resolves those points from the ids the scenarios already carry, so there is no mapping file. What a
-planned run cannot hold is a result that fills no slot. A test naming no work item, or naming one
+resolves those points from the ids the scenarios already carry, so there is no mapping file.
+
+What a planned run cannot hold is a result that fills no slot. A test naming no work item, or naming one
 with no point in the plan, is left out. That is not silent: the count and the reason go into the
 run's comment:
 
@@ -391,11 +397,9 @@ it did.
 
 ## Results, attachments and exit codes
 
-`--report-trx` is available in every Precept suite: the TRX writer is a dependency of
-`Precept.TestPlatform`, so there is nothing to install for it. Precept implements the
-platform's TRX capability, so the file carries the declaring class, each test's categories, the
-lines it logged — the Gherkin step trace included — and its failure split into message and stack
-trace.
+`--report-trx` is available in every suite that uses the generated entry point: the TRX writer is a
+dependency of `Precept.TestPlatform`, so there is nothing to install for it. The file carries the declaring class, each test's categories, the lines it logged, and its failure split
+into message and stack trace. The logged lines include the Gherkin step trace.
 
 Recorded files (screenshots, Playwright traces, videos) are copied next to the `.trx` and listed as
 `<ResultFile>` entries, which is what `publishRunAttachments: true` uploads. The template also
@@ -409,6 +413,7 @@ Exit codes worth knowing:
 | 0 | Everything passed. |
 | 2 | At least one test failed. |
 | 8 | No test ran. |
+| 10 | The run failed outside its tests: the suite was refused before it started, an `[AfterSuite]` or `AfterRunAsync` threw, or `--precept-tests-file` asked for a test that does not exist. The log says which. |
 
 Code 8 is the one to think about. A filter that matches nothing, or an overlay `Filter` that
 removes everything, produces it. It is right that it fails: a green run of zero tests is exactly

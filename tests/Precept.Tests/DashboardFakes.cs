@@ -1,10 +1,3 @@
-using System.Collections.Concurrent;
-using System.Net.WebSockets;
-using System.Threading.Channels;
-using Microsoft.Extensions.DependencyInjection;
-using Precept.Dashboard;
-using Precept.TestPlatform.Dashboard;
-
 namespace Precept.Tests;
 
 /// <summary>Opens the dashboard the way a page that holds the key does.</summary>

@@ -1,9 +1,3 @@
-using System.Net;
-using System.Net.WebSockets;
-using System.Text.Json;
-using Precept.Dashboard;
-using Precept.Dashboard.History;
-
 namespace Precept.Tests;
 
 /// <summary>The real tool with a real store, and a page socket asking it about the past.</summary>

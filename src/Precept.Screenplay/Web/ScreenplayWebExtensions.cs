@@ -1,6 +1,3 @@
-using Microsoft.Playwright;
-using Precept.Web;
-
 namespace Precept.Screenplay.Web;
 
 /// <summary>Reaching a browser from an actor, and an actor's view of an element.</summary>

@@ -1,11 +1,3 @@
-using System.Diagnostics;
-using Microsoft.Extensions.DependencyInjection;
-using Precept.TestPlatform;
-using Precept.TestPlatform.Discovery;
-using Precept.TestPlatform.Execution;
-using Precept.TestPlatform.Reporting;
-using Precept.Tests.Fixtures;
-
 namespace Precept.Tests;
 
 /// <summary>
@@ -314,25 +306,43 @@ public class ReportPipelineTests
         Check.True(pipeline.Dispatcher is null, "the common case stays free");
     }
 
-    [Test("A reporter the container cannot build loses its reporting, not the run")]
-    public async Task AnUnbuildableReporterDoesNotFailTheRun()
+    [Test("A failure while selecting reporters disables reporting for the whole run")]
+    [TestCase("construction")]
+    [TestCase(nameof(IPreceptReporter.IsEnabled))]
+    [TestCase(nameof(IPreceptReporter.CiOnly))]
+    public async Task ReporterSelectionFailed(string stage)
     {
-        var diagnostics = new List<string>();
-        var services = new ServiceCollection()
-            .AddSingleton<IPreceptReporter>(_ => throw new InvalidOperationException("no credentials"))
+        var diagnostics = new List<(string Message, PreceptReportSeverity Severity)>();
+        using var services = new ServiceCollection()
+            .AddSingleton<IPreceptReporter>(new RecordingReporter())
+            .AddSingleton<IPreceptReporter>(_ => stage == "construction"
+                ? throw new InvalidOperationException("failed during construction")
+                : new FaultySettingsReporter(stage))
             .BuildServiceProvider();
 
         var dispatcher = await PreceptReportDispatcher.CreateAsync(
             services,
-            new PreceptSettings(),
+            new PreceptSettings { IsContinuousIntegration = false },
             "Acme.Tests",
-            Collect(diagnostics),
+            (message, severity, _) =>
+            {
+                diagnostics.Add((message, severity));
+                return Task.CompletedTask;
+            },
             CancellationToken.None);
 
-        Check.True(dispatcher is null, "the run goes ahead without reporting");
-        Check.True(
-            diagnostics.Any(d => d.Contains("no credentials", StringComparison.Ordinal)),
-            $"and says why: {string.Join(" | ", diagnostics)}");
+        Check.True(dispatcher is null, "even a healthy reporter has no queue when selection fails");
+        Check.Equal(1, diagnostics.Count, "the run reports the failure once");
+        Check.Equal(PreceptReportSeverity.Error, diagnostics[0].Severity, "selection failed");
+        Check.Contains("Reporting is off for this run", diagnostics[0].Message, "the scope of the failure");
+        Check.Contains($"failed during {stage}", diagnostics[0].Message, "the original cause");
+    }
+
+    private sealed class FaultySettingsReporter(string stage) : IPreceptReporter
+    {
+        public bool IsEnabled => stage == nameof(IsEnabled) ? throw new InvalidOperationException("failed during IsEnabled") : true;
+
+        public bool CiOnly => throw new InvalidOperationException("failed during CiOnly");
     }
 
     [Test("A finished test reaches a reporter with everything it knows about itself")]
@@ -351,7 +361,7 @@ public class ReportPipelineTests
             .Tests.First(t => t.Method.Name == nameof(BasicFixture.ExtraCategory));
 
         var result = await new PreceptTestExecutor(services).RunAsync(test, CancellationToken.None);
-        var report = PreceptTestFramework.BuildReport(test, result);
+        var report = PreceptRunObservers.BuildReport(test, result);
 
         Check.Equal(test.Uid, report.TestId, "the id a reporter correlates on");
         Check.Equal("Extra category", report.DisplayName, "the name a dashboard shows");
@@ -496,12 +506,8 @@ public class ReportPipelineTests
         }
     }
 
-    private sealed class ThrowingReporter : IPreceptReporter
+    private sealed class ThrowingReporter(bool onStartOnly = false) : IPreceptReporter
     {
-        private readonly bool _onStartOnly;
-
-        public ThrowingReporter(bool onStartOnly = false) => _onStartOnly = onStartOnly;
-
         public bool CiOnlyValue { get; init; }
 
         public bool CiOnly => CiOnlyValue;
@@ -513,7 +519,7 @@ public class ReportPipelineTests
         public Task OnRunStartingAsync(PreceptRunStarting run, CancellationToken cancellationToken)
         {
             StartCalls++;
-            return _onStartOnly ? throw new InvalidOperationException("no endpoint") : Task.CompletedTask;
+            return onStartOnly ? throw new InvalidOperationException("no endpoint") : Task.CompletedTask;
         }
 
         public Task OnTestFinishedAsync(PreceptTestReport test, CancellationToken cancellationToken)

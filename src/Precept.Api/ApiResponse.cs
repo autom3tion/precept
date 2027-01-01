@@ -1,11 +1,3 @@
-using System.Globalization;
-using System.Net;
-using System.Runtime.Serialization;
-using System.Text.Json;
-using System.Xml;
-using System.Xml.Linq;
-using System.Xml.XPath;
-
 namespace Precept.Api;
 
 /// <summary>

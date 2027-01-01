@@ -1,6 +1,3 @@
-using System.Text;
-using Precept.Dashboard;
-
 namespace Precept.Tests;
 
 [TestSuite("Pipe frames")]

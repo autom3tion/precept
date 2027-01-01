@@ -35,6 +35,10 @@ jobs:
       - name: Check every version in the repository agrees
         run: ./eng/set-version.sh --check
 
+      # A mistake in these rules never turns a build red by itself. It publishes a wrong version.
+      - name: Test the versioning rules
+        run: ./eng/test-versioning.sh
+
       - name: Restore
         run: dotnet restore Precept.slnx
 

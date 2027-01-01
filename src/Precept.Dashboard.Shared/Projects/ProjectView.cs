@@ -1,5 +1,3 @@
-using System.Text.Json.Serialization;
-
 namespace Precept.Dashboard.Projects;
 
 public enum ProjectSource
@@ -15,9 +13,10 @@ public enum ProjectSource
 
 /// <summary>
 /// The latest run of a project, as its card shows it. <c>Environment</c> and <c>StartedAt</c> are
-/// optional because catalogs saved before they were recorded have neither.
+/// optional because catalogs saved before they were recorded have neither. <c>FailedOutsideTests</c> is a
+/// run that no test failed, and that failed all the same: a teardown hook threw, for example.
 /// </summary>
-public sealed record LastRun(int Passed, int Failed, int Skipped, DateTimeOffset At, string? Environment = null, DateTimeOffset? StartedAt = null);
+public sealed record LastRun(int Passed, int Failed, int Skipped, DateTimeOffset At, string? Environment = null, DateTimeOffset? StartedAt = null, bool FailedOutsideTests = false);
 
 /// <summary>Where the dashboard is with a project: asking MSBuild about it, ready to build and run, or unable to read it.</summary>
 public enum ProjectState

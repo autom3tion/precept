@@ -48,21 +48,21 @@ variable. The `__` is not decoration. .NET's environment provider rewrites it to
 matching, which is the only way to express a nested key in a name that has to be a valid
 environment variable.
 
-**`PRECEPT_` is a namespace with an owner.** Everything carrying that prefix is stripped of it and
-bound as a settings key, whether it names a real setting or not. Do not use it for a variable of
-your own, such as a pipeline's scratch values or a script's working state. A name that happens to
+**Do not name a variable of your own `PRECEPT_*`.** Everything carrying that prefix is stripped of it and
+bound as a settings key, whether it names a real setting or not. That goes for any variable that is not a
+setting, such as a pipeline's scratch values or a script's working state. A name that happens to
 collide with a real key changes the run, and nothing says so.
 
 ## Value formats
 
 | Type | Accepts | Rejects |
 | --- | --- | --- |
-| Boolean | `true`, `True`, `false`, `False` | **`1`, `0`, `yes`, `no`** — see below |
+| Boolean | `true`, `True`, `false`, `False` | **`1`, `0`, `yes`, `no`**, see below |
 | Integer | `8`, `-1` | anything non-numeric |
 | Enum | the member name, any casing: `Class`, `test`, `FailureOrFlaky` | a number |
-| String | anything, including empty | — |
-| Dictionary | one variable per entry; the last segment is the key | — |
-| List | one variable per element, indexed from zero | — |
+| String | anything, including empty | nothing |
+| Dictionary | one variable per entry; the last segment is the key | nothing |
+| List | one variable per element, indexed from zero | nothing |
 
 **A boolean must be spelled out.** The binder uses `bool.Parse`, and `1` is not a boolean to it.
 The run fails before a test starts, not quietly:
@@ -99,14 +99,14 @@ Bound onto `PreceptSettings` itself, so these have no section in their name.
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `PRECEPT_ENVIRONMENT` | `local` | The environment, and so which `precept.{env}.json` overlay loads. Read directly rather than through the binder — see [below](#variables-precept-reads-but-does-not-own). |
+| `PRECEPT_ENVIRONMENT` | `local` | The environment, and so which `precept.{env}.json` overlay loads. Read directly rather than through the binder, see [below](#variables-precept-reads-but-does-not-own). |
 | `PRECEPT_ISCONTINUOUSINTEGRATION` | detected | Whether this run counts as a build agent's. Decides whether CI-only reporters start at all. |
-| `PRECEPT_MAXPARALLELISM` | processor count | Units of work in flight at once. `0` or less means the processor count. A ceiling, not a target — a run cannot exceed the units it has. |
+| `PRECEPT_MAXPARALLELISM` | processor count | Units of work in flight at once. `0` or less means the processor count. A ceiling, not a target: a run cannot exceed the units it has. |
 | `PRECEPT_PARALLELSCOPE` | `Class` | `Class` or `Test`. What one unit of parallel work is. |
 | `PRECEPT_RUNTIMEOUTMINUTES` | `720` | How long the whole run may take before what is still running is cut off and the rest is reported as not run. `0` removes the limit. Not enforced under a debugger. |
-| `PRECEPT_DEFAULTTIMEOUTMILLISECONDS` | `0` | Per-test timeout for tests with no `[Timeout]`. `0` — the default — sets none; the run limit above is what bounds a run. Not enforced under a debugger. |
+| `PRECEPT_DEFAULTTIMEOUTMILLISECONDS` | `0` | Per-test timeout for tests with no `[Timeout]`. `0`, the default, sets none; the run limit above is what bounds a run. Not enforced under a debugger. |
 | `PRECEPT_DEFAULTRETRIES` | `0` | Reruns of a failing test with no `[Retry]`. `0` reruns nothing; `2` means a test may run three times in all. |
-| `PRECEPT_ARTIFACTDIRECTORY` | `PreceptArtifacts` | Where screenshots, traces and attachments are written. Relative to the test binary unless rooted. Keep it short — Windows caps a full path at 260 characters, past which the artifact is written but the TRX writer's copy of it fails. |
+| `PRECEPT_ARTIFACTDIRECTORY` | `PreceptArtifacts` | Where screenshots, traces and attachments are written. Relative to the test binary unless rooted. Keep it short: Windows caps a full path at 260 characters, past which the artifact is written but the TRX writer's copy of it fails. |
 
 ## Filter
 
@@ -134,10 +134,10 @@ takes.
 | `PRECEPT_WEB__TIMEOUTMILLISECONDS` | `30000` | Default timeout for element and navigation waits. |
 | `PRECEPT_WEB__ASSERTIONTIMEOUTMILLISECONDS` | `5000` | How long a web-first assertion retries. Separate from the above on purpose: an action waiting half a minute is patience, an assertion doing it is a suite that takes half a minute to say what broke. |
 | `PRECEPT_WEB__SLOWMOMILLISECONDS` | `0` | Slow each Playwright operation down, for debugging. |
-| `PRECEPT_WEB__RESOLUTION` | unset | The [viewport as one value](browsers.md#viewport-size): `720p`, `900p`, `1080p`, `1440p`, `2160p`, the aliases `hd`, `fhd`, `qhd`, `uhd`, `4k`, or a pair such as `1366x768`. Decides the viewport outright when set, so a pipeline naming one need not also clear the two numbers below. An unrecognised value fails the run rather than picking a size for you. |
+| `PRECEPT_WEB__RESOLUTION` | unset | The [viewport as one value](browser-settings.md#viewport-size): `720p`, `900p`, `1080p`, `1440p`, `2160p`, the aliases `hd`, `fhd`, `qhd`, `uhd`, `4k`, or a pair such as `1366x768`. Decides the viewport outright when set, so a pipeline naming one need not also clear the two numbers below. An unrecognised value fails the run rather than picking a size for you. |
 | `PRECEPT_WEB__VIEWPORTWIDTH` | `1280` | Viewport width in pixels. Used when no resolution is named. |
 | `PRECEPT_WEB__VIEWPORTHEIGHT` | `800` | Viewport height in pixels. Used when no resolution is named. |
-| `PRECEPT_WEB__SCREENSHOT` | `OnFailure` | When a screenshot is [kept](browsers.md#what-a-test-records): `Never`, `OnFailure` or `Always`. |
+| `PRECEPT_WEB__SCREENSHOT` | `OnFailure` | When a screenshot is [kept](browser-recordings.md#what-a-test-records): `Never`, `OnFailure` or `Always`. |
 | `PRECEPT_WEB__TRACE` | `OnFailure` | When a Playwright trace is kept. Same three values. |
 | `PRECEPT_WEB__VIDEO` | `Never` | When a video of the test is kept. Same three values. |
 | `PRECEPT_WEB__HAR` | `Never` | When the session's network traffic is kept as a HAR file. Same three values. |
@@ -264,16 +264,16 @@ From there a missing API key *is* an error, because you have just asked that mac
 | `PRECEPT_REPORTING__TEAMS__WEBHOOKURL` | unset | **Credential.** The channel's incoming webhook, from its Workflows connector. Anyone holding it can post to the channel. |
 | `PRECEPT_REPORTING__TEAMS__TITLE` | assembly name | Heading on the card. |
 | `PRECEPT_REPORTING__TEAMS__VARIANT` | `Summary` | Card layout: `Summary`, `Compact`, `Detailed` (adds the failures), or `Pipeline` (adds the build). |
-| `PRECEPT_REPORTING__TEAMS__NOTIFYON` | `Always` | `Always`, `Failure`, or `FailureOrFlaky` — the last of which also posts when a test only passed on a retry. |
-| `PRECEPT_REPORTING__TEAMS__IMAGEURL` | unset | An image for the card — a pipeline status badge, a logo. Must be reachable by every reader's Teams client without signing in. |
+| `PRECEPT_REPORTING__TEAMS__NOTIFYON` | `Always` | `Always`, `Failure`, or `FailureOrFlaky`. The last also posts when a test only passed on a retry. |
+| `PRECEPT_REPORTING__TEAMS__IMAGEURL` | unset | An image for the card, such as a pipeline status badge or a logo. Must be reachable by every reader's Teams client without signing in. |
 | `PRECEPT_REPORTING__TEAMS__IMAGEPLACEMENT` | `Thumbnail` | Where it goes: `Thumbnail`, `Banner`, or `None` to drop it without losing the URL. |
 | `PRECEPT_REPORTING__TEAMS__IMAGEALTTEXT` | `Run image` | What a screen reader says in its place. |
 | `PRECEPT_REPORTING__TEAMS__MAXFAILURESLISTED` | `10` | How many failed tests the `Detailed` card names before it gives the remaining count. |
 | `PRECEPT_REPORTING__TEAMS__MAXFAILUREMESSAGELENGTH` | `300` | Longest a failure message may be on the `Detailed` card. |
 | `PRECEPT_REPORTING__TEAMS__RUNURL` | the agent's build | Where the card's button goes. Left unset, the Azure DevOps build or GitHub Actions run the suite is executing in. |
 | `PRECEPT_REPORTING__TEAMS__RUNURLTITLE` | `Open build <number>` | Label on that button; `Open the run` when no build was detected. |
-| `PRECEPT_REPORTING__TEAMS__LINKTOOTHERREPORTS` | `true` | A button per destination this run also reported to — the ReportPortal launch, the Azure DevOps test run. |
-| `PRECEPT_REPORTING__TEAMS__FACTS__<KEY>` | none | An extra row on the card's fact list — a build number, a branch, a browser. An all-uppercase key is shown as a label, so `BUILD` reads `Build` and `TRIGGERED_BY` reads `Triggered by`. |
+| `PRECEPT_REPORTING__TEAMS__LINKTOOTHERREPORTS` | `true` | A button per destination this run also reported to: the ReportPortal launch, the Azure DevOps test run. |
+| `PRECEPT_REPORTING__TEAMS__FACTS__<KEY>` | none | An extra row on the card's fact list: a build number, a branch, a browser. An all-uppercase key is shown as a label, so `BUILD` reads `Build` and `TRIGGERED_BY` reads `Triggered by`. |
 | `PRECEPT_REPORTING__TEAMS__TIMEOUTSECONDS` | `30` | How long the post may take before it is given up on. |
 
 ## Reporting:AzureDevOps
@@ -286,9 +286,9 @@ From there a missing API key *is* an error, because you have just asked that mac
 | `PRECEPT_REPORTING__AZUREDEVOPS__PROJECT` | unset | **Required when it runs.** The team project the run belongs to. |
 | `PRECEPT_REPORTING__AZUREDEVOPS__PERSONALACCESSTOKEN` | unset | **Credential.** Needs `Test Management (read & write)`; `Work Items (read)` is worth adding but never required. From a pipeline this is normally `$(System.AccessToken)`. |
 | `PRECEPT_REPORTING__AZUREDEVOPS__RUNNAME` | assembly name and environment | Name of the test run. |
-| `PRECEPT_REPORTING__AZUREDEVOPS__RUNBY` | whoever the token is | Who the run is attributed to — an identity GUID, or a unique name for Azure DevOps to resolve. |
+| `PRECEPT_REPORTING__AZUREDEVOPS__RUNBY` | whoever the token is | Who the run is attributed to: an identity GUID, or a unique name for Azure DevOps to resolve. |
 | `PRECEPT_REPORTING__AZUREDEVOPS__BUILDID` | unset | Associates the run with a build, so it appears on that build's Tests tab. Unrelated to `RunBy`. |
-| `PRECEPT_REPORTING__AZUREDEVOPS__TESTPLANID` | unset | Files the run under a plan, making it a *planned* run — which accepts a result only when it fills a test point. |
+| `PRECEPT_REPORTING__AZUREDEVOPS__TESTPLANID` | unset | Files the run under a plan, making it a *planned* run. That accepts a result only when it fills a test point. |
 | `PRECEPT_REPORTING__AZUREDEVOPS__TESTSUITEID` | unset | Narrows a planned run to one suite's points. |
 | `PRECEPT_REPORTING__AZUREDEVOPS__TESTCASETAGPREFIX` | `tc:` | Tag prefix naming the Test Case work item: `@tc:41207`. Empty reads ids from the title only. |
 | `PRECEPT_REPORTING__AZUREDEVOPS__TESTCASETITLEPATTERN` | `^\s*(?:\[(?<id>\d+)\]\s*)+` | Regular expression with a group named `id`, read from the test's title. Empty reads ids from tags only. |
@@ -347,8 +347,8 @@ it is resolved where the value is used, not bound to a setting:
 { "users": { "admin": { "note": "{{env:BUILD_BUILDNUMBER|local}}" } } }
 ```
 
-Without a `|fallback` an unset variable fails the test that reads it, which is the difference
-between a suite that runs on a developer's machine and one that only runs on the agent.
+Without a `|fallback` an unset variable fails the test that reads it. Add one when the suite should also
+run on a developer's machine, where the variable may not be set.
 
 ## Variables Precept reads but does not own
 
@@ -356,15 +356,17 @@ between a suite that runs on a developer's machine and one that only runs on the
 | --- | --- |
 | `PRECEPT_ENVIRONMENT` | The environment. Read directly, ahead of the configuration chain, because the answer decides which overlay that chain loads. |
 | `DOTNET_ENVIRONMENT` | The same, for a suite that already sets it. Consulted only when `PRECEPT_ENVIRONMENT` says nothing. |
-| `CI` | CI detection — and this one is read for its *value*: `false`, `0` and `no` mean what they say, anything else present counts as CI. |
+| `CI` | CI detection. This one is read for its *value*: `false`, `0` and `no` mean what they say, anything else present counts as CI. |
 | `TF_BUILD`, `BUILD_BUILDID`, `GITHUB_ACTIONS`, `GITLAB_CI`, `JENKINS_URL`, `HUDSON_URL`, `TEAMCITY_VERSION`, `bamboo_buildKey`, `BAMBOO_BUILDKEY`, `CIRCLECI`, `APPVEYOR`, `BUILDKITE`, `DRONE`, `CODEBUILD_BUILD_ID`, `TRAVIS` | CI detection. Each is set by one system and by nothing else, so its mere presence is the whole test. `BUILD_BUILDID` is there for the self-hosted Azure DevOps agent that exports the build variables without `TF_BUILD`. |
 | `BUILD_BUILDID`, `BUILD_BUILDNUMBER`, `SYSTEM_TEAMFOUNDATIONCOLLECTIONURI`, `SYSTEM_TEAMFOUNDATIONSERVERURI`, `SYSTEM_TEAMPROJECT` | The ReportPortal reporter builds a link back to the Azure DevOps build from these. Nothing to configure. |
 
-The environment is not the only source for either of those two things. The full resolution order
-for the environment is `--precept-environment`, `PRECEPT_ENVIRONMENT`, `DOTNET_ENVIRONMENT`, the
-`PreceptEnvironment` MSBuild property, `"Environment"` in `precept.json`, then `local`; and
-`IsContinuousIntegration` is an ordinary setting whose *default* is the detection above, so
-`PRECEPT_ISCONTINUOUSINTEGRATION` and an overlay both override it.
+The environment is not the only source for either of those two things.
+
+- **The environment** is the first of these that is set: `--precept-environment`, `PRECEPT_ENVIRONMENT`,
+  `DOTNET_ENVIRONMENT`, the `PreceptEnvironment` MSBuild property, `"Environment"` in `precept.json`. If
+  none is, it is `local`.
+- **`IsContinuousIntegration`** is an ordinary setting whose *default* is the detection above. Both
+  `PRECEPT_ISCONTINUOUSINTEGRATION` and an overlay override it.
 
 ## What has no variable
 
@@ -383,7 +385,7 @@ command-line options from a file:
 `dotnet test` and `dotnet run` do not read a `.runsettings` file by themselves. Its environment
 variables can be passed to a run, as the next section shows. Nothing else in it applies.
 The dashboard can also import them for the runs it starts: see
-[Importing a .runsettings file](dashboard.md#importing-a-runsettings-file).
+[Importing a .runsettings file](dashboard-variables.md#importing-a-runsettings-file).
 
 ## Variables from a file
 
@@ -419,7 +421,7 @@ PRECEPT_AUTH__CLIENTSECRET='…'
 
 Variables saved in the dashboard can be used too, for the environment the run is against. Put the
 project file after `dashboard:`. See
-[Using them outside the dashboard](dashboard.md#run-variables-outside-the-dashboard).
+[Using them outside the dashboard](dashboard-variables.md#run-variables-outside-the-dashboard).
 
 ```bash
 dotnet run --project tests/Acme.Tests -- --precept-variables dashboard:tests/Acme.Tests/Acme.Tests.csproj
@@ -460,16 +462,16 @@ visible in the first line of output:
           'precept.json' alone. Check the environment name if that is not what you meant.
 ```
 
-The unit is `classes` or `tests` depending on `ParallelScope`, the filter clause appears only when
-the configuration filter actually removed something, and the missing-overlay warning is suppressed
-for `local` — which has no overlay by design.
+- The unit is `classes` or `tests`, depending on `ParallelScope`.
+- The filter clause appears only when the configuration filter removed something.
+- The missing-overlay warning is not shown for `local`, which has no overlay by design.
 
 For runs you start from the dashboard, set them once per project and environment under
-**Variables** rather than in your shell. See [Run variables](dashboard.md#run-variables).
+**Variables** rather than in your shell. See [Run variables](dashboard-variables.md#run-variables).
 **Project settings** lists every setting of a project with the variable that sets it, and where
-the value a run gets comes from. See [Project settings](dashboard.md#project-settings).
+the value a run gets comes from. See [Project settings](dashboard-variables.md#project-settings).
 
 On CI, keep endpoints and project names in `precept.json` where they can be reviewed, and pass only
-the credentials — the four marked **Credential** above, plus `ConnectionStrings` — from the build's
-secret store. [Running a suite on CI](azure-devops.md) is a worked Azure Pipelines example
+the credentials from the build's secret store. Those are the four marked **Credential** above, plus
+`ConnectionStrings`. [Running a suite on CI](azure-devops.md) is a worked Azure Pipelines example
 doing exactly that.

@@ -1,6 +1,3 @@
-using System.Text.RegularExpressions;
-using Precept.Tooling.Projects;
-
 namespace Precept.Mcp.Projects;
 
 /// <summary>Finds the environment variables a project's own files ask for by name.</summary>

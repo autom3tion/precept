@@ -1,5 +1,3 @@
-using Precept.Dashboard.Client.Navigation;
-
 namespace Precept.Dashboard.Client.Shell;
 
 /// <summary>How a view arrives when the route changes.</summary>

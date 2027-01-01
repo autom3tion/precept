@@ -1,61 +1,14 @@
 # Contributing
 
-## The one rule that matters
+A small fix can go straight to a pull request. Open an issue first for anything larger. A security problem
+goes neither way: see [SECURITY.md](SECURITY.md).
 
-**Title your pull request as a [Conventional Commit](https://www.conventionalcommits.org).** Merges
-are squashed, so that title becomes the commit on `main`, and that commit decides the next version
-and its changelog entry. Nothing else about releasing is manual.
+1. Install a stable .NET 10 SDK.
+2. Read the page in [`docs/architecture`](docs/architecture/README.md) for the area you are changing. If the
+   behaviour changes, update the page in [`docs/site`](docs/site) that describes it.
+3. Run `eng/check.sh`. It runs what CI checks, in about a minute.
+4. Title the pull request as a [Conventional Commit](https://www.conventionalcommits.org), such as
+   `fix(web): wait for the trace to flush`. The title decides the next version and is published in the
+   changelog. [Releasing](docs/architecture/releasing.md#how-the-version-is-decided) lists the types.
 
-```
-type(optional scope): summary
-```
-
-| Type | Version |
-| --- | --- |
-| `feat` | minor |
-| `fix`, `perf` | patch |
-| `refactor`, a `!` before the colon, or a `BREAKING CHANGE:` footer | major — capped at a minor bump while Precept is on 0.x |
-| `docs`, `test`, `build`, `ci`, `chore`, `style`, `revert` | no release |
-
-A check on every pull request fails when a title does not parse, and tells you which way the version
-will move. To see it locally, before opening anything:
-
-```bash
-eng/next-version.sh --explain
-```
-
-The full picture is in [Releasing](README.md#releasing).
-
-## Building and testing
-
-```bash
-dotnet build Precept.slnx
-dotnet test --project tests/Precept.Tests/Precept.Tests.csproj
-```
-
-`tests/Precept.Tests` runs *on Precept* — it is a Precept test project testing the framework it runs
-on. Its subjects live in `tests/Precept.Tests.Fixtures`, a plain library, because those fixtures
-carry real attributes and fail on purpose and must never be discovered as tests themselves.
-
-Before touching anything to do with packaging:
-
-```bash
-eng/verify-packages.sh
-```
-
-This installs the built packages into a consumer project outside the solution. Packaging breaks in
-ways an ordinary build cannot see — a dependency whose build assets stop flowing leaves feature files
-uncompiled, with a green build and missing tests.
-
-`samples/Precept.Sample.Tests` deliberately contains skipped, pending and retried tests, so **a
-non-zero exit from it is expected**. CI builds it and never runs it.
-
-## Conventions
-
-`README.md` is the complete documentation and is unusually thorough — read the relevant section
-before changing behaviour it describes, and update it in the same pull request when behaviour
-changes. Comments in this repository explain *why* something is the way it is, usually a platform or
-Reqnroll constraint that cost somebody an afternoon; a comment that restates the code is noise here.
-
-The rest — namespaces, package layout, how assertions are written, where the DI container is built —
-is in [`.claude/CLAUDE.md`](.claude/CLAUDE.md).
+[AGENTS.md](AGENTS.md) has the commands and the rules for every change.

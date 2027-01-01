@@ -5,10 +5,13 @@ internal static class RecentRuns
 {
     /// <summary>
     /// One past run as one colour. A run that ended without finishing is stopped whatever it had
-    /// counted: the tests it never reached might have failed.
+    /// counted: the tests it never reached might have failed. One that failed outside its tests is failed,
+    /// because its process says so with its exit code.
     /// </summary>
     public static TestStatus Verdict(RunSummaryView run) =>
-        !run.Finished ? TestStatus.Stopped : OfCounts(run.Failed, run.Passed, run.Skipped);
+        !run.Finished ? TestStatus.Stopped
+        : run.Detail is not null ? TestStatus.Failed
+        : OfCounts(run.Failed, run.Passed, run.Skipped);
 
     /// <summary>The verdict of counted results, for a run that is over: failed beats passed beats skipped.</summary>
     public static TestStatus OfCounts(int failed, int passed, int skipped) =>

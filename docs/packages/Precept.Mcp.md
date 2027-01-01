@@ -4,14 +4,12 @@ An [MCP](https://modelcontextprotocol.io) server that lets a coding agent inspec
 project. It answers the questions Precept cannot answer for itself at runtime: why a green build
 found no tests, which of five sources decided the environment, why raising `MaxParallelism` changed
 nothing, what a filter expression will select, and how the suite's test data is meant to be
-written.
+written. After a run, it says which tests failed and why.
 
 This is a **tool**, not a library. Nothing in your test code references it.
 
-It is one of two things Precept ships for an agent. The other is a set of skills, a Copilot agent
-and an instructions file, installed from
-[autom3tion/precept-skills](https://github.com/autom3tion/precept-skills). See
-[Working with a coding agent](https://autom3tion.github.io/precept-docs/coding-agents.html).
+[Working with a coding agent](https://autom3tion.github.io/precept-docs/coding-agents.html) has what
+else to give an agent: the documentation in a form it can read, and an `AGENTS.md` to copy.
 
 ```bash
 dotnet tool install --global Precept.Mcp
@@ -41,12 +39,14 @@ package is then fetched and run on demand.
 | `precept_explain_environment` | Which of the five sources decided the environment, and which `precept.{environment}.json` that loads. |
 | `precept_explain_secrets` | Where the secrets for an environment are kept, in the dashboard or in a `.runsettings` or `.env` file, and the command that runs the suite with them. Variable names only, never values. |
 | `precept_explain_parallelism` | The effective width of a run, and why a higher `MaxParallelism` may schedule nothing extra. |
-| `precept_explain_failure` | Maps an error message or symptom onto its known cause. |
+| `precept_explain_failure` | Maps an error message or symptom onto its known cause, and says so when it matches none: an ordinary test failure gets no framework explanation. |
+| `precept_read_results` | What the newest run did: its failures with message, source line and files, or one test's whole stack trace and log, with the commands that read its Playwright trace as text. It says when a run crashed, is still going, or is older than the last build. With `compareTo`, what changed since another run: newly failing, still failing, fixed, or not run this time. |
+| `precept_find_steps` | Which step definition a Gherkin sentence is bound to, with its method and source line, or the closest ones when there is none. Without a sentence, every definition, and the steps in the feature files that have none, are ambiguous or do not fit. |
 | `precept_explain_module` | What a module is for, its registration, its entry point and settings section with the real defaults, the assertions it adds, and which modules the project already references, registers and configures. |
 | `precept_explain_testdata` | How `Precept.TestData` is used: files and overlays, `{{token}}` generators, the type-to-set convention, factories and pools, plus what the project already has and whether its data files reach the output directory. |
-| `precept_validate_filter` | Parses a filter with the runner's own parser, and catches the leading `@` that the test platform reads as a response file. |
+| `precept_validate_filter` | Parses a filter with the runner's own parser, and catches the leading `@` that the test platform reads as a response file. Given the project, says which recorded tests the filter matches and which of its terms match none, such as a misspelled tag. |
 
-Every check targets one of Precept's *silent* failure modes, where the build is green, the run is
+Every check of the project targets one of Precept's *silent* failure modes, where the build is green, the run is
 green, and the answer is quietly wrong. The explanations cover the conventions and precedence rules
 that are nowhere in the project's own source, which is what an agent otherwise guesses at.
 

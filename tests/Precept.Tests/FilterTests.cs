@@ -1,6 +1,3 @@
-using Precept.TestPlatform.Discovery;
-using Precept.Tests.Fixtures;
-
 namespace Precept.Tests;
 
 /// <summary>

@@ -1,5 +1,3 @@
-using Precept.Generated;
-
 namespace Precept.Tests.Fixtures;
 
 /// <summary>Records what ran, so lifecycle tests can assert on ordering.</summary>
@@ -156,6 +154,22 @@ public class AfterScenarioOnFailureFixture
     public void Fails() => throw new PreceptAssertionException("boom");
 }
 
+[TestSuite("After scenario fails")]
+public class AfterScenarioFailsFixture
+{
+    [AfterTest]
+    public void AfterScenario() => throw new InvalidOperationException("cleanup broke");
+
+    [Test("Passes, then its hook fails")]
+    public void Passes() => PreceptTestContext.Current!.RegisterForDisposal(new Witness());
+
+    private sealed class Witness : IDisposable
+    {
+        public void Dispose() =>
+            Journal.Add($"disposal saw {PreceptTestContext.Current?.Outcome}: {PreceptTestContext.Current?.Failure?.Message}");
+    }
+}
+
 [TestSuite("Retry")]
 public class RetryFixture
 {
@@ -176,6 +190,10 @@ public class RetryFixture
     [Test("Never passes")]
     [Retry(1)]
     public void NeverPasses() => throw new PreceptAssertionException("always fails");
+
+    [Test("Waits a long time before its rerun")]
+    [Retry(1, DelayMilliseconds = 30_000)]
+    public void FailsThenWaits() => throw new PreceptAssertionException("the real failure");
 
     public static int ArtifactAttempts;
 
@@ -240,6 +258,28 @@ public class TimeoutFixture
     public void RecordsThatItRan() => Journal.Add("timeout-fixture-ran");
 }
 
+/// <summary>A setup hook that outlasts its test's timeout, and does finish in the end.</summary>
+[TestSuite("Slow setup")]
+public class SlowSetupFixture
+{
+    /// <summary>Holds the hook. A test sets one of its own before each run.</summary>
+    public static TaskCompletionSource Release { get; set; } = new();
+
+    [BeforeTest]
+    public async Task Setup()
+    {
+        await Release.Task;
+        Journal.Add("slow-setup-finished");
+    }
+
+    [Test("Never reached")]
+    [Timeout(50)]
+    public void Body() => Journal.Add("slow-setup-body");
+
+    [Test("Never reached, with no timeout of its own")]
+    public void UnlimitedBody() => Journal.Add("slow-setup-body");
+}
+
 /// <summary>
 /// A project startup whose hooks write to the <see cref="Journal"/>. Lives here rather than in the
 /// test project because the runner takes the one <c>IPreceptStartup</c> it finds in the test
@@ -249,20 +289,25 @@ public sealed class RecordingStartup : IPreceptStartup
 {
     public bool FailBeforeRun { get; init; }
 
+    public bool FailAfterRun { get; init; }
+
+    /// <summary>Where the hooks write; a test that runs beside others gives a log of its own.</summary>
+    public Action<string> Write { get; init; } = Journal.Add;
+
     public void ConfigureServices(Microsoft.Extensions.DependencyInjection.IServiceCollection services, PreceptSettings settings)
     {
     }
 
     public Task BeforeRunAsync(IServiceProvider services)
     {
-        Journal.Add("before-run");
+        Write("before-run");
         return FailBeforeRun ? throw new InvalidOperationException("seeding failed") : Task.CompletedTask;
     }
 
     public Task AfterRunAsync(IServiceProvider services)
     {
-        Journal.Add("after-run");
-        return Task.CompletedTask;
+        Write("after-run");
+        return FailAfterRun ? throw new InvalidOperationException("cleaning up failed") : Task.CompletedTask;
     }
 }
 
@@ -361,6 +406,29 @@ public class ScopeFixture
     }
 }
 
+/// <summary>A scoped registration whose cleanup fails when the test's scope closes.</summary>
+public sealed class ThrowsOnScopeDisposal : IDisposable
+{
+    public void Dispose() => throw new InvalidOperationException("the scoped cleanup failed");
+}
+
+[TestSuite("Service scope with a broken cleanup")]
+public class BrokenScopeFixture
+{
+    [Test("Passes, then its scope fails to close")]
+    public void Passes() => Resolve();
+
+    [Test("Fails, then its scope fails to close")]
+    public void Fails()
+    {
+        Resolve();
+        throw new InvalidOperationException("what actually went wrong");
+    }
+
+    private static void Resolve() =>
+        PreceptTestContext.Current!.Services.GetService(typeof(ThrowsOnScopeDisposal));
+}
+
 [TestSuite("Policy resolution")]
 [Retry(4)]
 [Timeout(9000)]
@@ -438,6 +506,297 @@ public class ArtifactFixture
 
     [Test("A test that never touches its directory")]
     public void NeverAsks()
+    {
+    }
+}
+
+[TestSuite("Hanging suite setup")]
+public class HangingSuiteSetupFixture
+{
+    /// <summary>Set from inside the hook, so that a test can end the run while it is running.</summary>
+    public static TaskCompletionSource SetupStarted { get; set; } = new();
+
+    [BeforeSuite]
+    public static Task BeforeSuite()
+    {
+        SetupStarted.TrySetResult();
+        return Task.Delay(TimeSpan.FromSeconds(5));
+    }
+
+    [AfterSuite]
+    public static void AfterSuite() => Journal.Add("after-hanging-setup");
+
+    [Test("Body")]
+    public void Body() => Journal.Add("body");
+}
+
+[TestSuite("Hanging suite teardown")]
+public class HangingSuiteTeardownFixture
+{
+    // Blocks rather than awaits: a hook like this one has no task to race until it has a thread of its own.
+    [AfterSuite]
+    public static void AfterSuite() => Thread.Sleep(TimeSpan.FromSeconds(5));
+
+    [Test("Body")]
+    public void Body() => Journal.Add("body");
+}
+
+[TestSuite("Hanging test teardown")]
+public class HangingTestTeardownFixture
+{
+    [AfterTest]
+    public Task AfterTest() => Task.Delay(TimeSpan.FromSeconds(5));
+
+    [Test("Passes, then its hook hangs")]
+    public void Passes()
+    {
+    }
+
+    [Test("Skips itself, then its hook hangs")]
+    public void Skips() => throw new PreceptIgnoreException("not on this environment");
+
+    [Test("Reaches no verdict, then its hook hangs")]
+    public void IsInconclusive() => throw new PreceptInconclusiveException("no data to check");
+
+    [Test("Fails, then its hook hangs")]
+    public void Fails() => throw new InvalidOperationException("what actually went wrong");
+}
+
+[TestSuite("Hanging teardown at both levels")]
+public class HangingTeardownsFixture
+{
+    /// <summary>Set by the suite's hook as it starts, for a test that has to know it was reached.</summary>
+    public static TaskCompletionSource SuiteTeardownStarted { get; set; } = new();
+
+    [AfterTest]
+    public Task AfterTest() => Task.Delay(TimeSpan.FromSeconds(6));
+
+    [AfterSuite]
+    public static Task AfterSuite()
+    {
+        SuiteTeardownStarted.TrySetResult();
+        return Task.Delay(TimeSpan.FromSeconds(6));
+    }
+
+    [Test("Passes")]
+    public void Passes()
+    {
+    }
+}
+
+[TestSuite("Slow test teardown")]
+public class SlowTestTeardownFixture
+{
+    /// <summary>Called from inside the hook, so that a test can end the run exactly there.</summary>
+    public static Action? OnTeardown { get; set; }
+
+    [AfterTest]
+    public async Task AfterTest()
+    {
+        OnTeardown?.Invoke();
+        await Task.Delay(200);
+        Journal.Add("slow-teardown-finished");
+    }
+
+    [Test("Passes, then its hook takes a moment")]
+    public void Passes()
+    {
+    }
+}
+
+[TestSuite("Partly ignored, with a broken setup")]
+public class PartlyIgnoredFixture
+{
+    [BeforeSuite]
+    public static void BeforeSuite() => throw new InvalidOperationException("the environment is down");
+
+    [Test("Needs the environment")]
+    public void NeedsTheEnvironment()
+    {
+    }
+
+    [Test("Ignored beside it")]
+    [Ignore("the environment is down")]
+    public void IgnoredBesideIt()
+    {
+    }
+}
+
+[TestSuite("Wholly ignored")]
+[Ignore("the environment is down")]
+public class WhollyIgnoredFixture
+{
+    [BeforeSuite]
+    public static void BeforeSuite() => Journal.Add("ignored-before-suite");
+
+    [AfterSuite]
+    public static void AfterSuite() => Journal.Add("ignored-after-suite");
+
+    [Test("Never runs")]
+    public void NeverRuns() => Journal.Add("ignored-body");
+}
+
+/// <summary>Hooks and a test nobody but this class can call, for a suite that derives from it.</summary>
+public abstract class PrivateMembersBase
+{
+    [BeforeSuite]
+    private static void BeforeSuite() => Journal.Add("private-before-suite");
+
+    [BeforeTest]
+    private void BeforeTest() => Journal.Add("private-before-test");
+
+    [Test("A private test in the base class")]
+    private void PrivateTest() => Journal.Add("private-test");
+}
+
+[TestSuite("Private base members")]
+public class PrivateBaseMembersFixture : PrivateMembersBase
+{
+    [Test("Body")]
+    public void Body() => Journal.Add("body");
+}
+
+/// <summary>Cleans up slower than any limit a test sets, on whichever stage registered it.</summary>
+public sealed class HangingCleanup : IAsyncDisposable
+{
+    public async ValueTask DisposeAsync() => await Task.Delay(TimeSpan.FromSeconds(5));
+}
+
+/// <summary>Blocks its thread in <c>Dispose</c>, so there is no task to stop waiting for.</summary>
+public sealed class BlockingCleanup : IDisposable
+{
+    public void Dispose() => Thread.Sleep(TimeSpan.FromSeconds(5));
+}
+
+[TestSuite("Hanging cleanup")]
+public class HangingCleanupFixture
+{
+    [Test("Registers a verification that hangs")]
+    public void Verification() =>
+        PreceptTestContext.Current!.RegisterVerification(() => Task.Delay(TimeSpan.FromSeconds(5)));
+
+    [Test("Registers a resource that hangs, over one that does not")]
+    public void Resource()
+    {
+        PreceptTestContext.Current!.RegisterForDisposal(new Noted("under-the-hanging-one"));
+        PreceptTestContext.Current!.RegisterForDisposal(new HangingCleanup());
+    }
+
+    private sealed class Noted(string name) : IDisposable
+    {
+        public void Dispose() => Journal.Add(name);
+    }
+
+    [Test("Registers a resource that blocks its thread")]
+    public void BlockingResource() => PreceptTestContext.Current!.RegisterForDisposal(new BlockingCleanup());
+
+    [Test("Resolves a scoped service that hangs")]
+    public void ScopedService() => _ = PreceptTestContext.Current!.Services.GetService(typeof(HangingCleanup));
+}
+
+[TestSuite("Hanging instance")]
+public sealed class HangingInstanceFixture : IAsyncDisposable
+{
+    public async ValueTask DisposeAsync() => await Task.Delay(TimeSpan.FromSeconds(5));
+
+    [Test("Passes")]
+    public void Passes()
+    {
+    }
+}
+
+[TestSuite("Returns null for a task")]
+public class NullTaskFixture
+{
+    [Test("Task")]
+    public Task NullTask() => null!;
+
+    [Test("Task of a value")]
+    public Task<int> NullTaskOfValue() => null!;
+}
+
+[TestSuite("A hook returns null for a task")]
+public class NullHookFixture
+{
+    [BeforeTest]
+    public Task BeforeTest() => null!;
+
+    [Test("Body")]
+    public void Body()
+    {
+    }
+}
+
+/// <summary>A first attempt that outlives its timeout, and a second that must not run beside it.</summary>
+[TestSuite("Overlapping attempts")]
+public class OverlappingAttemptsFixture
+{
+    private static int _attempts;
+
+    /// <summary>How long the first attempt goes on. A test sets it, and resets the count, before each run.</summary>
+    public static TimeSpan FirstAttempt { get; private set; }
+
+    public static void Reset(TimeSpan firstAttempt)
+    {
+        _attempts = 0;
+        FirstAttempt = firstAttempt;
+    }
+
+    [Test("Outlives its timeout once")]
+    [Timeout(50)]
+    [Retry(1)]
+    public async Task OutlivesItsTimeoutOnce()
+    {
+        var attempt = Interlocked.Increment(ref _attempts);
+        Journal.Add($"attempt-{attempt}-start");
+        if (attempt == 1)
+        {
+            await Task.Delay(FirstAttempt);
+        }
+
+        Journal.Add($"attempt-{attempt}-end");
+    }
+}
+
+[TestSuite("Abandoned before an exclusive class")]
+public class AbandonedBeforeExclusiveFixture
+{
+    [Test("Outlives its timeout")]
+    [Timeout(50)]
+    public async Task OutlivesItsTimeout()
+    {
+        await Task.Delay(400);
+        Journal.Add("abandoned-end");
+    }
+}
+
+[TestSuite("Exclusive")]
+[NonParallelizable]
+public class ExclusiveFixture
+{
+    [BeforeSuite]
+    public static void BeforeSuite() => Journal.Add("exclusive-before-suite");
+
+    [Test("A outlives its timeout")]
+    [Timeout(50)]
+    public async Task First()
+    {
+        await Task.Delay(400);
+        Journal.Add("exclusive-first-end");
+    }
+
+    [Test("B runs alone")]
+    public void Second() => Journal.Add("exclusive-second");
+}
+
+[TestSuite("Broken suite teardown")]
+public class BrokenSuiteTeardownFixture
+{
+    [AfterSuite]
+    public static void AfterSuite() => throw new InvalidOperationException("the environment was not cleaned up");
+
+    [Test("Body")]
+    public void Body()
     {
     }
 }

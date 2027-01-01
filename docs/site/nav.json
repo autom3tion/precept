@@ -1,6 +1,6 @@
 {
   "title": "Precept",
-  "tagline": "A .NET 10 test automation framework with its own test runner and the modules an end-to-end suite needs.",
+  "tagline": "A .NET test framework built for end-to-end testing.",
   "baseUrl": "https://autom3tion.github.io/precept-docs",
   "files": {
     "azure-pipelines.yml": "azure-pipelines.yml",
@@ -12,11 +12,14 @@
       "name": "Getting started",
       "pages": [
         "index.md",
+        "why-precept.md",
         "layout.md",
         "installing.md",
         "project-templates.md",
+        "migrating.md",
         "running.md",
-        "coding-agents.md"
+        "coding-agents.md",
+        "upgrading.md"
       ]
     },
     {
@@ -44,6 +47,9 @@
         "test-data.md",
         "files.md",
         "browsers.md",
+        "browser-sessions.md",
+        "browser-recordings.md",
+        "browser-settings.md",
         "containers.md"
       ]
     },
@@ -54,7 +60,13 @@
         "filtering.md",
         "artifacts-and-logging.md",
         "dashboard.md",
+        "dashboard-runs.md",
+        "dashboard-projects.md",
+        "dashboard-variables.md",
+        "dashboard-security.md",
         "reporting.md",
+        "test-cases.md",
+        "writing-a-reporter.md",
         "azure-devops.md"
       ]
     },
@@ -87,5 +99,111 @@
         "roadmap.md"
       ]
     }
-  ]
+  ],
+  "summaries": {
+    "index.md": "What Precept is, what comes with it, and how a run is put together.",
+    "why-precept.md": "Who Precept is for, what it took from TUnit, SpecFlow and SpecRun, and when to use another framework instead.",
+    "layout.md": "What each package holds and how the packages depend on each other.",
+    "installing.md": "Which packages to reference, a complete project file, the global.json that dotnet test needs, and the MCP server.",
+    "project-templates.md": "Creating a new suite with dotnet new, with or without Gherkin.",
+    "migrating.md": "Moving a suite from NUnit, xUnit, MSTest, SpecFlow, FluentAssertions, Selenium or RestSharp, with tables of what replaces what.",
+    "running.md": "Commands that run a suite, and what to check when a run finds no tests, ignores a setting or fails.",
+    "coding-agents.md": "The MCP server, this index, an AGENTS.md to copy into a suite, and how an agent runs a suite that needs secrets.",
+    "upgrading.md": "Moving a suite to a newer version, and finding renamed APIs, dead settings and changed defaults.",
+    "writing-tests.md": "Tests in plain C# and in Gherkin, every attribute, configuring Reqnroll, and the outcomes a test can report.",
+    "assertions.md": "Every assertion for values, pages and responses, waiting for a value with Eventually, and writing your own.",
+    "screenplay.md": "Writing a suite as actors with abilities, interactions, tasks and questions.",
+    "configuration.md": "How precept.json works, which package owns which section, and binding a section of your own.",
+    "settings-reference.md": "One precept.json with every setting at its default, each explained.",
+    "environment-variables.md": "Every PRECEPT_* variable with its default, value formats, and passing a .runsettings or .env file to a run.",
+    "environments.md": "How a run chooses its environment and overlay files, also from an IDE.",
+    "startup.md": "The IPreceptStartup class: registering modules and services, and work done once before and after a run.",
+    "dependency-injection.md": "Service lifetimes, step definitions and page objects that take services, and starting a browser in a hook.",
+    "test-data.md": "Data files for each environment, {{tokens}}, factories that create records, and pools of shared accounts.",
+    "files.md": "Writing, reading and asserting on Excel, CSV, JSON and XML files.",
+    "browsers.md": "Writing a browser test with Playwright, choosing the browser, and what is recorded on a failure.",
+    "browser-sessions.md": "Several signed-in users in one test, page objects for them, signing in once for a whole run, and keeping a sign-in between runs.",
+    "browser-recordings.md": "Screenshots, traces, videos, HARs, console errors and downloads: what is kept, and the credentials inside it.",
+    "browser-settings.md": "Installing browsers, viewport, devices, timeouts, locale, permissions, basic authentication, proxies and remote browsers.",
+    "containers.md": "Starting Docker dependencies for a run.",
+    "execution-model.md": "What runs in parallel, why a higher MaxParallelism can change nothing, retries and time limits.",
+    "filtering.md": "Selecting tests on the command line, removing tests from an environment, and the filter language.",
+    "artifacts-and-logging.md": "Logging from a test, attaching files, where files are written, and what reaches the TRX.",
+    "dashboard.md": "The local dashboard: following runs live, their history, and running tests from the page.",
+    "dashboard-runs.md": "Following a run test by test, history, filtering, the browser grid, and opening screenshots, videos and traces.",
+    "dashboard-projects.md": "Adding projects to the dashboard, what a project card shows, and running tests, suites or tags from the page.",
+    "dashboard-variables.md": "Secrets and variables for runs started from the dashboard, importing and sharing them, and where each setting comes from.",
+    "dashboard-security.md": "Who can reach the dashboard, what it keeps on disk, what it costs a run, and starting it at login.",
+    "reporting.md": "Reporting to ReportPortal, Teams and Azure DevOps, what is attached, the Teams card, and runs on CI and on a laptop.",
+    "test-cases.md": "Filing results against Azure DevOps Test Case work items and test plans, and who a run is attributed to.",
+    "writing-a-reporter.md": "Sending results somewhere of your own: the IPreceptReporter interface, what it is given and when it runs.",
+    "azure-devops.md": "A complete Azure Pipelines setup: two YAML files to copy, secrets, filters, test plans, exit codes and common problems.",
+    "release-notes.md": "What changed in each version.",
+    "roadmap.md": "What Precept does not do yet.",
+    "Precept.TestPlatform.md": "The test runner. Every test project references it.",
+    "Precept.Core.md": "The attributes, the test context, settings and assertions, for a library that must not depend on the runner.",
+    "Precept.Reqnroll.md": "Runs Reqnroll feature files on Precept.",
+    "Precept.Api.md": "Calling HTTP APIs and asserting on the responses.",
+    "Precept.Web.md": "Driving a browser with Playwright.",
+    "Precept.Screenplay.md": "The screenplay pattern: actors, abilities, interactions and questions.",
+    "Precept.Data.md": "Querying databases over ADO.NET.",
+    "Precept.TestData.md": "Test data from files, factories and pools.",
+    "Precept.Files.md": "Excel, CSV, JSON and XML files in tests.",
+    "Precept.Grpc.md": "Calling gRPC services.",
+    "Precept.Containers.md": "Docker dependencies through Testcontainers.",
+    "Precept.Reporting.ReportPortal.md": "Reports runs to ReportPortal.",
+    "Precept.Reporting.Teams.md": "Posts a summary of a run to a Teams channel.",
+    "Precept.Reporting.AzureDevOps.md": "Files results against Azure DevOps test cases.",
+    "Precept.Templates.md": "The dotnet new templates.",
+    "Precept.Mcp.md": "The MCP server: its tools, how to add it to a client, and which version answers.",
+    "Precept.Dashboard.md": "The dashboard tool: installing and starting it."
+  },
+  "moved": {
+    "dashboard.md": {
+      "keep-it-running": "dashboard-security.md#keep-it-running",
+      "opening-a-run": "dashboard-runs.md#opening-a-run",
+      "filtering-tests": "dashboard-runs.md#filtering-tests",
+      "adding-projects": "dashboard-projects.md#adding-projects",
+      "the-add-folder-dialog": "dashboard-projects.md#the-add-folder-dialog",
+      "manage-folders": "dashboard-projects.md#manage-folders",
+      "what-a-card-shows": "dashboard-projects.md#what-a-card-shows",
+      "opening-a-project": "dashboard-projects.md#opening-a-project",
+      "suites-and-tags": "dashboard-projects.md#suites-and-tags",
+      "the-detail-panel": "dashboard-projects.md#the-detail-panel",
+      "artifacts": "dashboard-runs.md#artifacts",
+      "running": "dashboard-projects.md#running",
+      "run-variables-outside-the-dashboard": "dashboard-variables.md#run-variables-outside-the-dashboard",
+      "importing-a-runsettings-file": "dashboard-variables.md#importing-a-runsettings-file",
+      "sharing-variables": "dashboard-variables.md#sharing-variables",
+      "project-settings": "dashboard-variables.md#project-settings",
+      "one-run-per-project": "dashboard-projects.md#one-run-per-project",
+      "where-it-keeps-the-list": "dashboard-projects.md#where-it-keeps-the-list",
+      "when-you-close-the-dashboard": "dashboard-projects.md#when-you-close-the-dashboard",
+      "what-it-costs-a-run": "dashboard-security.md#what-it-costs-a-run"
+    },
+    "browsers.md": {
+      "emulating-a-device": "browser-settings.md#emulating-a-device",
+      "page-objects-for-two-users": "browser-sessions.md#page-objects-for-two-users",
+      "keeping-a-sign-in-between-runs": "browser-sessions.md#keeping-a-sign-in-between-runs",
+      "what-the-page-says-about-itself": "browser-recordings.md#what-the-page-says-about-itself",
+      "more-than-one-tab": "browser-recordings.md#more-than-one-tab",
+      "files-the-page-produced": "browser-recordings.md#files-the-page-produced",
+      "a-browser-somewhere-else": "browser-settings.md#a-browser-somewhere-else",
+      "viewport-size": "browser-settings.md#viewport-size",
+      "timeouts": "browser-settings.md#timeouts",
+      "locale-and-time": "browser-settings.md#locale-and-time",
+      "position-and-permissions": "browser-settings.md#position-and-permissions",
+      "reaching-a-protected-environment": "browser-settings.md#reaching-a-protected-environment",
+      "through-a-proxy": "browser-settings.md#through-a-proxy",
+      "browser-switches": "browser-settings.md#browser-switches",
+      "what-else-a-context-is-opened-with": "browser-settings.md#browser-settings",
+      "the-playwright-version": "upgrading.md#playwright-1.66"
+    },
+    "reporting.md": {
+      "linking-scenarios-to-azure-devops-test-cases": "test-cases.md#linking-scenarios-to-azure-devops-test-cases",
+      "who-a-run-belongs-to": "test-cases.md#who-a-run-belongs-to",
+      "running-against-a-test-plan": "test-cases.md#running-against-a-test-plan",
+      "writing-a-reporter": "writing-a-reporter.md#writing-a-reporter"
+    }
+  }
 }

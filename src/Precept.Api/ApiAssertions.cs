@@ -1,6 +1,3 @@
-using System.Net;
-using Precept.Assertions;
-
 namespace Precept.Api;
 
 /// <summary>

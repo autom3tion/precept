@@ -1,6 +1,6 @@
 extern alias client;
-
 using MudBlazor;
+
 using EnvironmentColor = client::Precept.Dashboard.Client.Theme.EnvironmentColor;
 using OutcomeSegments = client::Precept.Dashboard.Client.Shared.OutcomeSegments;
 using StatusStyle = client::Precept.Dashboard.Client.Theme.StatusStyle;

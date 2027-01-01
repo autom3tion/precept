@@ -1,6 +1,3 @@
-using System.Globalization;
-using System.Runtime.ExceptionServices;
-
 namespace Precept.Reporting.ReportPortal;
 
 /// <summary>
@@ -28,11 +25,15 @@ namespace Precept.Reporting.ReportPortal;
 /// rejected. Every child is clamped to its suite as well, for the case where the two events race.
 /// </para>
 /// </remarks>
-public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
+/// <param name="settings">The reporter's settings.</param>
+/// <param name="client">
+/// The client the calls go out on, when you own it: a proxy-aware one, or a fake in a test.
+/// </param>
+/// <param name="links">Where the launch's address is posted for the run's other reporters.</param>
+public sealed class ReportPortalReporter(PreceptReportPortalSettings settings, HttpClient? client, PreceptRunLinks? links = null)
+    : IPreceptReporter, IDisposable
 {
-    private readonly PreceptReportPortalSettings _settings;
-    private readonly HttpClient? _client;
-    private readonly PreceptRunLinks? _links;
+    private readonly PreceptReportPortalSettings _settings = settings ?? throw new ArgumentNullException(nameof(settings));
     private readonly Dictionary<string, Suite> _suites = new(StringComparer.Ordinal);
 
     private ReportPortalClient? _api;
@@ -48,17 +49,6 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
     public ReportPortalReporter(PreceptReportPortalSettings settings, PreceptRunLinks? links = null)
         : this(settings, client: null, links)
     {
-    }
-
-    /// <summary>Creates the reporter over a client you own — a proxy-aware one, or a fake in a test.</summary>
-    /// <param name="settings">The reporter's settings.</param>
-    /// <param name="client">The client the calls go out on.</param>
-    /// <param name="links">Where the launch's address is posted for the run's other reporters.</param>
-    public ReportPortalReporter(PreceptReportPortalSettings settings, HttpClient? client, PreceptRunLinks? links = null)
-    {
-        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
-        _client = client;
-        _links = links;
     }
 
     /// <inheritdoc />
@@ -79,7 +69,7 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
         Require(_settings.Project, "Project");
         Require(_settings.ApiKey, "ApiKey");
 
-        _api = new ReportPortalClient(_settings, _client);
+        _api = new ReportPortalClient(_settings, client);
         _launchStart = run.StartTime;
 
         var attributes = new List<object> { new { key = "environment", value = run.Environment } };
@@ -100,9 +90,9 @@ public sealed class ReportPortalReporter : IPreceptReporter, IDisposable
 
         // Posted as soon as the launch exists rather than when it is finished, because the reporter
         // that wants it — the Teams card — posts at the end of the run and would find nothing there.
-        if (_links is not null)
+        if (links is not null)
         {
-            _links.Add("ReportPortal", await LaunchUrlAsync(_launchUuid, cancellationToken).ConfigureAwait(false));
+            links.Add("ReportPortal", await LaunchUrlAsync(_launchUuid, cancellationToken).ConfigureAwait(false));
         }
     }
 

@@ -59,6 +59,10 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/Precept.Core/Precept.Core.csproj" />
+    <!-- Precept.Core's package carries this; analyzers do not flow across a ProjectReference. -->
+    <ProjectReference Include="../../src/Precept.Analyzers/Precept.Analyzers.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
     <ProjectReference Include="../../src/Precept.TestPlatform/Precept.TestPlatform.csproj" />
     <ProjectReference Include="../../src/Precept.Api/Precept.Api.csproj" />
     <ProjectReference Include="../../src/Precept.TestData/Precept.TestData.csproj" />

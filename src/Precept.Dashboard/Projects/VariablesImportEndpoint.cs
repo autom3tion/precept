@@ -1,6 +1,3 @@
-using System.Text;
-using Microsoft.AspNetCore.Http;
-
 namespace Precept.Dashboard.Projects;
 
 /// <summary><c>POST /api/variables-file</c>: the file in the body, what it holds in the answer.</summary>

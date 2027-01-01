@@ -1,11 +1,3 @@
-using System.Globalization;
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.Text;
-using System.Text.Json;
-using System.Text.Json.Serialization;
-using System.Text.RegularExpressions;
-
 namespace Precept.Reporting.AzureDevOps;
 
 /// <summary>
@@ -34,39 +26,20 @@ namespace Precept.Reporting.AzureDevOps;
 /// </remarks>
 public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
 {
-    /// <summary>
-    /// The Test Plan API, pinned rather than following <see cref="PreceptAzureDevOpsSettings.ApiVersion"/>:
-    /// <c>isRecursive</c>, which is what brings a suite's children along, is documented from 7.1.
-    /// </summary>
-    private const string TestPlanApiVersion = "7.1";
-
-    /// <summary>Work items per revision lookup, the documented cap of the batch read.</summary>
-    private const int WorkItemQueryBatch = 200;
-
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
-    {
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    };
 
     private readonly PreceptAzureDevOpsSettings _settings;
-    private readonly HttpClient _client;
+    private readonly HttpClient _http;
+    private readonly AzureDevOpsClient _client;
     private readonly PreceptRunLinks? _links;
     private readonly bool _ownsClient;
     private readonly List<Pending> _pending = [];
 
-    // Test case → the points it occupies under the suite, and its work item revision. Both are read
-    // once and kept: a plan does not move under a run. A test case missing from _points is not under
-    // the suite; one in _revisionsAsked has been asked about, whatever the answer was.
-    private readonly Dictionary<int, int> _revisions = [];
-    private readonly HashSet<int> _revisionsAsked = [];
-    private Dictionary<int, int[]>? _points;
-
+    private TestPlanLookup? _plan;
     private int? _runId;
     private string? _runUrl;
     private string? _runComment;
     private object? _identity;
     private Regex? _titlePattern;
-    private bool _revisionsUnreadable;
     private int _withoutTestCase;
     private int _withoutPoint;
 
@@ -90,10 +63,11 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _links = links;
         _ownsClient = client is null;
-        _client = client ?? new HttpClient
+        _http = client ?? new HttpClient
         {
             Timeout = TimeSpan.FromSeconds(Math.Max(1, settings.TimeoutSeconds)),
         };
+        _client = new AzureDevOpsClient(_http, settings);
     }
 
     /// <inheritdoc />
@@ -142,13 +116,13 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
                 "test can name one.");
         }
 
-        Authenticate();
+        _client.Authenticate();
 
         _identity = await ResolveIdentityAsync(cancellationToken).ConfigureAwait(false);
         _runComment = $"Precept run {run.RunId}, {run.TestCount} tests against '{run.Environment}'.";
 
-        var created = await PostAsync<TestRunCreated>(
-            Url("test/runs"),
+        var created = await _client.PostAsync<TestRunCreated>(
+            _client.Url("test/runs"),
             new
             {
                 name = _settings.RunName ?? $"{run.AssemblyName} ({run.Environment})",
@@ -222,19 +196,21 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
             return;
         }
 
-        await FlushAsync(cancellationToken).ConfigureAwait(false);
-
-        using var request = new HttpRequestMessage(HttpMethod.Patch, Url($"test/runs/{_runId}"))
+        try
         {
-            Content = JsonContent.Create(
+            await FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            // Whatever became of the last results: nothing else ever closes the run, and one left open
+            // reads as in progress in Azure DevOps for good.
+            await _client.PatchAsync(
+                _client.Url($"test/runs/{_runId}"),
                 new { state = "Completed", completedDate = Timestamp(run.EndTime), comment = Unfiled() },
-                options: Json),
-        };
+                cancellationToken).ConfigureAwait(false);
 
-        using var response = await _client.SendAsync(request, cancellationToken).ConfigureAwait(false);
-        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
-
-        _runId = null;
+            _runId = null;
+        }
     }
 
     /// <inheritdoc />
@@ -242,7 +218,7 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
     {
         if (_ownsClient)
         {
-            _client.Dispose();
+            _http.Dispose();
         }
     }
 
@@ -393,8 +369,8 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
             }
         }
 
-        var created = await PostAsync<ResultList>(
-            Url($"test/runs/{_runId}/results"),
+        var created = await _client.PostAsync<ResultList>(
+            _client.Url($"test/runs/{_runId}/results"),
             batch.Select(BuildResult).ToArray(),
             cancellationToken).ConfigureAwait(false);
 
@@ -432,9 +408,7 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
         }
 
         using var response = await _client
-            .GetAsync(
-                $"{_settings.OrganizationUrl!.TrimEnd('/')}/_apis/connectionData?api-version={_settings.ApiVersion}-preview",
-                cancellationToken)
+            .GetAsync(_client.OrganizationUrl("connectionData", $"{_settings.ApiVersion}-preview"), cancellationToken)
             .ConfigureAwait(false);
 
         if (!response.IsSuccessStatusCode)
@@ -442,7 +416,7 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
             return null;
         }
 
-        var user = (await response.Content.ReadFromJsonAsync<ConnectionData>(Json, cancellationToken)
+        var user = (await AzureDevOpsClient.ReadAsync<ConnectionData>(response, cancellationToken)
             .ConfigureAwait(false))?.AuthenticatedUser;
 
         return user?.Id is { Length: > 0 } id ? new { id, displayName = user.ProviderDisplayName } : null;
@@ -461,9 +435,11 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
     /// </remarks>
     private async Task<Pending[]> PlanAsync(Pending[] batch, CancellationToken cancellationToken)
     {
-        var plan = _points ??= await ReadPointsAsync(cancellationToken).ConfigureAwait(false);
+        _plan ??= new TestPlanLookup(_client, _settings.TestPlanId!.Value, _settings.TestSuiteId);
 
-        await ResolveRevisionsAsync(
+        var plan = await _plan.PointsAsync(cancellationToken).ConfigureAwait(false);
+
+        await _plan.ReadRevisionsAsync(
             batch.Select(pending => pending.TestCaseId!.Value).Where(plan.ContainsKey),
             cancellationToken).ConfigureAwait(false);
 
@@ -488,130 +464,11 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
                 // A revision has to be on a planned result, and Azure DevOps records the one it is
                 // given rather than checking it — so a work item whose revision did not come back
                 // is filed against its first, not left out of the run.
-                TestCaseRevision = _revisions.GetValueOrDefault(testCase, 1),
+                TestCaseRevision = _plan.RevisionOf(testCase),
             }));
         }
 
         return [.. planned];
-    }
-
-    /// <summary>
-    /// Reads every point under the suite being filed — the one named, or the plan's root suite when
-    /// none is — and every suite below it.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// The plan-scoped Test Plan API rather than the project-wide points query. That query filters by
-    /// test case and nothing else, so it answers with the test case's points in every plan of the
-    /// project, cut off at a thousand: a test case cloned into a plan per sprint filled the page with
-    /// other plans' points, the ones in this plan fell off the end, and the results were dropped as
-    /// "no test point in plan". This read names the plan and the suite, so nothing else competes for
-    /// the page, and it follows the continuation token to the end.
-    /// </para>
-    /// <para>
-    /// <c>isRecursive</c> is what makes a parent suite mean its children. A point belongs to the suite
-    /// its test case was added to, never to the suites above it, so a static suite that groups its
-    /// test cases into child suites holds no points of its own.
-    /// </para>
-    /// </remarks>
-    private async Task<Dictionary<int, int[]>> ReadPointsAsync(CancellationToken cancellationToken)
-    {
-        var plan = _settings.TestPlanId!.Value;
-        var suite = _settings.TestSuiteId ?? await RootSuiteAsync(plan, cancellationToken).ConfigureAwait(false);
-        var points = new Dictionary<int, List<int>>();
-        string? continuation = null;
-
-        do
-        {
-            var url = Url($"testplan/Plans/{plan}/Suites/{suite}/TestPoint", TestPlanApiVersion) + "&isRecursive=true" +
-                (continuation is null ? string.Empty : $"&continuationToken={Uri.EscapeDataString(continuation)}");
-
-            using var response = await _client.GetAsync(url, cancellationToken).ConfigureAwait(false);
-            await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
-
-            // An empty list is an answer: the suite holds no test cases. A missing one is not, and
-            // reading it as "no points" would quietly leave the whole run out.
-            var page = (await response.Content.ReadFromJsonAsync<TestPointList>(Json, cancellationToken)
-                .ConfigureAwait(false))?.Value ?? throw new InvalidOperationException(
-                    $"Azure DevOps returned no test points for suite {suite} of plan {plan}. The response was not a test point list.");
-
-            foreach (var point in page)
-            {
-                if (point.TestCaseReference?.Id is { } testCase)
-                {
-                    (points.TryGetValue(testCase, out var ids) ? ids : points[testCase] = []).Add(point.Id);
-                }
-            }
-
-            var next = response.Headers.TryGetValues("x-ms-continuationtoken", out var tokens) ? tokens.FirstOrDefault() : null;
-
-            // A token handed back unchanged would be the same page forever.
-            continuation = string.IsNullOrEmpty(next) || next == continuation ? null : next;
-        }
-        while (continuation is not null);
-
-        return points.ToDictionary(entry => entry.Key, entry => entry.Value.Distinct().ToArray());
-    }
-
-    /// <summary>The suite every other suite of a plan sits under, which is what "the whole plan" is.</summary>
-    private async Task<int> RootSuiteAsync(int plan, CancellationToken cancellationToken)
-    {
-        using var response = await _client
-            .GetAsync(Url($"testplan/plans/{plan}", TestPlanApiVersion), cancellationToken)
-            .ConfigureAwait(false);
-        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
-
-        var details = await response.Content.ReadFromJsonAsync<TestPlanDetails>(Json, cancellationToken).ConfigureAwait(false);
-
-        return details?.RootSuite?.Id ?? throw new InvalidOperationException(
-            $"Azure DevOps returned no root suite for test plan {plan}.");
-    }
-
-    /// <summary>
-    /// Reads the work item revisions a planned result carries, as far as this token is allowed to.
-    /// </summary>
-    /// <remarks>
-    /// Deliberately best-effort, and the one call here that is not fatal. This is the Work Items API,
-    /// not the test one: a token scoped to <c>Test Management</c> alone — the build service's, and
-    /// every token that files results today — reads test points happily and answers <c>401</c> here.
-    /// Azure DevOps only requires a revision to be <em>present</em> on a planned result and records
-    /// what it is given rather than checking it against the work item, so a run that cannot read one
-    /// files the first revision instead of filing nothing. Adding <c>Work Items (read)</c> to the
-    /// token is what makes the number the real one.
-    /// </remarks>
-    private async Task ResolveRevisionsAsync(IEnumerable<int> testCaseIds, CancellationToken cancellationToken)
-    {
-        if (_revisionsUnreadable)
-        {
-            return;
-        }
-
-        foreach (var chunk in testCaseIds.Where(_revisionsAsked.Add).ToArray().Chunk(WorkItemQueryBatch))
-        {
-            using var response = await _client.GetAsync(
-                Url("wit/workitems") + $"&ids={string.Join(',', chunk)}&fields=System.Rev",
-                cancellationToken).ConfigureAwait(false);
-
-            // Asked once. A token that may not read work items will not start being allowed to
-            // halfway through a run, and a refusal per batch is a run of noise for a field nobody
-            // validates.
-            if (!response.IsSuccessStatusCode)
-            {
-                _revisionsUnreadable = true;
-                return;
-            }
-
-            var items = await response.Content.ReadFromJsonAsync<WorkItemList>(Json, cancellationToken)
-                .ConfigureAwait(false);
-
-            foreach (var item in items?.Value ?? [])
-            {
-                if (item.Revision is { } revision)
-                {
-                    _revisions[item.Id] = revision;
-                }
-            }
-        }
     }
 
     /// <summary>
@@ -621,7 +478,7 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
     /// </summary>
     private string? Unfiled()
     {
-        if (_withoutTestCase == 0 && _withoutPoint == 0 && !_revisionsUnreadable)
+        if (_withoutTestCase == 0 && _withoutPoint == 0 && _plan?.RevisionsUnreadable is not true)
         {
             return null;
         }
@@ -640,14 +497,14 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
             comment.Append(CultureInfo.InvariantCulture, $" {_withoutPoint} result(s) named a Test Case with no test point in plan {_settings.TestPlanId}{suite}.");
         }
 
-        if (_revisionsUnreadable)
+        if (_plan?.RevisionsUnreadable is true)
         {
             comment.Append(
                 " Test case revisions were recorded as 1: this token may not read work items. Add " +
                 "'Work Items (read)' to it for the real revision.");
         }
 
-        return Shorten(comment.ToString(), 4000);
+        return AzureDevOpsClient.Shorten(comment.ToString(), 4000);
     }
 
     private object BuildResult(Pending pending)
@@ -665,8 +522,8 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
             startedDate = Timestamp(test.StartTime),
             completedDate = Timestamp(test.EndTime),
             durationInMs = test.Duration.TotalMilliseconds,
-            errorMessage = Shorten(test.FailureMessage ?? test.SkipReason, 4000),
-            stackTrace = Shorten(test.FailureStackTrace, 4000),
+            errorMessage = AzureDevOpsClient.Shorten(test.FailureMessage ?? test.SkipReason, 4000),
+            stackTrace = AzureDevOpsClient.Shorten(test.FailureStackTrace, 4000),
             comment = Comment(test),
             runBy = _identity,
             testCase = pending.TestCaseId is { } id ? new { id = id.ToString(CultureInfo.InvariantCulture) } : null,
@@ -699,7 +556,7 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
             comment.Append(message);
         }
 
-        return Shorten(comment.ToString(), 4000);
+        return AzureDevOpsClient.Shorten(comment.ToString(), 4000);
     }
 
     private async Task AttachAsync(int resultId, PreceptTestReport test, CancellationToken cancellationToken)
@@ -719,8 +576,8 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
 
             var content = await File.ReadAllBytesAsync(artifact.Path, cancellationToken).ConfigureAwait(false);
 
-            using var response = await _client.PostAsJsonAsync(
-                Url($"test/runs/{_runId}/results/{resultId}/attachments", "7.1-preview.1"),
+            await _client.PostAsync(
+                _client.Url($"test/runs/{_runId}/results/{resultId}/attachments", "7.1-preview.1"),
                 new
                 {
                     stream = Convert.ToBase64String(content),
@@ -728,72 +585,12 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
                     comment = artifact.Description,
                     attachmentType = "GeneralAttachment",
                 },
-                Json,
                 cancellationToken).ConfigureAwait(false);
-
-            await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
         }
-    }
-
-    /// <summary>
-    /// A personal access token goes up as HTTP basic auth with an empty user name, which is how
-    /// every Azure DevOps REST client authenticates.
-    /// </summary>
-    private void Authenticate()
-    {
-        if (_client.DefaultRequestHeaders.Authorization is not null)
-        {
-            return;
-        }
-
-        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
-            "Basic",
-            Convert.ToBase64String(Encoding.ASCII.GetBytes($":{_settings.PersonalAccessToken}")));
-    }
-
-    private string Url(string path, string? apiVersion = null) =>
-        $"{_settings.OrganizationUrl!.TrimEnd('/')}/{_settings.Project}/_apis/{path}" +
-        $"?api-version={apiVersion ?? _settings.ApiVersion}";
-
-    private async Task<T?> PostAsync<T>(string url, object body, CancellationToken cancellationToken)
-    {
-        using var response = await _client.PostAsJsonAsync(url, body, Json, cancellationToken).ConfigureAwait(false);
-        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
-
-        return await response.Content.ReadFromJsonAsync<T>(Json, cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Fails with what Azure DevOps said. Its 401 for a token missing test-management scope arrives
-    /// as an HTML sign-in page rather than as JSON, so the body is worth having even when it is not
-    /// a message.
-    /// </summary>
-    private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
-    {
-        if (response.IsSuccessStatusCode)
-        {
-            return;
-        }
-
-        var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-
-        throw new InvalidOperationException(
-            $"Azure DevOps answered {(int)response.StatusCode} {response.ReasonPhrase} to " +
-            $"{response.RequestMessage?.Method} {response.RequestMessage?.RequestUri?.AbsolutePath}. {Shorten(body, 500)}");
     }
 
     private static string Timestamp(DateTimeOffset value) =>
         value.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
-
-    private static string? Shorten(string? value, int maxLength)
-    {
-        if (string.IsNullOrEmpty(value))
-        {
-            return null;
-        }
-
-        return value.Length <= maxLength ? value : string.Concat(value.AsSpan(0, maxLength), "…");
-    }
 
     private static void Require(string? value, string key)
     {
@@ -824,26 +621,4 @@ public sealed class AzureDevOpsReporter : IPreceptReporter, IDisposable
     private sealed record ConnectionData(Identity? AuthenticatedUser);
 
     private sealed record Identity(string? Id, string? ProviderDisplayName);
-
-    private sealed record TestPointList(TestPoint[]? Value);
-
-    private sealed record TestPoint(int Id, Reference? TestCaseReference);
-
-    private sealed record TestPlanDetails(Reference? RootSuite);
-
-    /// <summary>The Test Plan API writes its ids as numbers, unlike the older test API.</summary>
-    private sealed record Reference(int? Id);
-
-    private sealed record WorkItemList(WorkItem[]? Value);
-
-    /// <summary>
-    /// A work item read for its revision alone. The batch read answers with <c>rev</c> beside the
-    /// fields that were asked for, but which of the two carries it has moved between api-versions,
-    /// so both are read.
-    /// </summary>
-    private sealed record WorkItem(int Id, int? Rev, Dictionary<string, JsonElement>? Fields)
-    {
-        public int? Revision => Rev ?? (Fields?.TryGetValue("System.Rev", out var value) is true &&
-            value.TryGetInt32(out var revision) ? revision : null);
-    }
 }

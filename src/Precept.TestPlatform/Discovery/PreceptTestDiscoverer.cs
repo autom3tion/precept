@@ -1,6 +1,3 @@
-using System.Reflection;
-using Precept.Generated;
-
 namespace Precept.TestPlatform.Discovery;
 
 /// <summary>
@@ -51,10 +48,7 @@ internal static class PreceptTestDiscoverer
 
     private static PreceptTestClass BuildClass(Type type, PreceptSettings settings)
     {
-        const BindingFlags MemberFlags =
-            BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.FlattenHierarchy;
-
-        var methods = type.GetMethods(MemberFlags);
+        var methods = MethodsOf(type);
         var feature = type.GetCustomAttribute<TestSuiteAttribute>(inherit: true);
 
         var classIgnore = type.GetCustomAttribute<IgnoreAttribute>(inherit: true);
@@ -164,6 +158,24 @@ internal static class PreceptTestDiscoverer
     }
 
     /// <summary>
+    /// Every method of a class and its bases. Reflection leaves out the private methods of a base
+    /// class, and a hook or a test marked there would then never run, with nothing to say so.
+    /// </summary>
+    private static MethodInfo[] MethodsOf(Type type)
+    {
+        const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
+
+        var methods = new List<MethodInfo>(type.GetMethods(Any | BindingFlags.FlattenHierarchy));
+
+        for (var ancestor = type.BaseType; ancestor is not null && ancestor != typeof(object); ancestor = ancestor.BaseType)
+        {
+            methods.AddRange(ancestor.GetMethods(Any | BindingFlags.DeclaredOnly).Where(method => method.IsPrivate));
+        }
+
+        return [.. methods];
+    }
+
+    /// <summary>
     /// Works out where a test was written, so the platform can hand a test explorer somewhere to
     /// navigate to.
     /// <para>
@@ -232,8 +244,9 @@ internal static class PreceptTestDiscoverer
             if (found is not null)
             {
                 throw new InvalidOperationException(
-                    $"Type '{owner.FullName}' declares more than one [{typeof(TAttribute).Name}] hook " +
-                    $"('{found.Name}' and '{method.Name}').");
+                    $"Type '{owner.FullName}' has more than one [{typeof(TAttribute).Name}] hook " +
+                    $"('{found.DeclaringType?.Name}.{found.Name}' and '{method.DeclaringType?.Name}.{method.Name}'). " +
+                    "A hook in a base class counts, even a private one. Keep one and call the other from it.");
             }
 
             found = method;
@@ -245,6 +258,13 @@ internal static class PreceptTestDiscoverer
     private static void EnsureRunnable(MethodInfo method)
     {
         var returnType = method.ReturnType;
+        if (returnType == typeof(void) && method.IsDefined(typeof(AsyncStateMachineAttribute), inherit: false))
+        {
+            throw new InvalidOperationException(
+                $"Method '{method.DeclaringType?.FullName}.{method.Name}' is async void. " +
+                "Return Task or ValueTask so Precept can await the test or hook and report failures.");
+        }
+
         var isAwaitable =
             returnType == typeof(void) ||
             returnType == typeof(Task) ||

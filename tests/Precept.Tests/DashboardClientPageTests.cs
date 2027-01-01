@@ -1,7 +1,5 @@
 extern alias client;
 
-using Precept.Dashboard;
-using Precept.Dashboard.Projects;
 using ArtifactIcons = client::Precept.Dashboard.Client.Attachments.ArtifactIcons;
 using ArtifactInfo = client::Precept.Dashboard.Client.Attachments.ArtifactInfo;
 using ArtifactKind = client::Precept.Dashboard.Client.Attachments.ArtifactKind;

@@ -1,15 +1,10 @@
-using System.ComponentModel;
-using ModelContextProtocol.Server;
-using Precept.Mcp.Diagnostics;
-using Precept.Tooling.Projects;
-
 namespace Precept.Mcp.Tools;
 
 /// <summary>Whole-project inspection.</summary>
 [McpServerToolType]
 internal static class DiagnosticsTools
 {
-    [McpServerTool(Name = "precept_diagnose_project")]
+    [McpServerTool(Name = "precept_diagnose_project", ReadOnly = true)]
     [Description("""
         Inspects a Precept test project for configuration faults that do not report themselves.
 

@@ -1,7 +1,3 @@
-using System.Text.Json;
-using Precept.Dashboard;
-using Precept.Dashboard.Projects;
-
 namespace Precept.Tests;
 
 [TestSuite("Test lister")]

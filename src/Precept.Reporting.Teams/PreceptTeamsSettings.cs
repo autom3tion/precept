@@ -1,5 +1,3 @@
-using Microsoft.Extensions.DependencyInjection;
-
 namespace Precept.Reporting.Teams;
 
 /// <summary>When a run is worth a message.</summary>

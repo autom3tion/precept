@@ -12,8 +12,8 @@ the file is found, overlaid and overridden. This page is the inventory.
 
 Two things to know before reading it:
 
-- **A section is only read if the module that owns it is registered.** A `Web` block in a project
-  that never calls `AddPreceptWeb()` is read by nothing and reports nothing. See
+- **A section is only read if the module that owns it is registered.** In a project
+  that never calls `AddPreceptWeb()`, nothing reads a `Web` block and nothing says so. See
   [where a section comes from](configuration.md#where-a-section-comes-from).
 - **Every key here can also come from the environment.** That is how a pipeline overrides a run and
   how a credential stays out of source control. `Web:Headless` is `PRECEPT_WEB__HEADLESS`.

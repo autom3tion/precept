@@ -1,7 +1,5 @@
 extern alias client;
 
-using Precept.Dashboard;
-using Precept.Dashboard.Projects;
 using ICommandChannel = client::Precept.Dashboard.Client.Connection.ICommandChannel;
 using PageMessages = client::Precept.Dashboard.Client.Wire.PageMessages;
 using ProjectRuns = client::Precept.Dashboard.Client.Catalog.ProjectRuns;
@@ -293,6 +291,7 @@ public class DashboardClientHistoryTests
         Check.Equal(TestStatus.Passed, RecentRuns.Verdict(Past("d", 4, 0, skipped: 1)), "a skip beside passes is still a pass");
         Check.Equal(TestStatus.Stopped, RecentRuns.Verdict(Past("e", 5, 0, finished: false)), "a run that ended without finishing is not a pass, whatever it had counted");
         Check.Equal(TestStatus.Idle, RecentRuns.Verdict(Past("f", 0, 0)), "a run of no tests");
+        Check.Equal(TestStatus.Failed, RecentRuns.Verdict(Past("g", 5, 0) with { Detail = "[AfterSuite] threw" }), "a finished run with something to say failed outside its tests");
     }
 
     [Test("The strip of recent runs says in words what its colours show")]

@@ -1,8 +1,3 @@
-using Microsoft.Testing.Platform.CommandLine;
-using Microsoft.Testing.Platform.Extensions;
-using Microsoft.Testing.Platform.Extensions.CommandLine;
-using Precept.Dashboard;
-
 namespace Precept.TestPlatform;
 
 /// <summary>
@@ -29,6 +24,7 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
 
     private VariablesFileResult? _variables;
     private SavedVariables? _saved;
+    private IReadOnlySet<string>? _testIds;
 
     // The platform's own option; the listing file is written only by a listing.
     private const string ListTestsOption = "list-tests";
@@ -78,8 +74,8 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
 
         new CommandLineOption(
             TestsFileOption,
-            "Run only the tests whose ids are listed in this file, one per line. Combines with " +
-            "--precept-filter.",
+            "Run only the tests whose ids are listed in this file, one per line. An id with a " +
+            "line break is written as a JSON string. Combines with --precept-filter.",
             ArgumentArity.ExactlyOne,
             isHidden: false),
 
@@ -187,18 +183,8 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
     internal static string? ReadListTestsJson(ICommandLineOptions options) => TryReadValue(options, ListTestsJsonOption);
 
     /// <summary>Reads the set of test ids to run from the parsed command line, if one was supplied.</summary>
-    internal static IReadOnlySet<string>? ReadTestsFile(ICommandLineOptions options)
-    {
-        if (TryReadValue(options, TestsFileOption) is not { } path)
-        {
-            return null;
-        }
-
-        return File.ReadAllLines(path)
-            .Select(line => line.Trim())
-            .Where(line => line.Length > 0)
-            .ToHashSet(StringComparer.Ordinal);
-    }
+    internal IReadOnlySet<string>? ReadTestsFile(ICommandLineOptions options) =>
+        TryReadValue(options, TestsFileOption) is { } path ? _testIds ?? TestIdsFile.Read(path) : null;
 
     private static string? TryReadValue(ICommandLineOptions options, string name) =>
         options.TryGetOptionArgumentList(name, out var arguments) && arguments.Length > 0
@@ -242,8 +228,22 @@ public sealed class PreceptCommandLineProvider : ICommandLineOptionsProvider
         return ValidationResult.ValidTask;
     }
 
-    private static Task<ValidationResult> ValidateTestsFile(string value) =>
-        File.Exists(value)
-            ? ValidationResult.ValidTask
-            : ValidationResult.InvalidTask($"'{value}' does not exist.");
+    private Task<ValidationResult> ValidateTestsFile(string value)
+    {
+        if (!File.Exists(value))
+        {
+            return ValidationResult.InvalidTask($"'{value}' does not exist.");
+        }
+
+        try
+        {
+            // Kept for the run, for the reason the variables are: a pipe is empty the second time.
+            _testIds = TestIdsFile.Read(value);
+            return ValidationResult.ValidTask;
+        }
+        catch (Exception ex) when (ex is FormatException or IOException or UnauthorizedAccessException)
+        {
+            return ValidationResult.InvalidTask($"'{value}' cannot be read: {ex.Message}");
+        }
+    }
 }

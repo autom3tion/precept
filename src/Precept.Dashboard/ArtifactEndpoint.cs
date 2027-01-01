@@ -1,8 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.StaticFiles;
-using Precept.Dashboard.History;
-
 namespace Precept.Dashboard;
 
 /// <summary>Serves a file a run reported as a test's artifact, and nothing else.</summary>

@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace Precept.Tooling.Projects;
 
 /// <summary>One place the environment could have come from, and what it said.</summary>
@@ -16,8 +14,8 @@ internal sealed record EnvironmentCandidate(string Source, string? Value, string
 /// Not a call into <c>PreceptSettings.ResolveEnvironment</c>, deliberately: that reads the build
 /// property through <see cref="AppContext"/>, which in this process is the MCP server's own
 /// <c>runtimeconfig.json</c> and never the target project's. The order below has to match Core's,
-/// and the one thing that keeps it honest is that both are documented in the same place — see the
-/// configuration section of the root README.
+/// and the one thing that keeps it honest is that both are documented in the same place, on
+/// <c>docs/site/environments.md</c>.
 /// </remarks>
 internal static class EnvironmentResolution
 {

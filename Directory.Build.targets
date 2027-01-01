@@ -1,0 +1,64 @@
+<Project>
+
+  <!--
+    A breaking change to a package's public API fails the pack. Every library package is compared
+    with the same package as it was last published at the version below; additions are allowed,
+    except to an interface whose implementers would no longer compile. A renamed parameter counts as a
+    break too, because a caller may have named it. That rule is off unless asked for.
+
+    In a targets file because Directory.Build.props is read before a project has said whether it is
+    packable. The two tools and the templates are left out: nobody compiles against them.
+
+    A package that has never been published has nothing to be compared with, and restore fails looking
+    for it. Set EnablePackageValidation to false in its own project until its first release.
+
+    The baseline is moved by hand, after a major release: a break that release made on purpose stops
+    being news. eng/set-version.sh leaves it alone. Following every release would let a break through
+    as soon as one had shipped.
+  -->
+  <PropertyGroup Condition="'$(IsPackable)' == 'true' And '$(PackAsTool)' != 'true' And '$(PackageType)' != 'Template' And '$(EnablePackageValidation)' != 'false'">
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <ApiCompatEnableRuleCannotChangeParameterName>true</ApiCompatEnableRuleCannotChangeParameterName>
+    <PackageValidationBaselineVersion>0.16.0</PackageValidationBaselineVersion>
+  </PropertyGroup>
+
+  <!--
+    Precept.Core carries the analyzer that reports an assertion nobody awaits, and hardly any project
+    references Precept.Core itself. By default pack writes exclude="Build,Analyzers" on a dependency.
+    The .NET 10 SDK hands a transitive package's analyzers to the compiler all the same, but a
+    published package cannot be corrected on the day an SDK starts to honour what it says, and the
+    rule would then be gone without a word. So the packages say what is meant.
+  -->
+  <ItemGroup Condition="'$(IsPackable)' == 'true'">
+    <ProjectReference Update="@(ProjectReference)">
+      <PrivateAssets Condition="'%(Filename)' == 'Precept.Core'">contentfiles;build</PrivateAssets>
+    </ProjectReference>
+  </ItemGroup>
+
+  <!--
+    The test platform creates its results directory on every start, even to list tests, and under
+    `dotnet test` the default is TestResults in the working directory: an empty folder in the
+    repository root after every run. An explicit results-directory option still wins.
+
+    Generated, so that no test project keeps a testconfig.json for it. A project that has one of its
+    own is left alone. The platform's TestingPlatformCommandLineOptionDefault item looks made for
+    this, but 2.5.2 does not read it when it creates the directory. After the copy, because the
+    platform's own targets remove a config file they did not write before it.
+  -->
+  <Target Name="PreceptRepoResultsDirectory"
+          AfterTargets="CopyFilesToOutputDirectory"
+          Condition="'$(IsTestingPlatformApplication)' == 'true' And !Exists('$(MSBuildProjectDirectory)/testconfig.json')">
+    <PropertyGroup>
+      <_ResultsDirectory>$(MSBuildThisFileDirectory.Replace('\', '/'))artifacts/test-results</_ResultsDirectory>
+      <_ResultsConfigFile>$(OutDir)$(AssemblyName).testconfig.json</_ResultsConfigFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_ResultsConfigFile)"
+                      Lines="{ &quot;platformOptions&quot;: { &quot;resultDirectory&quot;: &quot;$(_ResultsDirectory)&quot; } }"
+                      Overwrite="true"
+                      WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <FileWrites Include="$(_ResultsConfigFile)" />
+    </ItemGroup>
+  </Target>
+
+</Project>

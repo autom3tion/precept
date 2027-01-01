@@ -1,5 +1,8 @@
 # Assertions
 
+An assertion says what a test expects. In Precept every one has the same shape, whether it checks a number,
+a response or an element that is still loading:
+
 ```csharp
 await Assert.That(order.Total).ToBeEqualAsync(42.00m);
 ```
@@ -18,6 +21,38 @@ sentence also covers an element that is not on the page *yet*, and a job that fi
 The waiting lives inside the assertion instead of in a sleep in front of it, and the caller does not
 have to know which kind it wrote.
 
+## A missing await
+
+An assertion that is not awaited cannot fail the test: the failure ends up in a task that nobody looks
+at. The build reports one as `PRECEPT001`, in any kind of method:
+
+```csharp
+[Test]
+public void Total() => Assert.That(order.Total).ToBeEqualAsync(42m);              // warning PRECEPT001
+
+[Test]
+public async Task Total() => await Assert.That(order.Total).ToBeEqualAsync(42m);
+```
+
+The rule comes with `Precept.Core`, so every test project has it and there is nothing to install. It
+covers `Assert.Eventually`, `Assert.MultipleAsync`, the assertions of every module and
+[the ones you write](#writing-your-own). In an `async` method the compiler adds its own warning,
+CS4014.
+
+It says nothing about an assertion whose task you use: one you await, return, assign or pass to
+something like `Task.WhenAll`. It does not follow the task from there, so a variable that is never
+awaited is not reported. Writing `_ = Assert.That(…)…` counts as assigning, and turns the warning off
+for that line.
+
+It is a warning, so it breaks the build only in a project that
+[treats warnings as errors](upgrading.md#assertions-without-await). To make it an error everywhere, add
+this to `.editorconfig`:
+
+```ini
+[*.cs]
+dotnet_diagnostic.PRECEPT001.severity = error
+```
+
 ## What ships
 
 | | |
@@ -27,7 +62,7 @@ have to know which kind it wrote.
 | `IComparable` | `ToBeGreaterThanAsync(x)`, `ToBeGreaterThanOrEqualAsync(x)`, `ToBeLessThanAsync(x)`, `ToBeLessThanOrEqualAsync(x)`, `ToBeInRangeAsync(a, b)` |
 | `string` | `ToContainAsync(s)`, `ToStartWithAsync(s)`, `ToEndWithAsync(s)`, `ToMatchAsync(pattern)`, `ToBeEmptyAsync()` |
 | Collections | `ToContainAsync(item)`, `ToHaveCountAsync(n)`, `ToBeEmptyAsync()`, `ToOnlyContainAsync(predicate, "be …")` |
-| Actions | `ToThrowAsync<TException>()` (returns the exception), `ToCompleteAsync()` |
+| Actions | `ToThrowAsync<TException>()` (returns the exception), `ToCompleteAsync()`, [`ToPassAsync()`](#retrying-several-steps-together) |
 
 Modifiers go in front of the assertion:
 
@@ -63,8 +98,8 @@ await Assert.Eventually(() => Db.ScalarAsync<long>("select count(*) from outbox 
 ```
 
 Every assertion works with `Eventually`, because the waiting belongs to the subject, not to the
-expectation. A function that throws counts as "not there yet" and is retried. If the deadline passes,
-that exception becomes the failure's cause. The defaults are in `precept.json`:
+expectation. A function that throws counts as "not there yet" and is retried, a request that timed out
+included. If the deadline passes, that exception becomes the failure's cause. The defaults are in `precept.json`:
 
 ```json
 {
@@ -74,6 +109,40 @@ that exception becomes the failure's cause. The defaults are in `precept.json`:
   }
 }
 ```
+
+### Retrying several steps together
+
+When several checks have to hold at the same moment, put them in a block. `ToPassAsync` runs the
+whole block again until it gets to the end without failing:
+
+```csharp
+await Assert.That(async () =>
+{
+    var order = await Rest.Get($"/orders/{id}").SendAsync();
+
+    await Assert.That(order).ToHaveJsonValueAsync("state", "Shipped");
+    await Assert.That(order).ToHaveJsonValueAsync("carrier", "DHL");
+})
+.Within(TimeSpan.FromSeconds(30))
+.ToPassAsync();
+```
+
+The block runs several times, so let it only read and check. A step in it that creates an order
+creates one on every attempt.
+
+It uses the same two settings as `Eventually`. The time limit is checked between attempts and does
+not interrupt one. A [web assertion](#on-a-page) in the block waits up to 5 seconds by itself, which is
+the whole default limit, so give a block that has one a longer `.Within(…)`.
+
+If the time runs out, the failure says how often the block was tried, and below that how the last
+attempt failed:
+
+```
+Expected the block to pass, but found it still failing after 58 attempts in 30 s.
+```
+
+Any exception counts as a failed attempt, except one that skips the test or marks it pending or
+inconclusive. `.Not` does not work with `ToPassAsync`; negate the assertion inside the block instead.
 
 ## On a page
 
@@ -134,8 +203,12 @@ retry:
 ```
 Expected the heading to have the text "Sign out", but found 'Sign in'.
 Because the page has loaded.
+Locator:  Locator("#heading")
+Expected: "Sign out"
+Timeout:  700ms
+
 Call log:
-  - Expect "ToHaveTextAsync" with timeout 700ms
+  - Expect "ToHaveTextAsync" Locator("#heading") with timeout 700ms
   - waiting for Locator("#heading")
     8 × locator resolved to <h1 id="heading">Sign in</h1>
       - unexpected value "Sign in"

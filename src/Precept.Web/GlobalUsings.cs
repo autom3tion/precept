@@ -1,0 +1,10 @@
+global using System.Buffers.Binary;
+global using System.Collections.Concurrent;
+global using System.Globalization;
+global using System.Runtime.CompilerServices;
+global using System.Text;
+global using System.Text.Json;
+global using System.Text.RegularExpressions;
+global using Microsoft.Extensions.DependencyInjection;
+global using Microsoft.Playwright;
+global using Precept.Assertions;

@@ -56,6 +56,10 @@
             {
                 <span class="faint small">@(context.Detail ?? "Did not finish")</span>
             }
+            else if (context.Detail is not null)
+            {
+                <span class="failed-text small" title="@context.Detail">@RunText.FailedOutside</span>
+            }
         </MudTd>
         <MudTd DataLabel="Duration" Class="history-number">@CatalogText.Duration(RunText.Duration(context))</MudTd>
         <MudTd DataLabel="When" Class="history-number"><span title="@context.StartTime.ToLocalTime().ToString("f", CultureInfo.InvariantCulture)">@CatalogText.Ago(context.StartTime, Now)</span></MudTd>

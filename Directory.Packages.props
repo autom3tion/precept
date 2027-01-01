@@ -9,6 +9,15 @@
     <PackageVersion Include="Microsoft.SourceLink.GitHub" Version="10.0.401" />
   </ItemGroup>
 
+  <!--
+    The compiler of the first .NET 10 SDK, and the oldest one a consumer can have. An analyzer built
+    against a newer one is not loaded by an older compiler: a warning, and no analysis. So this version
+    is not moved along with the others.
+  -->
+  <ItemGroup Label="Analyzers">
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
+  </ItemGroup>
+
   <ItemGroup Label="Docs">
     <PackageVersion Include="Markdig" Version="1.6.0" />
   </ItemGroup>
@@ -16,6 +25,7 @@
   <ItemGroup Label="Test platform">
     <PackageVersion Include="Microsoft.Testing.Platform" Version="2.5.2" />
     <PackageVersion Include="Microsoft.Testing.Platform.MSBuild" Version="2.5.2" />
+    <PackageVersion Include="Microsoft.Testing.Extensions.HtmlReport" Version="2.5.2" />
     <PackageVersion Include="Microsoft.Testing.Extensions.TrxReport" Version="2.5.2" />
     <PackageVersion Include="Microsoft.Testing.Extensions.TrxReport.Abstractions" Version="2.5.2" />
   </ItemGroup>
@@ -43,6 +53,7 @@
   <ItemGroup Label="MCP">
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
     <PackageVersion Include="ModelContextProtocol" Version="2.4.0" />
+    <PackageVersion Include="System.Reflection.MetadataLoadContext" Version="10.0.16" />
   </ItemGroup>
 
   <!--
@@ -57,7 +68,7 @@
   </ItemGroup>
 
   <ItemGroup Label="Modules">
-    <PackageVersion Include="Microsoft.Playwright" Version="1.65.1" />
+    <PackageVersion Include="Microsoft.Playwright" Version="1.66.1" />
     <PackageVersion Include="Grpc.Net.Client" Version="2.85.0" />
     <PackageVersion Include="Grpc.Tools" Version="2.85.0" />
     <PackageVersion Include="Google.Protobuf" Version="3.35.1" />

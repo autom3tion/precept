@@ -1,5 +1,3 @@
-using System.Text.RegularExpressions;
-
 namespace Precept.Dashboard.Client.Attachments;
 
 /// <summary>How the page can show a file a test attached.</summary>

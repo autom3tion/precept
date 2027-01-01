@@ -278,7 +278,9 @@ main { min-width: 0; padding: 2.25rem 0 4rem; }
 
 /* ---------- prose ---------- */
 
-.prose { max-width: var(--measure); }
+/* A setting or a package name longer than a phone is wide would push the whole page sideways. */
+.prose { max-width: var(--measure); overflow-wrap: break-word; }
+.pager a { overflow-wrap: anywhere; }
 
 .prose h1 {
   margin: 0 0 1.25rem;
@@ -334,6 +336,10 @@ main { min-width: 0; padding: 2.25rem 0 4rem; }
   white-space: nowrap;
 }
 
+@media (max-width: 40rem) {
+  .prose :not(pre, td) > code { white-space: normal; }
+}
+
 .prose pre {
   position: relative;
   margin: 0 0 1.35rem;
@@ -357,6 +363,19 @@ main { min-width: 0; padding: 2.25rem 0 4rem; }
   color: var(--text-faint);
   pointer-events: none;
 }
+
+/* A diagram is drawn by the builder; only its look is decided here. The font sizes are the ones
+   Diagram.cs measures text with. */
+.diagram { margin: 0 0 1.35rem; overflow-x: auto; }
+.diagram svg { display: block; margin: 0 auto; font-family: var(--sans); }
+.diagram text { text-anchor: middle; }
+.d-box { fill: var(--bg-soft); stroke: var(--line); }
+.d-store { fill: var(--brand-soft); stroke: var(--brand); }
+.d-rim { fill: none; stroke: var(--brand); }
+.d-line { fill: none; stroke: var(--text-faint); stroke-width: 1.4; }
+.d-head { fill: var(--text-faint); }
+.d-title { font-size: 14px; font-weight: 600; fill: var(--text); }
+.d-detail, .d-label { font-size: 12.5px; fill: var(--text-soft); }
 
 .tok-comment { color: var(--tok-comment); font-style: italic; }
 .tok-str     { color: var(--tok-str); }
@@ -417,6 +436,13 @@ main { min-width: 0; padding: 2.25rem 0 4rem; }
 .cards span { font-size: .875rem; color: var(--text-soft); }
 
 /* ---------- pager and footer ---------- */
+
+.moved {
+  margin-top: 3rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+  font-size: .85rem;
+}
 
 .pager {
   display: flex;
@@ -492,7 +518,7 @@ dialog.search::backdrop { background: rgb(15 15 25 / 45%); backdrop-filter: blur
 }
 .results a:hover, .results a:focus, .results .selected a { background: var(--brand-soft); outline: none; }
 .results .r-title { font-weight: 580; }
-.results .r-group { font-size: .72rem; color: var(--text-faint); text-transform: uppercase; letter-spacing: .05em; }
+.results .r-group { display: block; font-size: .72rem; color: var(--text-faint); text-transform: uppercase; letter-spacing: .05em; }
 .results .r-text { display: block; font-size: .82rem; color: var(--text-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .results mark { background: color-mix(in srgb, var(--brand) 28%, transparent); color: inherit; border-radius: 3px; }
 

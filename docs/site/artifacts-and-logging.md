@@ -1,5 +1,8 @@
 # Artifacts and logging
 
+When a test fails on a build agent, its log and its files are all you have. This page says how to write
+both from a test, and where they end up.
+
 `PreceptTestContext.Current` is the running test's context. It is ambient and flows across `await`, so any code the test calls can reach it. It has three jobs:
 
 - `Log(...)` writes a line to the test's output.
@@ -14,7 +17,7 @@
 PreceptTestContext.Current?.RegisterVerification(() => session.VerifyNoErrorsAsync());
 ```
 
-Use it for a verdict a module reaches on the test's behalf: a console error the page logged after the last assertion, or a request that failed after the test was already done. `Precept.Web` uses it for [`FailOnConsoleErrors` and `FailOnPageErrors`](browsers.md#what-the-page-says-about-itself).
+Use it for a verdict a module reaches on the test's behalf: a console error the page logged after the last assertion, or a request that failed after the test was already done. `Precept.Web` uses it for [`FailOnConsoleErrors` and `FailOnPageErrors`](browser-recordings.md#what-the-page-says-about-itself).
 
 Checks run in the order they were registered, before anything registered for disposal is disposed, so a check still has the page or connection it is checking. The outcome is settled before disposal, so a failure decided here still gets the module's failure screenshot and trace. A test that already failed keeps its own failure, and the check's failure is logged instead. The first thing to go wrong is the one worth reporting.
 
@@ -40,13 +43,20 @@ passed Adding two numbers (105ms)
     -> done: CalculatorSteps.WhenIPressAdd() (0.0s)
 ```
 
-Anything a step logs itself lands in the right place in that sequence. Under `dotnet test` the same flags work for failing and skipped tests, but the SDK's own logger never lists passing ones, so a passing scenario's steps are only in the TRX and the reporters. Whether successful steps are traced at all is Reqnroll's setting, `TraceSuccessfulSteps` in the `Reqnroll` section of `precept.json`.
+Anything a step logs itself lands in the right place in that sequence.
+
+Under `dotnet test` the same flags work for failing and skipped tests. The SDK's own logger never lists
+passing ones, so a passing scenario's steps are only in the TRX and the reporters. Whether successful steps are traced at all is Reqnroll's setting, `TraceSuccessfulSteps` in the `Reqnroll` section of `precept.json`.
 
 ## Where files go
 
-Each test writes into its own directory under `ArtifactDirectory`. The directory is named after the test but kept short on purpose: Windows caps a full path at 260 characters, and past that an artifact is still written but the TRX writer's copy of it fails with "attachment not found".
+Each test writes into its own directory under `ArtifactDirectory`. The directory is named after the test, with a short hash of its ID at the end, so two tests never share one, not even two rows that differ only in a character a path cannot hold. The hash is the same in every run. The name is kept short on purpose: Windows caps a full path at 260 characters, and past that an artifact is still written but the TRX writer's copy of it fails with "attachment not found".
 
-The directory is created the first time something asks for a path inside it. A module that records on failure does that before the test runs, so a passing test is left with an empty directory, and that is removed once the test is over. What survives a run is one directory per test that produced a file, which is what a pipeline publishing the root should ship. A [retried](execution-model.md#retries-timeouts-and-reporting) test's reruns write into `attempt-2`, `attempt-3` and so on under the test's directory, so the first attempt's files survive.
+The directory is created the first time something asks for a path inside it. A module that records on failure does that before the test runs. A passing test is then left with an
+empty directory, which is removed once the test is over. What survives a run is one directory per test
+that produced a file, so a pipeline can publish the root as it is.
+
+A [retried](execution-model.md#retries-timeouts-and-reporting) test's reruns write into `attempt-2`, `attempt-3` and so on under the test's directory, so the first attempt's files survive.
 
 ## What reaches the TRX
 
@@ -60,7 +70,15 @@ Recorded files are reported to the platform as file artifacts of the test that p
     publishRunAttachments: true
 ```
 
-Precept implements the platform's `ITrxReportCapability`, so a TRX also carries the declaring class name, the test's categories as `<TestCategory>` entries, the lines it logged as `<StdOut>`, and its failure split into `<ErrorInfo><Message>` and `<StackTrace>`.
+Precept implements the platform's `ITrxReportCapability`, so a TRX also carries:
+
+- the declaring class name
+- the test's categories, as `<TestCategory>` entries
+- the lines it logged, as `<StdOut>`
+- its failure, split into `<ErrorInfo><Message>` and `<StackTrace>`
+
+An [HTML report](running.md#html-and-trx-reports) carries the same log and failure, but only the paths of
+the recorded files.
 
 ## The run record
 
@@ -69,11 +87,12 @@ example `bin/Debug/net10.0/PreceptRuns`. Each run gets a folder there named afte
 
 | File | What it holds |
 | --- | --- |
-| `run.json` | The run: its environment, start and end time, and how many tests passed, failed and were skipped. |
+| `run.json` | The run: its environment, start and end time, and how many tests passed, failed and were skipped, and what failed the run outside its tests. |
 | `results.jsonl` | One line per finished test: its name, outcome, duration, attempts, failure, log and the paths of its files. |
 
-The record is for tools that show runs. You do not need to read it or configure it. The
-[dashboard](dashboard.md#history) copies a finished run's results into its own history, so a record
+The record is for tools that show runs. You do not need to read it or configure it. A
+[coding agent](coding-agents.md#the-mcp-server) reads the newest ones through the MCP server. The
+[dashboard](dashboard-runs.md#history) copies a finished run's results into its own history, so a record
 that a clean build removes is not the end of the run.
 
 - It is not written on a build agent, or when the `Dashboard` setting is `Never`. See

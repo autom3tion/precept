@@ -21,7 +21,7 @@ Precept ships as a set of NuGet packages. Pick the ones for what you are testing
 
 `Precept.Core` is published too. Reference it directly only for a library of shared step definitions
 or helpers that must not depend on the runner, or for a
-[reporter of your own](reporting.md#writing-a-reporter).
+[reporter of your own](writing-a-reporter.md#writing-a-reporter).
 
 ## A complete test project
 
@@ -82,7 +82,7 @@ dotnet tool install --global Precept.Mcp
 
 Point an MCP client at the `precept-mcp` command, or at `dnx Precept.Mcp` to run it without
 installing anything. See [`Precept.Mcp`](Precept.Mcp.md) and
-[Working with a coding agent](coding-agents.md) for the skills and the Copilot agent that go with it.
+[Working with a coding agent](coding-agents.md) for what else an agent can use.
 
 The tool bundles its own copy of `Precept.Core`, so it answers from *its* version rather than the
 project's. A global install is one version for the whole machine, so it can answer a second
@@ -92,40 +92,5 @@ repository with the first one's rules. Every answer names the version behind it,
 
 ## Upgrading
 
-Move every `Precept.*` package to the new version at once. They are released together and a mixed
-set is not supported.
-
-While the major version is 0, a minor release may rename an API or a setting. Plan for a short pass
-over the suite rather than a version bump on its own.
-
-Start with the [release notes](release-notes.md). The entries between the version you reference and
-the one you are moving to say which areas changed, which is where to look hardest. They narrow the
-search rather than end it: an entry names a change, not every line it touched.
-
-After the bump, three things tell you what changed. Work through all of them:
-
-| Check | Finds |
-| --- | --- |
-| Build the solution | Types and members that were renamed or removed. |
-| Compare every settings file against [the schema](precept.schema.json) | Keys the new version no longer knows. |
-| Compare the values you rely on against the [settings reference](settings-reference.md) | Defaults that moved. |
-
-The middle one is the one to be deliberate about. A `precept.json` key that no longer exists is not
-an error and is not underlined in an editor — the schema accepts [your own sections](configuration.md#configuration)
-and cannot tell them from a mistake. The key simply stops doing anything, and the suite keeps
-passing with the setting ignored.
-
-Update the tooling in the same change, so it describes the version you now reference:
-
-```bash
-npx skills add autom3tion/precept-skills
-dotnet tool update --global Precept.Mcp
-```
-
-`precept_diagnose_project` reports a server that could disagree with the project as `PMCP008`. Run
-it after the upgrade, then run the suite.
-
-If `.feature` files stop producing tests, delete every `*.feature.cs` and rebuild. Reqnroll caches
-the generated code against the feature file, so a new generator does not regenerate anything by
-itself. See [Working with a coding agent](coding-agents.md) for the `precept-upgrading` skill, which
-walks an agent through all of this.
+Move every `Precept.*` package to the new version at once: they are released together, and a mixed
+set is not supported. [Upgrading](upgrading.md) says what to check afterwards.

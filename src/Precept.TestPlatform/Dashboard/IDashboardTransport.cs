@@ -1,5 +1,3 @@
-using Precept.Dashboard;
-
 namespace Precept.TestPlatform.Dashboard;
 
 /// <summary>A connection to a tool following the run, as the feed sees it. An interface so it can be tested with no pipe.</summary>

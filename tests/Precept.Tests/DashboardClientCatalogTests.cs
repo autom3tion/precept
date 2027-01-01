@@ -1,9 +1,5 @@
 extern alias client;
 
-using Microsoft.AspNetCore.Components;
-using Microsoft.JSInterop;
-using Precept.Dashboard;
-using Precept.Dashboard.Projects;
 using AddFolderModel = client::Precept.Dashboard.Client.Catalog.AddFolderModel;
 using BrowserPage = client::Precept.Dashboard.Client.Browser.BrowserPage;
 using CatalogText = client::Precept.Dashboard.Client.Catalog.CatalogText;
@@ -479,6 +475,10 @@ public class DashboardClientCatalogTests
         ]);
         Check.Equal("4 projects · 1,046 tests · 1 passing · 1 failing · 2 not run yet", line, "counted from each project's latest run");
         Check.Equal("1 project · 8 tests · 1 not run yet", CatalogText.Overview([With("c", 8, null)]), "only what there is, and one project is not 'projects'");
+        Check.Equal(
+            "1 project · 8 tests · 1 failing",
+            CatalogText.Overview([With("e", 8, new LastRun(8, 0, 0, at, FailedOutsideTests: true))]),
+            "a run that failed outside its tests is failing, although they all passed");
         Check.Equal("", CatalogText.Overview([]), "nothing to say about none");
     }
 

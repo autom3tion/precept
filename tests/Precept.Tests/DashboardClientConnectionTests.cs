@@ -1,8 +1,5 @@
 extern alias client;
 
-using Microsoft.AspNetCore.Components;
-using Microsoft.JSInterop;
-using Precept.Dashboard;
 using BrowserPage = client::Precept.Dashboard.Client.Browser.BrowserPage;
 using ConnectionState = client::Precept.Dashboard.Client.Connection.ConnectionState;
 using DashboardConnection = client::Precept.Dashboard.Client.Connection.DashboardConnection;

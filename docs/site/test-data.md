@@ -128,9 +128,11 @@ value it produced is remembered under that name for the rest of the scope:
 
 Both fields carry the same six digits, and a step that resolves `"{{digits:6#code}}"` gets them too.
 
-Stability is what makes generated values usable. Within one scenario, `Get<Client>("new")` returns
-the same client every time, so the `{{unique}}` in the name and the one in the email agree, and
-every step sees what the first one created. `New<Client>("new")` deliberately breaks that: it reads
+Stability is what makes generated values usable. Within one scenario, `Get<Client>("new")` returns the
+same client every time. The `{{unique}}` in the name and the one in the email agree, and every step sees
+what the first one created.
+
+`New<Client>("new")` deliberately breaks that: it reads
 another one, with its own generated values, which is how a scenario gets two different customers.
 
 A retry generates fresh values, because a test that failed on a duplicate key needs its rerun to
@@ -233,7 +235,7 @@ A `When` and a `Then` that both resolve `"Autotest_{{unique}}"` name the same br
 
 The step does the resolving, on purpose. A step argument reaches its definition exactly as the
 feature file wrote it. An `int`, a `DateTime` or a table bound to objects goes through Reqnroll's own
-conversion untouched, and a system under test with a `{{` syntax of its own is never surprised.
+conversion untouched. A system under test with a `{{` syntax of its own is not affected either.
 
 When the expanded value is a number or a date rather than text, `Resolve<T>` reads it as one.
 `Value<T>` does the same for a path in a data file:

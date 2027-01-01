@@ -1,0 +1,13 @@
+global using System.Globalization;
+global using System.Net;
+global using System.Runtime.CompilerServices;
+global using System.Text;
+global using System.Text.Json;
+global using System.Text.RegularExpressions;
+global using Markdig;
+global using Markdig.Extensions.AutoIdentifiers;
+global using Markdig.Renderers;
+global using Markdig.Renderers.Html;
+global using Markdig.Syntax;
+global using Markdig.Syntax.Inlines;
+global using Precept.DocsBuilder;

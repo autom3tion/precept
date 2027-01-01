@@ -1,7 +1,3 @@
-using System.Diagnostics;
-using System.Globalization;
-using System.Text;
-
 namespace Precept.Assertions;
 
 /// <summary>
@@ -44,7 +40,9 @@ internal static class AssertionRunner
                 var value = await subject.GetValueAsync(cancellationToken).ConfigureAwait(false);
                 outcome = await expectation.EvaluateAsync(value, context).ConfigureAwait(false);
             }
-            catch (Exception ex) when (subject.Polls && ex is not OperationCanceledException)
+            // A cancellation that is not the test's own is retried: HttpClient reports a timeout as one.
+            catch (Exception ex) when (subject.Polls &&
+                (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
             {
                 // While waiting for a state, a provider that throws is a state the system has not
                 // reached yet — a service still starting, a row not written. It only becomes the
@@ -74,7 +72,7 @@ internal static class AssertionRunner
     /// Settings for the running test, or built-in defaults outside a test — an assertion in an
     /// assembly-level hook, or in a unit test over an assertion of your own.
     /// </summary>
-    private static PreceptAssertionSettings Settings =>
+    internal static PreceptAssertionSettings Settings =>
         (PreceptTestContext.Current?.Services.GetService(typeof(PreceptSettings)) as PreceptSettings)?.Assertions
             ?? Fallback;
 

@@ -1,5 +1,3 @@
-using Precept.Dashboard;
-
 namespace Precept.TestPlatform.Dashboard;
 
 /// <summary>What the registry needs from a connected dashboard. The feed provides it; tests fake it.</summary>

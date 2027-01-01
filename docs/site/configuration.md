@@ -35,9 +35,10 @@ file the project already gives `CopyToOutputDirectory` is left alone either way.
 
 You do not have to write the first one. A project that builds with no `precept*.json` gets a
 commented `precept.json` from the package, created and copied to the output directory in that same
-build. From then on it is yours to edit and commit. The file is only written when the project has no
-`precept*.json` at all, so an existing file is never touched, and a suite that keeps only an overlay
-is left alone. Deleting the file is not remembered, though: the next build writes it again unless
+build. From then on it is yours to edit and commit.
+
+The file is only written when the project has no `precept*.json` at all. An existing file is never
+touched, and a suite that keeps only an overlay is left alone. Deleting the file is not remembered, though: the next build writes it again unless
 the project says otherwise:
 
 ```xml
@@ -72,8 +73,8 @@ complete nothing and warn about nothing. Two things follow from that:
   does, but the schema will not have suggested it and will not describe it. Nothing is underlined;
   it is simply a key the editor has nothing to say about.
 - **Comments are the editor's business, not the schema's.** Precept and .NET's configuration
-  provider both allow `//` comments and trailing commas, but an editor that reads `precept.json` as
-  strict JSON flags them anyway. Tell it otherwise once:
+  provider both allow `//` comments and trailing commas. An editor that reads `precept.json` as strict
+  JSON flags them anyway. Tell it otherwise once:
 
   ```json
   { "files.associations": { "precept*.json": "jsonc" } }
@@ -94,9 +95,18 @@ The runner owns the top level: `MaxParallelism`, `ParallelScope`, `RunTimeoutMin
 sections. Those are on `PreceptSettings`, the object [startup](startup.md#startup) is handed.
 
 Every other section belongs to the package that reads it, and is registered by that package's
-`AddPrecept…` call: `Web` by `Precept.Web`, `Api` by `Precept.Api`, `Grpc` by `Precept.Grpc`,
-`TestData` by `Precept.TestData`, `Files` by `Precept.Files`, and each `Reporting:<Name>` subsection
-by its reporter. A browser setting is versioned with the browser module, and a project that never
+`AddPrecept…` call:
+
+| Section | Package |
+| --- | --- |
+| `Web` | `Precept.Web` |
+| `Api` | `Precept.Api` |
+| `Grpc` | `Precept.Grpc` |
+| `TestData` | `Precept.TestData` |
+| `Files` | `Precept.Files` |
+| `Reporting:<Name>` | The reporter of that name |
+
+A browser setting is versioned with the browser module, and a project that never
 installed a module is never offered its settings. `Reqnroll` is the one section with no
 registration call: `Precept.Reqnroll`'s plugins read it themselves, at build time and as the first
 scenario starts. See [configuring Reqnroll](writing-tests.md#configuring-reqnroll).

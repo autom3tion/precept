@@ -1,6 +1,3 @@
-using System.IO.Pipes;
-using Precept.Dashboard;
-
 namespace Precept.TestPlatform.Dashboard;
 
 /// <summary>The run's end of a pipe a tool connected to, as the feed's transport.</summary>
@@ -75,6 +72,6 @@ internal sealed class PipeTransport(Stream stream) : IDashboardTransport
             // The tool stopped reading or is gone. The run's end waits no longer for it than this.
         }
 
-        await stream.DisposeAsync().ConfigureAwait(false);
+        await PipeEnd.CloseAsync(stream).ConfigureAwait(false);
     }
 }

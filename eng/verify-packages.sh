@@ -113,27 +113,85 @@ fi
 
 rm -rf "$scaffold_project"
 
+# The analyzer that reports an assertion nobody awaits travels in Precept.Core, which a test project
+# never references itself. A consumer it does not reach sees nothing at all: the build succeeds and
+# the test passes. So the project below references the runner alone and has the mistake in it.
+analyzer_project="$repo_root/eng/package-tests/Precept.AnalyzerCheck"
+rm -rf "$analyzer_project"
+mkdir -p "$analyzer_project"
+cat > "$analyzer_project/Precept.AnalyzerCheck.csproj" <<PROJECT
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Precept.TestPlatform" Version="${version:-*-*}" />
+  </ItemGroup>
+</Project>
+PROJECT
+cat > "$analyzer_project/Forgotten.cs" <<'SOURCE'
+using Precept;
+[TestSuite] public class Forgotten { [Test] public void Total() => Assert.That(1).ToBeEqualAsync(2); }
+SOURCE
+cat > "$analyzer_project/Awaited.cs" <<'SOURCE'
+using Precept;
+[TestSuite] public class Awaited { [Test] public async Task Total() => await Assert.That(1).ToBeEqualAsync(1); }
+SOURCE
+
+echo
+echo "==> Checking that an assertion nobody awaits is reported"
+analyzer_build="$(dotnet build "$analyzer_project" --configuration Release)" || {
+	echo "$analyzer_build" >&2
+	exit 1
+}
+
+if ! grep -q 'Forgotten.cs.*warning PRECEPT001' <<<"$analyzer_build"; then
+	echo "$analyzer_build" >&2
+	echo "FAILED: the analyzer in Precept.Core did not reach a project that references Precept.TestPlatform." >&2
+	exit 1
+fi
+
+if grep -q 'Awaited.cs.*PRECEPT001' <<<"$analyzer_build"; then
+	echo "$analyzer_build" >&2
+	echo "FAILED: the analyzer reported an assertion that is awaited." >&2
+	exit 1
+fi
+
+rm -rf "$analyzer_project"
+
+# Pack excludes analyzers from a dependency unless told not to. The build above passes either way on
+# the .NET 10 SDK, which ignores the exclusion, so what the packages say is checked on its own; see
+# Directory.Build.targets.
+for package in "$repo_root/artifacts/packages"/*.nupkg; do
+	core_dependency="$(unzip -p "$package" '*.nuspec' | grep '<dependency id="Precept.Core"' || true)"
+	if grep -qi 'exclude="[^"]*analyzers' <<<"$core_dependency"; then
+		echo "FAILED: $(basename "$package") keeps the analyzer in Precept.Core from its consumers:" >&2
+		echo "$core_dependency" >&2
+		exit 1
+	fi
+done
+
 echo
 echo "==> Running the consumer's tests"
 # Microsoft.Testing.Platform's `dotnet test` takes the project via --project, not positionally.
 #
-# --report-trx is asked for here rather than in a check of its own: the TRX writer is a dependency of
-# Precept.TestPlatform, and the consumer above deliberately references nothing else, so a run that
-# does not understand the option is a run in which that dependency stopped flowing. A TRX is what
-# Azure DevOps' Tests tab and the VS Code extension read a run's outcomes out of, and the failure is
-# an unrecognised option rather than a missing file — loud, but only if something asks.
-trx_dir="$repo_root/artifacts/package-tests-results"
-rm -rf "$trx_dir"
+# The consumer relies on Precept.TestPlatform to bring in both writers and register their options.
+report_dir="$repo_root/artifacts/package-tests-results"
+rm -rf "$report_dir"
 
 dotnet test --project "$project" --no-restore --configuration Release \
 	${restore_args[@]+"${restore_args[@]}"} \
-	-- --results-directory "$trx_dir" --report-trx --report-trx-filename package-tests.trx
+	-- --results-directory "$report_dir" \
+	--report-trx --report-trx-filename package-tests.trx \
+	--report-html --report-html-filename package-tests.html
 
-if [[ ! -f "$trx_dir/package-tests.trx" ]]; then
-	echo "FAILED: --report-trx wrote no TRX." >&2
-	echo "Microsoft.Testing.Extensions.TrxReport is not reaching consumers of Precept.TestPlatform." >&2
-	exit 1
-fi
+for format in trx html; do
+	if [[ ! -s "$report_dir/package-tests.$format" ]]; then
+		echo "FAILED: --report-$format did not write a non-empty package-tests.$format." >&2
+		exit 1
+	fi
+done
 
 # The templates are the one package whose contents the build never compiles: `dotnet new` copies
 # them, so a starter test that stopped compiling — an API renamed under it, a version left behind —
@@ -170,6 +228,22 @@ check_template() {
 	if [[ -n "$version" ]]; then
 		sed -i.bak -E "s/(Include=\"Precept\.[A-Za-z.]+\" Version=\")[^\"]+\"/\1$version\"/" "$project_dir"/*.csproj
 		rm -f "$project_dir"/*.csproj.bak
+	fi
+
+	# Names that begin with a dot are what NuGet leaves out of a package by default.
+	local agent_file
+	for agent_file in AGENTS.md .mcp.json; do
+		if [[ ! -f "$project_dir/$agent_file" ]]; then
+			echo "FAILED: $short_name scaffolded no $agent_file." >&2
+			exit 1
+		fi
+	done
+
+	dotnet new "$short_name" --name Checkout.Tests --output "$project_dir-no-agents" --agents false \
+		--debug:custom-hive "$template_hive"
+	if [[ -f "$project_dir-no-agents/AGENTS.md" || -f "$project_dir-no-agents/.mcp.json" ]]; then
+		echo "FAILED: $short_name --agents false scaffolded the agent files." >&2
+		exit 1
 	fi
 
 	dotnet build "$project_dir" --configuration Release

@@ -1,10 +1,8 @@
-using Microsoft.Extensions.DependencyInjection;
 using global::Reqnroll;
 using global::Reqnroll.Infrastructure;
 using global::Reqnroll.Plugins;
 using global::Reqnroll.Tracing;
 using global::Reqnroll.UnitTestProvider;
-using Precept.Reqnroll;
 
 [assembly: RuntimePlugin(typeof(PreceptRuntimePlugin))]
 

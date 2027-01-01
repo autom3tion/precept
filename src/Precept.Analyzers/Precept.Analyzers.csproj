@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Loaded into the compiler, which in Visual Studio runs on .NET Framework. -->
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <!-- Never a package of its own: Precept.Core carries the assembly, see its project file. -->
+    <IsPackable>false</IsPackable>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <!--
+      RS2008 asks for a hand-kept file that says which release added which rule. Releases here are
+      cut by a workflow that knows nothing of it, so it would only ever be wrong.
+    -->
+    <NoWarn>$(NoWarn);RS2008</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- PrivateAssets: the compiler that loads the analyzer brings its own copy. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

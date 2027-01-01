@@ -1,5 +1,3 @@
-using Precept.Dashboard.Projects;
-
 namespace Precept.Dashboard.Client.Catalog;
 
 /// <summary>How a row differs from the set the dashboard last sent, which is what Save would change.</summary>

@@ -1,8 +1,3 @@
-using System.Diagnostics;
-using System.Reflection;
-using Microsoft.Extensions.DependencyInjection;
-using Precept.TestPlatform.Discovery;
-
 namespace Precept.TestPlatform.Execution;
 
 /// <summary>The observable result of running one test case.</summary>
@@ -25,40 +20,49 @@ internal sealed record PreceptTestResult
     public IReadOnlyCollection<string> Messages { get; init; } = [];
 
     public IReadOnlyCollection<PreceptArtifact> Artifacts { get; init; } = [];
+
+    /// <summary>The attempt's body, when a limit abandoned it. It may still be running.</summary>
+    public Task? AbandonedBody { get; init; }
+}
+
+/// <summary>How a setup hook ended, for a caller that has to know whether there is something to tear down.</summary>
+internal enum PreceptHookOutcome
+{
+    /// <summary>The run ended first, and the hook will not start.</summary>
+    NotStarted,
+
+    /// <summary>The hook ran to its end.</summary>
+    Finished,
+
+    /// <summary>The hook was still running when the run ended, and goes on in the background.</summary>
+    Abandoned,
 }
 
 /// <summary>
 /// Runs test cases: creates the instance, drives the scenario hooks, applies timeout and retry
 /// policy, and turns whatever the test threw into a <see cref="PreceptOutcome"/>.
 /// </summary>
-internal sealed class PreceptTestExecutor
+/// <param name="services">The run's root container; every attempt gets a scope of it.</param>
+/// <param name="deadline">
+/// The run's clock, when the caller has one, so a test the run cut off can say so rather than
+/// report a bare cancellation, and an <c>[AfterTest]</c> hook has a limit once the run has ended.
+/// </param>
+/// <param name="debuggerAttached">
+/// Whether a debugger is attached, asked once per attempt. A parameter rather than a read of
+/// <see cref="Debugger.IsAttached"/> so the rule can be tested from a process that has none.
+/// </param>
+/// <param name="observer">Told about each attempt as it starts and ends — the dashboard feed, when there is one.</param>
+/// <param name="abandonedGrace">How long to wait for an abandoned body before a rerun or an exclusive test; 5 seconds when not given.</param>
+internal sealed class PreceptTestExecutor(
+    IServiceProvider services,
+    PreceptRunDeadline? deadline = null,
+    Func<bool>? debuggerAttached = null,
+    ITestAttemptObserver? observer = null,
+    TimeSpan? abandonedGrace = null)
 {
-    private readonly IServiceProvider _services;
-    private readonly PreceptRunDeadline? _deadline;
-    private readonly Func<bool> _debuggerAttached;
-    private readonly ITestAttemptObserver? _observer;
+    private readonly AbandonedBodies _abandoned = new(abandonedGrace ?? TimeSpan.FromSeconds(5));
 
-    /// <param name="services">The run's root container; every attempt gets a scope of it.</param>
-    /// <param name="deadline">
-    /// The run's clock, when the caller has one, so a test the run cut off can say so rather than
-    /// report a bare cancellation.
-    /// </param>
-    /// <param name="debuggerAttached">
-    /// Whether a debugger is attached, asked once per attempt. A parameter rather than a read of
-    /// <see cref="Debugger.IsAttached"/> so the rule can be tested from a process that has none.
-    /// </param>
-    /// <param name="observer">Told about each attempt as it starts and ends — the dashboard feed, when there is one.</param>
-    public PreceptTestExecutor(
-        IServiceProvider services,
-        PreceptRunDeadline? deadline = null,
-        Func<bool>? debuggerAttached = null,
-        ITestAttemptObserver? observer = null)
-    {
-        _services = services;
-        _deadline = deadline;
-        _debuggerAttached = debuggerAttached ?? (static () => Debugger.IsAttached);
-        _observer = observer;
-    }
+    private readonly Func<bool> _debuggerAttached = debuggerAttached ?? (static () => Debugger.IsAttached);
 
     /// <summary>Runs the class-level <c>[BeforeSuite]</c> hook, if present.</summary>
     public static Task RunBeforeFeatureAsync(PreceptTestClass testClass) =>
@@ -67,6 +71,89 @@ internal sealed class PreceptTestExecutor
     /// <summary>Runs the class-level <c>[AfterSuite]</c> hook, if present.</summary>
     public static Task RunAfterFeatureAsync(PreceptTestClass testClass) =>
         testClass.AfterFeature is null ? Task.CompletedTask : InvokeAsync(testClass.AfterFeature, instance: null, arguments: null);
+
+    /// <summary>
+    /// Runs a setup hook until the run ends, and never starts one after that. What the hook throws is
+    /// thrown here.
+    /// </summary>
+    /// <remarks>
+    /// The hook waits for a thread, and the run can end during that wait. A setup that started then
+    /// could run after its own teardown, and leave behind what it created.
+    /// </remarks>
+    /// <param name="hook">The hook.</param>
+    /// <param name="abandonedFailure">Told what an abandoned hook threw later, if it did.</param>
+    /// <param name="runToken">The run's token.</param>
+    internal static async Task<PreceptHookOutcome> RunSetupHookAsync(
+        Func<Task> hook,
+        Action<Exception> abandonedFailure,
+        CancellationToken runToken)
+    {
+        // Claimed once, by the hook as it starts or by this method as it gives up. The token alone
+        // would leave a gap between the hook's look at it and its first line.
+        var claimed = 0;
+
+        var work = Task.Run(
+            () => runToken.IsCancellationRequested || Interlocked.CompareExchange(ref claimed, 1, 0) != 0
+                ? Task.CompletedTask
+                : hook(),
+            CancellationToken.None);
+
+        var finished = await FinishedAsync(work, abandonedFailure, runToken).ConfigureAwait(false);
+
+        if (Interlocked.CompareExchange(ref claimed, 1, 0) == 0)
+        {
+            return PreceptHookOutcome.NotStarted;
+        }
+
+        return finished ? PreceptHookOutcome.Finished : PreceptHookOutcome.Abandoned;
+    }
+
+    /// <summary>
+    /// Runs a teardown hook until <paramref name="teardownToken"/> is cancelled. Returns false when the
+    /// hook was still going then and was abandoned; what the hook throws is thrown here.
+    /// </summary>
+    /// <remarks>
+    /// A hook reached after the time is up is started all the same and not waited for: some of the
+    /// cleanup is better than none, and the run is no longer held open for it.
+    /// </remarks>
+    /// <param name="hook">The hook.</param>
+    /// <param name="abandonedFailure">Told what an abandoned hook threw later, if it did.</param>
+    /// <param name="teardownToken">See <see cref="PreceptRunDeadline.TeardownToken"/>.</param>
+    internal static Task<bool> RunTeardownHookAsync(
+        Func<Task> hook,
+        Action<Exception> abandonedFailure,
+        CancellationToken teardownToken) =>
+        FinishedAsync(Task.Run(hook, CancellationToken.None), abandonedFailure, teardownToken);
+
+    /// <summary>
+    /// Waits for a hook until the token is cancelled, and says whether it finished. The hook is on the
+    /// thread pool, so that one that blocks its thread can be abandoned too.
+    /// </summary>
+    /// <remarks>
+    /// Raced for the reason a test body is, see <see cref="WithinTimeoutAsync"/>: no hook is handed the
+    /// token, so a limit that only cancelled it would leave one that never returns holding the run open.
+    /// </remarks>
+    private static async Task<bool> FinishedAsync(Task work, Action<Exception> abandonedFailure, CancellationToken token)
+    {
+        await work.WaitAsync(token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+        if (work.IsCompleted)
+        {
+            await work.ConfigureAwait(false);
+            return true;
+        }
+
+        _ = work.ContinueWith(
+            abandoned => abandonedFailure(Unwrap(abandoned.Exception!.GetBaseException())),
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+
+        return false;
+    }
+
+    /// <summary>Waits, for a moment, until no body that a limit abandoned still runs. For what has to run alone.</summary>
+    public Task WaitForAbandonedBodiesAsync(CancellationToken runToken) => _abandoned.WaitForAllAsync(runToken);
 
     public async Task<PreceptTestResult> RunAsync(PreceptTestCase test, CancellationToken cancellationToken)
     {
@@ -100,7 +187,16 @@ internal sealed class PreceptTestExecutor
         {
             if (attempt > 1 && test.RetryDelayMilliseconds > 0)
             {
-                await Task.Delay(test.RetryDelayMilliseconds, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await Task.Delay(test.RetryDelayMilliseconds, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // The run ended while this test waited for its rerun. It already has a verdict, the
+                    // attempt that failed, and letting this out would take the whole run request down.
+                    break;
+                }
             }
 
             attempts.Add(await RunAttemptAsync(test, attempt, start, stopwatch, cancellationToken).ConfigureAwait(false));
@@ -109,6 +205,27 @@ internal sealed class PreceptTestExecutor
             // change by running the same code again.
             if (attempts[^1].Outcome != PreceptOutcome.Failed || cancellationToken.IsCancellationRequested)
             {
+                break;
+            }
+
+            // Two attempts at once would create the same order twice, or have one delete the other's data.
+            // Asked after the cleanup, which is what ends most abandoned bodies.
+            if (attempt < test.MaxAttempts &&
+                attempts[^1].AbandonedBody is { } body &&
+                !await _abandoned.EndedAsync(body, cancellationToken).ConfigureAwait(false))
+            {
+                if (!cancellationToken.IsCancellationRequested)
+                {
+                    attempts[^1] = attempts[^1] with
+                    {
+                        Messages =
+                        [
+                            .. attempts[^1].Messages,
+                            $"[Precept] The test was not rerun: its body still ran {_abandoned.Grace} after it was abandoned, and a rerun would have run beside it.",
+                        ],
+                    };
+                }
+
                 break;
             }
         }
@@ -201,8 +318,10 @@ internal sealed class PreceptTestExecutor
         // Every attempt gets its own DI scope, so an AddScoped registration means "one per
         // scenario" — the lifetime a page object or a session-bound client actually wants. The
         // scope outlives the body, the after-scenario hook and resource disposal, because all of
-        // them may still resolve services; it is disposed when this method returns.
-        await using var serviceScope = _services.CreateAsyncScope();
+        // them may still resolve services. It is disposed by hand rather than by `await using`,
+        // whose disposal runs past every handler here: a service that threw from it left the run
+        // request and took the process down.
+        var serviceScope = services.CreateAsyncScope();
 
         var context = new PreceptTestContext(
             test.Uid,
@@ -218,13 +337,14 @@ internal sealed class PreceptTestExecutor
 
         using var scope = PreceptTestContext.Enter(context);
 
-        _observer?.AttemptStarted(context);
+        observer?.AttemptStarted(context);
 
         object? instance = null;
-        Exception? failure = null;
-        var outcome = PreceptOutcome.Passed;
         string? skipReason = null;
+        Task? abandonedBody = null;
 
+        // The context holds the verdict and there is no local copy of it: whatever runs after the body
+        // reads it there, down to a browser deciding at disposal whether to keep its screenshot.
         try
         {
             var target = instance = CreateInstance(test.DeclaringClass.Type);
@@ -237,10 +357,15 @@ internal sealed class PreceptTestExecutor
                         await InvokeAsync(test.DeclaringClass.BeforeScenario, target, arguments: null).ConfigureAwait(false);
                     }
 
+                    // A hook that ignored the token was abandoned, and can finish long after the verdict
+                    // and the cleanup. The body must not follow it into a system nobody watches any more.
+                    token.ThrowIfCancellationRequested();
+
                     await InvokeAsync(test.Method, test.Method.IsStatic ? null : target, test.Arguments).ConfigureAwait(false);
                 },
                 timeoutMilliseconds,
                 context,
+                body => abandonedBody = body,
                 token,
                 cancellationToken).ConfigureAwait(false);
         }
@@ -249,11 +374,8 @@ internal sealed class PreceptTestExecutor
             // The linked source is cancelled by either parent, so the run's own token is checked
             // first: a test interrupted by Ctrl+C did not time out, whatever its timeout was.
             var timedOut = timeoutSource is { IsCancellationRequested: true } && !cancellationToken.IsCancellationRequested;
-            (outcome, failure, skipReason) = Classify(ex, timeoutMilliseconds, timedOut, cancellationToken);
+            (context.Outcome, context.Failure, skipReason) = Classify(ex, timeoutMilliseconds, timedOut, cancellationToken);
         }
-
-        context.Outcome = outcome;
-        context.Failure = failure;
 
         // The after-scenario hook runs whatever happened above, because that is where modules
         // capture their failure diagnostics. Its own failure is only allowed to worsen the verdict.
@@ -261,18 +383,20 @@ internal sealed class PreceptTestExecutor
         {
             try
             {
-                await InvokeAsync(test.DeclaringClass.AfterScenario, instance, arguments: null).ConfigureAwait(false);
+                await WithinTeardownAsync(
+                    "[AfterTest] hook",
+                    () => InvokeAsync(test.DeclaringClass.AfterScenario, instance, arguments: null)).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
-                if (outcome is PreceptOutcome.Passed)
+                if (context.Outcome is PreceptOutcome.Passed)
                 {
-                    outcome = PreceptOutcome.Failed;
-                    failure = ex;
+                    context.Outcome = PreceptOutcome.Failed;
+                    context.Failure = Unwrap(ex);
                 }
                 else
                 {
-                    context.Log($"[AfterTest] hook also failed: {ex}");
+                    context.Log($"[AfterTest] hook also failed: {Unwrap(ex)}");
                 }
             }
         }
@@ -282,14 +406,12 @@ internal sealed class PreceptTestExecutor
         // anything is disposed: the check still has the resource it is checking, and the outcome is
         // in place before disposal, so a failure decided here still gets the module's failure
         // diagnostics captured on the way out.
-        if (await context.VerifyAsync().ConfigureAwait(false) is { } verification)
+        if (await context.VerifyAsync(check => WithinTeardownAsync("verification", check)).ConfigureAwait(false) is { } verification)
         {
-            if (outcome is PreceptOutcome.Passed)
+            if (context.Outcome is PreceptOutcome.Passed)
             {
-                outcome = PreceptOutcome.Failed;
-                failure = verification;
-                context.Outcome = outcome;
-                context.Failure = failure;
+                context.Outcome = PreceptOutcome.Failed;
+                context.Failure = verification;
             }
             else
             {
@@ -299,19 +421,28 @@ internal sealed class PreceptTestExecutor
 
         // Module resources (browser pages, connections, clients) go after the hook, so the hook can
         // still use them to capture failure diagnostics.
-        await context.DisposeResourcesAsync().ConfigureAwait(false);
-        await DisposeInstanceAsync(instance, context).ConfigureAwait(false);
+        await context.DisposeResourcesAsync(
+            (resource, dispose) => WithinTeardownAsync($"disposal of '{resource.GetType().Name}'", dispose)).ConfigureAwait(false);
 
-        // Last, once every module has written what it is going to write: a directory that was
-        // asked for and never used is removed, so a passing test leaves no empty folder behind.
+        if (instance is IAsyncDisposable or IDisposable)
+        {
+            await CleanUpAsync($"disposal of the test class '{instance.GetType().Name}'", () => DisposeInstanceAsync(instance)).ConfigureAwait(false);
+        }
+
+        // Once every module has written what it is going to write: a directory that was asked for
+        // and never used is removed, so a passing test leaves no empty folder behind.
         context.DiscardEmptyArtifactDirectory();
 
-        _observer?.AttemptEnded(context);
+        // After the directory, whose path is resolved from this scope, and before the result is
+        // built, so what a service threw is in the log the result carries.
+        await CleanUpAsync("disposal of the scoped services", () => serviceScope.DisposeAsync().AsTask()).ConfigureAwait(false);
+
+        observer?.AttemptEnded(context);
 
         return new PreceptTestResult
         {
-            Outcome = outcome,
-            Failure = failure,
+            Outcome = context.Outcome,
+            Failure = context.Failure,
             SkipReason = skipReason,
             StartTime = start,
             EndTime = DateTimeOffset.UtcNow,
@@ -319,7 +450,53 @@ internal sealed class PreceptTestExecutor
             Attempts = attempt,
             Messages = context.Messages,
             Artifacts = context.Artifacts,
+            AbandonedBody = abandonedBody,
         };
+
+        // Runs one piece of what follows the body, for as long as teardown may go on once the run has
+        // ended. Each piece on its own, so that one that hangs does not cost the others their turn.
+        async Task WithinTeardownAsync(string what, Func<Task> work)
+        {
+            var finished = await RunTeardownHookAsync(
+                work,
+                late => context.Log($"The abandoned {what} later failed: {late.Message}"),
+                deadline?.TeardownToken ?? CancellationToken.None).ConfigureAwait(false);
+
+            if (finished)
+            {
+                return;
+            }
+
+            var cutOff = RunEnded($"The {what} was cut off");
+
+            if (context.Outcome is PreceptOutcome.Failed)
+            {
+                context.Log(cutOff.Message);
+                return;
+            }
+
+            // Unlike cleanup that throws, this fails a skipped or inconclusive test too: the cleanup
+            // is still going, and what it holds may be left behind.
+            if (context.Outcome is not PreceptOutcome.Passed)
+            {
+                context.Log($"The test was {context.Outcome} before its {what} was cut off: {skipReason ?? context.Failure?.Message}");
+            }
+
+            (context.Outcome, context.Failure, skipReason) = (PreceptOutcome.Failed, cutOff, null);
+        }
+
+        // Cleanup that throws is logged and leaves the test's verdict alone.
+        async Task CleanUpAsync(string what, Func<Task> work)
+        {
+            try
+            {
+                await WithinTeardownAsync(what, work).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                context.Log($"The {what} failed: {ex}");
+            }
+        }
     }
 
     /// <summary>
@@ -345,10 +522,11 @@ internal sealed class PreceptTestExecutor
     /// race until it is put on a thread of its own.
     /// </para>
     /// </remarks>
-    private static async Task WithinTimeoutAsync(
+    private async Task WithinTimeoutAsync(
         Func<Task> body,
         int timeoutMilliseconds,
         PreceptTestContext context,
+        Action<Task> abandoning,
         CancellationToken token,
         CancellationToken runToken)
     {
@@ -366,6 +544,9 @@ internal sealed class PreceptTestExecutor
         }
         catch (OperationCanceledException) when (!work.IsCompleted)
         {
+            abandoning(work);
+            _abandoned.Add(work, context.TestId);
+
             var why = timeoutMilliseconds > 0 && !runToken.IsCancellationRequested
                 ? $"its {timeoutMilliseconds} ms timeout"
                 : "the run ended";
@@ -411,8 +592,8 @@ internal sealed class PreceptTestExecutor
     /// was stopped — Ctrl+C, the IDE's stop button — which is a cancellation and not a timeout.
     /// </summary>
     private Exception RunEnded(string what) =>
-        _deadline is { HasExpired: true }
-            ? _deadline.Failure(what)
+        deadline is { HasExpired: true }
+            ? deadline.Failure(what)
             : new OperationCanceledException($"{what}: the run was cancelled.");
 
     private PreceptTestResult NotRun(DateTimeOffset start, Stopwatch stopwatch) =>
@@ -439,23 +620,16 @@ internal sealed class PreceptTestExecutor
         return Activator.CreateInstance(type);
     }
 
-    private static async Task DisposeInstanceAsync(object? instance, PreceptTestContext context)
+    private static async Task DisposeInstanceAsync(object instance)
     {
-        try
+        switch (instance)
         {
-            switch (instance)
-            {
-                case IAsyncDisposable asyncDisposable:
-                    await asyncDisposable.DisposeAsync().ConfigureAwait(false);
-                    break;
-                case IDisposable disposable:
-                    disposable.Dispose();
-                    break;
-            }
-        }
-        catch (Exception ex)
-        {
-            context.Log($"Disposing the test class failed: {ex}");
+            case IAsyncDisposable asyncDisposable:
+                await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+                break;
+            case IDisposable disposable:
+                disposable.Dispose();
+                break;
         }
     }
 
@@ -473,6 +647,10 @@ internal sealed class PreceptTestExecutor
             case ValueTask valueTask:
                 await valueTask.ConfigureAwait(false);
                 break;
+            // Taken for a finished one, a missing task passed a test that awaited nothing.
+            case null when method.ReturnType != typeof(void):
+                throw new InvalidOperationException(
+                    $"'{method.DeclaringType?.FullName}.{method.Name}' returned null instead of a task, so there was nothing to await.");
             case null:
                 break;
             default:

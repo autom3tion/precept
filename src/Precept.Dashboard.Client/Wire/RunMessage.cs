@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace Precept.Dashboard.Client.Wire;
 
 /// <summary>

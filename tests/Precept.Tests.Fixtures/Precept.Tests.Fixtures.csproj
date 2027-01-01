@@ -11,6 +11,11 @@
     <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
   </PropertyGroup>
 
+  <!-- For the step definitions the MCP server's tests read. No feature files, so no generator. -->
+  <ItemGroup>
+    <PackageReference Include="Reqnroll" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="../../src/Precept.Core/Precept.Core.csproj" />
   </ItemGroup>

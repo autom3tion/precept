@@ -14,42 +14,78 @@ namespace Precept.TestPlatform.Execution;
 /// </remarks>
 internal sealed class PreceptRunDeadline : IDisposable
 {
-    private readonly CancellationTokenSource _source;
+    /// <summary>
+    /// How long teardown hooks may go on, all of them together, once the run has ended. Not nothing,
+    /// because cleaning up is what is still wanted then; not unlimited, because a hook that never returns
+    /// is a run that never ends.
+    /// </summary>
+    private static readonly TimeSpan DefaultTeardownGrace = TimeSpan.FromSeconds(30);
+
+    private readonly CancellationTokenSource _ended;
+    private readonly CancellationTokenSource _run = new();
+    private readonly CancellationTokenSource _teardown = new();
+    private readonly CancellationTokenRegistration _onEnded;
     private readonly CancellationToken _platform;
     private readonly TimeSpan _limit;
 
-    public PreceptRunDeadline(PreceptSettings settings, CancellationToken platformToken, bool debuggerAttached)
-        : this(TimeSpan.FromMinutes(Math.Max(0, settings.RunTimeoutMinutes)), platformToken, debuggerAttached)
+    public PreceptRunDeadline(PreceptSettings settings, bool debuggerAttached, CancellationToken platformToken)
+        : this(TimeSpan.FromMinutes(Math.Max(0, settings.RunTimeoutMinutes)), debuggerAttached, platformToken)
     {
     }
 
     /// <param name="limit">The run's limit; zero or less means none. Minutes in the setting, any span here so the rule can be tested in milliseconds.</param>
-    /// <param name="platformToken">The platform's own cancellation, which the deadline's token follows as well.</param>
     /// <param name="debuggerAttached">When true the limit is never started.</param>
-    public PreceptRunDeadline(TimeSpan limit, CancellationToken platformToken, bool debuggerAttached)
+    /// <param name="platformToken">The platform's own cancellation, which the deadline's token follows as well.</param>
+    /// <param name="teardownGrace">How long teardown may go on once the run has ended; 30 seconds when not given.</param>
+    public PreceptRunDeadline(TimeSpan limit, bool debuggerAttached, CancellationToken platformToken, TimeSpan? teardownGrace = null)
     {
+        TeardownGrace = teardownGrace ?? DefaultTeardownGrace;
         _platform = platformToken;
         _limit = limit;
-        _source = CancellationTokenSource.CreateLinkedTokenSource(platformToken);
+        _ended = CancellationTokenSource.CreateLinkedTokenSource(platformToken);
+
+        // The teardown clock starts before anything else hears that the run ended. Cancelling runs what
+        // waits on the token inline, so a clock registered on the same token could start late.
+        _onEnded = _ended.Token.Register(() =>
+        {
+            _teardown.CancelAfter(TeardownGrace);
+            _run.Cancel();
+        });
 
         if (limit > TimeSpan.Zero && !debuggerAttached)
         {
-            _source.CancelAfter(limit);
+            _ended.CancelAfter(limit);
         }
     }
 
     /// <summary>Cancelled when the run is out of time or the platform cancelled the run.</summary>
-    public CancellationToken Token => _source.Token;
+    public CancellationToken Token => _run.Token;
+
+    /// <summary>
+    /// Cancelled once <see cref="TeardownGrace"/> has passed since the run ended. One token for every
+    /// teardown hook: a grace of its own for each would add up to a run that goes on long after its limit.
+    /// </summary>
+    public CancellationToken TeardownToken => _teardown.Token;
+
+    /// <summary>How long teardown may go on once the run has ended.</summary>
+    public TimeSpan TeardownGrace { get; }
 
     /// <summary>
     /// True once the limit has fired. A run the platform cancelled — Ctrl+C, the IDE's stop button —
     /// is not out of time, however long it ran, and reads as false here.
     /// </summary>
-    public bool HasExpired => _source.IsCancellationRequested && !_platform.IsCancellationRequested;
+    public bool HasExpired => _ended.IsCancellationRequested && !_platform.IsCancellationRequested;
 
     /// <summary>The failure a test cut off by the limit reports.</summary>
     public TimeoutException Failure(string what) =>
         new($"{what}: the run exceeded its {_limit.TotalMinutes:0.###} minute limit. Raise RunTimeoutMinutes in precept.json if the suite needs longer.");
 
-    public void Dispose() => _source.Dispose();
+    public void Dispose()
+    {
+        // First, and it waits for a callback in progress, which uses the other two.
+        _onEnded.Dispose();
+        _ended.Dispose();
+        _run.Dispose();
+        _teardown.Dispose();
+    }
 }

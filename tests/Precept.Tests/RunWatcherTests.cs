@@ -1,9 +1,3 @@
-using System.Text;
-using System.Text.Json;
-using Precept.Dashboard;
-using Precept.Dashboard.History;
-using Precept.Dashboard.Projects;
-
 namespace Precept.Tests;
 
 [TestSuite("Run watcher")]
@@ -530,6 +524,7 @@ public class RunWatcherTests
         await using var done = FakeRun.Create("done", withPipe: false);
         done.Append(FakeRun.Result("a"), FakeRun.Result("b", PreceptOutcome.Failed));
         done.Finish(passed: 1, failed: 1);
+        done.Rewrite(header => header with { Failure = "[AfterSuite] threw" });
         await using var crashed = FakeRun.Create("crashed", withPipe: false, pid: int.MaxValue - 7, root: done.Root);
         crashed.Append(FakeRun.Result("a"));
         var watcher = new RunWatcher(server.Store, server.Hub, server.Projects, () => [done.Root], None, isAlive: _ => false)
@@ -541,6 +536,7 @@ public class RunWatcherTests
         watcher.Scan();
 
         Check.True(history.Find("done") is { Finished: true, Passed: 1, Failed: 1 }, "the finished run is in the store with its counts");
+        Check.Equal("[AfterSuite] threw", history.Find("done")!.Detail!, "and what failed it outside its tests");
         Check.Equal(2, history.Results("done").Count, "and every result");
         Check.True(history.Find("crashed") is { Finished: false, Detail: RunWatcher.EndedWithoutFinishing, Passed: 1 }, "the one that crashed is there too, saying so");
         Check.True(Session(server, "done") is null && Session(server, "crashed") is null, "neither is put on the page as a run of this sitting");
@@ -580,11 +576,12 @@ public class RunWatcherTests
         Check.False(history.Contains("late"), "a run still going is not history yet");
 
         run.Append(FakeRun.Result("a"));
+        run.Rewrite(header => header with { Failure = "[AfterSuite] threw" });
         run.Finish(passed: 1);
         watcher.Scan();
 
         Check.Equal(SessionStatus.Finished, Session(server, "late")?.Status, "the page that was open sees it end");
-        Check.True(history.Find("late") is { Finished: true }, "and it is kept");
+        Check.True(history.Find("late") is { Finished: true, Detail: "[AfterSuite] threw" }, "and it is kept, with what failed it outside its tests");
     }
 
     [Test("A run followed live to its end gets, from its record, any result the connection missed")]

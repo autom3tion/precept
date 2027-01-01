@@ -1,5 +1,3 @@
-using Microsoft.Extensions.DependencyInjection;
-
 namespace Precept.Reporting.AzureDevOps;
 
 /// <summary>

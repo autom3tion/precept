@@ -1,9 +1,3 @@
-using System.Diagnostics;
-using System.Reflection;
-using System.Threading.Channels;
-using Precept.Dashboard;
-using Precept.TestPlatform.Reporting;
-
 namespace Precept.TestPlatform.Dashboard;
 
 /// <summary>
@@ -135,7 +129,8 @@ internal sealed class RunRecordWriter
     }
 
     /// <summary>Writes what is queued, then the header with how the run ended.</summary>
-    public async Task CompleteAsync()
+    /// <param name="failure">What failed the run without failing a test, if anything did.</param>
+    public async Task CompleteAsync(string? failure = null)
     {
         _queue.Writer.TryComplete();
         await _pump.ConfigureAwait(false);
@@ -158,6 +153,7 @@ internal sealed class RunRecordWriter
                 Skipped = _skipped,
                 Inconclusive = _inconclusive,
                 MissingResults = _missing,
+                Failure = failure is null ? null : DashboardFeed.Cut(failure, DashboardFeed.MaxFailureFieldChars),
             });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

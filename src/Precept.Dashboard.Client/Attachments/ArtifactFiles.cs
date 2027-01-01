@@ -1,8 +1,3 @@
-using System.Text.Json;
-using Precept.Dashboard.Client.Browser;
-using Precept.Dashboard.Client.Connection;
-using Precept.Dashboard.Client.Feedback;
-
 namespace Precept.Dashboard.Client.Attachments;
 
 /// <summary>

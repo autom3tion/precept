@@ -1,9 +1,9 @@
 # Precept.TestPlatform
 
-Precept is a test framework for .NET 10, built on [Microsoft.Testing.Platform](https://learn.microsoft.com/dotnet/core/testing/microsoft-testing-platform-intro)
+Precept is a test framework built specifically for end-to-end testing on .NET. It runs on [Microsoft.Testing.Platform](https://learn.microsoft.com/dotnet/core/testing/microsoft-testing-platform-intro)
 (MTP). This package is its test runner: it implements MTP's `ITestFramework`, so Precept controls
 how tests are discovered, scheduled, retried and reported, while the platform runs them under
-`dotnet test`, `dotnet run`, IDE test explorers and TRX reporting.
+`dotnet test`, `dotnet run` and IDE test explorers, and writes HTML and TRX reports.
 
 **A test project starts here.** This package brings in `Precept.Core`, makes the project an
 executable and generates its entry point. There is no `Main` and no `OutputType` to write.

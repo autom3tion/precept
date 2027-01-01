@@ -1,0 +1,8 @@
+# Read by `gitleaks git --log-opts="--all" .`, which looks for secrets in everything ever committed.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "The example key of RFC 6455, which eng/verify-packages.sh sends to open a WebSocket"
+regexTarget = "match"
+regexes = ['''dGhlIHNhbXBsZSBub25jZQ==''']

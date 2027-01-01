@@ -1,5 +1,3 @@
-using System.Text.Json.Serialization;
-
 namespace Precept.Dashboard;
 
 /// <summary>
@@ -226,6 +224,9 @@ internal sealed record RunFinishedMessage : DashboardMessage
     public int Skipped { get; init; }
 
     public int Inconclusive { get; init; }
+
+    /// <summary>What failed the run without failing a test, or null: the record header's own <c>Failure</c>.</summary>
+    public string? Failure { get; init; }
 }
 
 /// <summary>From the dashboard: start streaming this session, or switch it to <see cref="Mode"/>.</summary>

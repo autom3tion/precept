@@ -1,8 +1,3 @@
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
-using Precept.Mcp.Schema;
-
 // Before the host, because neither of these is a server run at all. Both write documentation for
 // precept.json out of the settings classes every module here already brings, and exit: the JSON
 // schema an editor completes the file from, and the reference block on the settings page that shows
@@ -56,6 +51,7 @@ builder.Logging.AddConsole(options => options.LogToStandardErrorThreshold = LogL
 builder.Services
     .AddMcpServer()
     .WithStdioServerTransport()
+    .WithRequestFilters(filters => filters.AddCallToolFilter(ToolArguments.Check))
     .WithToolsFromAssembly();
 
 await builder.Build().RunAsync();

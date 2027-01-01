@@ -5,10 +5,10 @@
 #   eng/release-notes.sh          regenerate the page
 #   eng/release-notes.sh --check  fail if the page disagrees with the changelog (CI)
 #
-# CHANGELOG.md stays the one place a release is written down; the page is a view of it for readers
-# who have no access to the repository. Two things are dropped on the way, because both point at a
-# private repository and give a reader of the public site a 404: the compare link on a version
-# heading, and the commit link and pull request number on an entry.
+# CHANGELOG.md stays the one place a release is written down; the page is a view of it on the site.
+# Two things change on the way. The compare link moves from the version heading to the line below it,
+# so the heading is only the version. And a pull request number in brackets, the (#39) that a squashed merge
+# ends its title with, becomes a link: GitHub makes one by itself, and the site does not.
 #
 # The page is spliced between two markers rather than written whole, so the prose around the block
 # stays authored markdown like every other page.
@@ -18,6 +18,7 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 changelog="$root/CHANGELOG.md"
 page="$root/docs/site/release-notes.md"
+repo_url="https://github.com/autom3tion/precept"
 begin='<!-- generated: releases -->'
 end='<!-- /generated -->'
 
@@ -50,6 +51,12 @@ awk '
 			date = ""
 		}
 
+		# The first release links to its tag, because there is nothing to compare it with.
+		changes = ""
+		if (match($0, /\(https:[^)]*\/compare\/[^)]*\)/)) {
+			changes = " [All changes]" substr($0, RSTART, RLENGTH)
+		}
+
 		# An explicit id, because a heading that is only digits gets an auto id of "section-3" that
 		# every later release renumbers, and a link to a version has to keep working.
 		anchor = "v" version
@@ -58,20 +65,16 @@ awk '
 		print "## " version " {#" anchor "}"
 		if (date != "") {
 			print ""
-			print "Released " date "."
+			print "Released " date "." changes
 		}
 		next
 	}
 
 	!started { next }
 
-	{
-		line = $0
-		gsub(/ \(\[`[0-9a-f]+`\]\([^)]*\)\)/, "", line)
-		gsub(/ \(#[0-9]+\)/, "", line)
-		print line
-	}
+	{ print }
 ' "$changelog" \
+	| sed -E "s|\(#([0-9]+)\)|([#\1]($repo_url/pull/\1))|g" \
 	| awk '
 		{ lines[NR] = $0 }
 		END {

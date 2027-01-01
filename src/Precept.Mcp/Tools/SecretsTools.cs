@@ -1,11 +1,3 @@
-using System.ComponentModel;
-using System.Text;
-using System.Text.RegularExpressions;
-using ModelContextProtocol.Server;
-using Precept.Dashboard;
-using Precept.Mcp.Projects;
-using Precept.Tooling.Projects;
-
 namespace Precept.Mcp.Tools;
 
 /// <summary>
@@ -20,7 +12,7 @@ internal static partial class SecretsTools
 
     private const string BaseConfiguration = "base";
 
-    [McpServerTool(Name = "precept_explain_secrets")]
+    [McpServerTool(Name = "precept_explain_secrets", ReadOnly = true)]
     [Description("""
         Finds where a Precept project's secrets for an environment are kept, in the Precept dashboard or
         in a .runsettings or .env file, and gives the command that runs the suite with them.

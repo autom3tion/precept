@@ -1,6 +1,3 @@
-using System.ComponentModel;
-using System.Text.Json;
-
 namespace Precept.Dashboard.Projects;
 
 /// <summary>Builds a project and asks the built app which tests it has, the way a run would discover them.</summary>

@@ -1,5 +1,3 @@
-using Precept.Dashboard.Client.Connection;
-
 namespace Precept.Dashboard.Client.State;
 
 /// <summary>

@@ -1,6 +1,3 @@
-using Precept.Dashboard;
-using Precept.Tooling.Projects;
-
 namespace Precept.Mcp.Projects;
 
 /// <summary>What a variables file is for.</summary>

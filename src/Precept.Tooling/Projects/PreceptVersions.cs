@@ -1,7 +1,3 @@
-using System.Diagnostics;
-using System.Reflection;
-using System.Text.Json;
-
 namespace Precept.Tooling.Projects;
 
 /// <summary>The Precept a project is built against, and where that was read from.</summary>

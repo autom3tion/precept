@@ -1,7 +1,3 @@
-using System.Globalization;
-using System.Text.RegularExpressions;
-using Precept.Dashboard.Projects;
-
 namespace Precept.Dashboard.Client.Catalog;
 
 /// <summary>How the Projects view words things: names, paths, times and shares.</summary>
@@ -103,6 +99,11 @@ public static partial class CatalogText
             facts.Add($"{ran} of {count} run");
         }
 
+        if (run.FailedOutsideTests)
+        {
+            facts.Add("failed outside its tests");
+        }
+
         return string.Join(" · ", facts);
     }
 
@@ -133,8 +134,8 @@ public static partial class CatalogText
             }
         }
 
-        Add(projects.Count(p => p.LastRun is { Failed: 0 }), "passing");
-        Add(projects.Count(p => p.LastRun is { Failed: > 0 }), "failing");
+        Add(projects.Count(p => p.LastRun is { Failed: 0, FailedOutsideTests: false }), "passing");
+        Add(projects.Count(p => p.LastRun is { Failed: > 0 } or { FailedOutsideTests: true }), "failing");
         Add(projects.Count(p => p.LastRun is null), "not run yet");
         return string.Join(" · ", parts);
     }

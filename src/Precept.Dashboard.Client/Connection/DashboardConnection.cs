@@ -1,12 +1,3 @@
-using System.Buffers;
-using System.Buffers.Binary;
-using System.Net;
-using System.Net.WebSockets;
-using System.Text.Json;
-using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.WebAssembly.Http;
-using Precept.Dashboard.Client.Wire;
-
 namespace Precept.Dashboard.Client.Connection;
 
 /// <summary>A frame received for a stream: which stream, the run's header, and the JPEG bytes.</summary>

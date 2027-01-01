@@ -1,8 +1,3 @@
-using System.Diagnostics;
-using System.Threading.Channels;
-using Microsoft.Playwright;
-using Precept.Web;
-
 namespace Precept.Tests;
 
 [TestSuite("Chromium live view")]

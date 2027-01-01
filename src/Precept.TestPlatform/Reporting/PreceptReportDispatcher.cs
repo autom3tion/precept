@@ -1,7 +1,3 @@
-using System.Collections.Concurrent;
-using System.Threading.Channels;
-using Microsoft.Extensions.DependencyInjection;
-
 namespace Precept.TestPlatform.Reporting;
 
 /// <summary>How loudly the pipeline is saying something.</summary>

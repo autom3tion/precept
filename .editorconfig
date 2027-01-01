@@ -1,0 +1,78 @@
+# The style the code already has, written down. Nothing here asks for a reformat.
+#
+# TreatWarningsAsErrors is on, so a rule at `warning` fails the build, with one trap: the compiler
+# reads a severity written after a value (`true:warning`) for some rules only, and for none in a
+# netstandard2.0 project. A rule the build has to enforce is therefore named by its id as well. The ones
+# under "the build enforces" were each seen to fail one. The rest are advice an editor gives.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+[*.sh]
+indent_style = tab
+
+[*.{cs,razor}]
+indent_size = 4
+
+# Tabs in the sample, spaces in the template. Neither is worth a diff.
+[*.feature]
+indent_style = unset
+indent_size = unset
+
+[*.cs]
+# The build enforces these.
+csharp_style_namespace_declarations = file_scoped:warning
+csharp_using_directive_placement = outside_namespace:warning
+dotnet_style_require_accessibility_modifiers = for_non_interface_members:warning
+dotnet_diagnostic.IDE0161.severity = warning
+dotnet_diagnostic.IDE0065.severity = warning
+dotnet_diagnostic.IDE0040.severity = warning
+dotnet_diagnostic.IDE1006.severity = warning
+
+# An editor suggests these.
+dotnet_sort_system_directives_first = true
+# A suggestion and not a warning: a few places leave the braces out.
+csharp_prefer_braces = true:suggestion
+csharp_style_var_for_built_in_types = true:suggestion
+csharp_style_var_when_type_is_apparent = true:suggestion
+csharp_style_var_elsewhere = true:suggestion
+dotnet_style_qualification_for_field = false:suggestion
+dotnet_style_qualification_for_property = false:suggestion
+dotnet_style_qualification_for_method = false:suggestion
+dotnet_style_qualification_for_event = false:suggestion
+
+# Names: PascalCase for a constant or a static readonly field, _camelCase for any other private field.
+# The first rule that matches a field decides, so the narrow ones come first.
+dotnet_naming_rule.constants.symbols = constants
+dotnet_naming_rule.constants.style = pascal
+dotnet_naming_rule.constants.severity = warning
+dotnet_naming_symbols.constants.applicable_kinds = field
+dotnet_naming_symbols.constants.applicable_accessibilities = private
+dotnet_naming_symbols.constants.required_modifiers = const
+
+dotnet_naming_rule.static_readonly.symbols = static_readonly
+dotnet_naming_rule.static_readonly.style = pascal
+dotnet_naming_rule.static_readonly.severity = warning
+dotnet_naming_symbols.static_readonly.applicable_kinds = field
+dotnet_naming_symbols.static_readonly.applicable_accessibilities = private
+dotnet_naming_symbols.static_readonly.required_modifiers = static, readonly
+
+dotnet_naming_rule.private_fields.symbols = private_fields
+dotnet_naming_rule.private_fields.style = underscore_camel
+dotnet_naming_rule.private_fields.severity = warning
+dotnet_naming_symbols.private_fields.applicable_kinds = field
+dotnet_naming_symbols.private_fields.applicable_accessibilities = private
+dotnet_naming_style.pascal.capitalization = pascal_case
+dotnet_naming_style.underscore_camel.required_prefix = _
+dotnet_naming_style.underscore_camel.capitalization = camel_case
+
+# A `using` that nothing needs, or that repeats one in the project's GlobalUsings.cs. Only under src:
+# the rule needs a documentation file, which the tests, the sample and the benchmark do not generate.
+[src/**.cs]
+dotnet_diagnostic.IDE0005.severity = warning

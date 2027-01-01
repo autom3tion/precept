@@ -12,9 +12,13 @@
   <ItemGroup>
     <!-- A real ADO.NET provider for the Precept.Data tests; see Directory.Packages.props. -->
     <PackageReference Include="Microsoft.Data.Sqlite" />
+    <!-- Compiles the snippets the analyzer tests are made of. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../eng/DocsBuilder/DocsBuilder.csproj" />
+    <ProjectReference Include="../../src/Precept.Analyzers/Precept.Analyzers.csproj" />
     <ProjectReference Include="../../src/Precept.Api/Precept.Api.csproj" />
     <ProjectReference Include="../../src/Precept.Core/Precept.Core.csproj" />
     <ProjectReference Include="../../src/Precept.Dashboard/Precept.Dashboard.csproj" />
@@ -44,6 +48,8 @@
     <ProjectReference Include="../../src/Precept.TestPlatform/Precept.TestPlatform.csproj" />
     <ProjectReference Include="../../src/Precept.Tooling/Precept.Tooling.csproj" />
     <ProjectReference Include="../../src/Precept.Web/Precept.Web.csproj" />
+    <!-- An app, not a library: referencing it puts it beside this one, where CustomMainTests starts it. -->
+    <ProjectReference Include="../Precept.Tests.CustomMain/Precept.Tests.CustomMain.csproj" />
     <ProjectReference Include="../Precept.Tests.Fixtures/Precept.Tests.Fixtures.csproj" />
   </ItemGroup>
 

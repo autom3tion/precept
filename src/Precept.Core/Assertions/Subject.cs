@@ -95,6 +95,9 @@ public sealed class Subject<T>
     /// </exception>
     public Task ExpectAsync(Expectation<T> expectation) => AssertionRunner.RunAsync(this, expectation);
 
+    /// <summary>The same subject under another name, for an assertion whose subject reads badly as code.</summary>
+    internal Subject<T> Named(string description) => new(_provider, description, Polls, IsNegated, Timeout, Reason);
+
     internal ValueTask<T> GetValueAsync(CancellationToken cancellationToken) => _provider(cancellationToken);
 
     internal static Subject<T> ForValue(T value, string? description) =>

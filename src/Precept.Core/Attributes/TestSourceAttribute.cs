@@ -1,5 +1,3 @@
-using System.ComponentModel;
-
 namespace Precept.Generated;
 
 /// <summary>
@@ -14,17 +12,11 @@ namespace Precept.Generated;
 /// </summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
 [AttributeUsage(AttributeTargets.Method | AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
-public sealed class TestSourceAttribute : Attribute
+public sealed class TestSourceAttribute(string filePath, int line) : Attribute
 {
-    public TestSourceAttribute(string filePath, int line)
-    {
-        FilePath = filePath;
-        Line = line;
-    }
-
     /// <summary>Path to the declaring file, absolute or relative to the project directory.</summary>
-    public string FilePath { get; }
+    public string FilePath { get; } = filePath;
 
     /// <summary>1-based line number of the declaration.</summary>
-    public int Line { get; }
+    public int Line { get; } = line;
 }

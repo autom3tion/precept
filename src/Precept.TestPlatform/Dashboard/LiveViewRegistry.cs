@@ -1,5 +1,3 @@
-using Precept.Dashboard;
-
 namespace Precept.TestPlatform.Dashboard;
 
 /// <summary>

@@ -1,6 +1,3 @@
-using System.Runtime.CompilerServices;
-using Precept.Dashboard.Projects;
-
 namespace Precept.Tests;
 
 [TestSuite("Project catalog")]
@@ -253,6 +250,44 @@ public class ProjectCatalogTests
         await catalog.RefreshAsync(CancellationToken.None);
         await Settled(catalog, "refreshed after the props changed");
         Check.Equal(2, calls.Value, "a newer Directory.Packages.props is a reason to look again");
+    }
+
+    [Test("Overlapping folders retry a failed inspection only once per refresh")]
+    public async Task RefreshChecksEachProjectOnce()
+    {
+        var root = Root();
+        var child = root.CreateSubdirectory("child");
+        var calls = new StrongBox<int>();
+        using var failed = new ManualResetEventSlim();
+        var catalog = new ProjectCatalog(
+            Path.Combine(Root().FullName, CatalogFile.FileName),
+            Counting(_ => Task.FromException<ProjectFacts>(new InvalidOperationException("not restored")), calls),
+            view =>
+            {
+                if (view.State == ProjectState.Error)
+                {
+                    failed.Set();
+                }
+            },
+            _ => { });
+        await catalog.StartAsync(CancellationToken.None);
+        await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
+        await catalog.AddFolderAsync(child.FullName, CancellationToken.None);
+        Project(child, "A.csproj");
+
+        // A busy inspection would mask a duplicate request. Let it fail before the second scan.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        catalog.SearchStartedHook = (path, ct) =>
+        {
+            if (path == child.FullName)
+            {
+                failed.Wait(ct);
+            }
+        };
+
+        await catalog.RefreshAsync(timeout.Token);
+        await Settled(catalog, "the failed inspection completed");
+        Check.Equal(1, calls.Value, "the child scan and the final pass both skip the project already checked");
     }
 
     [Test("A failed inspection is tried again on the next refresh")]
@@ -528,35 +563,135 @@ public class ProjectCatalogTests
         Check.Equal(1, last.ProjectCount, "and it already shows the project the search found, not the count from before the merge");
     }
 
-    [Test("Searching a folder that is already being searched is refused rather than started again")]
+    [Test("Simultaneous rescans admit one search and a refresh or repeated add cannot replace it")]
     public async Task RescanWhileSearchingRefused()
     {
         var root = Root();
-        Project(root, "A/A.csproj");
         var (catalog, _) = Catalog(Root());
         await catalog.StartAsync(CancellationToken.None);
         await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
 
-        // The first search is held open until the second call has had its answer. Its synchronous
-        // prefix marks the folder as searching, but a scan of one small folder can also finish on the
-        // thread pool before the second call makes its check, and then there is nothing to refuse.
-        using var release = new SemaphoreSlim(0);
-        catalog.SearchStartedHook = (_, ct) => release.Wait(ct);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var release = new ManualResetEventSlim();
+        var started = 0;
+        catalog.SearchStartedHook = (_, ct) =>
+        {
+            Interlocked.Increment(ref started);
+            release.Wait(ct);
+        };
 
-        var first = catalog.RescanFolderAsync(root.FullName, CancellationToken.None);
-        string? second;
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task<string?> Rescan()
+        {
+            await start.Task;
+            return await catalog.RescanFolderAsync(root.FullName, timeout.Token);
+        }
+
+        var first = Rescan();
+        var second = Rescan();
+        start.SetResult();
         try
         {
-            second = await catalog.RescanFolderAsync(root.FullName, CancellationToken.None);
+            var refused = await Task.WhenAny(first, second).WaitAsync(timeout.Token);
+            Check.Equal("Already searching this folder.", await refused ?? "", "one request is refused before the scan finishes");
+            var add = await catalog.AddFolderAsync(root.FullName, timeout.Token);
+            Check.Equal("Already searching this folder.", add ?? "", "adding the same folder also checks the reservation");
+            await catalog.RefreshAsync(timeout.Token);
+            Check.True(catalog.FolderViews.Single().Searching is not null, "refresh preserves the active search");
         }
         finally
         {
-            release.Release();
+            release.Set();
+            await Task.WhenAll(first, second);
         }
 
-        await first;
+        Check.Equal(1, started, "only one request reached the scanner");
+        Check.True(catalog.FolderViews.Single().Searching is null, "the owner released the folder");
+    }
 
-        Check.Equal("Already searching this folder.", second ?? "", "the second call is refused while the first still runs");
+    [Test("A cancelled scan releases its folder for the next search")]
+    public async Task CancelledSearchReleasesFolder()
+    {
+        var root = Root();
+        var (catalog, _) = Catalog(Root());
+        await catalog.StartAsync(CancellationToken.None);
+        await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
+
+        await Check.ThrowsAsync<OperationCanceledException>(
+            () => catalog.RescanFolderAsync(root.FullName, new CancellationToken(canceled: true)),
+            "cancellation before the worker starts still reaches the caller");
+
+        Check.True(catalog.FolderViews.Single().Searching is null, "the page can search again");
+        Check.True(await catalog.RescanFolderAsync(root.FullName, CancellationToken.None) is null, "the next search runs");
+    }
+
+    [Test("An old scan cannot finish the search of a removed and re-added folder")]
+    public async Task ReaddedFolderOwnsItsSearch()
+    {
+        var root = Root();
+        var (catalog, _) = Catalog(Root());
+        await catalog.StartAsync(CancellationToken.None);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var oldSearch = new ManualResetEventSlim();
+        using var newSearch = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        catalog.SearchStartedHook = (_, ct) =>
+        {
+            entered.SetResult();
+            oldSearch.Wait(ct);
+        };
+
+        var first = catalog.AddFolderAsync(root.FullName, timeout.Token);
+        await entered.Task.WaitAsync(timeout.Token);
+        catalog.RemoveFolder(root.FullName);
+        catalog.SearchStartedHook = (_, ct) => newSearch.Wait(ct);
+        var second = catalog.AddFolderAsync(root.FullName, timeout.Token);
+        try
+        {
+            oldSearch.Set();
+            await first;
+            Check.True(catalog.FolderViews.Single().Searching is { Looked: 0 }, "the replacement still owns its progress");
+        }
+        finally
+        {
+            newSearch.Set();
+            await second;
+        }
+    }
+
+    [Test("Adding a folder again while it is being searched still restores its removed projects")]
+    public async Task AddingWhileSearchingRestores()
+    {
+        var root = Root();
+        var project = Project(root, "Acme.Tests/Acme.Tests.csproj");
+        var home = Root();
+        var calls = new StrongBox<int>();
+        var (catalog, _) = Catalog(home, Counting(_ => Facts(project, CancellationToken.None), calls));
+        await catalog.StartAsync(CancellationToken.None);
+        await catalog.AddFolderAsync(root.FullName, CancellationToken.None);
+        await Settled(catalog, "inspected");
+        catalog.RemoveProject(catalog.Projects.Single().Id);
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var release = new ManualResetEventSlim();
+        catalog.SearchStartedHook = (_, ct) => release.Wait(ct);
+        var search = catalog.RescanFolderAsync(root.FullName, timeout.Token);
+        try
+        {
+            var note = await catalog.AddFolderAsync(root.FullName, timeout.Token);
+
+            Check.Equal("Already searching this folder.", note ?? "", "a second search is still refused");
+            Check.Equal(1, catalog.Projects.Count, "the project is back before the search ends");
+            await Settled(catalog, "inspected without waiting for the search");
+            Check.Equal(2, calls.Value, "the restored project was inspected again");
+            Check.True(!CatalogFile.Read(Path.Combine(home.FullName, CatalogFile.FileName), out _).Projects.Single().Removed,
+                "and the restoration is saved");
+        }
+        finally
+        {
+            release.Set();
+            await search;
+        }
     }
 
     [Test("Searching one folder again finds a project added since")]
@@ -633,6 +768,40 @@ public class ProjectCatalogTests
         Check.False(tool.IsTestProject, "nor has an exe that says it is no test app");
         Check.True(app.IsTestProject, "a test exe does");
         Check.True(unrestored.IsTestProject, "an unrestored project is kept: it reads as a library until its packages are restored");
+    }
+
+    [Test("Reading history leaves the catalog available and a removed folder cannot contribute a late result")]
+    public async Task HistoryReadOutsideGate()
+    {
+        var root = Root();
+        Project(root, "A/A.csproj");
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var catalog = new ProjectCatalog(
+            Path.Combine(Root().FullName, CatalogFile.FileName), Facts, _ => { }, _ => { },
+            latestRun: _ =>
+            {
+                reading.SetResult();
+                release.Wait(timeout.Token);
+                return null;
+            });
+        await catalog.StartAsync(CancellationToken.None);
+
+        var scan = Task.Run(() => catalog.AddFolderAsync(root.FullName, timeout.Token));
+        try
+        {
+            await reading.Task.WaitAsync(timeout.Token);
+            await Task.Run(() => catalog.RemoveFolder(root.FullName)).WaitAsync(timeout.Token);
+            Check.Equal(0, catalog.Folders.Count, "removal completed while history was blocked");
+        }
+        finally
+        {
+            release.Set();
+            await scan;
+        }
+
+        Check.Equal(0, catalog.Projects.Count, "the delayed result no longer has a folder");
     }
 
     [Test("With a store a card's last run comes from it, and the project list no longer carries one")]

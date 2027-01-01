@@ -1,5 +1,3 @@
-using System.Text;
-
 namespace Precept.Assertions;
 
 /// <summary>
@@ -38,6 +36,13 @@ internal sealed class AssertionScope : IDisposable
         ActiveScope.Value = scope;
         return scope;
     }
+
+    /// <summary>
+    /// Makes assertions throw again inside an <see cref="Assert.MultipleAsync"/> block, for a caller
+    /// that has to see each failure. Call it from an <c>async</c> method of its own: the runtime
+    /// undoes the change when that method returns, which is what ends it.
+    /// </summary>
+    internal static void Suspend() => ActiveScope.Value = null;
 
     /// <summary>
     /// Locked because a block is free to run its assertions concurrently — asserting over several

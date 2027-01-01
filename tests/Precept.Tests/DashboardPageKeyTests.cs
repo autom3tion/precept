@@ -1,8 +1,3 @@
-using System.Net;
-using System.Net.WebSockets;
-using System.Text.RegularExpressions;
-using Precept.Dashboard;
-
 namespace Precept.Tests;
 
 [TestSuite("Dashboard page key")]

@@ -11,6 +11,9 @@ Each test runs in its own DI scope, so the lifetimes mean what you would expect:
 | `AddScoped` | One per test, and per retry attempt. Disposed with the test. |
 | `AddTransient` | One per resolution. |
 
+A scoped service that throws while it is disposed does not fail the test. The exception is written to
+the test's [log](artifacts-and-logging.md), and the test keeps the result it already had.
+
 Step definitions take their dependencies through the constructor. Precept builds `[Binding]`
 classes from its own container, so a step class can take a page object from `ConfigureServices` and
 a `ScenarioContext` from Reqnroll in the same constructor:
@@ -70,7 +73,7 @@ Do not copy `context.Page` into a field in the constructor. A stored page keeps 
 it was, which is exactly the staleness this type exists to avoid.
 
 The same assignment is how a scenario with two signed-in users works. Each user is a
-[session](browsers.md#more-than-one-user-in-a-scenario) of its own, and pointing the context at one
+[session](browser-sessions.md#more-than-one-user-in-a-scenario) of its own, and pointing the context at one
 of them points every page object at that user:
 
 ```csharp

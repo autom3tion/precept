@@ -1,7 +1,3 @@
-using System.Collections;
-using System.Text.RegularExpressions;
-using Precept.Assertions;
-
 namespace Precept;
 
 /// <summary>
@@ -307,6 +303,97 @@ public static class AssertionExtensions
 
                 return context.IsNegated ? AssertionOutcome.Failed("it completed") : AssertionOutcome.Satisfied;
             }));
+    }
+
+    /// <summary>
+    /// Runs the block again until it completes without throwing: several checks that only hold
+    /// together once the system has caught up. For a single value, use <c>Assert.Eventually</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The block runs more than once, so it should only read and check. Retrying stops at
+    /// <see cref="PreceptAssertionSettings.TimeoutMilliseconds"/> unless
+    /// <see cref="Subject{T}.Within"/> says otherwise. The deadline is looked at between attempts
+    /// and never interrupts one, so an assertion in the block that waits for itself, as the web
+    /// ones do, can use all of it in a single attempt.
+    /// </para>
+    /// <para>
+    /// Inside <see cref="Assert.MultipleAsync"/> each attempt still stops at its first failure, and
+    /// only the last attempt's is collected. A skip, a pending step and a cancelled test end the
+    /// retrying at once.
+    /// </para>
+    /// </remarks>
+    /// <example>
+    /// <code>
+    /// await Assert.That(async () =&gt;
+    /// {
+    ///     var order = await Rest.Get($"/orders/{id}").SendAsync();
+    ///     await Assert.That(order).ToHaveJsonValueAsync("state", "Shipped");
+    ///     await Assert.That(order).ToHaveJsonValueAsync("carrier", "DHL");
+    /// })
+    /// .Within(TimeSpan.FromSeconds(30))
+    /// .ToPassAsync();
+    /// </code>
+    /// </example>
+    /// <exception cref="InvalidOperationException">The subject was negated with <c>.Not</c>.</exception>
+    public static Task ToPassAsync(this Subject<Func<Task>> subject)
+    {
+        ArgumentNullException.ThrowIfNull(subject);
+
+        if (subject.IsNegated)
+        {
+            throw new InvalidOperationException(
+                "Not.ToPassAsync() could mean that the block fails once or that it never passes. " +
+                "Use Not.ToCompleteAsync() for a block that has to fail, or negate the assertion inside the block.");
+        }
+
+        // A subject is named after its source text, and a block of several lines is no name.
+        var named = subject.Description.Contains('\n', StringComparison.Ordinal) ? subject.Named("the block") : subject;
+
+        return named.ExpectAsync(new Expectation<Func<Task>>("pass", RetryAsync));
+    }
+
+    private static async ValueTask<AssertionOutcome> RetryAsync(Func<Task> block, AssertionContext context)
+    {
+        var settings = AssertionRunner.Settings;
+        var timeout = context.Timeout ?? TimeSpan.FromMilliseconds(settings.TimeoutMilliseconds);
+        var interval = TimeSpan.FromMilliseconds(Math.Max(1, settings.PollIntervalMilliseconds));
+        var elapsed = Stopwatch.StartNew();
+
+        for (var attempt = 1; ; attempt++)
+        {
+            context.CancellationToken.ThrowIfCancellationRequested();
+
+            try
+            {
+                await AttemptAsync(block).ConfigureAwait(false);
+                return AssertionOutcome.Satisfied;
+            }
+            // A cancellation that is not the test's own is retried: HttpClient reports a timeout as one.
+            catch (Exception ex) when (!context.CancellationToken.IsCancellationRequested && ex is not (PreceptIgnoreException
+                or PreceptPendingException
+                or PreceptInconclusiveException))
+            {
+                if (elapsed.Elapsed + interval >= timeout)
+                {
+                    return AssertionOutcome.Failed(
+                        string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"it still failing after {attempt} {(attempt == 1 ? "attempt" : "attempts")} in {elapsed.Elapsed.TotalSeconds:0.#} s"),
+                        ex is PreceptAssertionException ? ex.Message : ex.ToString());
+                }
+            }
+
+            await Task.Delay(interval, context.CancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>One attempt, in a method of its own because that is what ends the suspension.</summary>
+    private static async Task AttemptAsync(Func<Task> block)
+    {
+        // Collected into a surrounding MultipleAsync, a failure would let the attempt pass.
+        AssertionScope.Suspend();
+        await block().ConfigureAwait(false);
     }
 
     private static Task Compare<T>(Subject<T> subject, T expected, string description, Func<int, bool> holds)

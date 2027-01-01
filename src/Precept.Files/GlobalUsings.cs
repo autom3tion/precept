@@ -1,0 +1,13 @@
+global using System.Collections;
+global using System.Globalization;
+global using System.Reflection;
+global using System.Runtime.CompilerServices;
+global using System.Text;
+global using System.Text.Json;
+global using System.Text.Json.Nodes;
+global using System.Xml;
+global using System.Xml.Linq;
+global using System.Xml.Schema;
+global using System.Xml.XPath;
+global using Microsoft.Extensions.DependencyInjection;
+global using Precept.Assertions;

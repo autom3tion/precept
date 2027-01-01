@@ -1,5 +1,3 @@
-using Precept.DocsBuilder;
-
 var root = Argument("--root") ?? RepositoryRoot();
 var input = Argument("--input") ?? Path.Combine(root, "docs", "site");
 var output = Argument("--output") ?? Path.Combine(root, "artifacts", "site");
@@ -12,6 +10,7 @@ if (Directory.Exists(output))
 
 var builder = new SiteBuilder(root, input, output, theme);
 var problems = builder.Build();
+Console.WriteLine($"[docs] {builder.PageCount} pages → {output}");
 
 foreach (var problem in builder.Problems)
 {

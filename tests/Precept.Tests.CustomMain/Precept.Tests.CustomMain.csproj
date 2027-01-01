@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- The subject is a Main of its own, in Program.cs. CustomMainTests runs the app it makes. -->
+    <GenerateTestingPlatformEntryPoint>false</GenerateTestingPlatformEntryPoint>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- CustomMainTests runs the copy beside Precept.Tests. That project uses ASP.NET Core, so the SDK
+         leaves out of the folder the assemblies the shared framework has, and this app needs them. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Precept.TestPlatform/Precept.TestPlatform.csproj" />
+  </ItemGroup>
+
+</Project>

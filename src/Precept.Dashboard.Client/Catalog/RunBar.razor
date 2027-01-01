@@ -51,6 +51,10 @@
                             @(" · ")<span class="faint">@done.Running stopped</span>
                         }
                     }
+                    @if (run?.Summary?.Failure is { } failure)
+                    {
+                        @(" · ")<span class="failed-text" title="@failure">@RunText.FailedOutside</span>
+                    }
                     @if (run is null && Launch.ExitCode is not null and not 0)
                     {
                         @(" · ")<span class="failed-text">exit code @Launch.ExitCode</span>

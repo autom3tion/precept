@@ -1,7 +1,3 @@
-using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.Routing;
-using Precept.Dashboard.Client.Browser;
-
 namespace Precept.Dashboard.Client.Navigation;
 
 /// <summary>

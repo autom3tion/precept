@@ -1,6 +1,3 @@
-using Precept.Dashboard.Client.Catalog;
-using Precept.Dashboard.Client.State;
-
 namespace Precept.Dashboard.Client.Runs;
 
 /// <summary>
@@ -9,6 +6,9 @@ namespace Precept.Dashboard.Client.Runs;
 /// </summary>
 internal static class RunText
 {
+    /// <summary>Said beside the counts of a run that no test failed, and that failed all the same.</summary>
+    public const string FailedOutside = "Failed outside its tests";
+
     public static string NameOf(RunView run) => NameOf(run.Session?.ProjectPath, run.Session?.Assembly ?? "Run");
 
     public static string NameOf(RunSummaryView run) => NameOf(run.ProjectPath, run.Assembly);
@@ -34,6 +34,11 @@ internal static class RunText
                 return TestStatus.Failed;
             case SessionStatus.Disconnected:
                 return TestStatus.Stopped;
+        }
+
+        if (run.Summary?.Failure is not null)
+        {
+            return TestStatus.Failed;
         }
 
         var counts = run.Counts();

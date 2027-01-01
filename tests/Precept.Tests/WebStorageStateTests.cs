@@ -1,8 +1,3 @@
-using System.IO.Compression;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Playwright;
-using Precept.Web;
-
 namespace Precept.Tests;
 
 /// <summary>

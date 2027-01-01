@@ -1,16 +1,3 @@
-using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
-using Microsoft.Extensions.DependencyInjection;
-using MudBlazor.Services;
-using Precept.Dashboard.Client;
-using Precept.Dashboard.Client.Attachments;
-using Precept.Dashboard.Client.Browser;
-using Precept.Dashboard.Client.Catalog;
-using Precept.Dashboard.Client.Connection;
-using Precept.Dashboard.Client.Feedback;
-using Precept.Dashboard.Client.Navigation;
-using Precept.Dashboard.Client.State;
-using Precept.Dashboard.Client.Theme;
-
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<App>("#root");
 

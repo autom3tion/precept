@@ -1,8 +1,3 @@
-using System.Collections.Concurrent;
-using Precept.TestPlatform.Discovery;
-using Precept.TestPlatform.Execution;
-using Precept.Tests.Fixtures;
-
 namespace Precept.Tests;
 
 /// <summary>
@@ -145,24 +140,168 @@ public class ScheduleTests
         Check.Equal(0, Journal.Read().Count, "no [BeforeSuite] or [AfterSuite] ran for a class the run never reached");
     }
 
+    [Test("A class still waiting for a slot when the run ends runs neither of its hooks")]
+    public async Task RunEndedWhileQueuedStartsNoHook()
+    {
+        Journal.Clear();
+        using var run = new CancellationTokenSource();
+
+        // One slot, held by a test of the first class, so the second class's [BeforeSuite] is
+        // queued behind it when the run ends.
+        var settings = SettingsFor(PreceptParallelScope.Test, maxParallelism: 1);
+        var expected = TestsIn(settings, typeof(BasicFixture))
+            .Concat(TestsIn(settings, typeof(LifecycleFixture)))
+            .ToList();
+        var seen = new ConcurrentBag<string>();
+        var slotTaken = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSlot = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var schedule = new PreceptTestSchedule(settings).RunAsync(
+            expected,
+            async (_, test, _) =>
+            {
+                seen.Add(test.Uid);
+                slotTaken.TrySetResult();
+                await releaseSlot.Task.ConfigureAwait(false);
+            },
+            run.Token);
+
+        await slotTaken.Task;
+        Check.Equal(0, Journal.Read().Count, "the hook is still queued when the run ends");
+
+        await run.CancelAsync();
+        releaseSlot.SetResult();
+        await schedule;
+
+        Check.Equal(expected.Count, seen.Distinct().Count(), "every selected test was still handed over");
+        Check.Equal(string.Empty, string.Join(',', Journal.Read()), "neither hook ran once the run had ended");
+    }
+
+    [Test("A class whose setup ran before the run ended still gets its teardown")]
+    public async Task RunEndedAfterSetupStillTearsDown()
+    {
+        Journal.Clear();
+        using var run = new CancellationTokenSource();
+
+        var settings = SettingsFor(PreceptParallelScope.Test, maxParallelism: 1);
+
+        await new PreceptTestSchedule(settings).RunAsync(
+            TestsIn(settings, typeof(LifecycleFixture)),
+            (_, _, _) => run.CancelAsync(),
+            run.Token);
+
+        Check.Equal("before-feature,after-feature", string.Join(',', Journal.Read()), "what was set up is torn down");
+    }
+
+    [Test("A [BeforeSuite] still running when the run ends is abandoned, and its tests are handed over")]
+    public async Task RunEndAbandonsAHangingSetup()
+    {
+        Journal.Clear();
+        using var run = new CancellationTokenSource();
+        var settings = SettingsFor(PreceptParallelScope.Class, maxParallelism: 1);
+        var setupFailures = new List<Exception?>();
+        var elapsed = Stopwatch.StartNew();
+
+        HangingSuiteSetupFixture.SetupStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var schedule = new PreceptTestSchedule(settings).RunAsync(
+            TestsIn(settings, typeof(HangingSuiteSetupFixture)),
+            (_, _, setupFailure) =>
+            {
+                setupFailures.Add(setupFailure);
+                return Task.CompletedTask;
+            },
+            run.Token);
+
+        // A hook that has not started by the time the run ends never does, and gets no teardown.
+        await HangingSuiteSetupFixture.SetupStarted.Task;
+        await run.CancelAsync();
+        await schedule;
+
+        Check.True(elapsed.Elapsed < TimeSpan.FromSeconds(3), $"the hook was not waited for: {elapsed.Elapsed}");
+        Check.Equal(1, setupFailures.Count, "the test was still handed over");
+        Check.True(setupFailures[0] is null, "with no setup failure, so the executor gives the run's end as the reason");
+        Check.Equal("after-hanging-setup", string.Join(',', Journal.Read()), "what the setup may have started is still torn down");
+    }
+
+    [Test("An [AfterSuite] that hangs is abandoned a moment after the run ends")]
+    public async Task RunEndAbandonsAHangingTeardown()
+    {
+        using var run = new CancellationTokenSource();
+        using var deadline = new PreceptRunDeadline(TimeSpan.Zero, debuggerAttached: false, run.Token, TimeSpan.FromMilliseconds(50));
+        var settings = SettingsFor(PreceptParallelScope.Class, maxParallelism: 1);
+        var elapsed = Stopwatch.StartNew();
+
+        await new PreceptTestSchedule(settings, deadline).RunAsync(
+            TestsIn(settings, typeof(HangingSuiteTeardownFixture)),
+            (_, _, _) => run.CancelAsync(),
+            deadline.Token);
+
+        Check.True(elapsed.Elapsed < TimeSpan.FromSeconds(3), $"the hook was not waited for: {elapsed.Elapsed}");
+    }
+
+    [Test("Every teardown hook shares the time left after the run ends")]
+    public async Task TeardownHooksShareOneGrace()
+    {
+        HangingTeardownsFixture.SuiteTeardownStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var run = new CancellationTokenSource();
+        using var deadline = new PreceptRunDeadline(TimeSpan.Zero, debuggerAttached: false, run.Token, TimeSpan.FromSeconds(2));
+        var settings = SettingsFor(PreceptParallelScope.Class, maxParallelism: 1);
+        await using var services = new ServiceCollection()
+            .AddSingleton(settings)
+            .AddSingleton(new PreceptRunPaths(Path.Combine(Path.GetTempPath(), "precept-tests")))
+            .BuildServiceProvider();
+        var executor = new PreceptTestExecutor(services, deadline);
+        var tests = TestsIn(settings, typeof(HangingTeardownsFixture));
+        var elapsed = new Stopwatch();
+
+        await new PreceptTestSchedule(settings, deadline).RunAsync(
+            tests,
+            async (_, test, _) =>
+            {
+                var running = executor.RunAsync(test, deadline.Token);
+                await Task.Delay(100);
+                elapsed.Start();
+                await run.CancelAsync();
+                await running;
+            },
+            deadline.Token);
+
+        Check.True(elapsed.Elapsed < TimeSpan.FromSeconds(3.5), $"two hanging hooks took one grace of 2 s, not two: {elapsed.Elapsed}");
+        await HangingTeardownsFixture.SuiteTeardownStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Test("A class whose selected tests are all ignored runs neither of its hooks")]
+    public async Task IgnoredClassStartsNoHook()
+    {
+        Journal.Clear();
+        var settings = SettingsFor(PreceptParallelScope.Class, maxParallelism: 1);
+        var probe = new Probe(target: 1);
+
+        await new PreceptTestSchedule(settings).RunAsync(
+            TestsIn(settings, typeof(WhollyIgnoredFixture)),
+            probe.RunAsync,
+            CancellationToken.None);
+
+        Check.Equal(1, probe.Ran.Count, "the test is still handed over, to be reported as skipped");
+        Check.Equal(string.Empty, string.Join(',', Journal.Read()), "there is nothing to set up for");
+    }
+
     /// <summary>
     /// Stands in for the executor and records how wide the run got. Each call parks until the run is
     /// as wide as it can get, so the peak reflects what the schedule permitted rather than how
     /// quickly the callbacks happened to return; the timeout is what makes an unreachable target
     /// fail the assertion instead of hanging.
     /// </summary>
-    private sealed class Probe
+    private sealed class Probe(int target)
     {
         private readonly TaskCompletionSource _reachedTarget = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly ConcurrentDictionary<Type, int> _peakWithinClass = new();
         private readonly ConcurrentDictionary<Type, int> _inFlightPerClass = new();
         private readonly ConcurrentDictionary<Type, int> _peakBeside = new();
-        private readonly int _target;
 
         private int _inFlight;
         private int _peak;
-
-        public Probe(int target) => _target = target;
 
         /// <summary>The most tests that were in flight at once, across the whole run.</summary>
         public int Peak => Volatile.Read(ref _peak);
@@ -186,7 +325,7 @@ public class ScheduleTests
             RaiseIn(_peakWithinClass, testClass.Type, withinClass);
             RaiseIn(_peakBeside, testClass.Type, total);
 
-            if (total >= _target)
+            if (total >= target)
             {
                 _reachedTarget.TrySetResult();
             }

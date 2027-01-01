@@ -19,28 +19,30 @@ namespace Precept.TestPlatform.Execution;
 /// hook that failed halfway through seeding is the one most in need of its own teardown, and the
 /// project's hook is the only thing that knows what to undo.
 /// </para>
+/// <para>
+/// A failure is kept, and every later request gets it. The platform's hot reload sends several run
+/// requests to one framework in one session, and the second must not run tests against the
+/// environment the first could not prepare. The hook is not tried again: it is promised to run once,
+/// and its teardown waits for the session to close.
+/// </para>
 /// </remarks>
-internal sealed class PreceptRunHooks
+internal sealed class PreceptRunHooks(IPreceptStartup? startup, IServiceProvider services)
 {
-    private readonly IPreceptStartup? _startup;
-    private readonly IServiceProvider _services;
+    private readonly IServiceProvider _services = services ?? throw new ArgumentNullException(nameof(services));
     private readonly SemaphoreSlim _gate = new(1, 1);
     private bool _started;
-
-    public PreceptRunHooks(IPreceptStartup? startup, IServiceProvider services)
-    {
-        _startup = startup;
-        _services = services ?? throw new ArgumentNullException(nameof(services));
-    }
+    private Exception? _failure;
 
     /// <summary>Whether the before hook has been attempted, and the after hook is therefore owed.</summary>
     public bool HasStarted => _started;
 
     /// <summary>Runs the before hook if it has not run yet. Safe to call once per request.</summary>
-    /// <exception cref="InvalidOperationException">The hook threw; the cause is the inner exception.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The hook threw, on this call or an earlier one; the cause is the inner exception.
+    /// </exception>
     public async Task StartAsync()
     {
-        if (_startup is null)
+        if (startup is null)
         {
             return;
         }
@@ -48,21 +50,24 @@ internal sealed class PreceptRunHooks
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (_started)
+            if (!_started)
             {
-                return;
+                _started = true;
+
+                try
+                {
+                    await startup.BeforeRunAsync(_services).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _failure = ex;
+                }
             }
 
-            _started = true;
-
-            try
-            {
-                await _startup.BeforeRunAsync(_services).ConfigureAwait(false);
-            }
-            catch (Exception ex)
+            if (_failure is not null)
             {
                 throw new InvalidOperationException(
-                    $"Precept's IPreceptStartup.BeforeRunAsync failed in '{_startup.GetType().FullName}': {ex.Message}", ex);
+                    $"Precept's IPreceptStartup.BeforeRunAsync failed in '{startup.GetType().FullName}': {_failure.Message}", _failure);
             }
         }
         finally
@@ -74,11 +79,11 @@ internal sealed class PreceptRunHooks
     /// <summary>Runs the after hook, if the before hook was attempted.</summary>
     public async Task FinishAsync()
     {
-        if (_startup is null || !_started)
+        if (startup is null || !_started)
         {
             return;
         }
 
-        await _startup.AfterRunAsync(_services).ConfigureAwait(false);
+        await startup.AfterRunAsync(_services).ConfigureAwait(false);
     }
 }

@@ -1,0 +1,4 @@
+# Every text file is LF, on Windows too: the shell scripts do not run with CRLF, and the generated pages
+# are compared byte for byte.
+* text=auto eol=lf
+*.png binary

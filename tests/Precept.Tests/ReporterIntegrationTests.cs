@@ -1,11 +1,3 @@
-using System.Globalization;
-using System.Net;
-using System.Text;
-using System.Text.Json;
-using Precept.Reporting.AzureDevOps;
-using Precept.Reporting.ReportPortal;
-using Precept.Reporting.Teams;
-
 namespace Precept.Tests;
 
 /// <summary>
@@ -741,6 +733,24 @@ public class ReporterIntegrationTests
         var results = http.Calls.Single(c => c.Path.EndsWith("/results", StringComparison.Ordinal));
         Check.Contains("\"id\":\"1\"", results.Body, "the first test case is covered");
         Check.Contains("\"id\":\"2\"", results.Body, "and so is the second");
+    }
+
+    [Test("Results that cannot be sent still let the Azure DevOps run finish")]
+    public async Task AzureDevOpsFinishesTheRunWhenResultsFail()
+    {
+        var http = new FakeHttp { Reject = call => call.Path.EndsWith("/results", StringComparison.Ordinal) };
+        var reporter = new AzureDevOpsReporter(AzureDevOpsSettings(), http.Client);
+
+        await reporter.OnRunStartingAsync(RunStarting(), CancellationToken.None);
+        await reporter.OnTestFinishedAsync(Report("a", PreceptOutcome.Passed), CancellationToken.None);
+
+        await Check.ThrowsAsync<Exception>(
+            () => reporter.OnRunFinishedAsync(Summary(passed: 1), CancellationToken.None),
+            "the run hears about the results that were lost");
+
+        Check.True(
+            http.Calls.Any(c => c.Method == "PATCH" && c.Body.Contains("\"state\":\"Completed\"", StringComparison.Ordinal)),
+            $"a run left open reads as in progress forever: {http.Trace}");
     }
 
     [Test("Results are sent in batches rather than one call per test")]

@@ -1,5 +1,3 @@
-using Precept.Tooling.Projects;
-
 namespace Precept.Tests;
 
 /// <summary>
@@ -63,6 +61,25 @@ internal sealed class McpProject : IDisposable
         System.IO.File.WriteAllText(full, content);
 
         return this;
+    }
+
+    /// <summary>Puts a Playwright beside the built app, as Microsoft.Playwright's targets do.</summary>
+    public McpProject Playwright(string version)
+    {
+        var driver = Path.Combine("bin", "Debug", Framework, ".playwright");
+
+        return File(Path.Combine(driver, "node", PlaywrightTrace.NodeFolder, PlaywrightTrace.NodeFile))
+            .File(Path.Combine(driver, "package", "cli.js"))
+            .File(Path.Combine(driver, "package", "package.json"), $$"""{ "version": "{{version}}" }""");
+    }
+
+    /// <summary>Writes an empty trace among a test's artifacts, and returns its path.</summary>
+    public string Trace(string test, string fileName)
+    {
+        var path = Path.Combine("bin", "Debug", Framework, "PreceptArtifacts", test, fileName);
+        File(path);
+
+        return Path.Combine(Root, path);
     }
 
     /// <summary>Writes a file in the directory above the project — a repository's root.</summary>

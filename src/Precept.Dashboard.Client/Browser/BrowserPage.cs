@@ -1,6 +1,3 @@
-using Microsoft.AspNetCore.Components;
-using Microsoft.JSInterop;
-
 namespace Precept.Dashboard.Client.Browser;
 
 /// <summary>

@@ -1,5 +1,3 @@
-using System.IO.Pipes;
-
 namespace Precept.Dashboard;
 
 /// <summary>
@@ -70,7 +68,7 @@ internal sealed class PipeRunChannel : IRunChannel
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 0)
         {
-            await _pipe.DisposeAsync().ConfigureAwait(false);
+            await PipeEnd.CloseAsync(_pipe).ConfigureAwait(false);
         }
     }
 }
