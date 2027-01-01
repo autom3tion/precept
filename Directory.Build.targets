@@ -19,7 +19,7 @@
   <PropertyGroup Condition="'$(IsPackable)' == 'true' And '$(PackAsTool)' != 'true' And '$(PackageType)' != 'Template' And '$(EnablePackageValidation)' != 'false'">
     <EnablePackageValidation>true</EnablePackageValidation>
     <ApiCompatEnableRuleCannotChangeParameterName>true</ApiCompatEnableRuleCannotChangeParameterName>
-    <PackageValidationBaselineVersion>0.16.0</PackageValidationBaselineVersion>
+    <PackageValidationBaselineVersion>1.0.0</PackageValidationBaselineVersion>
   </PropertyGroup>
 
   <!--
